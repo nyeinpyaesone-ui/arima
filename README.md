@@ -34,6 +34,12 @@ API docs are available at `/docs` when the service is running.
 - `GET /health/ready` — process readiness; checks PostgreSQL when `DATABASE_URL` is configured.
 - `GET /` — service metadata.
 
+## Database role separation
+
+- `DATABASE_URL` is the API runtime connection. It must use a dedicated non-superuser role with `NOBYPASSRLS`, and that role must not own the protected tables.
+- `MIGRATION_DATABASE_URL` is the separate Alembic migration-owner connection. Supply it only to the migration job; do not expose the owner connection to the API service.
+- For local development, Alembic falls back to `DATABASE_URL` when `MIGRATION_DATABASE_URL` is absent. CI uses one isolated ephemeral database role for both paths only.
+
 ## Authentication
 
 Protected API requests use an external OIDC provider. Configure:

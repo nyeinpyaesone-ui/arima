@@ -1,6 +1,6 @@
 import asyncio
 import json
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
 import jwt
@@ -28,7 +28,7 @@ def _signing_material() -> tuple[object, dict[str, object]]:
 
 
 def _token(private_key: object, **overrides: object) -> str:
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     claims: dict[str, object] = {
         "iss": ISSUER,
         "aud": AUDIENCE,

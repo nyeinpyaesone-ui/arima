@@ -29,7 +29,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      packages: ${{ github.event_name == 'push' || github.event_name == 'workflow_dispatch' && 'write' || 'read' }}
+      packages: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && 'write' || 'read' }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4

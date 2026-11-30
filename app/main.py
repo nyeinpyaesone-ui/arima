@@ -11,6 +11,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from app.database import check_database, engine
 from app.dependencies import Principal, get_current_principal
 from app.finance import router as accounting_router
+from app.inventory import router as inventory_router
 
 APP_VERSION = "1.0.0"
 
@@ -30,6 +31,7 @@ app = FastAPI(
 )
 
 app.include_router(accounting_router, prefix="/api/v1/accounting")
+app.include_router(inventory_router, prefix="/api/v1/inventory")
 
 
 @app.get("/", tags=["system"])

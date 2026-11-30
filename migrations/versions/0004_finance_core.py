@@ -326,8 +326,39 @@ def upgrade():
         """
     )
 
+    op.execute(
+        """
+        INSERT INTO permissions (id, code, description) VALUES
+        ('50000000-0000-4000-8000-000000000001', 'accounting.accounts.read', 'Read chart of accounts'),
+        ('50000000-0000-4000-8000-000000000002', 'accounting.accounts.create', 'Create chart of accounts'),
+        ('50000000-0000-4000-8000-000000000003', 'accounting.periods.read', 'Read accounting periods'),
+        ('50000000-0000-4000-8000-000000000004', 'accounting.periods.create', 'Create accounting periods'),
+        ('50000000-0000-4000-8000-000000000005', 'accounting.periods.close', 'Close accounting periods'),
+        ('50000000-0000-4000-8000-000000000006', 'accounting.journals.read', 'Read journal entries'),
+        ('50000000-0000-4000-8000-000000000007', 'accounting.journals.create', 'Create draft journal entries'),
+        ('50000000-0000-4000-8000-000000000008', 'accounting.journals.post', 'Post balanced journal entries')
+        ON CONFLICT (code) DO NOTHING
+        """
+    )
+
 
 def downgrade():
+    op.execute(
+        """
+        DELETE FROM permissions
+        WHERE code IN (
+            'accounting.accounts.read',
+            'accounting.accounts.create',
+            'accounting.periods.read',
+            'accounting.periods.create',
+            'accounting.periods.close',
+            'accounting.journals.read',
+            'accounting.journals.create',
+            'accounting.journals.post'
+        )
+        """
+    )
+
     op.execute("DROP TRIGGER IF EXISTS journal_lines_immutable ON journal_lines")
     op.execute("DROP TRIGGER IF EXISTS journal_entries_immutable ON journal_entries")
     op.execute("DROP FUNCTION IF EXISTS arima_prevent_posted_journal_mutation()")

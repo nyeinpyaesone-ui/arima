@@ -7,6 +7,7 @@ on:
       - ".devcontainer/**"
       - "requirements*.txt"
       - "pyproject.toml"
+      - "rust-api/**"
       - ".github/workflows/devcontainer-image.yml"
   push:
     branches: [main, feat/arima-platform-core]

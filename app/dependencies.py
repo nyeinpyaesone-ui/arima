@@ -13,7 +13,6 @@ from app.database import AsyncSessionLocal
 from app.models import Permission, RolePermission, Tenant, User, UserIdentity, UserRole
 from app.tenant_context import set_tenant_context_async
 
-
 bearer_scheme = HTTPBearer(auto_error=False)
 
 

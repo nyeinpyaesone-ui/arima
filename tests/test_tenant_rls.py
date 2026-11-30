@@ -1,0 +1,156 @@
+from uuid import uuid4
+
+import pytest
+from sqlalchemy import select, text
+from sqlalchemy.exc import DBAPIError
+from sqlalchemy.orm import Session
+
+from app.database import engine
+from app.models import AuditEvent, Tenant, User
+from app.tenant_context import set_tenant_context
+
+
+pytestmark = pytest.mark.skipif(engine is None, reason="DATABASE_URL is not configured")
+
+
+def _prepare_runtime_role() -> None:
+    assert engine is not None
+    with engine.begin() as connection:
+        connection.execute(
+            text(
+                """
+                DO $role$
+                BEGIN
+                    CREATE ROLE arima_runtime NOLOGIN NOSUPERUSER NOBYPASSRLS;
+                EXCEPTION
+                    WHEN duplicate_object THEN NULL;
+                END
+                $role$
+                """
+            )
+        )
+        connection.execute(
+            text("ALTER ROLE arima_runtime NOLOGIN NOSUPERUSER NOBYPASSRLS")
+        )
+        connection.execute(text("GRANT USAGE ON SCHEMA public TO arima_runtime"))
+        connection.execute(
+            text(
+                "GRANT SELECT, INSERT, UPDATE, DELETE "
+                "ON ALL TABLES IN SCHEMA public TO arima_runtime"
+            )
+        )
+
+
+def _seed_two_tenants(session: Session) -> tuple[object, object]:
+    tenant_a, tenant_b = uuid4(), uuid4()
+    user_a, user_b = uuid4(), uuid4()
+    session.execute(
+        text(
+            """
+            INSERT INTO tenants (id, name, slug)
+            VALUES (:id, :name, :slug)
+            """
+        ),
+        [
+            {"id": tenant_a, "name": "Tenant A", "slug": f"tenant-{tenant_a}"},
+            {"id": tenant_b, "name": "Tenant B", "slug": f"tenant-{tenant_b}"},
+        ],
+    )
+    session.execute(
+        text(
+            """
+            INSERT INTO users
+                (id, tenant_id, email, password_hash, display_name)
+            VALUES
+                (:id, :tenant_id, :email, :password_hash, :display_name)
+            """
+        ),
+        [
+            {
+                "id": user_a,
+                "tenant_id": tenant_a,
+                "email": f"{user_a}@example.test",
+                "password_hash": "not-a-real-password-hash",
+                "display_name": "Tenant A User",
+            },
+            {
+                "id": user_b,
+                "tenant_id": tenant_b,
+                "email": f"{user_b}@example.test",
+                "password_hash": "not-a-real-password-hash",
+                "display_name": "Tenant B User",
+            },
+        ],
+    )
+    return tenant_a, tenant_b
+
+
+def test_rls_filters_tenant_rows_and_requires_context() -> None:
+    assert engine is not None
+    _prepare_runtime_role()
+
+    with Session(engine) as session, session.begin():
+        tenant_a, _ = _seed_two_tenants(session)
+        session.execute(text("SET LOCAL ROLE arima_runtime"))
+
+        # No tenant context must fail closed.
+        assert session.scalars(select(Tenant.id)).all() == []
+        assert session.scalars(select(User.id)).all() == []
+
+        set_tenant_context(session, tenant_a)
+        assert session.scalars(select(Tenant.id)).all() == [tenant_a]
+        users = session.scalars(select(User.tenant_id)).all()
+        assert users == [tenant_a]
+
+
+def test_rls_rejects_cross_tenant_insert() -> None:
+    assert engine is not None
+    _prepare_runtime_role()
+
+    with pytest.raises(DBAPIError):
+        with Session(engine) as session, session.begin():
+            tenant_a, _ = _seed_two_tenants(session)
+            session.execute(text("SET LOCAL ROLE arima_runtime"))
+            set_tenant_context(session, tenant_a)
+            foreign_tenant = uuid4()
+            session.execute(
+                text(
+                    """
+                    INSERT INTO tenants (id, name, slug)
+                    VALUES (:id, 'Foreign tenant', :slug)
+                    """
+                ),
+                {"id": foreign_tenant, "slug": f"foreign-{foreign_tenant}"},
+            )
+
+
+def test_audit_events_reject_update_and_truncate() -> None:
+    assert engine is not None
+    tenant_id, event_id = uuid4(), uuid4()
+
+    with engine.begin() as connection:
+        connection.execute(
+            text("INSERT INTO tenants (id, name, slug) VALUES (:id, 'Audit tenant', :slug)"),
+            {"id": tenant_id, "slug": f"audit-{tenant_id}"},
+        )
+        connection.execute(
+            text(
+                """
+                INSERT INTO audit_events
+                    (id, tenant_id, action, entity_type, entity_id, event_data)
+                VALUES (:id, :tenant_id, 'created', 'test', 'one', '{}'::json)
+                """
+            ),
+            {"id": event_id, "tenant_id": tenant_id},
+        )
+
+    with pytest.raises(DBAPIError):
+        with engine.begin() as connection:
+            connection.execute(
+                text("UPDATE audit_events SET action = 'changed' WHERE id = :id"),
+                {"id": event_id},
+            )
+
+    with pytest.raises(DBAPIError):
+        with engine.begin() as connection:
+            connection.execute(text("TRUNCATE TABLE audit_events"))

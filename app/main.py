@@ -1,11 +1,13 @@
 """HTTP entry point for the ARIMA API foundation."""
 
 import os
+from typing import Annotated
 
-from fastapi import FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.database import check_database
+from app.dependencies import Principal, get_current_principal
 
 APP_VERSION = "1.0.0"
 
@@ -39,3 +41,14 @@ async def readiness() -> dict[str, str]:
         except SQLAlchemyError as exc:
             raise HTTPException(status_code=503, detail="database unavailable") from exc
     return {"status": "ready"}
+
+
+@app.get("/api/v1/me", tags=["auth"])
+async def current_user(
+    principal: Annotated[Principal, Depends(get_current_principal)],
+) -> dict[str, object]:
+    return {
+        "user_id": str(principal.user_id),
+        "tenant_id": str(principal.tenant_id),
+        "permissions": sorted(principal.permissions),
+    }

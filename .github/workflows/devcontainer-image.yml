@@ -35,12 +35,13 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v6
 
-      - name: Build and validate devcontainer image
-        run: |
-          docker build --pull \
-            --file .devcontainer/Dockerfile \
-            --tag "${IMAGE_NAME}:pr-${{ github.event.pull_request.number }}" \
-            .
+      - name: Build and push Docker images
+        uses: docker/build-push-action@v7.4.0
+        with:
+          context: .
+          file: .devcontainer/Dockerfile
+          push: false
+          tags: ${{ env.REGISTRY }}/${{ github.repository_owner }}/${{ env.IMAGE_NAME }}:pr-${{ github.event.pull_request.number }}
 
   publish:
     if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
@@ -53,33 +54,24 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v6
 
-      - name: Build and publish to GitHub Container Registry
+      - name: Authenticate to GitHub Container Registry
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_ACTOR: ${{ github.actor }}
-          GH_REPOSITORY: ${{ github.repository }}
-          GH_SHA: ${{ github.sha }}
-          GH_REF_NAME: ${{ github.ref_name }}
         run: |
           set -euo pipefail
-          IMAGE_ID="${REGISTRY}/${GH_REPOSITORY_OWNER:-${GH_REPOSITORY%%/*}}/${IMAGE_NAME}"
-          IMAGE_ID="$(printf '%s' "$IMAGE_ID" | tr '[:upper:]' '[:lower:]')"
-          if [ "$GH_REF_NAME" = "main" ]; then
-            BRANCH_TAG="main"
-          else
-            BRANCH_TAG="feature"
-          fi
-
           printf '%s' "$GH_TOKEN" | docker login "$REGISTRY" \
             --username "$GH_ACTOR" --password-stdin
 
-          docker build --pull \
-            --file .devcontainer/Dockerfile \
-            --tag "${IMAGE_ID}:sha-${GH_SHA}" \
-            --tag "${IMAGE_ID}:${BRANCH_TAG}" \
-            --label "org.opencontainers.image.source=https://github.com/${GH_REPOSITORY}" \
-            --label "org.opencontainers.image.revision=${GH_SHA}" \
-            .
-
-          docker push "${IMAGE_ID}:sha-${GH_SHA}"
-          docker push "${IMAGE_ID}:${BRANCH_TAG}"
+      - name: Build and push Docker images
+        uses: docker/build-push-action@v7.4.0
+        with:
+          context: .
+          file: .devcontainer/Dockerfile
+          push: true
+          tags: |
+            ${{ env.REGISTRY }}/${{ github.repository_owner }}/${{ env.IMAGE_NAME }}:sha-${{ github.sha }}
+            ${{ env.REGISTRY }}/${{ github.repository_owner }}/${{ env.IMAGE_NAME }}:${{ github.ref_name == 'main' && 'main' || 'feature' }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}

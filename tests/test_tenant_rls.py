@@ -9,7 +9,6 @@ from app.database import engine
 from app.models import Tenant, User
 from app.tenant_context import set_tenant_context
 
-
 pytestmark = pytest.mark.skipif(engine is None, reason="DATABASE_URL is not configured")
 
 

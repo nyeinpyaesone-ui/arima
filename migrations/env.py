@@ -16,6 +16,8 @@ if url.startswith("postgres://"):
     url = url.replace("postgres://", "postgresql+psycopg://", 1)
 elif url.startswith("postgresql://"):
     url = url.replace("postgresql://", "postgresql+psycopg://", 1)
+elif url.startswith("postgresql+asyncpg://"):
+    url = url.replace("postgresql+asyncpg://", "postgresql+psycopg://", 1)
 config.set_main_option("sqlalchemy.url", url.replace("%", "%%"))
 target_metadata = Base.metadata
 

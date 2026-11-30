@@ -2,11 +2,12 @@
 
 ## GitHub-native configuration
 
-The workflows use GitHub Actions, GitHub-hosted Ubuntu runners, the automatically issued `GITHUB_TOKEN`, and GitHub Container Registry (GHCR). Workflow steps use only GitHub-maintained actions:
-- `actions/checkout`
-- `actions/setup-python`
+The workflows use GitHub Actions, GitHub-hosted Ubuntu runners, the automatically issued `GITHUB_TOKEN`, and GitHub Container Registry (GHCR). Workflow steps use:
+- `actions/checkout@v6`
+- `actions/setup-python@v7.1.0`
+- `docker/build-push-action@v7.4.0`
 
-Container build, login, and push use the Docker CLI already available on the GitHub-hosted Ubuntu runner. No third-party Actions are invoked.
+The Docker build action builds the devcontainer image. Pull-request validation builds without publishing; push and manual runs publish to GHCR. Registry authentication uses the automatically issued `GITHUB_TOKEN` and the publish job's narrowly scoped `packages: write` permission.
 
 ## Required secrets
 

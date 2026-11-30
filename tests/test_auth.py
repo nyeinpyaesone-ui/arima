@@ -6,9 +6,13 @@ from uuid import uuid4
 import jwt
 import pytest
 from cryptography.hazmat.primitives.asymmetric import rsa
+from fastapi import HTTPException
 from fastapi.testclient import TestClient
+from sqlalchemy import text
 
-from app.auth import InvalidAccessToken, OIDCConfigurationError, verify_access_token
+from app.auth import InvalidAccessToken, OIDCConfigurationError, VerifiedToken, verify_access_token
+from app.database import sync_engine
+from app.dependencies import Principal, require_permission
 from app.main import app
 
 
@@ -129,3 +133,113 @@ def test_me_endpoint_fails_closed_when_oidc_is_unconfigured(
         headers={"Authorization": "Bearer not-a-real-token"},
     )
     assert response.status_code == 503
+
+
+
+@pytest.mark.skipif(sync_engine is None, reason="DATABASE_URL is not configured")
+def test_current_user_endpoint_resolves_tenant_identity_and_permissions(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    assert sync_engine is not None
+    tenant_id, user_id, role_id, permission_id = uuid4(), uuid4(), uuid4(), uuid4()
+    issuer = "https://identity.example.test"
+    subject = f"oidc-subject-{uuid4()}"
+    permission_code = f"finance.read.{uuid4()}"
+
+    with sync_engine.begin() as connection:
+        connection.execute(
+            text("INSERT INTO tenants (id, name, slug) VALUES (:id, 'Auth tenant', :slug)"),
+            {"id": tenant_id, "slug": f"auth-{tenant_id}"},
+        )
+        connection.execute(
+            text(
+                """
+                INSERT INTO users (id, tenant_id, email, password_hash, display_name)
+                VALUES (:id, :tenant_id, :email, 'test-only-hash', 'OIDC User')
+                """
+            ),
+            {
+                "id": user_id,
+                "tenant_id": tenant_id,
+                "email": f"{user_id}@example.test",
+            },
+        )
+        connection.execute(
+            text(
+                """
+                INSERT INTO user_identities (id, tenant_id, user_id, issuer, subject)
+                VALUES (:id, :tenant_id, :user_id, :issuer, :subject)
+                """
+            ),
+            {
+                "id": uuid4(),
+                "tenant_id": tenant_id,
+                "user_id": user_id,
+                "issuer": issuer,
+                "subject": subject,
+            },
+        )
+        connection.execute(
+            text("INSERT INTO roles (id, tenant_id, name) VALUES (:id, :tenant_id, 'Finance Reader')"),
+            {"id": role_id, "tenant_id": tenant_id},
+        )
+        connection.execute(
+            text("INSERT INTO permissions (id, code, description) VALUES (:id, :code, 'Test permission')"),
+            {"id": permission_id, "code": permission_code},
+        )
+        connection.execute(
+            text(
+                """
+                INSERT INTO user_roles (tenant_id, user_id, role_id)
+                VALUES (:tenant_id, :user_id, :role_id)
+                """
+            ),
+            {"tenant_id": tenant_id, "user_id": user_id, "role_id": role_id},
+        )
+        connection.execute(
+            text(
+                """
+                INSERT INTO role_permissions (tenant_id, role_id, permission_id)
+                VALUES (:tenant_id, :role_id, :permission_id)
+                """
+            ),
+            {"tenant_id": tenant_id, "role_id": role_id, "permission_id": permission_id},
+        )
+
+    async def fake_verify_access_token(token: str) -> VerifiedToken:
+        return VerifiedToken(
+            issuer=issuer,
+            subject=subject,
+            tenant_id=tenant_id,
+            claims={"sub": subject},
+        )
+
+    monkeypatch.setattr("app.dependencies.verify_access_token", fake_verify_access_token)
+    response = TestClient(app).get(
+        "/api/v1/me",
+        headers={"Authorization": "Bearer test-token"},
+    )
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "user_id": str(user_id),
+        "tenant_id": str(tenant_id),
+        "permissions": [permission_code],
+    }
+
+
+def test_permission_dependency_allows_and_denies() -> None:
+    principal = Principal(
+        user_id=uuid4(),
+        tenant_id=uuid4(),
+        issuer=ISSUER,
+        subject="subject",
+        permissions=frozenset({"finance.read"}),
+    )
+
+    allowed = asyncio.run(require_permission("finance.read")(principal))
+    assert allowed == principal
+
+    with pytest.raises(HTTPException) as error:
+        asyncio.run(require_permission("finance.write")(principal))
+    assert error.value.status_code == 403

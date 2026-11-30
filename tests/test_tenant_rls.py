@@ -6,7 +6,7 @@ from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
 from app.database import engine
-from app.models import AuditEvent, Tenant, User
+from app.models import Tenant, User
 from app.tenant_context import set_tenant_context
 
 

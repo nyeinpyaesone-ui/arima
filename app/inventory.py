@@ -2,7 +2,7 @@
 
 from decimal import Decimal
 from typing import Annotated, Literal
-from uuid import UUID, uuid4
+from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from fastapi.responses import JSONResponse
@@ -28,7 +28,6 @@ from app.transaction_support import (
     is_constraint_error,
     request_hash,
 )
-
 
 router = APIRouter(tags=["inventory"])
 IdempotencyHeader = Annotated[str, Header(alias="Idempotency-Key", min_length=8, max_length=200)]

@@ -11,8 +11,8 @@ from fastapi import APIRouter, Depends, Header, HTTPException
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from sqlalchemy import func, select, text
-from sqlalchemy.exc import DBAPIError, SQLAlchemyError
 from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.exc import DBAPIError, SQLAlchemyError
 
 from app.database import AsyncSessionLocal
 from app.dependencies import Principal, require_permission
@@ -25,7 +25,6 @@ from app.models import (
     JournalLine,
 )
 from app.tenant_context import set_tenant_context_async
-
 
 router = APIRouter(tags=["accounting"])
 IdempotencyHeader = Annotated[str, Header(alias="Idempotency-Key", min_length=8, max_length=200)]
@@ -78,8 +77,8 @@ class JournalLineCreate(BaseModel):
     account_id: UUID
     line_number: int = Field(gt=0)
     description: str = Field(default="", max_length=255)
-    debit: Decimal = Decimal("0")
-    credit: Decimal = Decimal("0")
+    debit: Decimal = Decimal(0)
+    credit: Decimal = Decimal(0)
 
     @field_validator("debit", "credit")
     @classmethod
@@ -88,7 +87,7 @@ class JournalLineCreate(BaseModel):
             raise ValueError("amounts must be finite and non-negative")
         if value.as_tuple().exponent < -4:
             raise ValueError("amounts support at most four decimal places")
-        if value >= Decimal("10000000000000000"):
+        if value >= Decimal(10000000000000000):
             raise ValueError("amount exceeds the supported precision")
         return value
 

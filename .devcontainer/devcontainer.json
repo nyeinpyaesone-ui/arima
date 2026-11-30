@@ -4,6 +4,9 @@
   "service": "app",
   "workspaceFolder": "/workspaces/arima",
   "shutdownAction": "stopCompose",
+  "features": {
+    "ghcr.io/devcontainers/features/rust:1": {}
+  },
   "forwardPorts": [
     8000,
     5432
@@ -24,7 +27,8 @@
       "extensions": [
         "ms-python.python",
         "ms-python.vscode-pylance",
-        "charliermarsh.ruff"
+        "charliermarsh.ruff",
+        "rust-lang.rust-analyzer"
       ],
       "settings": {
         "python.defaultInterpreterPath": "/usr/local/bin/python",

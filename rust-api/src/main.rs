@@ -35,7 +35,7 @@ async fn root() -> Json<ServiceInfo> {
     Json(ServiceInfo {
         name: "ARIMA Operations Platform API",
         version: APP_VERSION,
-        status: "migration",
+        status: "foundation",
     })
 }
 

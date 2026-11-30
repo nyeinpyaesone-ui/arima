@@ -224,6 +224,201 @@ class JournalLine(Base):
     )
 
 
+class Warehouse(Base):
+    __tablename__ = "warehouses"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    code: Mapped[str] = mapped_column(String(40), nullable=False)
+    name: Mapped[str] = mapped_column(String(160), nullable=False)
+    location: Mapped[str] = mapped_column(String(255), nullable=False, default="", server_default="")
+    is_active: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True, server_default="true"
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    __table_args__ = (
+        ForeignKeyConstraint(["tenant_id"], ["tenants.id"], ondelete="RESTRICT"),
+        UniqueConstraint("tenant_id", "id", name="uq_warehouses_tenant_id"),
+        UniqueConstraint("tenant_id", "code", name="uq_warehouses_tenant_code"),
+        Index("ix_warehouses_tenant_active", "tenant_id", "is_active"),
+    )
+
+
+class InventoryItem(Base):
+    __tablename__ = "inventory_items"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    sku: Mapped[str] = mapped_column(String(64), nullable=False)
+    name: Mapped[str] = mapped_column(String(160), nullable=False)
+    base_uom: Mapped[str] = mapped_column(String(12), nullable=False)
+    reorder_point: Mapped[Decimal] = mapped_column(
+        Numeric(20, 4), nullable=False, default=Decimal(0), server_default="0"
+    )
+    safety_stock: Mapped[Decimal] = mapped_column(
+        Numeric(20, 4), nullable=False, default=Decimal(0), server_default="0"
+    )
+    is_active: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True, server_default="true"
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    __table_args__ = (
+        ForeignKeyConstraint(["tenant_id"], ["tenants.id"], ondelete="RESTRICT"),
+        UniqueConstraint("tenant_id", "id", name="uq_inventory_items_tenant_id"),
+        UniqueConstraint("tenant_id", "sku", name="uq_inventory_items_tenant_sku"),
+        CheckConstraint("reorder_point >= 0", name="ck_inventory_items_reorder_point"),
+        CheckConstraint("safety_stock >= 0", name="ck_inventory_items_safety_stock"),
+        Index("ix_inventory_items_tenant_active", "tenant_id", "is_active"),
+    )
+
+
+class StockBalance(Base):
+    __tablename__ = "stock_balances"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    warehouse_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    item_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    quantity_on_hand: Mapped[Decimal] = mapped_column(
+        Numeric(20, 4), nullable=False, default=Decimal(0), server_default="0"
+    )
+    quantity_reserved: Mapped[Decimal] = mapped_column(
+        Numeric(20, 4), nullable=False, default=Decimal(0), server_default="0"
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["tenant_id", "warehouse_id"],
+            ["warehouses.tenant_id", "warehouses.id"],
+            ondelete="RESTRICT",
+            name="fk_stock_balances_tenant_warehouse",
+        ),
+        ForeignKeyConstraint(
+            ["tenant_id", "item_id"],
+            ["inventory_items.tenant_id", "inventory_items.id"],
+            ondelete="RESTRICT",
+            name="fk_stock_balances_tenant_item",
+        ),
+        UniqueConstraint("tenant_id", "id", name="uq_stock_balances_tenant_id"),
+        UniqueConstraint(
+            "tenant_id", "warehouse_id", "item_id", name="uq_stock_balances_warehouse_item"
+        ),
+        CheckConstraint("quantity_on_hand >= 0", name="ck_stock_balances_on_hand"),
+        CheckConstraint(
+            "quantity_reserved >= 0 AND quantity_reserved <= quantity_on_hand",
+            name="ck_stock_balances_reserved",
+        ),
+    )
+
+
+class StockMovement(Base):
+    __tablename__ = "stock_movements"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    warehouse_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    item_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    movement_type: Mapped[str] = mapped_column(String(32), nullable=False)
+    direction: Mapped[str] = mapped_column(String(3), nullable=False)
+    quantity: Mapped[Decimal] = mapped_column(Numeric(20, 4), nullable=False)
+    unit_cost: Mapped[Decimal | None] = mapped_column(Numeric(20, 4), nullable=True)
+    source_type: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    source_id: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    created_by: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    occurred_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["tenant_id", "warehouse_id"],
+            ["warehouses.tenant_id", "warehouses.id"],
+            ondelete="RESTRICT",
+            name="fk_stock_movements_tenant_warehouse",
+        ),
+        ForeignKeyConstraint(
+            ["tenant_id", "item_id"],
+            ["inventory_items.tenant_id", "inventory_items.id"],
+            ondelete="RESTRICT",
+            name="fk_stock_movements_tenant_item",
+        ),
+        ForeignKeyConstraint(
+            ["tenant_id", "created_by"],
+            ["users.tenant_id", "users.id"],
+            ondelete="RESTRICT",
+            name="fk_stock_movements_tenant_creator",
+        ),
+        CheckConstraint("quantity > 0", name="ck_stock_movements_quantity"),
+        CheckConstraint("direction IN ('IN', 'OUT')", name="ck_stock_movements_direction"),
+        CheckConstraint(
+            "movement_type IN ('RECEIPT', 'ISSUE', 'ADJUSTMENT_IN', "
+            "'ADJUSTMENT_OUT', 'RESERVATION_CONSUMPTION')",
+            name="ck_stock_movements_type",
+        ),
+        CheckConstraint(
+            "(movement_type IN ('RECEIPT', 'ADJUSTMENT_IN') AND direction = 'IN') OR "
+            "(movement_type IN ('ISSUE', 'ADJUSTMENT_OUT', 'RESERVATION_CONSUMPTION') "
+            "AND direction = 'OUT')",
+            name="ck_stock_movements_direction_type",
+        ),
+        CheckConstraint("unit_cost IS NULL OR unit_cost >= 0", name="ck_stock_movements_unit_cost"),
+        Index("ix_stock_movements_tenant_item_time", "tenant_id", "item_id", "occurred_at"),
+    )
+
+
+class StockReservation(Base):
+    __tablename__ = "stock_reservations"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    warehouse_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    item_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    reference_type: Mapped[str] = mapped_column(String(40), nullable=False)
+    reference_id: Mapped[str] = mapped_column(String(120), nullable=False)
+    quantity: Mapped[Decimal] = mapped_column(Numeric(20, 4), nullable=False)
+    status: Mapped[str] = mapped_column(
+        String(12), nullable=False, default="ACTIVE", server_default="ACTIVE"
+    )
+    created_by: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["tenant_id", "warehouse_id"],
+            ["warehouses.tenant_id", "warehouses.id"],
+            ondelete="RESTRICT",
+            name="fk_stock_reservations_tenant_warehouse",
+        ),
+        ForeignKeyConstraint(
+            ["tenant_id", "item_id"],
+            ["inventory_items.tenant_id", "inventory_items.id"],
+            ondelete="RESTRICT",
+            name="fk_stock_reservations_tenant_item",
+        ),
+        ForeignKeyConstraint(
+            ["tenant_id", "created_by"],
+            ["users.tenant_id", "users.id"],
+            ondelete="RESTRICT",
+            name="fk_stock_reservations_tenant_creator",
+        ),
+        UniqueConstraint("tenant_id", "id", name="uq_stock_reservations_tenant_id"),
+        UniqueConstraint(
+            "tenant_id", "reference_type", "reference_id", "warehouse_id", "item_id",
+            name="uq_stock_reservations_reference_item",
+        ),
+        CheckConstraint("quantity > 0", name="ck_stock_reservations_quantity"),
+        CheckConstraint(
+            "status IN ('ACTIVE', 'RELEASED', 'CONSUMED')",
+            name="ck_stock_reservations_status",
+        ),
+    )
+
+
 class Role(Base):
     __tablename__ = "roles"
 

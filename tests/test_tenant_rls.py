@@ -5,15 +5,10 @@ from sqlalchemy import select, text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
-from app.database import sync_engine
 from app.models import Tenant, User, UserIdentity
 from app.tenant_context import set_tenant_context
 
-pytestmark = pytest.mark.skipif(sync_engine is None, reason="DATABASE_URL is not configured")
-
-
-def _prepare_runtime_role() -> None:
-    assert sync_engine is not None
+def _prepare_runtime_role(sync_engine) -> None:
     with sync_engine.begin() as connection:
         connection.execute(
             text(
@@ -110,9 +105,8 @@ def _seed_two_tenants(session: Session) -> tuple[UUID, UUID]:
     return tenant_a, tenant_b
 
 
-def test_rls_filters_tenant_rows_and_requires_context() -> None:
-    assert sync_engine is not None
-    _prepare_runtime_role()
+def test_rls_filters_tenant_rows_and_requires_context(sync_engine) -> None:
+    _prepare_runtime_role(sync_engine)
 
     with Session(sync_engine) as session, session.begin():
         tenant_a, _ = _seed_two_tenants(session)
@@ -130,9 +124,8 @@ def test_rls_filters_tenant_rows_and_requires_context() -> None:
         assert identities == [tenant_a]
 
 
-def test_rls_rejects_cross_tenant_insert() -> None:
-    assert sync_engine is not None
-    _prepare_runtime_role()
+def test_rls_rejects_cross_tenant_insert(sync_engine) -> None:
+    _prepare_runtime_role(sync_engine)
 
     with pytest.raises(DBAPIError), Session(sync_engine) as session, session.begin():
         tenant_a, _ = _seed_two_tenants(session)
@@ -150,8 +143,7 @@ def test_rls_rejects_cross_tenant_insert() -> None:
         )
 
 
-def test_audit_events_reject_update_and_truncate() -> None:
-    assert sync_engine is not None
+def test_audit_events_reject_update_and_truncate(sync_engine) -> None:
     tenant_id, event_id = uuid4(), uuid4()
 
     with sync_engine.begin() as connection:

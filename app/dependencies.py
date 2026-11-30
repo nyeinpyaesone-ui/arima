@@ -1,6 +1,7 @@
 """FastAPI authentication and permission dependencies."""
 
 from dataclasses import dataclass
+from typing import Annotated
 from uuid import UUID
 
 from fastapi import Depends, HTTPException
@@ -26,7 +27,7 @@ class Principal:
 
 
 async def get_current_principal(
-    credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
+    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer_scheme)],
 ) -> Principal:
     if credentials is None or credentials.scheme.lower() != "bearer":
         raise HTTPException(
@@ -110,7 +111,7 @@ def require_permission(permission_code: str):
         raise ValueError("permission_code must be non-empty")
 
     async def permission_dependency(
-        principal: Principal = Depends(get_current_principal),
+        principal: Annotated[Principal, Depends(get_current_principal)],
     ) -> Principal:
         if permission_code not in principal.permissions:
             raise HTTPException(status_code=403, detail="Permission denied")

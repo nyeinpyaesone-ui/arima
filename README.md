@@ -40,6 +40,12 @@ API docs are available at `/docs` when the service is running.
 - `MIGRATION_DATABASE_URL` is the separate Alembic migration-owner connection. Supply it only to the migration job; do not expose the owner connection to the API service.
 - For local development, Alembic falls back to `DATABASE_URL` when `MIGRATION_DATABASE_URL` is absent. CI uses one isolated ephemeral database role for both paths only.
 
+## Inventory controls
+
+The initial inventory slice supports tenant-scoped warehouses and SKUs, base-unit quantities, receipt/issue movements, reservations, release/consumption, and stock balance queries. PostgreSQL triggers maintain on-hand/reserved balances; stock movements are append-only and reservations allow only `ACTIVE → RELEASED | CONSUMED` transitions. Available stock cannot become negative or fall below reserved stock.
+
+Receipt unit cost is retained as source data only. No inventory costing/valuation method, unit conversion, warehouse transfer, lot/serial tracking, branch dimension, purchase-order receiving workflow, or demand forecast is implemented yet. Do not treat stored receipt cost as a valuation report. The API runtime role should have SELECT-only access to `stock_balances`; balance writes are trigger-owned.
+
 ## Authentication
 
 Protected API requests use an external OIDC provider. Configure:

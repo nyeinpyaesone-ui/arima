@@ -54,3 +54,49 @@ jobs:
 
       - name: Run tests
         run: pytest
+
+  devcontainer-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Start the actual Devcontainer Compose stack
+        run: docker compose --file .devcontainer/compose.yaml up -d --build
+
+      - name: Install development dependencies in the app container
+        run: docker compose --file .devcontainer/compose.yaml exec -T app python -m pip install -r requirements-dev.txt
+
+      - name: Apply migrations against the Compose PostgreSQL service
+        run: docker compose --file .devcontainer/compose.yaml exec -T app alembic upgrade head
+
+      - name: Run tests inside the app container
+        run: docker compose --file .devcontainer/compose.yaml exec -T app pytest
+
+      - name: Verify API startup and database readiness
+        run: |
+          docker compose --file .devcontainer/compose.yaml exec -T -d app uvicorn app.main:app --host 0.0.0.0 --port 8000
+          python - <<'PY'
+          import time
+          import urllib.error
+          import urllib.request
+
+          url = "http://127.0.0.1:8000/health/ready"
+          last_error = None
+          for _ in range(30):
+              try:
+                  with urllib.request.urlopen(url, timeout=2) as response:
+                      if response.status == 200:
+                          print(response.read().decode())
+                          break
+              except (OSError, urllib.error.URLError) as exc:
+                  last_error = exc
+                  time.sleep(2)
+          else:
+              raise SystemExit(f"API readiness check failed: {last_error}")
+          PY
+
+      - name: Stop the Devcontainer Compose stack
+        if: always()
+        run: docker compose --file .devcontainer/compose.yaml down --volumes

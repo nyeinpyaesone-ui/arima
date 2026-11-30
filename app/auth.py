@@ -42,6 +42,8 @@ async def load_jwks(issuer: str, force_refresh: bool = False) -> list[dict[str, 
             discovery_response = await client.get(discovery_url)
             discovery_response.raise_for_status()
             discovery = discovery_response.json()
+            if not isinstance(discovery, dict):
+                raise OIDCConfigurationError("OIDC discovery document is not a JSON object")
             if discovery.get("issuer") != issuer:
                 raise OIDCConfigurationError("OIDC discovery issuer does not match configuration")
 
@@ -51,7 +53,10 @@ async def load_jwks(issuer: str, force_refresh: bool = False) -> list[dict[str, 
 
             jwks_response = await client.get(jwks_uri)
             jwks_response.raise_for_status()
-            keys = jwks_response.json().get("keys")
+            jwks_document = jwks_response.json()
+            if not isinstance(jwks_document, dict):
+                raise OIDCConfigurationError("OIDC JWKS document is not a JSON object")
+            keys = jwks_document.get("keys")
     except OIDCConfigurationError:
         raise
     except (httpx.HTTPError, ValueError, TypeError) as exc:

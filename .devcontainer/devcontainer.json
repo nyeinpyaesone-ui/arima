@@ -1,10 +1,6 @@
 {
   "name": "ARIMA Operations Platform",
-  "build": {
-    "dockerfile": "Dockerfile",
-    "context": ".."
-  },
-  "image": "ghcr.io/nyeinpyaesone-ui/arima-devcontainer:main",
+  "image": "ghcr.io/nyeinpyaesone-ui/arima-devcontainer:feature",
   "remoteUser": "vscode",
   "updateRemoteUserUID": true,
   "containerEnv": {

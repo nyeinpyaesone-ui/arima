@@ -207,7 +207,7 @@ def upgrade():
         RETURNS trigger
         LANGUAGE plpgsql
         SECURITY DEFINER
-        SET search_path = pg_catalog, public
+        SET search_path = pg_catalog, pg_temp
         AS $$
         DECLARE
             v_context_tenant uuid;
@@ -219,13 +219,13 @@ def upgrade():
             END IF;
 
             v_delta := CASE WHEN NEW.direction = 'IN' THEN NEW.quantity ELSE -NEW.quantity END;
-            INSERT INTO public.stock_balances
+            INSERT INTO public.stock_balances AS current_balance
                 (id, tenant_id, warehouse_id, item_id, quantity_on_hand, quantity_reserved)
             VALUES
                 (gen_random_uuid(), NEW.tenant_id, NEW.warehouse_id, NEW.item_id, v_delta, 0)
             ON CONFLICT (tenant_id, warehouse_id, item_id)
             DO UPDATE SET
-                quantity_on_hand = public.stock_balances.quantity_on_hand + EXCLUDED.quantity_on_hand,
+                quantity_on_hand = current_balance.quantity_on_hand + EXCLUDED.quantity_on_hand,
                 updated_at = now();
 
             RETURN NEW;
@@ -250,6 +250,7 @@ def upgrade():
         AS $$
         BEGIN
             RAISE EXCEPTION 'stock movements are append-only';
+            RETURN NULL;
         END;
         $$
         """
@@ -277,7 +278,7 @@ def upgrade():
         RETURNS trigger
         LANGUAGE plpgsql
         SECURITY DEFINER
-        SET search_path = pg_catalog, public
+        SET search_path = pg_catalog, pg_temp
         AS $$
         DECLARE
             v_context_tenant uuid;

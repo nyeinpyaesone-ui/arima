@@ -198,6 +198,7 @@ def test_rls_filters_tenant_rows_and_requires_context(sync_engine) -> None:
 
     with Session(sync_engine) as session, session.begin():
         tenant_a, _ = _seed_two_tenants(session)
+        session.execute(text("SELECT set_config('app.tenant_id', '', true)"))
         session.execute(text("SET LOCAL ROLE arima_runtime"))
 
         # No tenant context must fail closed.

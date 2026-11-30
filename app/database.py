@@ -1,5 +1,6 @@
 """Lazy database setup; the API can boot without a database during local health checks."""
 import os
+
 from sqlalchemy import create_engine, text
 from sqlalchemy.orm import sessionmaker
 

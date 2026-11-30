@@ -2,35 +2,39 @@
 
 ## GitHub-native configuration
 
-The workflows use GitHub Actions, GitHub-hosted Ubuntu runners, the automatically issued `GITHUB_TOKEN`, and GitHub Container Registry (GHCR). Workflow steps use:
-- `actions/checkout@v6`
-- `actions/setup-python@v7.1.0`
-- `docker/build-push-action@v7.4.0`
+The workflows use GitHub Actions, GitHub-hosted Ubuntu runners, the automatically issued `GITHUB_TOKEN`, and GitHub Container Registry (GHCR).
 
-The Docker build action builds the devcontainer image. Pull-request validation builds without publishing; push and manual runs publish to GHCR. Registry authentication uses the automatically issued `GITHUB_TOKEN` and the publish job's narrowly scoped `packages: write` permission.
+- `actions/checkout@v6` checks out the source.
+- `actions/setup-python@v7.1.0` provisions Python for CI.
+- `docker/setup-buildx-action@v4.4.1` provisions Buildx.
+- `docker/login-action@v4.8.0` authenticates the publishing job to GHCR.
+- `docker/metadata-action@v6.2.0` generates image tags and OCI labels.
+- `docker/build-push-action@v7.4.0` builds the devcontainer image and publishes it on trusted branch pushes or manual runs.
 
-## Required secrets
+## Registry permissions and secrets
 
 No custom repository secrets are required.
 
-- `GITHUB_TOKEN`: automatically issued by GitHub Actions. Only the image-publishing job receives `packages: write`; CI and pull-request validation remain read-only.
+- `GITHUB_TOKEN` is automatically issued by GitHub Actions.
+- Only the image-publishing job receives `packages: write`; CI and pull-request validation remain read-only.
 - Never add a manually copied personal access token, production database password, OIDC private key, or provider credential for these workflows.
 
-## Repository variables
+## Image naming
 
-No custom repository variables are required. Values are defined in the workflow:
 - Registry: `ghcr.io`
 - Package: `ghcr.io/nyeinpyaesone-ui/arima-devcontainer`
 - Immutable tag: `sha-<commit-sha>`
 - Moving branch tags: `main` and `feature`
+- Pull requests build without publishing.
 
-## Workflow behavior
+## Deliberately excluded actions
 
-- Pull requests build the image without publishing it and without package-write permission.
-- Pushes to `main` or `feat/arima-platform-core` publish immutable SHA and branch tags.
-- `workflow_dispatch` rebuilds from the selected branch.
-- Package publication authenticates with the ephemeral `GITHUB_TOKEN`.
-- Ensure the GHCR package grants this repository Actions access. If the package is private, configure read access for intended devcontainer users.
+- `docker/bake-action`: no Bake definition or multi-target build is present; a single Dockerfile is built with `build-push-action`.
+- `redhat-actions/push-to-registry`: a Podman-based alternative publisher; redundant with the Docker Buildx publishing path here. The verified action owner is `redhat-actions`, not `docker` or `ghcr`.
+- `GitTools/actions`: GitVersion/GitReleaseManager tooling; not required by the current Python API/devcontainer build.
+- `actions/add-to-project`: requires a specified GitHub Project and a token with project-write access. No project automation is configured for this PR.
+
+Do not add duplicate publisher or Bake steps merely to increase the number of actions.
 
 ## Application runtime configuration
 

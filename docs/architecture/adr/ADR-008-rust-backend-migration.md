@@ -34,4 +34,6 @@ Initial Rust stack:
 - Python is legacy/migration-only, not the target language.
 - The current PR remains Draft until Rust parity and independent review are complete.
 - The first Rust slice must reproduce health/root behavior and establish build/test conventions; it is not a production-ready replacement.
+- The Rust process requires `RUST_DATABASE_URL` or `DATABASE_URL`; an absent or empty database URL prevents startup. `/health/ready` returns HTTP 503 unless a live PostgreSQL `SELECT 1` succeeds; `/health/live` remains independent of database availability.
+- Rust CI provisions an isolated PostgreSQL 18 service and exercises the database-backed readiness path. The Dev Container exposes a driver-native `RUST_DATABASE_URL` alongside the Python compatibility URL.
 - Any API or schema behavior change requires a separately reviewed contract change, not an incidental rewrite.

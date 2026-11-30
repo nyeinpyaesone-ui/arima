@@ -7,6 +7,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 jobs:
   test:
     runs-on: ubuntu-latest
@@ -102,7 +106,10 @@ jobs:
         run: |
           docker compose --file .devcontainer/compose.yaml ps --all
           docker compose --file .devcontainer/compose.yaml logs --no-color --timestamps db app
-          docker inspect devcontainer-db-1 --format '{{json .State.Health}}' || true
+          db_container="$(docker compose --file .devcontainer/compose.yaml ps -q db)"
+          if [ -n "$db_container" ]; then
+            docker inspect "$db_container" --format '{{json .State.Health}}'
+          fi
 
       - name: Stop the Devcontainer Compose stack
         if: always()

@@ -1,0 +1,13 @@
+[project]
+name = "arima-operations-platform"
+version = "1.0.0"
+description = "Independent ARIMA Enterprise Operations Platform API"
+requires-python = ">=3.12"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"

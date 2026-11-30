@@ -322,14 +322,14 @@ async def close_period(
 ):
     if AsyncSessionLocal is None:
         raise database_unavailable()
-    request_hash = request_hash({"operation": "close_period", "period_id": str(period_id)})
+    payload_hash = request_hash({"operation": "close_period", "period_id": str(period_id)})
     body = None
     response_status = 200
     try:
         async with AsyncSessionLocal() as session, session.begin():
             await set_tenant_context_async(session, principal.tenant_id)
             record, cached_body, cached_status = await claim_idempotency(
-                session, principal.tenant_id, idempotency_key, request_hash
+                session, principal.tenant_id, idempotency_key, payload_hash
             )
             if cached_body is not None:
                 body, response_status = cached_body, cached_status or 200
@@ -360,9 +360,10 @@ async def close_period(
                             detail="accounting period has unposted draft journals",
                         )
                     period.status = "CLOSED"
-                    _audit(
+                    add_audit_event(
                         session,
-                        principal,
+                        principal.tenant_id,
+                        principal.user_id,
                         "accounting_period.closed",
                         "accounting_period",
                         period.id,
@@ -502,14 +503,14 @@ async def post_journal(
 ):
     if AsyncSessionLocal is None:
         raise database_unavailable()
-    request_hash = request_hash({"operation": "post_journal", "journal_id": str(journal_id)})
+    payload_hash = request_hash({"operation": "post_journal", "journal_id": str(journal_id)})
     body = None
     response_status = 200
     try:
         async with AsyncSessionLocal() as session, session.begin():
             await set_tenant_context_async(session, principal.tenant_id)
             record, cached_body, cached_status = await claim_idempotency(
-                session, principal.tenant_id, idempotency_key, request_hash
+                session, principal.tenant_id, idempotency_key, payload_hash
             )
             if cached_body is not None:
                 body, response_status = cached_body, cached_status or 200

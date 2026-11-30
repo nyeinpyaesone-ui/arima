@@ -10,7 +10,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from app.auth import InvalidAccessToken, OIDCConfigurationError, verify_access_token
 from app.database import AsyncSessionLocal
-from app.models import Permission, RolePermission, User, UserIdentity, UserRole
+from app.models import Permission, RolePermission, Tenant, User, UserIdentity, UserRole
 from app.tenant_context import set_tenant_context_async
 
 
@@ -54,7 +54,8 @@ async def get_current_principal(
         async with AsyncSessionLocal() as session, session.begin():
             await set_tenant_context_async(session, verified.tenant_id)
             identity_query = (
-                select(User.id, User.is_active)
+                select(User.id, User.is_active, Tenant.is_active.label("tenant_is_active"))
+                .join(Tenant, Tenant.id == User.tenant_id)
                 .join(
                     UserIdentity,
                     and_(
@@ -73,6 +74,8 @@ async def get_current_principal(
                 raise HTTPException(status_code=401, detail="Identity is not registered")
             if not identity.is_active:
                 raise HTTPException(status_code=403, detail="User account is inactive")
+            if not identity.tenant_is_active:
+                raise HTTPException(status_code=403, detail="Tenant account is inactive")
 
             permission_query = (
                 select(Permission.code)

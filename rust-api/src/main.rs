@@ -1,8 +1,10 @@
+mod auth;
+
 use std::{env, net::SocketAddr};
 
 use axum::{
     extract::State,
-    http::StatusCode,
+    http::{HeaderMap, StatusCode},
     response::IntoResponse,
     routing::get,
     Json, Router,
@@ -65,11 +67,48 @@ async fn readiness(State(state): State<AppState>) -> impl IntoResponse {
     }
 }
 
+async fn current_user(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> impl IntoResponse {
+    let Some(pool) = state.database.as_ref() else {
+        return (
+            StatusCode::SERVICE_UNAVAILABLE,
+            Json(serde_json::json!({"detail":"database is not configured"})),
+        );
+    };
+    let authorization = headers.get(axum::http::header::AUTHORIZATION)
+        .and_then(|value| value.to_str().ok());
+    match auth::authenticate(authorization, pool).await {
+        Ok(principal) => (
+            StatusCode::OK,
+            Json(serde_json::json!({
+                "user_id": principal.user_id.to_string(),
+                "tenant_id": principal.tenant_id.to_string(),
+                "permissions": principal.permissions,
+            })),
+        ),
+        Err(auth::AuthError::Configuration) => (
+            StatusCode::SERVICE_UNAVAILABLE,
+            Json(serde_json::json!({"detail":"OIDC authentication is not configured"})),
+        ),
+        Err(auth::AuthError::InvalidToken) => (
+            StatusCode::UNAUTHORIZED,
+            Json(serde_json::json!({"detail":"Invalid access token"})),
+        ),
+        Err(auth::AuthError::Database) => (
+            StatusCode::SERVICE_UNAVAILABLE,
+            Json(serde_json::json!({"detail":"identity store unavailable"})),
+        ),
+    }
+}
+
 fn app(state: AppState) -> Router {
     Router::new()
         .route("/", get(root))
         .route("/health/live", get(liveness))
         .route("/health/ready", get(readiness))
+        .route("/api/v1/me", get(current_user))
         .with_state(state)
 }
 

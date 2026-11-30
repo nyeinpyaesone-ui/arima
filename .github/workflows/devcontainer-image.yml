@@ -22,63 +22,64 @@ permissions:
 
 env:
   REGISTRY: ghcr.io
-  IMAGE_NAME: ${{ github.repository }}-devcontainer
+  IMAGE_NAME: arima-devcontainer
 
 jobs:
   validate-pr:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     permissions:
       contents: read
-      packages: read
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
-
-      - name: Build and validate pull request image
-        uses: docker/build-push-action@v6
-        with:
-          context: .
-          file: .devcontainer/Dockerfile
-          push: false
-          tags: arima-devcontainer:pr-${{ github.event.pull_request.number }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+      - name: Build and validate devcontainer image
+        run: |
+          docker build --pull \
+            --file .devcontainer/Dockerfile \
+            --tag "${IMAGE_NAME}:pr-${{ github.event.pull_request.number }}" \
+            .
 
   publish:
     if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     permissions:
       contents: read
       packages: write
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
+      - name: Build and publish to GitHub Container Registry
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_ACTOR: ${{ github.actor }}
+          GH_REPOSITORY: ${{ github.repository }}
+          GH_SHA: ${{ github.sha }}
+          GH_REF_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          IMAGE_ID="${REGISTRY}/${GH_REPOSITORY_OWNER:-${GH_REPOSITORY%%/*}}/${IMAGE_NAME}"
+          IMAGE_ID="$(printf '%s' "$IMAGE_ID" | tr '[:upper:]' '[:lower:]')"
+          if [ "$GH_REF_NAME" = "main" ]; then
+            BRANCH_TAG="main"
+          else
+            BRANCH_TAG="feature"
+          fi
 
-      - name: Log in to GHCR
-        uses: docker/login-action@v3
-        with:
-          registry: ${{ env.REGISTRY }}
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
+          printf '%s' "$GH_TOKEN" | docker login "$REGISTRY" \
+            --username "$GH_ACTOR" --password-stdin
 
-      - name: Build and publish reusable image
-        uses: docker/build-push-action@v6
-        with:
-          context: .
-          file: .devcontainer/Dockerfile
-          push: true
-          tags: |
-            ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:sha-${{ github.sha }}
-            ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ github.ref_name == 'main' && 'main' || 'feature' }}
-          labels: |
-            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
-            org.opencontainers.image.revision=${{ github.sha }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          docker build --pull \
+            --file .devcontainer/Dockerfile \
+            --tag "${IMAGE_ID}:sha-${GH_SHA}" \
+            --tag "${IMAGE_ID}:${BRANCH_TAG}" \
+            --label "org.opencontainers.image.source=https://github.com/${GH_REPOSITORY}" \
+            --label "org.opencontainers.image.revision=${GH_SHA}" \
+            .
+
+          docker push "${IMAGE_ID}:sha-${GH_SHA}"
+          docker push "${IMAGE_ID}:${BRANCH_TAG}"

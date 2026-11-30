@@ -51,15 +51,17 @@ async fn readiness(State(state): State<AppState>) -> impl IntoResponse {
         );
     };
 
-    match sqlx::query_scalar::<_, i32>("SELECT 1")
+    if sqlx::query_scalar::<_, i32>("SELECT 1")
         .fetch_one(pool)
         .await
+        .is_ok_and(|value| value == 1)
     {
-        Ok(1) => (StatusCode::OK, Json(Health { status: "ready" })),
-        _ => (
+        (StatusCode::OK, Json(Health { status: "ready" }))
+    } else {
+        (
             StatusCode::SERVICE_UNAVAILABLE,
             Json(Health { status: "not_ready" }),
-        ),
+        )
     }
 }
 
@@ -79,9 +81,18 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let database_url = env::var("RUST_DATABASE_URL")
         .or_else(|_| env::var("DATABASE_URL"))
-        .map_err(|_| "RUST_DATABASE_URL or DATABASE_URL must be configured")?;
+        .map_err(|_| {
+            std::io::Error::new(
+                std::io::ErrorKind::NotFound,
+                "RUST_DATABASE_URL or DATABASE_URL must be configured",
+            )
+        })?;
     if database_url.trim().is_empty() {
-        return Err("database URL must not be empty".into());
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "database URL must not be empty",
+        )
+        .into());
     }
 
     let database = PgPoolOptions::new()

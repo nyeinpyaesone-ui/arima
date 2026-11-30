@@ -1,3 +1,4 @@
+from concurrent.futures import ThreadPoolExecutor
 from uuid import uuid4
 
 from fastapi.testclient import TestClient
@@ -226,5 +227,112 @@ def test_accounting_api_denies_missing_permission(
     try:
         response = client.get("/api/v1/accounting/accounts")
         assert response.status_code == 403
+    finally:
+        app.dependency_overrides.clear()
+
+
+def test_concurrent_idempotent_journal_create_produces_one_entry(
+    client: TestClient,
+    sync_engine,
+) -> None:
+    tenant_id, user_id = uuid4(), uuid4()
+    with sync_engine.begin() as connection:
+        connection.execute(
+            text("INSERT INTO tenants (id, name, slug) VALUES (:id, 'Concurrent tenant', :slug)"),
+            {"id": tenant_id, "slug": f"concurrent-{tenant_id}"},
+        )
+        connection.execute(
+            text(
+                """
+                INSERT INTO users (id, tenant_id, email, password_hash, display_name)
+                VALUES (:id, :tenant_id, :email, 'test-only-hash', 'Concurrent User')
+                """
+            ),
+            {"id": user_id, "tenant_id": tenant_id, "email": f"{user_id}@example.test"},
+        )
+
+    permissions = frozenset(
+        {
+            "accounting.accounts.create",
+            "accounting.periods.create",
+            "accounting.journals.create",
+        }
+    )
+    principal = Principal(
+        user_id=user_id,
+        tenant_id=tenant_id,
+        issuer="https://identity.example.test",
+        subject=f"concurrent-{user_id}",
+        permissions=permissions,
+    )
+    app.dependency_overrides[get_current_principal] = lambda: principal
+
+    try:
+        cash = client.post(
+            "/api/v1/accounting/accounts",
+            headers={"Idempotency-Key": "concurrent-cash-account"},
+            json={
+                "code": "1000",
+                "name": "Cash",
+                "account_type": "ASSET",
+                "normal_balance": "DEBIT",
+            },
+        )
+        equity = client.post(
+            "/api/v1/accounting/accounts",
+            headers={"Idempotency-Key": "concurrent-equity-account"},
+            json={
+                "code": "3000",
+                "name": "Equity",
+                "account_type": "EQUITY",
+                "normal_balance": "CREDIT",
+            },
+        )
+        period = client.post(
+            "/api/v1/accounting/periods",
+            headers={"Idempotency-Key": "concurrent-period-create"},
+            json={
+                "name": "FY2026",
+                "starts_on": "2026-01-01",
+                "ends_on": "2026-12-31",
+            },
+        )
+        assert cash.status_code == equity.status_code == period.status_code == 201
+
+        payload = {
+            "journal_number": "JV-CONCURRENT-001",
+            "period_id": period.json()["id"],
+            "effective_date": "2026-11-30",
+            "description": "Concurrent idempotency test",
+            "currency": "MMK",
+            "lines": [
+                {"account_id": cash.json()["id"], "line_number": 1, "debit": "50", "credit": "0"},
+                {"account_id": equity.json()["id"], "line_number": 2, "debit": "0", "credit": "50"},
+            ],
+        }
+        def submit():
+            return client.post(
+                "/api/v1/accounting/journals",
+                headers={"Idempotency-Key": "concurrent-journal-create"},
+                json=payload,
+            )
+
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            responses = list(executor.map(lambda _: submit(), range(2)))
+
+        assert all(response.status_code == 201 for response in responses)
+        assert responses[0].json()["id"] == responses[1].json()["id"]
+
+        with sync_engine.connect() as connection:
+            count = connection.scalar(
+                text(
+                    """
+                    SELECT count(*) FROM journal_entries
+                    WHERE tenant_id = :tenant_id AND journal_number = 'JV-CONCURRENT-001'
+                    """
+                ),
+                {"tenant_id": tenant_id},
+            )
+        assert count == 1
     finally:
         app.dependency_overrides.clear()

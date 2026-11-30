@@ -298,13 +298,15 @@ def upgrade():
                 END IF;
                 v_delta := NEW.quantity;
             ELSE
-                IF NEW.tenant_id <> OLD.tenant_id
+                IF NEW.id <> OLD.id
+                   OR NEW.tenant_id <> OLD.tenant_id
                    OR NEW.warehouse_id <> OLD.warehouse_id
                    OR NEW.item_id <> OLD.item_id
                    OR NEW.reference_type <> OLD.reference_type
                    OR NEW.reference_id <> OLD.reference_id
                    OR NEW.quantity <> OLD.quantity
-                   OR NEW.created_by <> OLD.created_by THEN
+                   OR NEW.created_by <> OLD.created_by
+                   OR NEW.created_at <> OLD.created_at THEN
                     RAISE EXCEPTION 'stock reservation details are immutable';
                 END IF;
                 v_tenant_id := OLD.tenant_id;

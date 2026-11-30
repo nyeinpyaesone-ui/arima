@@ -44,13 +44,23 @@ async fn liveness() -> Json<Health> {
 }
 
 async fn readiness(State(state): State<AppState>) -> impl IntoResponse {
-    if let Some(pool) = state.database.as_ref() {
-        if pool.acquire().await.is_err() {
-            return (StatusCode::SERVICE_UNAVAILABLE, Json(Health { status: "not_ready" }));
-        }
-    }
+    let Some(pool) = state.database.as_ref() else {
+        return (
+            StatusCode::SERVICE_UNAVAILABLE,
+            Json(Health { status: "not_ready" }),
+        );
+    };
 
-    (StatusCode::OK, Json(Health { status: "ready" }))
+    match sqlx::query_scalar::<_, i32>("SELECT 1")
+        .fetch_one(pool)
+        .await
+    {
+        Ok(1) => (StatusCode::OK, Json(Health { status: "ready" })),
+        _ => (
+            StatusCode::SERVICE_UNAVAILABLE,
+            Json(Health { status: "not_ready" }),
+        ),
+    }
 }
 
 fn app(state: AppState) -> Router {
@@ -67,15 +77,20 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .with_env_filter(EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info")))
         .init();
 
-    let database = match env::var("DATABASE_URL") {
-        Ok(url) if !url.trim().is_empty() => Some(
-            PgPoolOptions::new()
-                .max_connections(10)
-                .connect_lazy(&url)?,
-        ),
-        _ => None,
+    let database_url = env::var("RUST_DATABASE_URL")
+        .or_else(|_| env::var("DATABASE_URL"))
+        .map_err(|_| "RUST_DATABASE_URL or DATABASE_URL must be configured")?;
+    if database_url.trim().is_empty() {
+        return Err("database URL must not be empty".into());
+    }
+
+    let database = PgPoolOptions::new()
+        .max_connections(10)
+        .acquire_timeout(std::time::Duration::from_secs(5))
+        .connect_lazy(&database_url)?;
+    let state = AppState {
+        database: Some(database),
     };
-    let state = AppState { database };
 
     let port = env::var("PORT")
         .unwrap_or_else(|_| "10000".to_owned())
@@ -94,18 +109,38 @@ mod tests {
     use super::*;
 
     #[tokio::test]
-    async fn health_handlers_return_expected_status_payloads() {
+    async fn liveness_is_independent_of_database_availability() {
         let live = liveness().await;
         assert_eq!(live.0.status, "alive");
-
-        let ready = readiness(State(AppState::default())).await.into_response();
-        assert_eq!(ready.status(), StatusCode::OK);
     }
 
     #[tokio::test]
-    async fn root_reports_the_rust_api_identity() {
+    async fn readiness_fails_closed_without_a_database() {
+        let response = readiness(State(AppState::default())).await.into_response();
+        assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+    }
+
+    #[tokio::test]
+    async fn readiness_requires_a_successful_postgres_query() {
+        let url = env::var("RUST_DATABASE_URL")
+            .or_else(|_| env::var("DATABASE_URL"))
+            .expect("Rust CI must provide a PostgreSQL test database");
+        let pool = PgPoolOptions::new()
+            .max_connections(2)
+            .connect(&url)
+            .await
+            .expect("PostgreSQL test service must accept connections");
+        let response = readiness(State(AppState { database: Some(pool) }))
+            .await
+            .into_response();
+        assert_eq!(response.status(), StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn root_preserves_the_existing_api_identity_contract() {
         let response = root().await;
         assert_eq!(response.0.name, "ARIMA Operations Platform API");
         assert_eq!(response.0.version, APP_VERSION);
+        assert_eq!(response.0.status, "foundation");
     }
 }

@@ -1,17 +1,28 @@
 """HTTP entry point for the ARIMA API foundation."""
 
 import os
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from typing import Annotated
 
 from fastapi import Depends, FastAPI, HTTPException
 from sqlalchemy.exc import SQLAlchemyError
 
-from app.database import check_database
+from app.database import check_database, engine
 from app.dependencies import Principal, get_current_principal
 
 APP_VERSION = "1.0.0"
 
+
+@asynccontextmanager
+async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+    yield
+    if engine is not None:
+        await engine.dispose()
+
+
 app = FastAPI(
+    lifespan=lifespan,
     title="ARIMA Operations Platform API",
     version=APP_VERSION,
     description="Independent API foundation for the ARIMA enterprise operations platform.",

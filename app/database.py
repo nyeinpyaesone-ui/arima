@@ -1,14 +1,13 @@
-"""Async application database and synchronous migration/test connections."""
+"""Async application database connection for FastAPI."""
 
 import os
 
-from sqlalchemy import create_engine, text
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
-from sqlalchemy.orm import sessionmaker
 
 
 def normalize_database_url(value: str) -> str:
-    """Normalize a database URL for synchronous Alembic and integration tests."""
+    """Normalize a database URL for synchronous Alembic and test connections."""
     if value.startswith("postgres://"):
         return value.replace("postgres://", "postgresql+psycopg://", 1)
     if value.startswith("postgresql://"):
@@ -35,9 +34,7 @@ def get_database_url() -> str | None:
 
 DATABASE_URL = get_database_url()
 ASYNC_DATABASE_URL = normalize_async_database_url(DATABASE_URL) if DATABASE_URL else None
-SYNC_DATABASE_URL = normalize_database_url(DATABASE_URL) if DATABASE_URL else None
 
-# FastAPI request handling uses the async engine/session factory.
 engine = (
     create_async_engine(ASYNC_DATABASE_URL, pool_pre_ping=True, pool_recycle=300)
     if ASYNC_DATABASE_URL
@@ -46,18 +43,6 @@ engine = (
 AsyncSessionLocal = (
     async_sessionmaker(engine, class_=AsyncSession, autoflush=False, expire_on_commit=False)
     if engine
-    else None
-)
-
-# Alembic and PostgreSQL security integration tests use a separate sync driver.
-sync_engine = (
-    create_engine(SYNC_DATABASE_URL, pool_pre_ping=True, pool_recycle=300)
-    if SYNC_DATABASE_URL
-    else None
-)
-SessionLocal = (
-    sessionmaker(bind=sync_engine, autoflush=False, expire_on_commit=False)
-    if sync_engine
     else None
 )
 

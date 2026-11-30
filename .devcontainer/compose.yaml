@@ -9,6 +9,8 @@ services:
     volumes:
       - ..:/workspaces/arima:cached
     working_dir: /workspaces/arima
+    ports:
+      - "127.0.0.1:8000:8000"
     environment:
       DATABASE_URL: postgresql+asyncpg://arima:arima_dev_password@db:5432/arima_dev
       MIGRATION_DATABASE_URL: postgresql+psycopg://arima:arima_dev_password@db:5432/arima_dev
@@ -19,6 +21,8 @@ services:
   db:
     image: postgres:18-alpine
     restart: unless-stopped
+    ports:
+      - "127.0.0.1:5432:5432"
     environment:
       POSTGRES_DB: arima_dev
       POSTGRES_USER: arima

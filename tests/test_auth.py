@@ -11,7 +11,6 @@ from fastapi.testclient import TestClient
 from sqlalchemy import text
 
 from app.auth import InvalidAccessToken, OIDCConfigurationError, VerifiedToken, verify_access_token
-from app.database import sync_engine
 from app.dependencies import Principal, require_permission
 
 ISSUER = "https://identity.example.test"
@@ -134,12 +133,11 @@ def test_me_endpoint_fails_closed_when_oidc_is_unconfigured(
     assert response.status_code == 503
 
 
-@pytest.mark.skipif(sync_engine is None, reason="DATABASE_URL is not configured")
 def test_current_user_endpoint_resolves_tenant_identity_and_permissions(
     monkeypatch: pytest.MonkeyPatch,
     client: TestClient,
-) -> None:
-    assert sync_engine is not None
+    sync_engine,
+) -> None
     tenant_id, user_id, role_id, permission_id = uuid4(), uuid4(), uuid4(), uuid4()
     issuer = "https://identity.example.test"
     subject = f"oidc-subject-{uuid4()}"

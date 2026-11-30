@@ -137,7 +137,7 @@ def test_current_user_endpoint_resolves_tenant_identity_and_permissions(
     monkeypatch: pytest.MonkeyPatch,
     client: TestClient,
     sync_engine,
-) -> None
+) -> None:
     tenant_id, user_id, role_id, permission_id = uuid4(), uuid4(), uuid4(), uuid4()
     issuer = "https://identity.example.test"
     subject = f"oidc-subject-{uuid4()}"

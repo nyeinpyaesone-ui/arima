@@ -5,7 +5,7 @@ from sqlalchemy import select, text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
-from app.models import Account, Tenant, User, UserIdentity
+from app.models import Account, InventoryItem, StockBalance, Tenant, User, UserIdentity, Warehouse
 from app.tenant_context import set_tenant_context
 
 
@@ -120,6 +120,76 @@ def _seed_two_tenants(session: Session) -> tuple[UUID, UUID]:
             "tenant_b": tenant_b,
         },
     )
+    warehouse_a, warehouse_b = uuid4(), uuid4()
+    item_a, item_b = uuid4(), uuid4()
+    session.execute(
+        text(
+            """
+            INSERT INTO warehouses (id, tenant_id, code, name)
+            VALUES
+                (:warehouse_a, :tenant_a, 'MAIN', 'Tenant A Main'),
+                (:warehouse_b, :tenant_b, 'MAIN', 'Tenant B Main')
+            """
+        ),
+        {
+            "warehouse_a": warehouse_a,
+            "tenant_a": tenant_a,
+            "warehouse_b": warehouse_b,
+            "tenant_b": tenant_b,
+        },
+    )
+    session.execute(
+        text(
+            """
+            INSERT INTO inventory_items (id, tenant_id, sku, name, base_uom)
+            VALUES
+                (:item_a, :tenant_a, 'SKU-001', 'Tenant A Item', 'EA'),
+                (:item_b, :tenant_b, 'SKU-001', 'Tenant B Item', 'EA')
+            """
+        ),
+        {
+            "item_a": item_a,
+            "tenant_a": tenant_a,
+            "item_b": item_b,
+            "tenant_b": tenant_b,
+        },
+    )
+    set_tenant_context(session, tenant_a)
+    session.execute(
+        text(
+            """
+            INSERT INTO stock_movements
+                (id, tenant_id, warehouse_id, item_id, movement_type, direction,
+                 quantity, created_by)
+            VALUES (:id, :tenant_id, :warehouse_id, :item_id, 'RECEIPT', 'IN', 10, :created_by)
+            """
+        ),
+        {
+            "id": uuid4(),
+            "tenant_id": tenant_a,
+            "warehouse_id": warehouse_a,
+            "item_id": item_a,
+            "created_by": user_a,
+        },
+    )
+    set_tenant_context(session, tenant_b)
+    session.execute(
+        text(
+            """
+            INSERT INTO stock_movements
+                (id, tenant_id, warehouse_id, item_id, movement_type, direction,
+                 quantity, created_by)
+            VALUES (:id, :tenant_id, :warehouse_id, :item_id, 'RECEIPT', 'IN', 10, :created_by)
+            """
+        ),
+        {
+            "id": uuid4(),
+            "tenant_id": tenant_b,
+            "warehouse_id": warehouse_b,
+            "item_id": item_b,
+            "created_by": user_b,
+        },
+    )
     return tenant_a, tenant_b
 
 
@@ -142,6 +212,12 @@ def test_rls_filters_tenant_rows_and_requires_context(sync_engine) -> None:
         assert identities == [tenant_a]
         accounts = session.scalars(select(Account.tenant_id)).all()
         assert accounts == [tenant_a]
+        warehouses = session.scalars(select(Warehouse.tenant_id)).all()
+        assert warehouses == [tenant_a]
+        items = session.scalars(select(InventoryItem.tenant_id)).all()
+        assert items == [tenant_a]
+        balances = session.scalars(select(StockBalance.tenant_id)).all()
+        assert balances == [tenant_a]
 
 
 def test_rls_rejects_cross_tenant_insert(sync_engine) -> None:

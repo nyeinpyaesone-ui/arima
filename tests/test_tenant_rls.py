@@ -1,4 +1,4 @@
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from sqlalchemy import select, text
@@ -41,7 +41,7 @@ def _prepare_runtime_role() -> None:
         )
 
 
-def _seed_two_tenants(session: Session) -> tuple[object, object]:
+def _seed_two_tenants(session: Session) -> tuple[UUID, UUID]:
     tenant_a, tenant_b = uuid4(), uuid4()
     user_a, user_b = uuid4(), uuid4()
     session.execute(
@@ -107,21 +107,20 @@ def test_rls_rejects_cross_tenant_insert() -> None:
     assert engine is not None
     _prepare_runtime_role()
 
-    with pytest.raises(DBAPIError):
-        with Session(engine) as session, session.begin():
-            tenant_a, _ = _seed_two_tenants(session)
-            session.execute(text("SET LOCAL ROLE arima_runtime"))
-            set_tenant_context(session, tenant_a)
-            foreign_tenant = uuid4()
-            session.execute(
-                text(
-                    """
-                    INSERT INTO tenants (id, name, slug)
-                    VALUES (:id, 'Foreign tenant', :slug)
-                    """
-                ),
-                {"id": foreign_tenant, "slug": f"foreign-{foreign_tenant}"},
-            )
+    with pytest.raises(DBAPIError), Session(engine) as session, session.begin():
+        tenant_a, _ = _seed_two_tenants(session)
+        session.execute(text("SET LOCAL ROLE arima_runtime"))
+        set_tenant_context(session, tenant_a)
+        foreign_tenant = uuid4()
+        session.execute(
+            text(
+                """
+                INSERT INTO tenants (id, name, slug)
+                VALUES (:id, 'Foreign tenant', :slug)
+                """
+            ),
+            {"id": foreign_tenant, "slug": f"foreign-{foreign_tenant}"},
+        )
 
 
 def test_audit_events_reject_update_and_truncate() -> None:
@@ -144,13 +143,11 @@ def test_audit_events_reject_update_and_truncate() -> None:
             {"id": event_id, "tenant_id": tenant_id},
         )
 
-    with pytest.raises(DBAPIError):
-        with engine.begin() as connection:
-            connection.execute(
-                text("UPDATE audit_events SET action = 'changed' WHERE id = :id"),
-                {"id": event_id},
-            )
+    with pytest.raises(DBAPIError), engine.begin() as connection:
+        connection.execute(
+            text("UPDATE audit_events SET action = 'changed' WHERE id = :id"),
+            {"id": event_id},
+        )
 
-    with pytest.raises(DBAPIError):
-        with engine.begin() as connection:
-            connection.execute(text("TRUNCATE TABLE audit_events"))
+    with pytest.raises(DBAPIError), engine.begin() as connection:
+        connection.execute(text("TRUNCATE TABLE audit_events"))

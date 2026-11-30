@@ -54,7 +54,7 @@ PY
     [[ "$key" =~ ^[A-Z][A-Z0-9_]*$ ]] || continue
     export "$key=$value"
   done < .env
-  docker compose --file .devcontainer/compose.yaml up -d db
+  docker compose --env-file "$ROOT_DIR/.env" --file .devcontainer/compose.yaml up -d db
 else
   : "${ARIMA_DB_ADMIN_URL:?Dev Container must provide ARIMA_DB_ADMIN_URL}"
   : "${ARIMA_DB_ADMIN_PASSWORD:?Dev Container must provide ARIMA_DB_ADMIN_PASSWORD}"
@@ -82,14 +82,14 @@ if [[ "${ARIMA_DEVCONTAINER:-0}" == "1" ]]; then
   }
 else
   for attempt in $(seq 1 40); do
-    if docker compose --file .devcontainer/compose.yaml exec -T db pg_isready -U "$ARIMA_DB_ADMIN_USER" -d "$ARIMA_DB_NAME" >/dev/null 2>&1; then
+    if docker compose --env-file "$ROOT_DIR/.env" --file .devcontainer/compose.yaml exec -T db pg_isready -U "$ARIMA_DB_ADMIN_USER" -d "$ARIMA_DB_NAME" >/dev/null 2>&1; then
       break
     fi
     [[ "$attempt" -lt 40 ]] || { echo "PostgreSQL did not become ready." >&2; exit 1; }
     sleep 2
   done
   run_admin_sql() {
-    docker compose --file .devcontainer/compose.yaml exec -T db sh -lc \
+    docker compose --env-file "$ROOT_DIR/.env" --file .devcontainer/compose.yaml exec -T db sh -lc \
       'PGPASSWORD="$POSTGRES_PASSWORD" psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1 -f -' < "$1"
   }
 fi

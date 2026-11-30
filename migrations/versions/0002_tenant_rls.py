@@ -1,7 +1,7 @@
 """Enable forced tenant isolation and harden audit event immutability."""
 
-from alembic import op
 import sqlalchemy as sa
+from alembic import op
 from sqlalchemy.dialects import postgresql
 
 revision = "0002_tenant_rls"

@@ -57,7 +57,9 @@ jobs:
         run: alembic upgrade head
 
       - name: Run tests
-        run: pytest --junitxml=test-results/pytest.xml
+        run: |
+          mkdir -p test-results
+          pytest --junitxml=test-results/pytest.xml
 
       - name: Upload pytest report
         if: always()

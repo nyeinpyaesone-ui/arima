@@ -13,7 +13,6 @@ from sqlalchemy import text
 from app.auth import InvalidAccessToken, OIDCConfigurationError, VerifiedToken, verify_access_token
 from app.database import sync_engine
 from app.dependencies import Principal, require_permission
-from app.main import app
 
 ISSUER = "https://identity.example.test"
 AUDIENCE = "arima-api"

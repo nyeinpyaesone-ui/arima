@@ -2,7 +2,7 @@
 
 import hashlib
 import json
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from typing import Annotated, Literal
 from uuid import UUID, uuid4
@@ -57,8 +57,8 @@ class PeriodCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     name: str = Field(min_length=1, max_length=80)
-    starts_on: datetime.date
-    ends_on: datetime.date
+    starts_on: date
+    ends_on: date
 
     @field_validator("name")
     @classmethod
@@ -104,7 +104,7 @@ class JournalCreate(BaseModel):
 
     journal_number: str = Field(min_length=1, max_length=40)
     period_id: UUID
-    effective_date: datetime.date
+    effective_date: date
     description: str = Field(min_length=1, max_length=255)
     currency: str = "MMK"
     lines: list[JournalLineCreate] = Field(min_length=2, max_length=500)

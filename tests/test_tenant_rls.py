@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 from app.models import Tenant, User, UserIdentity
 from app.tenant_context import set_tenant_context
 
+
 def _prepare_runtime_role(sync_engine) -> None:
     with sync_engine.begin() as connection:
         connection.execute(

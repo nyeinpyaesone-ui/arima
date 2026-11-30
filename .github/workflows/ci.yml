@@ -97,6 +97,13 @@ jobs:
               raise SystemExit(f"API readiness check failed: {last_error}")
           PY
 
+      - name: Capture Compose diagnostics on failure
+        if: failure()
+        run: |
+          docker compose --file .devcontainer/compose.yaml ps --all
+          docker compose --file .devcontainer/compose.yaml logs --no-color --timestamps db app
+          docker inspect devcontainer-db-1 --format '{{json .State.Health}}' || true
+
       - name: Stop the Devcontainer Compose stack
         if: always()
         run: docker compose --file .devcontainer/compose.yaml down --volumes

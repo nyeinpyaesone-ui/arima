@@ -1,30 +1,28 @@
 """Tenant-scoped accounting API with transactional audit and idempotency."""
 
-import hashlib
-import json
 from datetime import UTC, date, datetime
 from decimal import Decimal
 from typing import Annotated, Literal
-from uuid import UUID, uuid4
+from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, HTTPException
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from sqlalchemy import func, select, text
-from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import DBAPIError, SQLAlchemyError
 
 from app.database import AsyncSessionLocal
 from app.dependencies import Principal, require_permission
-from app.models import (
-    Account,
-    AccountingPeriod,
-    AuditEvent,
-    IdempotencyKey,
-    JournalEntry,
-    JournalLine,
-)
+from app.models import Account, AccountingPeriod, JournalEntry, JournalLine
 from app.tenant_context import set_tenant_context_async
+from app.transaction_support import (
+    add_audit_event,
+    claim_idempotency,
+    complete_idempotency,
+    database_unavailable,
+    is_constraint_error,
+    request_hash,
+)
 
 router = APIRouter(tags=["accounting"])
 IdempotencyHeader = Annotated[str, Header(alias="Idempotency-Key", min_length=8, max_length=200)]
@@ -133,89 +131,6 @@ class JournalCreate(BaseModel):
         return self
 
 
-def _request_hash(payload: BaseModel | dict[str, str]) -> str:
-    if isinstance(payload, BaseModel):
-        data = payload.model_dump(mode="json")
-    else:
-        data = payload
-    encoded = json.dumps(data, sort_keys=True, separators=(",", ":")).encode()
-    return hashlib.sha256(encoded).hexdigest()
-
-
-async def _claim_idempotency(
-    session,
-    principal: Principal,
-    key: str,
-    request_hash: str,
-) -> tuple[IdempotencyKey, dict | None, int | None]:
-    await session.execute(
-        pg_insert(IdempotencyKey)
-        .values(
-            id=uuid4(),
-            tenant_id=principal.tenant_id,
-            key=key,
-            request_hash=request_hash,
-        )
-        .on_conflict_do_nothing(index_elements=["tenant_id", "key"])
-    )
-    record = await session.scalar(
-        select(IdempotencyKey)
-        .where(
-            IdempotencyKey.tenant_id == principal.tenant_id,
-            IdempotencyKey.key == key,
-        )
-        .with_for_update()
-    )
-    if record is None:
-        raise HTTPException(status_code=503, detail="idempotency store unavailable")
-    if record.request_hash != request_hash:
-        raise HTTPException(status_code=409, detail="Idempotency-Key was used for a different request")
-    if record.response_body is not None:
-        return record, record.response_body, record.response_status or 200
-    if record.response_status is not None:
-        raise HTTPException(status_code=409, detail="Idempotency record is incomplete")
-    return record, None, None
-
-
-def _complete_idempotency(
-    record: IdempotencyKey,
-    status_code: int,
-    body: dict,
-) -> None:
-    record.response_status = status_code
-    record.response_body = body
-
-
-def _audit(
-    session,
-    principal: Principal,
-    action: str,
-    entity_type: str,
-    entity_id: UUID,
-    event_data: dict,
-) -> None:
-    session.add(
-        AuditEvent(
-            tenant_id=principal.tenant_id,
-            actor_user_id=principal.user_id,
-            action=action,
-            entity_type=entity_type,
-            entity_id=str(entity_id),
-            event_data=event_data,
-        )
-    )
-
-
-def _constraint_error(exc: DBAPIError) -> bool:
-    original = exc.orig
-    code = getattr(original, "sqlstate", None) or getattr(original, "pgcode", None)
-    return bool(code and (code.startswith("23") or code == "P0001"))
-
-
-def _database_unavailable() -> HTTPException:
-    return HTTPException(status_code=503, detail="accounting database unavailable")
-
-
 @router.post("/accounts", status_code=201)
 async def create_account(
     payload: AccountCreate,
@@ -223,14 +138,14 @@ async def create_account(
     principal: AccountsCreate,
 ):
     if AsyncSessionLocal is None:
-        raise _database_unavailable()
+        raise database_unavailable()
     body = None
     response_status = 201
     try:
         async with AsyncSessionLocal() as session, session.begin():
             await set_tenant_context_async(session, principal.tenant_id)
-            record, cached_body, cached_status = await _claim_idempotency(
-                session, principal, idempotency_key, _request_hash(payload)
+            record, cached_body, cached_status = await claim_idempotency(
+                session, principal.tenant_id, idempotency_key, request_hash(payload)
             )
             if cached_body is not None:
                 body, response_status = cached_body, cached_status or 200
@@ -252,28 +167,29 @@ async def create_account(
                     "normal_balance": account.normal_balance,
                     "is_active": account.is_active,
                 }
-                _audit(
+                add_audit_event(
                     session,
-                    principal,
+                    principal.tenant_id,
+                    principal.user_id,
                     "account.created",
                     "account",
                     account.id,
                     {"code": account.code, "account_type": account.account_type},
                 )
-                _complete_idempotency(record, 201, body)
+                complete_idempotency(record, 201, body)
     except DBAPIError as exc:
-        if _constraint_error(exc):
+        if is_constraint_error(exc):
             raise HTTPException(status_code=409, detail="account conflicts with existing data") from exc
-        raise _database_unavailable() from exc
+        raise database_unavailable() from exc
     except SQLAlchemyError as exc:
-        raise _database_unavailable() from exc
+        raise database_unavailable() from exc
     return JSONResponse(status_code=response_status, content=body)
 
 
 @router.get("/accounts")
 async def list_accounts(principal: AccountsRead):
     if AsyncSessionLocal is None:
-        raise _database_unavailable()
+        raise database_unavailable()
     try:
         async with AsyncSessionLocal() as session, session.begin():
             await set_tenant_context_async(session, principal.tenant_id)
@@ -296,7 +212,7 @@ async def list_accounts(principal: AccountsRead):
                 for account in accounts
             ]
     except SQLAlchemyError as exc:
-        raise _database_unavailable() from exc
+        raise database_unavailable() from exc
 
 
 @router.post("/periods", status_code=201)
@@ -306,14 +222,14 @@ async def create_period(
     principal: PeriodsCreate,
 ):
     if AsyncSessionLocal is None:
-        raise _database_unavailable()
+        raise database_unavailable()
     body = None
     response_status = 201
     try:
         async with AsyncSessionLocal() as session, session.begin():
             await set_tenant_context_async(session, principal.tenant_id)
-            record, cached_body, cached_status = await _claim_idempotency(
-                session, principal, idempotency_key, _request_hash(payload)
+            record, cached_body, cached_status = await claim_idempotency(
+                session, principal.tenant_id, idempotency_key, request_hash(payload)
             )
             if cached_body is not None:
                 body, response_status = cached_body, cached_status or 200
@@ -349,30 +265,31 @@ async def create_period(
                     "ends_on": period.ends_on.isoformat(),
                     "status": period.status,
                 }
-                _audit(
+                add_audit_event(
                     session,
-                    principal,
+                    principal.tenant_id,
+                    principal.user_id,
                     "accounting_period.created",
                     "accounting_period",
                     period.id,
                     {"name": period.name, "starts_on": body["starts_on"], "ends_on": body["ends_on"]},
                 )
-                _complete_idempotency(record, 201, body)
+                complete_idempotency(record, 201, body)
     except HTTPException:
         raise
     except DBAPIError as exc:
-        if _constraint_error(exc):
+        if is_constraint_error(exc):
             raise HTTPException(status_code=409, detail="accounting period conflicts with existing data") from exc
-        raise _database_unavailable() from exc
+        raise database_unavailable() from exc
     except SQLAlchemyError as exc:
-        raise _database_unavailable() from exc
+        raise database_unavailable() from exc
     return JSONResponse(status_code=response_status, content=body)
 
 
 @router.get("/periods")
 async def list_periods(principal: PeriodsRead):
     if AsyncSessionLocal is None:
-        raise _database_unavailable()
+        raise database_unavailable()
     try:
         async with AsyncSessionLocal() as session, session.begin():
             await set_tenant_context_async(session, principal.tenant_id)
@@ -394,7 +311,7 @@ async def list_periods(principal: PeriodsRead):
                 for period in periods
             ]
     except SQLAlchemyError as exc:
-        raise _database_unavailable() from exc
+        raise database_unavailable() from exc
 
 
 @router.post("/periods/{period_id}/close")
@@ -404,15 +321,15 @@ async def close_period(
     principal: PeriodsClose,
 ):
     if AsyncSessionLocal is None:
-        raise _database_unavailable()
-    request_hash = _request_hash({"operation": "close_period", "period_id": str(period_id)})
+        raise database_unavailable()
+    request_hash = request_hash({"operation": "close_period", "period_id": str(period_id)})
     body = None
     response_status = 200
     try:
         async with AsyncSessionLocal() as session, session.begin():
             await set_tenant_context_async(session, principal.tenant_id)
-            record, cached_body, cached_status = await _claim_idempotency(
-                session, principal, idempotency_key, request_hash
+            record, cached_body, cached_status = await claim_idempotency(
+                session, principal.tenant_id, idempotency_key, request_hash
             )
             if cached_body is not None:
                 body, response_status = cached_body, cached_status or 200
@@ -452,15 +369,15 @@ async def close_period(
                         {"name": period.name},
                     )
                 body = {"id": str(period.id), "name": period.name, "status": period.status}
-                _complete_idempotency(record, 200, body)
+                complete_idempotency(record, 200, body)
     except HTTPException:
         raise
     except DBAPIError as exc:
-        if _constraint_error(exc):
+        if is_constraint_error(exc):
             raise HTTPException(status_code=409, detail="accounting period could not be closed") from exc
-        raise _database_unavailable() from exc
+        raise database_unavailable() from exc
     except SQLAlchemyError as exc:
-        raise _database_unavailable() from exc
+        raise database_unavailable() from exc
     return JSONResponse(status_code=response_status, content=body)
 
 
@@ -471,14 +388,14 @@ async def create_journal(
     principal: JournalsCreate,
 ):
     if AsyncSessionLocal is None:
-        raise _database_unavailable()
+        raise database_unavailable()
     body = None
     response_status = 201
     try:
         async with AsyncSessionLocal() as session, session.begin():
             await set_tenant_context_async(session, principal.tenant_id)
-            record, cached_body, cached_status = await _claim_idempotency(
-                session, principal, idempotency_key, _request_hash(payload)
+            record, cached_body, cached_status = await claim_idempotency(
+                session, principal.tenant_id, idempotency_key, request_hash(payload)
             )
             if cached_body is not None:
                 body, response_status = cached_body, cached_status or 200
@@ -550,9 +467,10 @@ async def create_journal(
                     "total_credit": str(total_credit),
                     "line_count": len(payload.lines),
                 }
-                _audit(
+                add_audit_event(
                     session,
-                    principal,
+                    principal.tenant_id,
+                    principal.user_id,
                     "journal.created",
                     "journal_entry",
                     journal.id,
@@ -564,15 +482,15 @@ async def create_journal(
                         "line_count": len(payload.lines),
                     },
                 )
-                _complete_idempotency(record, 201, body)
+                complete_idempotency(record, 201, body)
     except HTTPException:
         raise
     except DBAPIError as exc:
-        if _constraint_error(exc):
+        if is_constraint_error(exc):
             raise HTTPException(status_code=409, detail="journal conflicts with an existing accounting record") from exc
-        raise _database_unavailable() from exc
+        raise database_unavailable() from exc
     except SQLAlchemyError as exc:
-        raise _database_unavailable() from exc
+        raise database_unavailable() from exc
     return JSONResponse(status_code=response_status, content=body)
 
 
@@ -583,15 +501,15 @@ async def post_journal(
     principal: JournalsPost,
 ):
     if AsyncSessionLocal is None:
-        raise _database_unavailable()
-    request_hash = _request_hash({"operation": "post_journal", "journal_id": str(journal_id)})
+        raise database_unavailable()
+    request_hash = request_hash({"operation": "post_journal", "journal_id": str(journal_id)})
     body = None
     response_status = 200
     try:
         async with AsyncSessionLocal() as session, session.begin():
             await set_tenant_context_async(session, principal.tenant_id)
-            record, cached_body, cached_status = await _claim_idempotency(
-                session, principal, idempotency_key, request_hash
+            record, cached_body, cached_status = await claim_idempotency(
+                session, principal.tenant_id, idempotency_key, request_hash
             )
             if cached_body is not None:
                 body, response_status = cached_body, cached_status or 200
@@ -650,9 +568,10 @@ async def post_journal(
 
                 journal.status = "POSTED"
                 journal.posted_at = datetime.now(UTC)
-                _audit(
+                add_audit_event(
                     session,
-                    principal,
+                    principal.tenant_id,
+                    principal.user_id,
                     "journal.posted",
                     "journal_entry",
                     journal.id,
@@ -672,22 +591,22 @@ async def post_journal(
                     "total_debit": str(total_debit),
                     "total_credit": str(total_credit),
                 }
-                _complete_idempotency(record, 200, body)
+                complete_idempotency(record, 200, body)
     except HTTPException:
         raise
     except DBAPIError as exc:
-        if _constraint_error(exc):
+        if is_constraint_error(exc):
             raise HTTPException(status_code=409, detail="database rejected journal posting") from exc
-        raise _database_unavailable() from exc
+        raise database_unavailable() from exc
     except SQLAlchemyError as exc:
-        raise _database_unavailable() from exc
+        raise database_unavailable() from exc
     return JSONResponse(status_code=response_status, content=body)
 
 
 @router.get("/journals/{journal_id}")
 async def get_journal(journal_id: UUID, principal: JournalsRead):
     if AsyncSessionLocal is None:
-        raise _database_unavailable()
+        raise database_unavailable()
     try:
         async with AsyncSessionLocal() as session, session.begin():
             await set_tenant_context_async(session, principal.tenant_id)
@@ -731,4 +650,4 @@ async def get_journal(journal_id: UUID, principal: JournalsRead):
     except HTTPException:
         raise
     except SQLAlchemyError as exc:
-        raise _database_unavailable() from exc
+        raise database_unavailable() from exc

@@ -5,7 +5,7 @@ from sqlalchemy import select, text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
-from app.models import Tenant, User, UserIdentity
+from app.models import Account, Tenant, User, UserIdentity
 from app.tenant_context import set_tenant_context
 
 
@@ -103,6 +103,23 @@ def _seed_two_tenants(session: Session) -> tuple[UUID, UUID]:
             },
         ],
     )
+    session.execute(
+        text(
+            """
+            INSERT INTO accounts
+                (id, tenant_id, code, name, account_type, normal_balance)
+            VALUES
+                (:account_a, :tenant_a, '1000', 'Tenant A Cash', 'ASSET', 'DEBIT'),
+                (:account_b, :tenant_b, '1000', 'Tenant B Cash', 'ASSET', 'DEBIT')
+            """
+        ),
+        {
+            "account_a": uuid4(),
+            "tenant_a": tenant_a,
+            "account_b": uuid4(),
+            "tenant_b": tenant_b,
+        },
+    )
     return tenant_a, tenant_b
 
 
@@ -123,6 +140,8 @@ def test_rls_filters_tenant_rows_and_requires_context(sync_engine) -> None:
         assert users == [tenant_a]
         identities = session.scalars(select(UserIdentity.tenant_id)).all()
         assert identities == [tenant_a]
+        accounts = session.scalars(select(Account.tenant_id)).all()
+        assert accounts == [tenant_a]
 
 
 def test_rls_rejects_cross_tenant_insert(sync_engine) -> None:

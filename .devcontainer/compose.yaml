@@ -33,7 +33,7 @@ services:
       timeout: 5s
       retries: 12
     volumes:
-      - arima-postgres-data:/var/lib/postgresql/data
+      - arima-postgres-data:/var/lib/postgresql
 
 volumes:
   arima-postgres-data:

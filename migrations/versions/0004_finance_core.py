@@ -281,6 +281,9 @@ def upgrade():
             IF TG_OP = 'DELETE' THEN
                 v_tenant_id := OLD.tenant_id;
                 v_journal_id := OLD.journal_id;
+            ELSIF TG_OP = 'INSERT' THEN
+                v_tenant_id := NEW.tenant_id;
+                v_journal_id := NEW.journal_id;
             ELSE
                 v_tenant_id := OLD.tenant_id;
                 v_journal_id := OLD.journal_id;

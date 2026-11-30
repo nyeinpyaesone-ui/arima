@@ -1,11 +1,11 @@
 # ARIMA v1.0.0 — Architecture and Implementation Baseline
 
 **Status:** implementation specification; not a production-readiness declaration  
-**Last reconciled:** 2026-11-30  
+**Last reconciled:** 2026-12-01  
 **Repository:** `nyeinpyaesone-ui/arima`  
 **Current implementation branch:** `feat/arima-platform-core`
 
-This document separates verified implementation from approved direction and future requirements. Do not mark a capability complete from a plan, schema, CI result, or Render resource alone; require end-to-end runtime evidence.
+This document separates verified implementation from approved direction and future requirements. As of 2026-12-01, the backend target language has changed from Python to Rust under ADR-008; the Python API remains active only as the parity reference until an explicitly approved cutover. Do not mark a capability complete from a plan, schema, CI result, or Render resource alone; require end-to-end runtime evidence.
 
 ## 1. Source-of-truth and current state
 
@@ -22,7 +22,7 @@ Links: [repository](https://github.com/nyeinpyaesone-ui/arima) · [PR #1](https:
 
 ### Accepted direction
 
-1. **Python-first:** Python 3.12.13, FastAPI 0.115.0, Uvicorn 0.34.0, async SQLAlchemy 2.x, asyncpg, PostgreSQL and Alembic. This supersedes historical Go-first notes.
+1. **Rust-first target:** Rust stable, Axum, Tokio, SQLx/PostgreSQL, Serde and tracing. ADR-008 supersedes the earlier Python-first target-language decision. Python/FastAPI remains the temporary active reference implementation only while Rust reaches feature and security parity; it is not the long-term backend language.
 2. **Modular monolith:** keep domain boundaries within one deployable application until measurable scale, team ownership, or isolation needs justify extraction.
 3. **PostgreSQL is authoritative:** all financial and business state changes are transactionally committed in PostgreSQL.
 4. **Redis is non-authoritative:** optional cache/coordination only; never the financial ledger or source of truth.
@@ -42,6 +42,7 @@ Links: [repository](https://github.com/nyeinpyaesone-ui/arima) · [PR #1](https:
 | ADR-005 | Forced tenant RLS and separate runtime/migration DB roles | Required design; live-role qualification pending |
 | ADR-006 | Render Singapore deployment target | Existing service; production qualification pending |
 | ADR-007 | Timer/countdown application scope excluded | Supplied timer roadmap is not an ERP requirement |
+| ADR-008 | Rust backend migration | Accepted; Rust vertical-slice port in progress, no runtime cutover |
 
 Create individual dated ADR files under `docs/architecture/adr/` as decisions are formally recorded. Each ADR must state context, decision, alternatives, consequences, status, date and supersession. Preserve historical records and mark them superseded rather than deleting them.
 
@@ -51,7 +52,8 @@ Create individual dated ADR files under `docs/architecture/adr/` as decisions ar
 
 ```text
 .github/workflows/ci.yml
-app/                    # API, auth, database, finance, inventory, models
+app/                    # legacy Python reference API during Rust parity migration
+rust-api/               # Rust/Axum migration target (initial health slice)
 migrations/versions/     # Alembic 0001–0005
 tests/                  # auth, RLS, finance, inventory, health and DB tests
 Dockerfile

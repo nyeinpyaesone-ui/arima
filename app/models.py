@@ -70,7 +70,12 @@ class UserIdentity(Base):
             ondelete="CASCADE",
             name="fk_user_identities_tenant_user",
         ),
-        UniqueConstraint("issuer", "subject", name="uq_user_identities_issuer_subject"),
+        UniqueConstraint(
+            "tenant_id",
+            "issuer",
+            "subject",
+            name="uq_user_identities_tenant_issuer_subject",
+        ),
         Index("ix_user_identities_tenant_user", "tenant_id", "user_id"),
     )
 

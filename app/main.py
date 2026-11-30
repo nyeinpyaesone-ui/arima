@@ -1,6 +1,11 @@
 """HTTP entry point for the ARIMA API foundation."""
 
-from fastapi import FastAPI
+import os
+
+from fastapi import FastAPI, HTTPException
+from sqlalchemy.exc import SQLAlchemyError
+
+from app.database import check_database
 
 APP_VERSION = "1.0.0"
 
@@ -27,5 +32,10 @@ async def liveness() -> dict[str, str]:
 
 @app.get("/health/ready", tags=["health"])
 async def readiness() -> dict[str, str]:
-    # This first increment has no external runtime dependencies.
+    if os.getenv("DATABASE_URL"):
+        try:
+            if not await check_database():
+                raise HTTPException(status_code=503, detail="database unavailable")
+        except SQLAlchemyError as exc:
+            raise HTTPException(status_code=503, detail="database unavailable") from exc
     return {"status": "ready"}

@@ -45,7 +45,6 @@ jobs:
         run: |
           python -c 'import json; json.load(open(".devcontainer/devcontainer.json", encoding="utf-8"))'
           docker compose --file .devcontainer/compose.yaml config --quiet
-          docker build --file .devcontainer/Dockerfile --tag arima-devcontainer:ci .
 
       - name: Lint
         run: ruff check app migrations tests

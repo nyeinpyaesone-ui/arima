@@ -34,6 +34,18 @@ API docs are available at `/docs` when the service is running.
 - `GET /health/ready` — process readiness; checks PostgreSQL when `DATABASE_URL` is configured.
 - `GET /` — service metadata.
 
+## Authentication
+
+Protected API requests use an external OIDC provider. Configure:
+
+- `ARIMA_OIDC_ISSUER` — exact HTTPS issuer identifier.
+- `ARIMA_OIDC_AUDIENCE` — API audience expected in access tokens.
+- `ARIMA_OIDC_TENANT_CLAIM` — signed UUID tenant claim name; defaults to `tenant_id`.
+
+The API validates issuer discovery, JWKS signatures, audience, expiry, issued-at, subject, and the configured tenant claim. Signing-key rotation is refreshed automatically. Each verified issuer/subject must have a provisioned row in `user_identities` mapped to an active tenant user. Role permissions are resolved from tenant-scoped assignments.
+
+There is no local registration, password-login, or refresh-token endpoint. The selected OIDC provider owns interactive login and refresh-token lifecycle. Until provider configuration and tenant-claim mapping are supplied, protected endpoints fail closed with HTTP 503.
+
 ## Deployment
 
 Render Blueprint configuration is maintained in `render.yaml`. The initial deployment is an API-only baseline in Singapore. Database and worker resources remain excluded from the live service until their data model, migration strategy, runtime role separation, and recovery requirements are reviewed.

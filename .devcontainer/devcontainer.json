@@ -1,32 +1,38 @@
 {
   "name": "ARIMA Operations Platform",
-  "image": "ghcr.io/nyeinpyaesone-ui/arima-devcontainer:feature",
-  "remoteUser": "vscode",
-  "updateRemoteUserUID": true,
-  "containerEnv": {
-    "PYTHONDONTWRITEBYTECODE": "1",
-    "PYTHONUNBUFFERED": "1"
+  "dockerComposeFile": "compose.yaml",
+  "service": "app",
+  "workspaceFolder": "/workspaces/arima",
+  "shutdownAction": "stopCompose",
+  "forwardPorts": [
+    8000,
+    5432
+  ],
+  "portsAttributes": {
+    "5432": {
+      "label": "Development PostgreSQL",
+      "onAutoForward": "silent"
+    },
+    "8000": {
+      "label": "ARIMA API",
+      "onAutoForward": "notify"
+    }
   },
-  "postCreateCommand": "python -m pip install --upgrade pip && pip install -r requirements-dev.txt",
+  "postCreateCommand": "python -m pip install --upgrade pip && python -m pip install -r requirements-dev.txt",
   "customizations": {
     "vscode": {
       "extensions": [
         "ms-python.python",
-        "charliermarsh.ruff",
-        "ms-python.debugpy",
-        "redhat.vscode-yaml"
+        "ms-python.vscode-pylance",
+        "charliermarsh.ruff"
       ],
       "settings": {
         "python.defaultInterpreterPath": "/usr/local/bin/python",
         "python.testing.pytestEnabled": true,
-        "python.testing.pytestArgs": ["tests"],
-        "editor.formatOnSave": true
+        "python.testing.pytestArgs": [
+          "tests"
+        ]
       }
     }
-  },
-  "forwardPorts": [8000, 5432],
-  "portsAttributes": {
-    "8000": { "label": "ARIMA API", "onAutoForward": "notify" },
-    "5432": { "label": "PostgreSQL", "onAutoForward": "silent" }
   }
 }

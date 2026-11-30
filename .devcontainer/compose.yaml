@@ -1,0 +1,35 @@
+services:
+  app:
+    build:
+      context: ..
+      dockerfile: .devcontainer/Dockerfile
+    command: sleep infinity
+    init: true
+    user: vscode
+    volumes:
+      - ..:/workspaces/arima:cached
+    working_dir: /workspaces/arima
+    environment:
+      DATABASE_URL: postgresql+asyncpg://arima:arima_dev_password@db:5432/arima_dev
+      MIGRATION_DATABASE_URL: postgresql+psycopg://arima:arima_dev_password@db:5432/arima_dev
+    depends_on:
+      db:
+        condition: service_healthy
+
+  db:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: arima_dev
+      POSTGRES_USER: arima
+      POSTGRES_PASSWORD: arima_dev_password
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U arima -d arima_dev"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    volumes:
+      - arima-postgres-data:/var/lib/postgresql/data
+
+volumes:
+  arima-postgres-data:

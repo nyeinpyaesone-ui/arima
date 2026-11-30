@@ -2,7 +2,7 @@ name: ARIMA CI
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [main, feat/arima-platform-core]
 permissions:
   contents: read
 jobs:

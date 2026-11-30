@@ -15,7 +15,6 @@ from app.database import sync_engine
 from app.dependencies import Principal, require_permission
 from app.main import app
 
-
 ISSUER = "https://identity.example.test"
 AUDIENCE = "arima-api"
 TENANT_ID = str(uuid4())
@@ -133,7 +132,6 @@ def test_me_endpoint_fails_closed_when_oidc_is_unconfigured(
         headers={"Authorization": "Bearer not-a-real-token"},
     )
     assert response.status_code == 503
-
 
 
 @pytest.mark.skipif(sync_engine is None, reason="DATABASE_URL is not configured")

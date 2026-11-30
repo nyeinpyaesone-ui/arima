@@ -9,7 +9,6 @@ from uuid import UUID
 import httpx
 import jwt
 
-
 JWKS_CACHE_TTL_SECONDS = 300
 _ALLOWED_ALGORITHMS = {"RS256", "ES256"}
 _JWKS_CACHE: dict[str, tuple[float, list[dict[str, Any]]]] = {}

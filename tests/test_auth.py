@@ -116,18 +116,19 @@ def test_missing_oidc_configuration_is_unavailable(monkeypatch: pytest.MonkeyPat
         asyncio.run(verify_access_token("not-used"))
 
 
-def test_me_endpoint_requires_bearer_token() -> None:
-    response = TestClient(app).get("/api/v1/me")
+def test_me_endpoint_requires_bearer_token(client: TestClient) -> None:
+    response = client.get("/api/v1/me")
     assert response.status_code == 401
 
 
 def test_me_endpoint_fails_closed_when_oidc_is_unconfigured(
     monkeypatch: pytest.MonkeyPatch,
+    client: TestClient,
 ) -> None:
     monkeypatch.delenv("ARIMA_OIDC_ISSUER", raising=False)
     monkeypatch.delenv("ARIMA_OIDC_AUDIENCE", raising=False)
 
-    response = TestClient(app).get(
+    response = client.get(
         "/api/v1/me",
         headers={"Authorization": "Bearer not-a-real-token"},
     )
@@ -137,6 +138,7 @@ def test_me_endpoint_fails_closed_when_oidc_is_unconfigured(
 @pytest.mark.skipif(sync_engine is None, reason="DATABASE_URL is not configured")
 def test_current_user_endpoint_resolves_tenant_identity_and_permissions(
     monkeypatch: pytest.MonkeyPatch,
+    client: TestClient,
 ) -> None:
     assert sync_engine is not None
     tenant_id, user_id, role_id, permission_id = uuid4(), uuid4(), uuid4(), uuid4()
@@ -213,7 +215,7 @@ def test_current_user_endpoint_resolves_tenant_identity_and_permissions(
         )
 
     monkeypatch.setattr("app.dependencies.verify_access_token", fake_verify_access_token)
-    response = TestClient(app).get(
+    response = client.get(
         "/api/v1/me",
         headers={"Authorization": "Bearer test-token"},
     )

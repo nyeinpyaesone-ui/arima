@@ -6,7 +6,7 @@ from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
 from app.database import sync_engine
-from app.models import Tenant, User
+from app.models import Tenant, User, UserIdentity
 from app.tenant_context import set_tenant_context
 
 pytestmark = pytest.mark.skipif(sync_engine is None, reason="DATABASE_URL is not configured")
@@ -81,6 +81,32 @@ def _seed_two_tenants(session: Session) -> tuple[UUID, UUID]:
             },
         ],
     )
+    session.execute(
+        text(
+            """
+            INSERT INTO user_identities
+                (id, tenant_id, user_id, issuer, subject)
+            VALUES
+                (:id, :tenant_id, :user_id, :issuer, :subject)
+            """
+        ),
+        [
+            {
+                "id": uuid4(),
+                "tenant_id": tenant_a,
+                "user_id": user_a,
+                "issuer": "https://issuer.example.test",
+                "subject": f"subject-{user_a}",
+            },
+            {
+                "id": uuid4(),
+                "tenant_id": tenant_b,
+                "user_id": user_b,
+                "issuer": "https://issuer.example.test",
+                "subject": f"subject-{user_b}",
+            },
+        ],
+    )
     return tenant_a, tenant_b
 
 
@@ -100,6 +126,8 @@ def test_rls_filters_tenant_rows_and_requires_context() -> None:
         assert session.scalars(select(Tenant.id)).all() == [tenant_a]
         users = session.scalars(select(User.tenant_id)).all()
         assert users == [tenant_a]
+        identities = session.scalars(select(UserIdentity.tenant_id)).all()
+        assert identities == [tenant_a]
 
 
 def test_rls_rejects_cross_tenant_insert() -> None:

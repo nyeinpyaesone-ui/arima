@@ -52,6 +52,29 @@ class User(Base):
     )
 
 
+class UserIdentity(Base):
+    __tablename__ = "user_identities"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    user_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    issuer: Mapped[str] = mapped_column(String(500), nullable=False)
+    subject: Mapped[str] = mapped_column(String(255), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["tenant_id", "user_id"],
+            ["users.tenant_id", "users.id"],
+            ondelete="CASCADE",
+            name="fk_user_identities_tenant_user",
+        ),
+        UniqueConstraint("issuer", "subject", name="uq_user_identities_issuer_subject"),
+        Index("ix_user_identities_tenant_user", "tenant_id", "user_id"),
+    )
+
+
 class Role(Base):
     __tablename__ = "roles"
 

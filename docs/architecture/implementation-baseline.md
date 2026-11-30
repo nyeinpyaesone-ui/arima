@@ -11,8 +11,8 @@ This document separates verified implementation from approved direction and futu
 
 - Default branch `main` is currently a minimal Python/FastAPI API bootstrap.
 - The tenant security, OIDC, accounting, inventory, Alembic migrations and CI workflow are on open Draft PR #1, not on `main`.
-- PR #1 exact head at this reconciliation: `8e0eae7d1c34940b970867e3bb58267a7b8b264c`; CI run #165 passed Ruff, migrations through `0005_inventory_core` against PostgreSQL 18, and 35 tests.
-- PR #1 remains unmerged and has no independent review submissions.
+- PR #1 latest verified head: `5c7544f4df076155197fb11e34507d842dcaf7cb`. CI run #167 (`46437660722`) completed successfully on this exact head. The earlier code qualification at `8e0eae7d1c34940b970867e3bb58267a7b8b264c` passed Ruff, migrations through `0005_inventory_core` against PostgreSQL 18, and 35 tests; CI #167 reran the branch workflow after the documentation commit.
+- PR #1 remains open, Draft, unmerged, and has no independent review submissions (latest review-list check: empty).
 - Render's current API service deploys `main` on commit. It has not deployed this feature branch.
 - Package metadata says `1.0.0`; this is not evidence of a feature-complete or released v1.0.0 product.
 
@@ -209,7 +209,7 @@ Required documentation: root README; architecture overview and ADR index; domain
 
 ## 11. Delivery order and release gates
 
-1. **Foundation:** independent PR review; runtime-role grants; OIDC provider/claims; migration compatibility; generated OpenAPI; baseline developer docs.
+1. **Foundation:** independent PR review; dedicated runtime/migration DB roles and non-owner RLS qualification; provider-specific OIDC issuer/audience/tenant-claim configuration and identity/role provisioning; PostgreSQL 15+18 compatibility matrix; generated OpenAPI diff; developer/security/recovery docs. CI #167 success is a branch check only; it does not qualify a live database role, external IdP, backup restore, or production hosting.
 2. **Finance and procurement:** AP/AR, vendor/customer records, requisitions/PO/receiving, invoices/payments, posting/reconciliation and approvals. Define partial receipts, taxes, fiscal periods, numbering, branch and currency rules first.
 3. **SCM and fulfillment:** transfers, returns, reservations, picking/packing/shipping, valuation method, UOM, lot/serial and replenishment.
 4. **CRM:** contacts, leads, opportunities, quotes, campaigns, cases, SLAs and analytics.

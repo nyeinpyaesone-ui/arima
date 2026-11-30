@@ -212,6 +212,7 @@ def upgrade():
         DECLARE
             v_context_tenant uuid;
             v_delta numeric;
+            v_balance_id uuid;
         BEGIN
             v_context_tenant := NULLIF(current_setting('app.tenant_id', true), '')::uuid;
             IF v_context_tenant IS NULL OR v_context_tenant <> NEW.tenant_id THEN
@@ -219,14 +220,29 @@ def upgrade():
             END IF;
 
             v_delta := CASE WHEN NEW.direction = 'IN' THEN NEW.quantity ELSE -NEW.quantity END;
-            INSERT INTO public.stock_balances AS current_balance
-                (id, tenant_id, warehouse_id, item_id, quantity_on_hand, quantity_reserved)
-            VALUES
-                (gen_random_uuid(), NEW.tenant_id, NEW.warehouse_id, NEW.item_id, v_delta, 0)
-            ON CONFLICT (tenant_id, warehouse_id, item_id)
-            DO UPDATE SET
-                quantity_on_hand = current_balance.quantity_on_hand + EXCLUDED.quantity_on_hand,
-                updated_at = now();
+            IF v_delta > 0 THEN
+                INSERT INTO public.stock_balances
+                    (id, tenant_id, warehouse_id, item_id, quantity_on_hand, quantity_reserved)
+                VALUES
+                    (gen_random_uuid(), NEW.tenant_id, NEW.warehouse_id, NEW.item_id, v_delta, 0)
+                ON CONFLICT (tenant_id, warehouse_id, item_id) DO NOTHING
+                RETURNING id INTO v_balance_id;
+
+                IF FOUND THEN
+                    RETURN NEW;
+                END IF;
+            END IF;
+
+            UPDATE public.stock_balances
+            SET quantity_on_hand = quantity_on_hand + v_delta,
+                updated_at = now()
+            WHERE tenant_id = NEW.tenant_id
+              AND warehouse_id = NEW.warehouse_id
+              AND item_id = NEW.item_id;
+
+            IF NOT FOUND THEN
+                RAISE EXCEPTION 'stock balance does not exist for outbound movement';
+            END IF;
 
             RETURN NEW;
         END;

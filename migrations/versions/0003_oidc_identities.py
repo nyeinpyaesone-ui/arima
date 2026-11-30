@@ -31,7 +31,10 @@ def upgrade():
             name="fk_user_identities_tenant_user",
         ),
         sa.UniqueConstraint(
-            "issuer", "subject", name="uq_user_identities_issuer_subject"
+            "tenant_id",
+            "issuer",
+            "subject",
+            name="uq_user_identities_tenant_issuer_subject",
         ),
     )
     op.create_index(

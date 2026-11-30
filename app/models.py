@@ -193,10 +193,10 @@ class JournalLine(Base):
         String(255), nullable=False, default="", server_default=""
     )
     debit: Mapped[Decimal] = mapped_column(
-        Numeric(20, 4), nullable=False, default=Decimal("0"), server_default="0"
+        Numeric(20, 4), nullable=False, default=Decimal(0), server_default="0"
     )
     credit: Mapped[Decimal] = mapped_column(
-        Numeric(20, 4), nullable=False, default=Decimal("0"), server_default="0"
+        Numeric(20, 4), nullable=False, default=Decimal(0), server_default="0"
     )
     __table_args__ = (
         ForeignKeyConstraint(

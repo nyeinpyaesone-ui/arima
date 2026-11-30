@@ -45,8 +45,35 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install -r requirements-dev.txt
 
-      - name: Validate devcontainer configuration
+      - name: Validate bootstrap and environment contract
         run: |
+          bash -n scripts/dev-env-setup.sh
+          python - <<'PY'
+          from pathlib import Path
+
+          required = {
+              "ARIMA_DB_NAME",
+              "ARIMA_DB_ADMIN_USER",
+              "ARIMA_DB_ADMIN_PASSWORD",
+              "ARIMA_DB_RUNTIME_USER",
+              "ARIMA_DB_RUNTIME_PASSWORD",
+              "ARIMA_DB_MIGRATOR_USER",
+              "ARIMA_DB_MIGRATOR_PASSWORD",
+              "DATABASE_URL",
+              "RUST_DATABASE_URL",
+              "MIGRATION_DATABASE_URL",
+              "ARIMA_OIDC_ISSUER",
+              "ARIMA_OIDC_AUDIENCE",
+          }
+          declared = {
+              line.split("=", 1)[0]
+              for line in Path(".env.example").read_text().splitlines()
+              if line and not line.startswith("#") and "=" in line
+          }
+          missing = sorted(required - declared)
+          if missing:
+              raise SystemExit(f".env.example missing keys: {', '.join(missing)}")
+          PY
           python -c 'import json; json.load(open(".devcontainer/devcontainer.json", encoding="utf-8"))'
           docker compose --file .devcontainer/compose.yaml config --quiet
 
@@ -78,17 +105,38 @@ jobs:
         image: postgres:18-alpine
         env:
           POSTGRES_DB: arima_rust_test
-          POSTGRES_USER: arima
-          POSTGRES_PASSWORD: arima_rust_test_password
+          POSTGRES_USER: arima_admin
+          POSTGRES_PASSWORD: arima_admin_test_password
         ports: ["5432:5432"]
         options: >-
-          --health-cmd "pg_isready -U arima -d arima_rust_test"
+          --health-cmd "pg_isready -U arima_admin -d arima_rust_test"
           --health-interval 5s --health-timeout 5s --health-retries 10
     env:
-      RUST_DATABASE_URL: postgres://arima:arima_rust_test_password@localhost:5432/arima_rust_test
+      ARIMA_DB_ADMIN_PASSWORD: arima_admin_test_password
+      ARIMA_DB_RUNTIME_PASSWORD: arima_runtime_test_password
+      ARIMA_DB_ADMIN_URL: postgresql://arima_admin@localhost:5432/arima_rust_test
+      RUST_DATABASE_URL: postgres://arima_runtime:arima_runtime_test_password@localhost:5432/arima_rust_test
     steps:
       - name: Checkout
         uses: actions/checkout@v7.0.1
+
+      - name: Provision isolated non-owner runtime role
+        run: |
+          role_state="$(PGPASSWORD="$ARIMA_DB_ADMIN_PASSWORD" psql "$ARIMA_DB_ADMIN_URL" \
+            -v ON_ERROR_STOP=1 -v runtime_password="$ARIMA_DB_RUNTIME_PASSWORD" -At <<'SQL'
+          SELECT format(
+            'CREATE ROLE arima_runtime LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS PASSWORD %L',
+            :'runtime_password'
+          )
+          WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'arima_runtime')
+          \gexec
+          SELECT (NOT rolsuper AND NOT rolbypassrls)::text
+          FROM pg_roles WHERE rolname = 'arima_runtime';
+          SQL
+          )"
+          test "$role_state" = "t"
+          PGPASSWORD="$ARIMA_DB_RUNTIME_PASSWORD" psql "$RUST_DATABASE_URL" \
+            -v ON_ERROR_STOP=1 -c 'SELECT 1'
 
       - name: Install stable Rust toolchain
         uses: dtolnay/rust-toolchain@stable
@@ -114,18 +162,12 @@ jobs:
       - name: Start the actual Devcontainer Compose stack
         run: docker compose --file .devcontainer/compose.yaml up -d --build
 
-      - name: Install development dependencies in the app container
-        run: docker compose --file .devcontainer/compose.yaml exec -T app python -m pip install -r requirements-dev.txt
-
-      - name: Apply migrations against the Compose PostgreSQL service
-        run: docker compose --file .devcontainer/compose.yaml exec -T app alembic upgrade head
-
-      - name: Run tests inside the app container
-        run: docker compose --file .devcontainer/compose.yaml exec -T app pytest
+      - name: Bootstrap database roles, apply migrations, and run parity tests
+        run: docker compose --file .devcontainer/compose.yaml exec -T app bash scripts/dev-env-setup.sh --in-container --skip-rust-checks
 
       - name: Verify API startup and database readiness
         run: |
-          docker compose --file .devcontainer/compose.yaml exec -T -d app uvicorn app.main:app --host 0.0.0.0 --port 8000
+          docker compose --file .devcontainer/compose.yaml exec -T -d app .venv/bin/uvicorn app.main:app --host 0.0.0.0 --port 8000
           python - <<'PY'
           import time
           import urllib.error

@@ -1,0 +1,40 @@
+-- Local development only. Run as the disposable PostgreSQL bootstrap administrator.
+\getenv runtime_user ARIMA_DB_RUNTIME_USER
+\getenv runtime_password ARIMA_DB_RUNTIME_PASSWORD
+\getenv migrator_user ARIMA_DB_MIGRATOR_USER
+\getenv migrator_password ARIMA_DB_MIGRATOR_PASSWORD
+\getenv database_name POSTGRES_DB
+
+SELECT format(
+    'CREATE ROLE %I LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS PASSWORD %L',
+    :'runtime_user',
+    :'runtime_password'
+)
+WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = :'runtime_user')
+\gexec
+
+SELECT format(
+    'CREATE ROLE %I LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS PASSWORD %L',
+    :'migrator_user',
+    :'migrator_password'
+)
+WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = :'migrator_user')
+\gexec
+
+ALTER ROLE :"runtime_user"
+    WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS
+    PASSWORD :'runtime_password';
+
+ALTER ROLE :"migrator_user"
+    WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS
+    PASSWORD :'migrator_password';
+
+GRANT CONNECT ON DATABASE :"database_name" TO :"runtime_user", :"migrator_user";
+GRANT USAGE ON SCHEMA public TO :"runtime_user";
+GRANT USAGE, CREATE ON SCHEMA public TO :"migrator_user";
+
+-- Default grants apply only to objects created by the migration owner.
+ALTER DEFAULT PRIVILEGES FOR ROLE :"migrator_user" IN SCHEMA public
+    GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO :"runtime_user";
+ALTER DEFAULT PRIVILEGES FOR ROLE :"migrator_user" IN SCHEMA public
+    GRANT USAGE, SELECT ON SEQUENCES TO :"runtime_user";

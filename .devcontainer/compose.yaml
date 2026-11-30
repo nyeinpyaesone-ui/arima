@@ -12,9 +12,24 @@ services:
     ports:
       - "127.0.0.1:8000:8000"
     environment:
-      DATABASE_URL: postgresql+asyncpg://arima:arima_dev_password@db:5432/arima_dev
-      RUST_DATABASE_URL: postgres://arima:arima_dev_password@db:5432/arima_dev
-      MIGRATION_DATABASE_URL: postgresql+psycopg://arima:arima_dev_password@db:5432/arima_dev
+      ARIMA_DEVCONTAINER: "1"
+      ARIMA_DB_NAME: ${ARIMA_DB_NAME:-arima_dev}
+      POSTGRES_DB: ${ARIMA_DB_NAME:-arima_dev}
+      ARIMA_DB_ADMIN_USER: ${ARIMA_DB_ADMIN_USER:-arima_admin}
+      ARIMA_DB_ADMIN_PASSWORD: ${ARIMA_DB_ADMIN_PASSWORD:-local_admin_only}
+      ARIMA_DB_RUNTIME_USER: ${ARIMA_DB_RUNTIME_USER:-arima_runtime}
+      ARIMA_DB_RUNTIME_PASSWORD: ${ARIMA_DB_RUNTIME_PASSWORD:-local_runtime_only}
+      ARIMA_DB_MIGRATOR_USER: ${ARIMA_DB_MIGRATOR_USER:-arima_migrator}
+      ARIMA_DB_MIGRATOR_PASSWORD: ${ARIMA_DB_MIGRATOR_PASSWORD:-local_migrator_only}
+      ARIMA_DB_ADMIN_URL: postgresql://${ARIMA_DB_ADMIN_USER:-arima_admin}@db:5432/${ARIMA_DB_NAME:-arima_dev}
+      DATABASE_URL: postgresql+asyncpg://${ARIMA_DB_RUNTIME_USER:-arima_runtime}:${ARIMA_DB_RUNTIME_PASSWORD:-local_runtime_only}@db:5432/${ARIMA_DB_NAME:-arima_dev}
+      RUST_DATABASE_URL: postgres://${ARIMA_DB_RUNTIME_USER:-arima_runtime}:${ARIMA_DB_RUNTIME_PASSWORD:-local_runtime_only}@db:5432/${ARIMA_DB_NAME:-arima_dev}
+      MIGRATION_DATABASE_URL: postgresql+psycopg://${ARIMA_DB_MIGRATOR_USER:-arima_migrator}:${ARIMA_DB_MIGRATOR_PASSWORD:-local_migrator_only}@db:5432/${ARIMA_DB_NAME:-arima_dev}
+      ARIMA_OIDC_ISSUER: ${ARIMA_OIDC_ISSUER:-}
+      ARIMA_OIDC_AUDIENCE: ${ARIMA_OIDC_AUDIENCE:-}
+      ARIMA_OIDC_TENANT_CLAIM: ${ARIMA_OIDC_TENANT_CLAIM:-tenant_id}
+      PORT: "8000"
+      RUST_LOG: ${RUST_LOG:-info}
     depends_on:
       db:
         condition: service_healthy
@@ -25,16 +40,21 @@ services:
     ports:
       - "127.0.0.1:5432:5432"
     environment:
-      POSTGRES_DB: arima_dev
-      POSTGRES_USER: arima
-      POSTGRES_PASSWORD: arima_dev_password
+      POSTGRES_DB: ${ARIMA_DB_NAME:-arima_dev}
+      POSTGRES_USER: ${ARIMA_DB_ADMIN_USER:-arima_admin}
+      POSTGRES_PASSWORD: ${ARIMA_DB_ADMIN_PASSWORD:-local_admin_only}
+      ARIMA_DB_RUNTIME_USER: ${ARIMA_DB_RUNTIME_USER:-arima_runtime}
+      ARIMA_DB_RUNTIME_PASSWORD: ${ARIMA_DB_RUNTIME_PASSWORD:-local_runtime_only}
+      ARIMA_DB_MIGRATOR_USER: ${ARIMA_DB_MIGRATOR_USER:-arima_migrator}
+      ARIMA_DB_MIGRATOR_PASSWORD: ${ARIMA_DB_MIGRATOR_PASSWORD:-local_migrator_only}
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U arima -d arima_dev"]
+      test: ["CMD-SHELL", "pg_isready -U ${ARIMA_DB_ADMIN_USER:-arima_admin} -d ${ARIMA_DB_NAME:-arima_dev}"]
       interval: 5s
       timeout: 5s
       retries: 12
     volumes:
-      - arima-postgres-data:/var/lib/postgresql
+      # New volume name preserves any data from the earlier single-role dev stack.
+      - arima-postgres-data-rust-roles:/var/lib/postgresql
 
 volumes:
-  arima-postgres-data:
+  arima-postgres-data-rust-roles:

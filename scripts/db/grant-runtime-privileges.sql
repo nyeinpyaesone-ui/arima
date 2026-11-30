@@ -1,0 +1,11 @@
+-- Run after every schema migration as the database bootstrap administrator.
+\getenv runtime_user ARIMA_DB_RUNTIME_USER
+
+GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO :"runtime_user";
+GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO :"runtime_user";
+
+-- Keep migration metadata and append-only / trigger-maintained records protected.
+REVOKE ALL ON TABLE alembic_version FROM :"runtime_user";
+REVOKE UPDATE, DELETE ON TABLE audit_events FROM :"runtime_user";
+REVOKE INSERT, UPDATE, DELETE ON TABLE stock_balances FROM :"runtime_user";
+REVOKE UPDATE, DELETE ON TABLE stock_movements FROM :"runtime_user";

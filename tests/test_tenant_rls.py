@@ -5,16 +5,16 @@ from sqlalchemy import select, text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
-from app.database import engine
+from app.database import sync_engine
 from app.models import Tenant, User
 from app.tenant_context import set_tenant_context
 
-pytestmark = pytest.mark.skipif(engine is None, reason="DATABASE_URL is not configured")
+pytestmark = pytest.mark.skipif(sync_engine is None, reason="DATABASE_URL is not configured")
 
 
 def _prepare_runtime_role() -> None:
-    assert engine is not None
-    with engine.begin() as connection:
+    assert sync_engine is not None
+    with sync_engine.begin() as connection:
         connection.execute(
             text(
                 """
@@ -85,10 +85,10 @@ def _seed_two_tenants(session: Session) -> tuple[UUID, UUID]:
 
 
 def test_rls_filters_tenant_rows_and_requires_context() -> None:
-    assert engine is not None
+    assert sync_engine is not None
     _prepare_runtime_role()
 
-    with Session(engine) as session, session.begin():
+    with Session(sync_engine) as session, session.begin():
         tenant_a, _ = _seed_two_tenants(session)
         session.execute(text("SET LOCAL ROLE arima_runtime"))
 
@@ -103,10 +103,10 @@ def test_rls_filters_tenant_rows_and_requires_context() -> None:
 
 
 def test_rls_rejects_cross_tenant_insert() -> None:
-    assert engine is not None
+    assert sync_engine is not None
     _prepare_runtime_role()
 
-    with pytest.raises(DBAPIError), Session(engine) as session, session.begin():
+    with pytest.raises(DBAPIError), Session(sync_engine) as session, session.begin():
         tenant_a, _ = _seed_two_tenants(session)
         session.execute(text("SET LOCAL ROLE arima_runtime"))
         set_tenant_context(session, tenant_a)
@@ -123,10 +123,10 @@ def test_rls_rejects_cross_tenant_insert() -> None:
 
 
 def test_audit_events_reject_update_and_truncate() -> None:
-    assert engine is not None
+    assert sync_engine is not None
     tenant_id, event_id = uuid4(), uuid4()
 
-    with engine.begin() as connection:
+    with sync_engine.begin() as connection:
         connection.execute(
             text("INSERT INTO tenants (id, name, slug) VALUES (:id, 'Audit tenant', :slug)"),
             {"id": tenant_id, "slug": f"audit-{tenant_id}"},
@@ -142,11 +142,11 @@ def test_audit_events_reject_update_and_truncate() -> None:
             {"id": event_id, "tenant_id": tenant_id},
         )
 
-    with pytest.raises(DBAPIError), engine.begin() as connection:
+    with pytest.raises(DBAPIError), sync_engine.begin() as connection:
         connection.execute(
             text("UPDATE audit_events SET action = 'changed' WHERE id = :id"),
             {"id": event_id},
         )
 
-    with pytest.raises(DBAPIError), engine.begin() as connection:
+    with pytest.raises(DBAPIError), sync_engine.begin() as connection:
         connection.execute(text("TRUNCATE TABLE audit_events"))

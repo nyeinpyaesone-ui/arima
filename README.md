@@ -1,63 +1,67 @@
 # ARIMA Operations Platform
 
-Independent implementation for the ARIMA Enterprise Operations Platform.
+Independent implementation of the ARIMA Enterprise Operations Platform.
 
-## Current status
+## Architecture decision
 
-This repository is an API and data-security foundation, not a feature-complete ERP release. Business modules, authentication, authorization, financial workflows, and recovery procedures must be implemented and qualified before production use.
+**Rust is the canonical backend language and final runtime target.** The accepted decision is recorded in [ADR-008](docs/architecture/adr/ADR-008-rust-backend-migration.md), which supersedes the earlier Python/FastAPI target-language decision.
 
-## Architecture guardrails
+Target backend stack:
 
-- Modular monolith first; avoid premature service decomposition.
-- Python 3.12.13, FastAPI 0.115.0, async SQLAlchemy 2.x, and PostgreSQL.
-- PostgreSQL is the authoritative store for business and financial state.
+- Stable Rust with Axum and Tokio.
+- SQLx for asynchronous PostgreSQL access.
+- Serde for serialization and tracing for structured observability.
+- Modular monolith; do not introduce microservices without measured need.
+- PostgreSQL remains the authoritative source of business and financial truth.
+- The frontend stack is unchanged.
+
+## Migration status
+
+The Rust backend currently contains an initial API health/readiness slice. The existing Python/FastAPI implementation remains temporarily in the repository as a compatibility and behavioral-parity reference while business-critical functionality is ported and qualified.
+
+**The migration is not complete.** Do not remove the Python implementation, change the production Docker entrypoint, or cut over the live Render service until Rust parity is demonstrated for:
+
+- OIDC/JWKS authentication, tenant identity, RBAC, and forced PostgreSQL RLS.
+- Transaction boundaries, tenant context, append-only audit events, and idempotency.
+- Double-entry accounting and inventory movement/reservation invariants.
+- Existing API contracts, error behavior, readiness, observability, and recovery.
+- PostgreSQL integration tests under the dedicated non-owner `NOBYPASSRLS` runtime role.
+
+Python references in the current repository are migration-only unless a specific operational dependency is documented. The previous Python-first decision is historical and superseded; Git history is retained.
+
+## Database and security guardrails
+
+- PostgreSQL owns business and financial state.
+- Keep the existing SQL migration lineage and database-enforced constraints/RLS authoritative during the port. Do not create a competing schema history.
+- Separate the API runtime role from the migration-owner role. The runtime role must be non-superuser, `NOBYPASSRLS`, and must not own protected tables.
+- Tenant context must be transaction-scoped and safely reset across pooled connections.
+- Financial and inventory writes must be tenant-scoped, permission-checked, idempotent, and audited in the same transaction.
+- Posted journals, stock movements, and audit records must remain immutable.
 - Redis, if introduced, is for cache/coordination—not financial truth.
-- Financial writes must be transactional, idempotent, tenant-scoped, and auditable.
 - AI integrations must not bypass business policy or authoritative commits.
 - No production credentials or secrets belong in Git.
 
-## Local development
+## Development and validation
+
+During the migration, run both the Rust checks and the Python parity suite. Python checks are retained to protect existing behavior; they do not make Python the target runtime.
+
+From the repository root:
 
 ```bash
-python3.12 -m venv .venv
-. .venv/bin/activate
-pip install -r requirements-dev.txt
-uvicorn app.main:app --reload
+cargo fmt --manifest-path rust-api/Cargo.toml -- --check
+cargo clippy --manifest-path rust-api/Cargo.toml --all-targets -- -D warnings
+cargo test --manifest-path rust-api/Cargo.toml
+
+python -m pip install -r requirements-dev.txt
+ruff check app migrations tests
+alembic upgrade head
 pytest
 ```
 
-API docs are available at `/docs` when the service is running.
+The CI workflow also exercises PostgreSQL-backed readiness and the Dev Container Compose smoke test. A successful Rust health-slice test alone is not evidence of full backend parity.
 
-## Health endpoints
+## Deployment and cutover
 
-- `GET /health/live` — process liveness.
-- `GET /health/ready` — process readiness; checks PostgreSQL when `DATABASE_URL` is configured.
-- `GET /` — service metadata.
+The root `Dockerfile` and live Render service remain on the existing Python runtime until the Rust parity, security, staging, and recovery gates pass. The Render Blueprint's checks-gated setting does not by itself change the live service configuration.
 
-## Database role separation
-
-- `DATABASE_URL` is the API runtime connection. It must use a dedicated non-superuser role with `NOBYPASSRLS`, and that role must not own the protected tables.
-- `MIGRATION_DATABASE_URL` is the separate Alembic migration-owner connection. Supply it only to the migration job; do not expose the owner connection to the API service.
-- For local development, Alembic falls back to `DATABASE_URL` when `MIGRATION_DATABASE_URL` is absent. CI uses one isolated ephemeral database role for both paths only.
-
-## Inventory controls
-
-The initial inventory slice supports tenant-scoped warehouses and SKUs, base-unit quantities, receipt/issue movements, reservations, release/consumption, and stock balance queries. PostgreSQL triggers maintain on-hand/reserved balances; stock movements are append-only and reservations allow only `ACTIVE → RELEASED | CONSUMED` transitions. Available stock cannot become negative or fall below reserved stock.
-
-Receipt unit cost is retained as source data only. No inventory costing/valuation method, unit conversion, warehouse transfer, lot/serial tracking, branch dimension, purchase-order receiving workflow, or demand forecast is implemented yet. Do not treat stored receipt cost as a valuation report. The API runtime role should have SELECT-only access to `stock_balances`; balance writes are trigger-owned.
-
-## Authentication
-
-Protected API requests use an external OIDC provider. Configure:
-
-- `ARIMA_OIDC_ISSUER` — exact HTTPS issuer identifier.
-- `ARIMA_OIDC_AUDIENCE` — API audience expected in access tokens.
-- `ARIMA_OIDC_TENANT_CLAIM` — signed UUID tenant claim name; defaults to `tenant_id`.
-
-The API validates issuer discovery, JWKS signatures, audience, expiry, issued-at, subject, and the configured tenant claim. Signing-key rotation is refreshed automatically. Each verified issuer/subject must have a provisioned row in `user_identities` mapped to an active tenant user. Role permissions are resolved from tenant-scoped assignments.
-
-There is no local registration, password-login, or refresh-token endpoint. The selected OIDC provider owns interactive login and refresh-token lifecycle. Until provider configuration and tenant-claim mapping are supplied, protected endpoints fail closed with HTTP 503.
-
-## Deployment
-
-Render Blueprint configuration is maintained in `render.yaml`. The initial deployment is an API-only baseline in Singapore. Database and worker resources remain excluded from the live service until their data model, migration strategy, runtime role separation, and recovery requirements are reviewed.
+Production cutover requires a reviewed Rust production image, verified `/health/ready` behavior and Render `PORT` binding, independent Rust/PostgreSQL/security review, staging qualification, backup/restore evidence, and explicit release approval. No remote migration or live deployment is authorized by ADR-008 alone.

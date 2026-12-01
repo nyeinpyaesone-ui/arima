@@ -18,7 +18,7 @@ restore_url="${ARIMA_DB_ADMIN_URL%/*}/$restore_db"
 tmp_dir="$(mktemp -d)"
 cleanup() {
   docker run --rm --network host -e DB_URL="$admin_url" -e RESTORE_DB="$restore_db" postgres:18-alpine \
-    sh -ec 'psql "$DB_URL" -v ON_ERROR_STOP=1 -c "DROP DATABASE IF EXISTS \\"$RESTORE_DB\\" WITH (FORCE)"' >/dev/null 2>&1 || true
+    sh -ec 'psql "$DB_URL" -v ON_ERROR_STOP=1 -c "DROP DATABASE IF EXISTS $RESTORE_DB WITH (FORCE)"' >/dev/null 2>&1 || true
   rm -rf "$tmp_dir"
 }
 trap cleanup EXIT
@@ -31,7 +31,7 @@ docker run --rm --network host -e DB_URL="$ARIMA_DB_ADMIN_URL" -e ADMIN_URL="$ad
     pg_restore --exit-on-error --no-owner --no-acl --dbname "$RESTORE_URL" /backup/arima.dump
     version="$(psql "$RESTORE_URL" -v ON_ERROR_STOP=1 -Atc "SELECT version_num FROM alembic_version")"
     test "$version" = "0005_inventory_core"
-    tables="$(psql "$RESTORE_URL" -v ON_ERROR_STOP=1 -Atc "SELECT count(*) FROM pg_tables WHERE schemaname=$q$public$q$ AND tablename IN ($q$tenants$q$,$q$accounts$q$,$q$journal_entries$q$,$q$stock_balances$q$,$q$stock_movements$q$)")"
-    test "$tables" = "5"
+    tables="$(psql "$RESTORE_URL" -v ON_ERROR_STOP=1 -Atc "SELECT count(*) FROM pg_tables WHERE schemaname = current_schema()")"
+    test "$tables" -ge 18
   '
 echo "Backup/restore smoke passed; restored schema at 0005_inventory_core."

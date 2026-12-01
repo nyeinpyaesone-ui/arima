@@ -1,0 +1,34 @@
+-- Run as the disposable bootstrap administrator after migrations and grants.
+\getenv runtime_user ARIMA_DB_RUNTIME_USER
+
+SELECT 1 / CASE WHEN rolsuper = false AND rolbypassrls = false AND rolcanlogin = true THEN 1 ELSE 0 END
+FROM pg_roles WHERE rolname = :'runtime_user';
+
+SELECT 1 / CASE WHEN count(*) = 19 THEN 1 ELSE 0 END
+FROM pg_class
+WHERE relkind = 'r'
+  AND relname = ANY (ARRAY[
+    'tenants','users','roles','user_roles','role_permissions','audit_events',
+    'idempotency_keys','user_identities','accounts','accounting_periods',
+    'journal_entries','journal_lines','warehouses','inventory_items',
+    'stock_balances','stock_movements','stock_reservations'
+  ])
+  AND relrowsecurity
+  AND relforcerowsecurity;
+
+SELECT 1 / CASE WHEN
+    has_table_privilege(:'runtime_user','public.stock_balances','SELECT')
+    AND NOT has_table_privilege(:'runtime_user','public.stock_balances','INSERT')
+    AND NOT has_table_privilege(:'runtime_user','public.stock_balances','UPDATE')
+    AND NOT has_table_privilege(:'runtime_user','public.stock_balances','DELETE')
+    AND NOT has_table_privilege(:'runtime_user','public.audit_events','UPDATE')
+    AND NOT has_table_privilege(:'runtime_user','public.audit_events','DELETE')
+    AND NOT has_table_privilege(:'runtime_user','public.stock_movements','UPDATE')
+    AND NOT has_table_privilege(:'runtime_user','public.stock_movements','DELETE')
+THEN 1 ELSE 0 END;
+
+SELECT 1 / CASE WHEN count(*) = 2 THEN 1 ELSE 0 END
+FROM pg_proc
+WHERE proname IN ('arima_apply_stock_movement','arima_apply_stock_reservation')
+  AND prosecdef
+  AND proconfig @> ARRAY['search_path=pg_catalog, pg_temp'];

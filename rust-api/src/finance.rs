@@ -1,0 +1,202 @@
+use axum::{
+    extract::{Path, State},
+    http::{HeaderMap, StatusCode},
+    response::IntoResponse,
+    routing::{get, post},
+    Json, Router,
+};
+use serde::Deserialize;
+use serde_json::{json, Value};
+use sqlx::{PgPool, Row};
+use uuid::Uuid;
+
+use crate::{auth, AppState};
+
+#[derive(Deserialize)]
+struct AccountInput {
+    code: String,
+    name: String,
+    account_type: String,
+    normal_balance: String,
+}
+
+#[derive(Deserialize)]
+struct PeriodInput {
+    name: String,
+    starts_on: String,
+    ends_on: String,
+}
+
+#[derive(Deserialize)]
+struct JournalLineInput {
+    account_id: Uuid,
+    description: Option<String>,
+    debit: String,
+    credit: String,
+}
+
+#[derive(Deserialize)]
+struct JournalInput {
+    period_id: Uuid,
+    journal_number: String,
+    effective_date: String,
+    description: String,
+    currency: Option<String>,
+    lines: Vec<JournalLineInput>,
+}
+
+fn error(status: StatusCode, detail: &'static str) -> (StatusCode, Json<Value>) {
+    (status, Json(json!({"detail": detail})))
+}
+
+async fn principal(
+    headers: &HeaderMap,
+    pool: &PgPool,
+    permission: &str,
+) -> Result<auth::Principal, (StatusCode, Json<Value>)> {
+    let authorization = headers.get(axum::http::header::AUTHORIZATION)
+        .and_then(|v| v.to_str().ok());
+    let p = auth::authenticate(authorization, pool).await.map_err(|e| match e {
+        auth::AuthError::Configuration | auth::AuthError::Database =>
+            error(StatusCode::SERVICE_UNAVAILABLE, "identity service unavailable"),
+        auth::AuthError::InvalidToken => error(StatusCode::UNAUTHORIZED, "invalid access token"),
+    })?;
+    if !p.permissions.iter().any(|v| v == permission || v == "admin:*") {
+        return Err(error(StatusCode::FORBIDDEN, "permission denied"));
+    }
+    Ok(p)
+}
+
+async fn set_tenant(tx: &mut sqlx::Transaction<'_, sqlx::Postgres>, tenant: Uuid)
+    -> Result<(), sqlx::Error>
+{
+    sqlx::query("SELECT set_config('app.tenant_id', $1, true)")
+        .bind(tenant.to_string()).execute(&mut **tx).await?;
+    Ok(())
+}
+
+async fn audit(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    tenant: Uuid, actor: Uuid, action: &str, entity: &str, id: Uuid, data: Value,
+) -> Result<(), sqlx::Error> {
+    sqlx::query("INSERT INTO audit_events (id, tenant_id, actor_user_id, action, entity_type, entity_id, event_data) VALUES ($1,$2,$3,$4,$5,$6,$7)")
+        .bind(Uuid::new_v4()).bind(tenant).bind(actor).bind(action).bind(entity).bind(id.to_string()).bind(data)
+        .execute(&mut **tx).await?;
+    Ok(())
+}
+
+pub fn routes() -> Router<AppState> {
+    Router::new()
+        .route("/accounts", get(list_accounts).post(create_account))
+        .route("/accounting-periods", get(list_periods).post(create_period))
+        .route("/journals", get(list_journals).post(create_journal))
+        .route("/journals/{journal_id}", get(get_journal))
+        .route("/journals/{journal_id}/post", post(post_journal))
+}
+
+async fn list_accounts(State(s): State<AppState>, h: HeaderMap) -> impl IntoResponse {
+    let Some(pool)=s.database else { return error(StatusCode::SERVICE_UNAVAILABLE,"database unavailable").into_response(); };
+    let p=match principal(&h,&pool,"accounting:read").await {Ok(p)=>p,Err(e)=>return e.into_response()};
+    let mut tx=match pool.begin().await {Ok(t)=>t,Err(_)=>return error(StatusCode::SERVICE_UNAVAILABLE,"database unavailable").into_response()};
+    if set_tenant(&mut tx,p.tenant_id).await.is_err(){return error(StatusCode::SERVICE_UNAVAILABLE,"database unavailable").into_response();}
+    let rows=sqlx::query("SELECT id,code,name,account_type,normal_balance,is_active FROM accounts WHERE tenant_id=$1 ORDER BY code")
+        .bind(p.tenant_id).fetch_all(&mut *tx).await;
+    match rows {
+        Ok(rows)=>Json(Value::Array(rows.iter().map(|r|json!({"id":r.get::<Uuid,_>("id"),"code":r.get::<String,_>("code"),"name":r.get::<String,_>("name"),"account_type":r.get::<String,_>("account_type"),"normal_balance":r.get::<String,_>("normal_balance"),"is_active":r.get::<bool,_>("is_active")})).collect())).into_response(),
+        Err(_)=>error(StatusCode::SERVICE_UNAVAILABLE,"database unavailable").into_response()
+    }
+}
+
+async fn create_account(State(s):State<AppState>,h:HeaderMap,Json(input):Json<AccountInput>)->impl IntoResponse{
+    let Some(pool)=s.database else{return error(StatusCode::SERVICE_UNAVAILABLE,"database unavailable").into_response();};
+    let p=match principal(&h,&pool,"accounting:write").await{Ok(p)=>p,Err(e)=>return e.into_response()};
+    if input.code.trim().is_empty()||input.name.trim().is_empty(){return error(StatusCode::BAD_REQUEST,"code and name are required").into_response();}
+    let id=Uuid::new_v4();
+    let mut tx=match pool.begin().await{Ok(t)=>t,Err(_)=>return error(StatusCode::SERVICE_UNAVAILABLE,"database unavailable").into_response()};
+    if set_tenant(&mut tx,p.tenant_id).await.is_err(){return error(StatusCode::SERVICE_UNAVAILABLE,"database unavailable").into_response();}
+    let result=sqlx::query("INSERT INTO accounts(id,tenant_id,code,name,account_type,normal_balance) VALUES($1,$2,$3,$4,$5,$6)")
+        .bind(id).bind(p.tenant_id).bind(input.code.trim()).bind(input.name.trim()).bind(input.account_type.to_uppercase()).bind(input.normal_balance.to_uppercase()).execute(&mut *tx).await;
+    if result.is_err(){return error(StatusCode::CONFLICT,"account violates tenant or account constraints").into_response();}
+    if audit(&mut tx,p.tenant_id,p.user_id,"account.created","account",id,json!({"code":input.code,"name":input.name})).await.is_err(){return error(StatusCode::SERVICE_UNAVAILABLE,"audit write failed").into_response();}
+    if tx.commit().await.is_err(){return error(StatusCode::SERVICE_UNAVAILABLE,"database unavailable").into_response();}
+    (StatusCode::CREATED,Json(json!({"id":id,"code":input.code,"name":input.name,"account_type":input.account_type.to_uppercase(),"normal_balance":input.normal_balance.to_uppercase()}))).into_response()
+}
+
+async fn list_periods(State(s):State<AppState>,h:HeaderMap)->impl IntoResponse{
+    let Some(pool)=s.database else{return error(StatusCode::SERVICE_UNAVAILABLE,"database unavailable").into_response();};
+    let p=match principal(&h,&pool,"accounting:read").await{Ok(p)=>p,Err(e)=>return e.into_response()};
+    let mut tx=match pool.begin().await{Ok(t)=>t,Err(_)=>return error(StatusCode::SERVICE_UNAVAILABLE,"database unavailable").into_response()};
+    if set_tenant(&mut tx,p.tenant_id).await.is_err(){return error(StatusCode::SERVICE_UNAVAILABLE,"database unavailable").into_response();}
+    let rows=sqlx::query("SELECT id,name,starts_on::text,ends_on::text,status FROM accounting_periods WHERE tenant_id=$1 ORDER BY starts_on DESC")
+        .bind(p.tenant_id).fetch_all(&mut *tx).await;
+    match rows{Ok(rows)=>Json(Value::Array(rows.iter().map(|r|json!({"id":r.get::<Uuid,_>("id"),"name":r.get::<String,_>("name"),"starts_on":r.get::<String,_>("starts_on"),"ends_on":r.get::<String,_>("ends_on"),"status":r.get::<String,_>("status")})).collect())).into_response(),Err(_)=>error(StatusCode::SERVICE_UNAVAILABLE,"database unavailable").into_response()}
+}
+
+async fn create_period(State(s):State<AppState>,h:HeaderMap,Json(input):Json<PeriodInput>)->impl IntoResponse{
+    let Some(pool)=s.database else{return error(StatusCode::SERVICE_UNAVAILABLE,"database unavailable").into_response();};
+    let p=match principal(&h,&pool,"accounting:write").await{Ok(p)=>p,Err(e)=>return e.into_response()};
+    let id=Uuid::new_v4();let mut tx=match pool.begin().await{Ok(t)=>t,Err(_)=>return error(StatusCode::SERVICE_UNAVAILABLE,"database unavailable").into_response()};
+    if set_tenant(&mut tx,p.tenant_id).await.is_err(){return error(StatusCode::SERVICE_UNAVAILABLE,"database unavailable").into_response();}
+    let r=sqlx::query("INSERT INTO accounting_periods(id,tenant_id,name,starts_on,ends_on) VALUES($1,$2,$3,$4::date,$5::date)")
+        .bind(id).bind(p.tenant_id).bind(input.name.trim()).bind(&input.starts_on).bind(&input.ends_on).execute(&mut *tx).await;
+    if r.is_err(){return error(StatusCode::CONFLICT,"period dates or name are invalid").into_response();}
+    if audit(&mut tx,p.tenant_id,p.user_id,"accounting_period.created","accounting_period",id,json!({"name":input.name})).await.is_err(){return error(StatusCode::SERVICE_UNAVAILABLE,"audit write failed").into_response();}
+    if tx.commit().await.is_err(){return error(StatusCode::SERVICE_UNAVAILABLE,"database unavailable").into_response();}
+    (StatusCode::CREATED,Json(json!({"id":id,"name":input.name,"starts_on":input.starts_on,"ends_on":input.ends_on,"status":"OPEN"}))).into_response()
+}
+
+async fn list_journals(State(s):State<AppState>,h:HeaderMap)->impl IntoResponse{
+    let Some(pool)=s.database else{return error(StatusCode::SERVICE_UNAVAILABLE,"database unavailable").into_response();};
+    let p=match principal(&h,&pool,"accounting:read").await{Ok(p)=>p,Err(e)=>return e.into_response()};
+    let mut tx=match pool.begin().await{Ok(t)=>t,Err(_)=>return error(StatusCode::SERVICE_UNAVAILABLE,"database unavailable").into_response()};
+    if set_tenant(&mut tx,p.tenant_id).await.is_err(){return error(StatusCode::SERVICE_UNAVAILABLE,"database unavailable").into_response();}
+    let rows=sqlx::query("SELECT id,journal_number,effective_date::text,description,currency,status FROM journal_entries WHERE tenant_id=$1 ORDER BY effective_date DESC, journal_number")
+        .bind(p.tenant_id).fetch_all(&mut *tx).await;
+    match rows{Ok(rows)=>Json(Value::Array(rows.iter().map(|r|json!({"id":r.get::<Uuid,_>("id"),"journal_number":r.get::<String,_>("journal_number"),"effective_date":r.get::<String,_>("effective_date"),"description":r.get::<String,_>("description"),"currency":r.get::<String,_>("currency"),"status":r.get::<String,_>("status")})).collect())).into_response(),Err(_)=>error(StatusCode::SERVICE_UNAVAILABLE,"database unavailable").into_response()}
+}
+
+async fn create_journal(State(s):State<AppState>,h:HeaderMap,Json(input):Json<JournalInput>)->impl IntoResponse{
+    let Some(pool)=s.database else{return error(StatusCode::SERVICE_UNAVAILABLE,"database unavailable").into_response();};
+    let p=match principal(&h,&pool,"accounting:write").await{Ok(p)=>p,Err(e)=>return e.into_response()};
+    if input.lines.len()<2||input.lines.len()>500{return error(StatusCode::BAD_REQUEST,"journal requires 2 to 500 lines").into_response();}
+    let id=Uuid::new_v4();let currency=input.currency.clone().unwrap_or_else(||"MMK".to_string()).to_uppercase();
+    let mut tx=match pool.begin().await{Ok(t)=>t,Err(_)=>return error(StatusCode::SERVICE_UNAVAILABLE,"database unavailable").into_response()};
+    if set_tenant(&mut tx,p.tenant_id).await.is_err(){return error(StatusCode::SERVICE_UNAVAILABLE,"database unavailable").into_response();}
+    let r=sqlx::query("INSERT INTO journal_entries(id,tenant_id,period_id,created_by,journal_number,effective_date,description,currency) VALUES($1,$2,$3,$4,$5,$6::date,$7,$8)")
+        .bind(id).bind(p.tenant_id).bind(input.period_id).bind(p.user_id).bind(input.journal_number.trim()).bind(&input.effective_date).bind(input.description.trim()).bind(&currency).execute(&mut *tx).await;
+    if r.is_err(){return error(StatusCode::CONFLICT,"journal header violates period, date, or uniqueness constraints").into_response();}
+    for (i,line) in input.lines.iter().enumerate(){
+        let result=sqlx::query("INSERT INTO journal_lines(id,tenant_id,journal_id,account_id,line_number,description,debit,credit) VALUES($1,$2,$3,$4,$5,$6,$7::numeric,$8::numeric)")
+            .bind(Uuid::new_v4()).bind(p.tenant_id).bind(id).bind(line.account_id).bind((i+1) as i32).bind(line.description.as_deref().unwrap_or("")).bind(&line.debit).bind(&line.credit).execute(&mut *tx).await;
+        if result.is_err(){return error(StatusCode::CONFLICT,"journal line violates account or amount constraints").into_response();}
+    }
+    if audit(&mut tx,p.tenant_id,p.user_id,"journal.created","journal_entry",id,json!({"journal_number":input.journal_number,"line_count":input.lines.len()})).await.is_err(){return error(StatusCode::SERVICE_UNAVAILABLE,"audit write failed").into_response();}
+    if tx.commit().await.is_err(){return error(StatusCode::SERVICE_UNAVAILABLE,"database unavailable").into_response();}
+    (StatusCode::CREATED,Json(json!({"id":id,"journal_number":input.journal_number,"status":"DRAFT","currency":currency,"line_count":input.lines.len()}))).into_response()
+}
+
+async fn get_journal(Path(journal_id):Path<Uuid>,State(s):State<AppState>,h:HeaderMap)->impl IntoResponse{
+    let Some(pool)=s.database else{return error(StatusCode::SERVICE_UNAVAILABLE,"database unavailable").into_response();};
+    let p=match principal(&h,&pool,"accounting:read").await{Ok(p)=>p,Err(e)=>return e.into_response()};
+    let mut tx=match pool.begin().await{Ok(t)=>t,Err(_)=>return error(StatusCode::SERVICE_UNAVAILABLE,"database unavailable").into_response()};
+    if set_tenant(&mut tx,p.tenant_id).await.is_err(){return error(StatusCode::SERVICE_UNAVAILABLE,"database unavailable").into_response();}
+    let head=sqlx::query("SELECT id,journal_number,effective_date::text,description,currency,status FROM journal_entries WHERE tenant_id=$1 AND id=$2")
+        .bind(p.tenant_id).bind(journal_id).fetch_optional(&mut *tx).await;
+    let Some(head)= (match head{Ok(v)=>v,Err(_)=>return error(StatusCode::SERVICE_UNAVAILABLE,"database unavailable").into_response()}) else{return error(StatusCode::NOT_FOUND,"journal not found").into_response();};
+    let rows=sqlx::query("SELECT account_id,line_number,description,debit::text,credit::text FROM journal_lines WHERE tenant_id=$1 AND journal_id=$2 ORDER BY line_number")
+        .bind(p.tenant_id).bind(journal_id).fetch_all(&mut *tx).await;
+    match rows{Ok(rows)=>Json(json!({"id":head.get::<Uuid,_>("id"),"journal_number":head.get::<String,_>("journal_number"),"effective_date":head.get::<String,_>("effective_date"),"description":head.get::<String,_>("description"),"currency":head.get::<String,_>("currency"),"status":head.get::<String,_>("status"),"lines":rows.iter().map(|r|json!({"account_id":r.get::<Uuid,_>("account_id"),"line_number":r.get::<i32,_>("line_number"),"description":r.get::<String,_>("description"),"debit":r.get::<String,_>("debit"),"credit":r.get::<String,_>("credit")})).collect::<Vec<_>>()})).into_response(),Err(_)=>error(StatusCode::SERVICE_UNAVAILABLE,"database unavailable").into_response()}
+}
+
+async fn post_journal(Path(journal_id):Path<Uuid>,State(s):State<AppState>,h:HeaderMap)->impl IntoResponse{
+    let Some(pool)=s.database else{return error(StatusCode::SERVICE_UNAVAILABLE,"database unavailable").into_response();};
+    let p=match principal(&h,&pool,"accounting:post").await{Ok(p)=>p,Err(e)=>return e.into_response()};
+    let mut tx=match pool.begin().await{Ok(t)=>t,Err(_)=>return error(StatusCode::SERVICE_UNAVAILABLE,"database unavailable").into_response()};
+    if set_tenant(&mut tx,p.tenant_id).await.is_err(){return error(StatusCode::SERVICE_UNAVAILABLE,"database unavailable").into_response();}
+    let r=sqlx::query("UPDATE journal_entries SET status='POSTED',posted_at=now() WHERE tenant_id=$1 AND id=$2 AND status='DRAFT' RETURNING id,journal_number")
+        .bind(p.tenant_id).bind(journal_id).fetch_optional(&mut *tx).await;
+    let row=match r{Ok(Some(v))=>v,Ok(None)=>return error(StatusCode::CONFLICT,"draft journal not found or already posted").into_response(),Err(_)=>return error(StatusCode::CONFLICT,"journal posting validation failed").into_response()};
+    if audit(&mut tx,p.tenant_id,p.user_id,"journal.posted","journal_entry",journal_id,json!({"journal_number":row.get::<String,_>("journal_number")})).await.is_err(){return error(StatusCode::SERVICE_UNAVAILABLE,"audit write failed").into_response();}
+    if tx.commit().await.is_err(){return error(StatusCode::SERVICE_UNAVAILABLE,"database unavailable").into_response();}
+    Json(json!({"id":journal_id,"status":"POSTED"})).into_response()
+}

@@ -47,7 +47,7 @@ jobs:
 
       - name: Validate bootstrap and environment contract
         run: |
-          bash -n scripts/dev-env-setup.sh
+          bash -n scripts/dev-env-setup.sh scripts/qualification/postgres-recovery-smoke.sh
           python - <<'PY'
           from pathlib import Path
 
@@ -145,7 +145,11 @@ jobs:
           components: clippy, rustfmt
 
       - name: Bootstrap migrations and qualify Python parity plus Rust against the least-privilege runtime role
-        run: bash scripts/dev-env-setup.sh --in-container
+        env:
+          ARIMA_ENABLE_RECOVERY_SMOKE: "1"
+        run: |
+          bash scripts/dev-env-setup.sh --in-container
+          bash scripts/qualification/postgres-recovery-smoke.sh
 
   supabase-hook:
     runs-on: ubuntu-latest

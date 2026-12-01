@@ -125,7 +125,7 @@ jobs:
       RUST_DATABASE_URL: postgres://arima_runtime:arima_runtime_test_password@localhost:5432/arima_rust_test
     steps:
       - name: Checkout
-        uses: actions/checkout@v7.0.1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Configure the shared Python toolchain
         uses: ./.github/actions/setup-arima-python
@@ -164,7 +164,7 @@ jobs:
       contents: read
     steps:
       - name: Check out repository
-        uses: actions/checkout@v7.0.1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Build isolated Rust API container
         run: docker build --file rust-api/Dockerfile --tag arima-rust-api:qualification-${{ github.sha }} .
 
@@ -186,7 +186,7 @@ jobs:
       DATABASE_URL: postgres://postgres:hook_test_password@localhost:5432/supabase_hook_test
     steps:
       - name: Checkout
-        uses: actions/checkout@v7.0.1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Install PostgreSQL client
         run: |
@@ -214,7 +214,7 @@ jobs:
     timeout-minutes: 25
     steps:
       - name: Checkout
-        uses: actions/checkout@v7.0.1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Start the actual Devcontainer Compose stack
         run: docker compose --file .devcontainer/compose.yaml up -d --build

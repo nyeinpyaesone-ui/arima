@@ -25,7 +25,7 @@ def _prepare_runtime_role(sync_engine) -> None:
             )
         )
         connection.execute(
-            text("ALTER ROLE arima_runtime NOSUPERUSER NOBYPASSRLS")
+            text("ALTER ROLE arima_runtime NOCREATEDB NOCREATEROLE NOINHERIT NOSUPERUSER NOBYPASSRLS")
         )
         connection.execute(text("GRANT USAGE ON SCHEMA public TO arima_runtime"))
         connection.execute(

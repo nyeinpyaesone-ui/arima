@@ -4,7 +4,7 @@
 SELECT 1 / CASE WHEN rolsuper = false AND rolbypassrls = false AND rolcanlogin = true THEN 1 ELSE 0 END
 FROM pg_roles WHERE rolname = :'runtime_user';
 
-SELECT 1 / CASE WHEN count(*) = 19 THEN 1 ELSE 0 END
+SELECT 1 / CASE WHEN count(*) = 17 THEN 1 ELSE 0 END
 FROM pg_class
 WHERE relkind = 'r'
   AND relname = ANY (ARRAY[

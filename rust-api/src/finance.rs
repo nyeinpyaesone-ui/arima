@@ -89,16 +89,17 @@ async fn audit(
 
 pub fn routes() -> Router<AppState> {
     Router::new()
-        .route("/accounts", get(list_accounts).post(create_account))
-        .route("/accounting-periods", get(list_periods).post(create_period))
-        .route("/journals", get(list_journals).post(create_journal))
-        .route("/journals/{journal_id}", get(get_journal))
-        .route("/journals/{journal_id}/post", post(post_journal))
+        .route("/accounting/accounts", get(list_accounts).post(create_account))
+        .route("/accounting/periods", get(list_periods).post(create_period))
+        .route("/accounting/periods/{period_id}/close", post(close_period))
+        .route("/accounting/journals", get(list_journals).post(create_journal))
+        .route("/accounting/journals/{journal_id}", get(get_journal))
+        .route("/accounting/journals/{journal_id}/post", post(post_journal))
 }
 
 async fn list_accounts(State(s): State<AppState>, h: HeaderMap) -> impl IntoResponse {
     let Some(pool)=s.database else { return error(StatusCode::SERVICE_UNAVAILABLE,"database unavailable").into_response(); };
-    let p=match principal(&h,&pool,"accounting:read").await {Ok(p)=>p,Err(e)=>return e.into_response()};
+    let p=match principal(&h,&pool,"accounting.periods.read").await {Ok(p)=>p,Err(e)=>return e.into_response()};
     let mut tx=match pool.begin().await {Ok(t)=>t,Err(_)=>return error(StatusCode::SERVICE_UNAVAILABLE,"database unavailable").into_response()};
     if set_tenant(&mut tx,p.tenant_id).await.is_err(){return error(StatusCode::SERVICE_UNAVAILABLE,"database unavailable").into_response();}
     let rows=sqlx::query("SELECT id,code,name,account_type,normal_balance,is_active FROM accounts WHERE tenant_id=$1 ORDER BY code")
@@ -111,7 +112,7 @@ async fn list_accounts(State(s): State<AppState>, h: HeaderMap) -> impl IntoResp
 
 async fn create_account(State(s):State<AppState>,h:HeaderMap,Json(input):Json<AccountInput>)->impl IntoResponse{
     let Some(pool)=s.database else{return error(StatusCode::SERVICE_UNAVAILABLE,"database unavailable").into_response();};
-    let p=match principal(&h,&pool,"accounting:write").await{Ok(p)=>p,Err(e)=>return e.into_response()};
+    let p=match principal(&h,&pool,"accounting.accounts.create").await{Ok(p)=>p,Err(e)=>return e.into_response()};
     let idem=match idempotency_key(&h){Ok(v)=>v,Err(c)=>return error(c,"Idempotency-Key required").into_response()};
     if input.code.trim().is_empty()||input.name.trim().is_empty(){return error(StatusCode::BAD_REQUEST,"code and name are required").into_response();}
     let id=Uuid::new_v4();
@@ -210,7 +211,7 @@ async fn get_journal(Path(journal_id):Path<Uuid>,State(s):State<AppState>,h:Head
 
 async fn post_journal(Path(journal_id):Path<Uuid>,State(s):State<AppState>,h:HeaderMap)->impl IntoResponse{
     let Some(pool)=s.database else{return error(StatusCode::SERVICE_UNAVAILABLE,"database unavailable").into_response();};
-    let p=match principal(&h,&pool,"accounting:post").await{Ok(p)=>p,Err(e)=>return e.into_response()};
+    let p=match principal(&h,&pool,"accounting.journals.post").await{Ok(p)=>p,Err(e)=>return e.into_response()};
     let idem=match idempotency_key(&h){Ok(v)=>v,Err(c)=>return error(c,"Idempotency-Key required").into_response()};
     let mut tx=match pool.begin().await{Ok(t)=>t,Err(_)=>return error(StatusCode::SERVICE_UNAVAILABLE,"database unavailable").into_response()};
     if set_tenant(&mut tx,p.tenant_id).await.is_err(){return error(StatusCode::SERVICE_UNAVAILABLE,"database unavailable").into_response();}

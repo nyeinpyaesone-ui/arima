@@ -1,7 +1,7 @@
 use axum::http::{HeaderMap, StatusCode};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
-use sqlx::{Postgres, Transaction};
+use sqlx::{Postgres, Row, Transaction};
 use uuid::Uuid;
 
 use crate::auth::{self, Principal};
@@ -58,10 +58,10 @@ pub async fn claim_idempotency(
     if let Some(id) = inserted { return Ok(IdempotencyResult::New(id)); }
     let row = sqlx::query("SELECT id,request_hash,response_status,response_body FROM idempotency_keys WHERE tenant_id=$1 AND key=$2 FOR UPDATE")
         .bind(tenant).bind(key).fetch_optional(&mut **tx).await.map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?.ok_or(StatusCode::CONFLICT)?;
-    let prior_hash: String = sqlx::Row::try_get(&row, "request_hash").map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+    let prior_hash: String = row.try_get("request_hash").map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
     if prior_hash != hash { return Err(StatusCode::CONFLICT); }
-    let status: Option<i32> = sqlx::Row::try_get(&row, "response_status").map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
-    let body: Option<Value> = sqlx::Row::try_get(&row, "response_body").map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+    let status: Option<i32> = row.try_get("response_status").map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+    let body: Option<Value> = row.try_get("response_body").map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
     match (status, body) {
         (Some(status), Some(body)) => Ok(IdempotencyResult::Replay(status as u16, body)),
         _ => Err(StatusCode::CONFLICT),

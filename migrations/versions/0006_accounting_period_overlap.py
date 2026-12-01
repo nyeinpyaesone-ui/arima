@@ -38,17 +38,19 @@ def upgrade():
         CREATE FUNCTION arima_prevent_accounting_period_overlap()
         RETURNS trigger
         LANGUAGE plpgsql
-        AS $$
+        SECURITY DEFINER
+        SET search_path = pg_catalog, public, pg_temp
+        AS $
         BEGIN
             -- Serialize period writes per tenant, including concurrent inserts.
-            PERFORM 1 FROM tenants WHERE id = NEW.tenant_id FOR UPDATE;
+            PERFORM 1 FROM public.tenants WHERE id = NEW.tenant_id FOR UPDATE;
             IF NOT FOUND THEN
                 RAISE EXCEPTION 'accounting period tenant does not exist';
             END IF;
 
             IF EXISTS (
                 SELECT 1
-                FROM accounting_periods p
+                FROM public.accounting_periods p
                 WHERE p.tenant_id = NEW.tenant_id
                   AND p.id <> NEW.id
                   AND daterange(p.starts_on, p.ends_on, '[]')

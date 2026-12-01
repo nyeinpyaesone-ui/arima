@@ -25,7 +25,7 @@ def _prepare_runtime_role(sync_engine) -> None:
             )
         )
         connection.execute(
-            text("ALTER ROLE arima_runtime NOLOGIN NOSUPERUSER NOBYPASSRLS")
+            text("ALTER ROLE arima_runtime NOSUPERUSER NOBYPASSRLS")
         )
         connection.execute(text("GRANT USAGE ON SCHEMA public TO arima_runtime"))
         connection.execute(
@@ -34,6 +34,9 @@ def _prepare_runtime_role(sync_engine) -> None:
                 "ON ALL TABLES IN SCHEMA public TO arima_runtime"
             )
         )
+        connection.execute(text("REVOKE UPDATE, DELETE ON audit_events FROM arima_runtime"))
+        connection.execute(text("REVOKE INSERT, UPDATE, DELETE ON stock_balances FROM arima_runtime"))
+        connection.execute(text("REVOKE UPDATE, DELETE ON stock_movements FROM arima_runtime"))
 
 
 def _seed_two_tenants(session: Session) -> tuple[UUID, UUID]:

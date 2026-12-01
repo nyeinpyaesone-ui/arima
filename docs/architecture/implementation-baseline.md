@@ -11,8 +11,8 @@ This document separates verified implementation from approved direction and futu
 
 - Default branch `main` is currently a minimal Python/FastAPI API bootstrap.
 - The tenant security, OIDC, accounting, inventory, Alembic migrations and CI workflow are on open Draft PR #1, not on `main`.
-- PR #1 latest verified head: `5c7544f4df076155197fb11e34507d842dcaf7cb`. CI run #167 (`46437660722`) completed successfully on this exact head. The earlier code qualification at `8e0eae7d1c34940b970867e3bb58267a7b8b264c` passed Ruff, migrations through `0005_inventory_core` against PostgreSQL 18, and 35 tests; CI #167 reran the branch workflow after the documentation commit.
-- PR #1 remains open, Draft, unmerged, and has no independent review submissions (latest review-list check: empty).
+- PR #1 latest reconciled head: `28dc5eb2e9e16791a2bea8063ca18c5ce1c164ac`. The existing feature branch was reconciled with `main` by two-parent merge commit `6d077932352382dee321e1c02bd1ed8a46b00b45`; first parent is the prior PR head and second parent is `main` at `a44d260459e3dfa5c22f67b31d1ff4173f262e83`. Current comparison: 177 commits ahead, 0 behind. The latest exact-head ARIMA CI runs `46552943857` (pull_request) and `46552939799` (push) both ended in `startup_failure` with zero jobs. No CI job-level results exist for this head. Earlier Python-only qualification at `8e0eae7d1c34940b970867e3bb58267a7b8b264c` passed Ruff, migrations through `0005_inventory_core` against PostgreSQL 18, and 35 pytest tests; that does not qualify the current Rust code.
+- PR #1 remains open, Draft, and unmerged. Independent review submissions have not been verified after the latest head changes; obtain a fresh independent review after exact-head CI succeeds.
 - Render's current API service deploys `main` on commit. It has not deployed this feature branch.
 - Package metadata says `1.0.0`; this is not evidence of a feature-complete or released v1.0.0 product.
 
@@ -163,7 +163,7 @@ The requested Debian Trixie base is not explicitly established in repository con
 
 ## 8. CI/CD and automation
 
-Current PR workflow: one job, PostgreSQL 18 service container, Python 3.12.13, dependency install, Ruff check, Alembic upgrade and pytest. The workflow exists on the PR branch; it is absent from current `main`.
+Current PR workflow `.github/workflows/ci.yml` defines four jobs: `test` (Python lint, Alembic migration and pytest parity), `rust-api` (runtime-role PostgreSQL connectivity, Rust format, Clippy and tests), `supabase-hook` (isolated PostgreSQL hook migration/tests), and `devcontainer-smoke` (Compose startup, role bootstrap, migrations, parity tests and API readiness). The workflow exists on the PR branch and is not yet on `main`. Concurrency groups include the event name so corresponding push and pull-request runs do not cancel each other. Both the ARIMA CI and the separate AI/Docker workflow have repeatedly failed before job creation with `startup_failure`; latest inspected runs returned zero jobs. Repository/organization Actions policy and workflow registration diagnostics are not exposed by the current GitHub connector, so the root cause remains unverified. Do not treat this as a source pass or weaken checks.
 
 Not verified: format check, type check, coverage threshold, dependency/secret scanning, image build/scan, SBOM, signature/provenance, GHCR publication, release tagging, staging gate, production approval, smoke/E2E, rollback automation.
 

@@ -1,0 +1,214 @@
+name: AI and Docker Tooling
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_vercel_ai:
+        description: Run Vercel AI Gateway text generation
+        type: boolean
+        default: false
+      vercel_ai_model:
+        description: Vercel AI Gateway model identifier
+        type: string
+        default: openai/gpt-4o-mini
+      vercel_ai_prompt:
+        description: Prompt for Vercel AI Gateway
+        type: string
+        default: Summarize the ARIMA repository's documented architecture guardrails.
+      run_ollama:
+        description: Install Ollama and run a small local model
+        type: boolean
+        default: false
+      ollama_model:
+        description: Ollama model to run
+        type: string
+        default: gemma3:1b
+      ollama_prompt:
+        description: Prompt for the local Ollama model
+        type: string
+        default: Summarize the ARIMA repository's documented architecture guardrails.
+      run_plugin_autopilot:
+        description: Analyze repository agent/plugin readiness
+        type: boolean
+        default: true
+      run_opencode:
+        description: Run OpenCode manually with a read-only repository token
+        type: boolean
+        default: false
+      opencode_model:
+        description: OpenCode model in provider/model format
+        type: string
+        default: openai/gpt-4.1-mini
+      opencode_prompt:
+        description: Explicit OpenCode task prompt
+        type: string
+        default: Inspect the repository and report actionable findings only. Do not modify files.
+      run_cagent:
+        description: Run Docker cagent with read-only repository access
+        type: boolean
+        default: false
+      cagent_agent:
+        description: Docker cagent agent identifier or YAML path
+        type: string
+        default: docker/code-analyzer
+      cagent_prompt:
+        description: Explicit cagent task prompt
+        type: string
+        default: Analyze the ARIMA repository structure and report risks without changing files.
+      setup_docker:
+        description: Reinstall/configure Docker CE on the hosted runner (normally unnecessary)
+        type: boolean
+        default: false
+      multiarch:
+        description: Enable QEMU and multi-platform image build
+        type: boolean
+        default: false
+      publish_image:
+        description: Publish the image to GHCR (requires package write permission)
+        type: boolean
+        default: false
+      deploy_ollama:
+        description: Provision Ollama and Open WebUI on AWS (may incur cloud charges)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ai-docker-tooling-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  vercel-ai:
+    if: ${{ inputs.run_vercel_ai }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Generate text with Vercel AI Gateway
+        uses: vercel/ai-action@v2.2.0
+        with:
+          prompt: ${{ inputs.vercel_ai_prompt }}
+          model: ${{ inputs.vercel_ai_model }}
+          api-key: ${{ secrets.VERCEL_AI_GATEWAY_API_KEY }}
+
+  ollama:
+    if: ${{ inputs.run_ollama }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Set up Ollama
+        uses: ai-action/setup-ollama@v2.1.22
+      - name: Run local model
+        env:
+          OLLAMA_MODEL: ${{ inputs.ollama_model }}
+          OLLAMA_PROMPT: ${{ inputs.ollama_prompt }}
+        run: ollama run "$OLLAMA_MODEL" "$OLLAMA_PROMPT"
+
+  plugin-autopilot:
+    if: ${{ inputs.run_plugin_autopilot }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Analyze ChatGPT and Codex plugin readiness
+        uses: imMamdouhaboammar/chatgpt-codex-plugin-autopilot@v0.8.0
+        with:
+          path: .
+          action: analyze
+          fail-on-error: 'true'
+          summary: 'true'
+          create-pr: 'false'
+
+  opencode:
+    if: ${{ inputs.run_opencode }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: read
+      id-token: write
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Run OpenCode
+        uses: dceoy/opencode-action@v1.1.0
+        with:
+          model: ${{ inputs.opencode_model }}
+          prompt: ${{ inputs.opencode_prompt }}
+          agent: build
+          use-github-token: 'true'
+          timeout-minutes: '20'
+
+  cagent:
+    if: ${{ inputs.run_cagent }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Run Docker cagent
+        uses: docker/cagent-action@v1.5.5
+        with:
+          agent: ${{ inputs.cagent_agent }}
+          prompt: ${{ inputs.cagent_prompt }}
+          openai-api-key: ${{ secrets.OPENAI_API_KEY }}
+          yolo: 'false'
+          skip-auth: 'true'
+          timeout: '900'
+          max-retries: '0'
+
+  docker-build:
+    if: ${{ inputs.publish_image || inputs.multiarch || inputs.setup_docker }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Docker CE (opt-in; GitHub-hosted runners already provide Docker)
+        if: ${{ inputs.setup_docker }}
+        uses: docker/setup-docker-action@v5.7.0
+      - name: Set up QEMU
+        if: ${{ inputs.multiarch }}
+        uses: docker/setup-qemu-action@v4.4.0
+      - name: Set up Docker Compose
+        uses: docker/setup-compose-action@v2.4.0
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4.4.1
+      - name: Log in to GitHub Container Registry
+        if: ${{ inputs.publish_image }}
+        uses: docker/login-action@v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build (and optionally push) ARIMA image
+        uses: docker/build-push-action@v7.4.0
+        with:
+          context: .
+          file: ./Dockerfile
+          platforms: ${{ inputs.multiarch && 'linux/amd64,linux/arm64' || 'linux/amd64' }}
+          push: ${{ inputs.publish_image }}
+          tags: ghcr.io/${{ github.repository_owner }}/arima:sha-${{ github.sha }}
+          provenance: true
+          sbom: true
+
+  deploy-ollama:
+    if: ${{ inputs.deploy_ollama }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Require AWS deployment credentials
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+        run: |
+          test -n "$AWS_ACCESS_KEY_ID" || { echo "::error::Missing AWS_ACCESS_KEY_ID repository/environment secret"; exit 1; }
+          test -n "$AWS_SECRET_ACCESS_KEY" || { echo "::error::Missing AWS_SECRET_ACCESS_KEY repository/environment secret"; exit 1; }
+      - name: Deploy Ollama and Open WebUI to AWS
+        uses: bitovi/github-actions-deploy-ollama@v0.2.1
+        with:
+          aws_access_key_id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws_secret_access_key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}

@@ -63,7 +63,7 @@ Use JSON request/response bodies and UUIDs as strings. Financial and inventory d
 - `422`: request validation failure.
 - `503`: required auth/database dependency is unavailable or not configured.
 
-All business writes must execute within one PostgreSQL transaction containing tenant context, permission enforcement, the business mutation, its audit event and idempotency result. PostgreSQL constraints, forced RLS, append-only triggers and stock-maintenance triggers remain authoritative. Redis is not a transaction ledger.
+Rust finance/inventory source handlers now revalidate tenant identity and granular permissions inside the same PostgreSQL transaction that contains the business mutation, audit event and idempotency result. This implementation is not yet qualified by exact-head compilation or API contract tests. All business writes must execute within one PostgreSQL transaction containing tenant context, permission enforcement, the business mutation, its audit event and idempotency result. PostgreSQL constraints, forced RLS, append-only triggers and stock-maintenance triggers remain authoritative. Redis is not a transaction ledger.
 
 ## Frontend wiring when a frontend exists
 

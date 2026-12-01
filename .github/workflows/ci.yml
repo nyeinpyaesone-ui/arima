@@ -151,6 +151,25 @@ jobs:
           bash scripts/dev-env-setup.sh --in-container
           bash scripts/qualification/postgres-recovery-smoke.sh
 
+      - name: Qualify Rust formatting, lint, and unit tests
+        working-directory: rust-api
+        run: |
+          cargo fmt --all -- --check
+          cargo clippy --all-targets --all-features -- -D warnings
+          cargo test --all-targets
+
+  rust-container-image:
+    needs: rust-api
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7.0.1
+      - name: Build isolated Rust API container
+        run: docker build --file rust-api/Dockerfile --tag arima-rust-api:qualification-${{ github.sha }} .
+
   supabase-hook:
     runs-on: ubuntu-latest
     timeout-minutes: 10

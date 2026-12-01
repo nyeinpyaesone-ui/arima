@@ -4,8 +4,8 @@
 
 - API prefix: `/api/v1`.
 - Local Rust API: `http://localhost:8000/api/v1`.
-- Current Rust implementation: `GET /api/v1/me`, root metadata, liveness and readiness only.
-- Accounting and inventory routes below are the existing Python/FastAPI parity contract. They are **not yet implemented in Rust**. Do not point a Rust-only frontend client at them until the Rust routes are ported and contract-tested.
+- Rust source now implements `GET /api/v1/me`, root metadata, liveness/readiness, accounting route handlers, and inventory route handlers at the paths listed below.
+- The Rust handlers are **not yet qualified**: exact-head cargo formatting, Clippy, compilation, Rust database integration, Python parity, and request/response contract tests have not run successfully. Python/FastAPI remains the reference implementation until these gates pass. Do not cut over a frontend or production runtime based on source presence alone.
 - The repository currently has no frontend directory or checked-in frontend client.
 
 ## System endpoints
@@ -25,7 +25,7 @@ Every state-changing POST operation in the current parity API requires an `Idemp
 
 Use JSON request/response bodies and UUIDs as strings. Financial and inventory decimal quantities are serialized as strings to avoid JavaScript floating-point loss. The default journal currency is MMK. Do not calculate authoritative totals in the browser.
 
-## Accounting endpoints — Python parity contract; Rust port pending
+## Accounting endpoints — Rust source implemented; parity qualification pending
 
 | Method | Path |
 |---|---|
@@ -38,7 +38,7 @@ Use JSON request/response bodies and UUIDs as strings. Financial and inventory d
 | POST | `/api/v1/accounting/journals/{journal_id}/post` |
 | GET | `/api/v1/accounting/journals/{journal_id}` |
 
-## Inventory endpoints — Python parity contract; Rust port pending
+## Inventory endpoints — Rust source implemented; parity qualification pending
 
 | Method | Path |
 |---|---|

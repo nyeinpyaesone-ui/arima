@@ -1,4 +1,7 @@
 mod auth;
+mod domain;
+mod finance;
+mod inventory;
 
 use std::{env, net::SocketAddr};
 
@@ -17,8 +20,8 @@ use tracing_subscriber::EnvFilter;
 const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
 
 #[derive(Clone, Default)]
-struct AppState {
-    database: Option<PgPool>,
+pub(crate) struct AppState {
+    pub(crate) database: Option<PgPool>,
 }
 
 #[derive(Serialize)]
@@ -109,6 +112,8 @@ fn app(state: AppState) -> Router {
         .route("/health/live", get(liveness))
         .route("/health/ready", get(readiness))
         .route("/api/v1/me", get(current_user))
+        .merge(finance::routes())
+        .merge(inventory::routes())
         .with_state(state)
 }
 

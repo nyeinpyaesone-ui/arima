@@ -55,6 +55,10 @@ on:
         description: Explicit cagent task prompt
         type: string
         default: Analyze the ARIMA repository structure and report risks without changing files.
+      build_image:
+        description: Build the ARIMA image without publishing it
+        type: boolean
+        default: false
       setup_docker:
         description: Reinstall/configure Docker CE on the hosted runner (normally unnecessary)
         type: boolean
@@ -184,7 +188,7 @@ jobs:
           max-retries: '0'
 
   docker-build:
-    if: ${{ inputs.publish_image || inputs.multiarch || inputs.setup_docker }}
+    if: ${{ inputs.build_image || inputs.publish_image || inputs.multiarch || inputs.setup_docker }}
     runs-on: ubuntu-latest
     permissions:
       contents: read

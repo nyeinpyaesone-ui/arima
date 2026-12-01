@@ -170,7 +170,7 @@ jobs:
         env:
           ARIMA_ENABLE_RECOVERY_SMOKE: "1"
         run: |
-          bash scripts/dev-env-setup.sh --in-container
+          bash scripts/dev-env-setup.sh --in-container --skip-rust-checks
           bash scripts/qualification/postgres-recovery-smoke.sh
 
       - name: Qualify Rust formatting, lint, and unit tests

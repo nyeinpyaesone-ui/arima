@@ -63,7 +63,7 @@ The local database uses a new named volume, `arima-postgres-data-rust-roles`; th
 
 The API prefix is `/api/v1`. The existing Python accounting and inventory routes are the parity contract; the Rust implementation has not ported those route groups yet. See [API integration contract](docs/integration/API-CONTRACT.md) for exact paths, headers, error semantics, and frontend wiring guidance.
 
-OIDC values are provider-specific. Set `ARIMA_OIDC_ISSUER`, `ARIMA_OIDC_AUDIENCE`, and the verified tenant claim only after a real development identity provider and tenant mapping are provisioned. The API can start without OIDC configured, but protected requests fail closed.
+The selected identity provider is the dedicated Supabase `arima` project. The Rust API derives the issuer from `SUPABASE_URL` (or accepts the exact `ARIMA_OIDC_ISSUER` override), verifies asymmetric JWT signatures from the Supabase JWKS endpoint, and expects audience `authenticated`. For tenant resolution, set `ARIMA_OIDC_TENANT_CLAIM=app_metadata.tenant_id`; this claim must be provisioned through a trusted Supabase Auth admin workflow and must match an active tenant plus issuer/subject identity mapping in the ARIMA application database. The API can start without OIDC configured, but protected requests fail closed. No Supabase users or tenant assignments are provisioned by this repository change.
 
 ## Validation
 

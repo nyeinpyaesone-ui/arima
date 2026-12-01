@@ -143,6 +143,10 @@ jobs:
       pull-requests: read
       id-token: write
     steps:
+      - name: Require OpenAI model credential
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+        run: test -n "$OPENAI_API_KEY" || { echo "::error::Missing OPENAI_API_KEY secret"; exit 1; }
       - name: Check out repository
         uses: actions/checkout@v4
       - name: Run OpenCode
@@ -157,7 +161,7 @@ jobs:
           use-github-token: 'false'
           timeout-minutes: '20'
         env:
-          OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
 
   cagent:
     if: ${{ inputs.run_cagent }}

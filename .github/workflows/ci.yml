@@ -62,6 +62,8 @@ jobs:
               "DATABASE_URL",
               "RUST_DATABASE_URL",
               "MIGRATION_DATABASE_URL",
+              "SUPABASE_URL",
+              "SUPABASE_JWKS_URL",
               "ARIMA_OIDC_ISSUER",
               "ARIMA_OIDC_AUDIENCE",
           }

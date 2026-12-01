@@ -143,6 +143,8 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Analyze ChatGPT and Codex plugin readiness
         uses: imMamdouhaboammar/chatgpt-codex-plugin-autopilot@v0.8.0
         with:
@@ -167,6 +169,8 @@ jobs:
         run: test -n "$OPENAI_API_KEY" || { echo "::error::Missing OPENAI_API_KEY secret"; exit 1; }
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Run OpenCode
         uses: dceoy/opencode-action@v1.1.0
         env:
@@ -190,6 +194,8 @@ jobs:
         run: test -n "$OPENAI_API_KEY" || { echo "::error::Missing OPENAI_API_KEY secret"; exit 1; }
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Run Docker cagent
         uses: docker/cagent-action@v1.5.5
         with:
@@ -212,6 +218,8 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Validate Docker build inputs
         run: |
           test -s Dockerfile
@@ -264,6 +272,8 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Set up QEMU
         if: ${{ inputs.multiarch }}
         uses: docker/setup-qemu-action@v4.4.0

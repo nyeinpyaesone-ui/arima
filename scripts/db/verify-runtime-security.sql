@@ -4,7 +4,7 @@
 SELECT 1 / CASE WHEN rolsuper = false AND rolbypassrls = false AND rolcanlogin = true AND rolcreatedb = false AND rolcreaterole = false AND rolinherit = false THEN 1 ELSE 0 END
 FROM pg_roles WHERE rolname = :'runtime_user';
 
-SELECT 1 / CASE WHEN count(*) = 17 THEN 1 ELSE 0 END
+SELECT 1 / CASE WHEN count(*) = 22 THEN 1 ELSE 0 END
 FROM pg_class
 WHERE relkind = 'r'
   AND relnamespace = 'public'::regnamespace
@@ -12,7 +12,8 @@ WHERE relkind = 'r'
     'tenants','users','roles','user_roles','role_permissions','audit_events',
     'idempotency_keys','user_identities','accounts','accounting_periods',
     'journal_entries','journal_lines','warehouses','inventory_items',
-    'stock_balances','stock_movements','stock_reservations'
+    'stock_balances','stock_movements','stock_reservations','suppliers',
+    'purchase_orders','purchase_order_lines','goods_receipts','goods_receipt_lines'
   ])
   AND relrowsecurity
   AND relforcerowsecurity;

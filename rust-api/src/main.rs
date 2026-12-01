@@ -2,6 +2,7 @@ mod auth;
 mod domain;
 mod finance;
 mod inventory;
+mod procurement;
 
 use std::{env, net::SocketAddr};
 
@@ -112,7 +113,7 @@ fn app(state: AppState) -> Router {
         .route("/health/live", get(liveness))
         .route("/health/ready", get(readiness))
         .route("/api/v1/me", get(current_user))
-        .nest("/api/v1", Router::new().merge(finance::routes()).merge(inventory::routes()))
+        .nest("/api/v1", Router::new().merge(finance::routes()).merge(inventory::routes()).merge(procurement::routes()))
         .with_state(state)
 }
 

@@ -4,67 +4,57 @@
 
 - API prefix: `/api/v1`.
 - Local Rust API: `http://localhost:8000/api/v1`.
-- Rust source now implements `GET /api/v1/me`, root metadata, liveness/readiness, accounting route handlers, and inventory route handlers at the paths listed below.
-- The Rust handlers are **not yet qualified**: exact-head cargo formatting, Clippy, compilation, Rust database integration, Python parity, and request/response contract tests have not run successfully. Python/FastAPI remains the reference implementation until these gates pass. Do not cut over a frontend or production runtime based on source presence alone.
+- Rust source implements identity, accounting, inventory and the initial procurement workflow.
+- Finance, inventory and procurement handlers are not yet qualified until exact-head formatting, Clippy, compilation, PostgreSQL integration, tenant-isolation and API contract tests pass. Python/FastAPI remains the parity reference until those gates pass.
 - The repository currently has no frontend directory or checked-in frontend client.
 
-## System endpoints
+## Authentication and mutation conventions
 
-| Method | Path | Purpose |
+Protected endpoints require `Authorization: Bearer <OIDC access token>`. The token must pass issuer, audience, signature, expiry, subject and tenant-claim validation. The API resolves the issuer/subject mapping to an active local user and tenant, then checks tenant-scoped permissions.
+
+Every mutation requires an `Idempotency-Key` (8–200 characters). Reuse it only to retry the same logical request. Decimal quantities and prices are strings; PostgreSQL NUMERIC is authoritative. Never use floating-point arithmetic for money or stock quantities.
+
+## Procurement — implemented source, qualification pending
+
+| Method | Path | Permission |
 |---|---|---|
-| GET | `/` | Service name/version/status. |
-| GET | `/health/live` | Process liveness; does not depend on PostgreSQL. |
-| GET | `/health/ready` | Readiness; requires a successful PostgreSQL query. |
-| GET | `/api/v1/me` | Authenticated user, tenant and permission codes. |
+| GET | `/procurement/suppliers` | `procurement.suppliers.read` |
+| POST | `/procurement/suppliers` | `procurement.suppliers.create` |
+| GET | `/procurement/purchase-orders` | `procurement.purchase_orders.read` |
+| POST | `/procurement/purchase-orders` | `procurement.purchase_orders.create` |
+| POST | `/procurement/purchase-orders/{id}/approve` | `procurement.purchase_orders.approve` |
+| GET | `/procurement/goods-receipts` | `procurement.goods_receipts.read` |
+| POST | `/procurement/goods-receipts` | `procurement.goods_receipts.post` |
 
-## Authentication and request conventions
+Purchase orders are created in DRAFT and require explicit approval before receiving. Receipt posting locks the purchase order and its lines, rejects over-receipt, writes an immutable goods-receipt record, inserts inventory stock movements, updates received quantities and commits the audit/idempotency records in one PostgreSQL transaction. Stock balances remain maintained by the existing database trigger.
 
-Protected endpoints require `Authorization: Bearer <OIDC access token>`. The token must be issued by the configured HTTPS issuer, target the configured API audience, use an allowed signing algorithm, and contain a valid subject and UUID tenant claim. The API resolves the external issuer/subject mapping to an active local user and tenant, then resolves tenant-scoped permissions.
+Receipt corrections are not destructive edits. A future supplier-return/reversal workflow is required. Supplier invoice capture, three-way matching, tax handling, landed cost, supplier payments and AP posting are not included in this initial procurement slice.
 
-Every state-changing POST operation in the current parity API requires an `Idempotency-Key` header (8–200 characters). Reuse the same key only for a retry of the same logical request; the server binds the key to a tenant and request hash. A key reused with a different payload must not be treated as a new operation.
-
-Use JSON request/response bodies and UUIDs as strings. Financial and inventory decimal quantities are serialized as strings to avoid JavaScript floating-point loss. The default journal currency is MMK. Do not calculate authoritative totals in the browser.
-
-## Accounting endpoints — Rust source implemented; parity qualification pending
-
-| Method | Path |
-|---|---|
-| POST | `/api/v1/accounting/accounts` |
-| GET | `/api/v1/accounting/accounts` |
-| POST | `/api/v1/accounting/periods` |
-| GET | `/api/v1/accounting/periods` |
-| POST | `/api/v1/accounting/periods/{period_id}/close` |
-| POST | `/api/v1/accounting/journals` |
-| POST | `/api/v1/accounting/journals/{journal_id}/post` |
-| GET | `/api/v1/accounting/journals/{journal_id}` |
-
-## Inventory endpoints — Rust source implemented; parity qualification pending
+## Existing accounting endpoints
 
 | Method | Path |
 |---|---|
-| POST | `/api/v1/inventory/warehouses` |
-| GET | `/api/v1/inventory/warehouses` |
-| POST | `/api/v1/inventory/items` |
-| GET | `/api/v1/inventory/items` |
-| POST | `/api/v1/inventory/stock/receipts` |
-| POST | `/api/v1/inventory/stock/issues` |
-| POST | `/api/v1/inventory/stock/reservations` |
-| POST | `/api/v1/inventory/stock/reservations/{reservation_id}/release` |
-| POST | `/api/v1/inventory/stock/reservations/{reservation_id}/consume` |
-| GET | `/api/v1/inventory/stock/balances` |
-| GET | `/api/v1/inventory/stock/movements` |
+| POST / GET | `/accounting/accounts` |
+| POST / GET | `/accounting/periods` |
+| POST | `/accounting/periods/{period_id}/close` |
+| POST | `/accounting/journals` |
+| POST | `/accounting/journals/{journal_id}/post` |
+| GET | `/accounting/journals/{journal_id}` |
 
-## Error and consistency expectations
+## Existing inventory endpoints
 
-- `401`: missing or invalid bearer token.
-- `403`: authenticated principal lacks the required permission.
-- `404`: tenant-scoped resource not found.
-- `409`: uniqueness, state-transition, stock availability, or idempotency conflict.
-- `422`: request validation failure.
-- `503`: required auth/database dependency is unavailable or not configured.
+| Method | Path |
+|---|---|
+| POST / GET | `/inventory/warehouses` |
+| POST / GET | `/inventory/items` |
+| POST | `/inventory/stock/receipts` |
+| POST | `/inventory/stock/issues` |
+| POST | `/inventory/stock/reservations` |
+| POST | `/inventory/stock/reservations/{id}/release` |
+| POST | `/inventory/stock/reservations/{id}/consume` |
+| GET | `/inventory/stock/balances` |
+| GET | `/inventory/stock/movements` |
 
-Rust finance/inventory source handlers now revalidate tenant identity and granular permissions inside the same PostgreSQL transaction that contains the business mutation, audit event and idempotency result. This implementation is not yet qualified by exact-head compilation or API contract tests. All business writes must execute within one PostgreSQL transaction containing tenant context, permission enforcement, the business mutation, its audit event and idempotency result. PostgreSQL constraints, forced RLS, append-only triggers and stock-maintenance triggers remain authoritative. Redis is not a transaction ledger.
+## Integration boundaries
 
-## Frontend wiring when a frontend exists
-
-Set a public `VITE_API_BASE_URL` to the approved API origin plus `/api/v1`. Do not expose secrets through frontend build-time variables. Send OIDC access tokens only in the Authorization header; send Idempotency-Key on every mutation and generate a new key for each new logical operation. Use a same-origin reverse proxy where possible; otherwise allow only the confirmed frontend origin via CORS. No wildcard CORS or speculative frontend service is added in this PR.
+PostgreSQL owns business and financial truth. Redis may support bounded cache, rate limits or coordination but must never own idempotency, stock, orders, receipts or ledger truth. Supabase Auth is an OIDC identity provider; local tenant/user/role mapping and PostgreSQL RLS remain authoritative for ERP authorization. Cross-domain events must use a transactional outbox before asynchronous delivery. Do not introduce a broker or microservice split without measured need.

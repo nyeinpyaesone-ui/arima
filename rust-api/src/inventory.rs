@@ -39,7 +39,7 @@ async fn begin_tenant(pool:&PgPool,tenant:Uuid)->Result<sqlx::Transaction<'_,sql
     Ok(tx)
 }
 
-pub fn routes()->Router<AppState>{
+pub(crate) fn routes()->Router<AppState>{
     Router::new()
         .route("/inventory/warehouses",get(list_warehouses).post(create_warehouse))
         .route("/inventory/items",get(list_items).post(create_item))
@@ -191,4 +191,53 @@ async fn list_movements(State(s):State<AppState>,h:HeaderMap)->impl IntoResponse
     let mut tx=match begin_tenant(&pool,p.tenant_id).await{Ok(v)=>v,Err(c)=>return error(c,"database unavailable").into_response()};
     let rows=sqlx::query("SELECT id,warehouse_id,item_id,movement_type,direction,quantity::text,occurred_at::text AS occurred_at FROM stock_movements WHERE tenant_id=$1 ORDER BY occurred_at DESC LIMIT 500").bind(p.tenant_id).fetch_all(&mut *tx).await;
     match rows{Ok(v)=>Json(Value::Array(v.iter().map(|r|json!({"id":r.get::<Uuid,_>("id"),"warehouse_id":r.get::<Uuid,_>("warehouse_id"),"item_id":r.get::<Uuid,_>("item_id"),"movement_type":r.get::<String,_>("movement_type"),"direction":r.get::<String,_>("direction"),"quantity":r.get::<String,_>("quantity"),"occurred_at":r.get::<String,_>("occurred_at")})).collect())).into_response(),Err(_)=>error(StatusCode::SERVICE_UNAVAILABLE,"database unavailable").into_response()}
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sqlx::postgres::PgPoolOptions;
+    use std::env;
+
+    async fn attempt_issue(
+        pool: PgPool, tenant: Uuid, warehouse: Uuid, item: Uuid, user: Uuid, movement_id: Uuid,
+    ) -> bool {
+        let Ok(mut tx) = pool.begin().await else { return false; };
+        if sqlx::query("SELECT set_config('app.tenant_id',$1,true)")
+            .bind(tenant.to_string()).execute(&mut *tx).await.is_err() { return false; }
+        let inserted=sqlx::query("INSERT INTO stock_movements(id,tenant_id,warehouse_id,item_id,movement_type,direction,quantity,created_by) VALUES($1,$2,$3,$4,'ISSUE','OUT',7,$5)")
+            .bind(movement_id).bind(tenant).bind(warehouse).bind(item).bind(user)
+            .execute(&mut *tx).await;
+        if inserted.is_err() { return false; }
+        tx.commit().await.is_ok()
+    }
+
+    #[tokio::test]
+    async fn concurrent_stock_issues_cannot_oversell() {
+        let url=env::var("ARIMA_DB_ADMIN_URL").expect("Rust CI must provide isolated admin database URL");
+        let pool=PgPoolOptions::new().max_connections(8).connect(&url).await.expect("isolated PostgreSQL must be available");
+        let tenant=Uuid::new_v4(); let user=Uuid::new_v4(); let warehouse=Uuid::new_v4(); let item=Uuid::new_v4();
+        sqlx::query("INSERT INTO tenants(id,name,slug) VALUES($1,'Rust concurrency test',$2)")
+            .bind(tenant).bind(format!("rust-concurrency-{tenant}")).execute(&pool).await.unwrap();
+        sqlx::query("INSERT INTO users(id,tenant_id,email,password_hash,display_name) VALUES($1,$2,$3,'test-only','Rust test')")
+            .bind(user).bind(tenant).bind(format!("{user}@example.test")).execute(&pool).await.unwrap();
+        sqlx::query("INSERT INTO warehouses(id,tenant_id,code,name) VALUES($1,$2,'MAIN','Main')")
+            .bind(warehouse).bind(tenant).execute(&pool).await.unwrap();
+        sqlx::query("INSERT INTO inventory_items(id,tenant_id,sku,name,base_uom) VALUES($1,$2,'SKU-1','Item','EA')")
+            .bind(item).bind(tenant).execute(&pool).await.unwrap();
+        let mut seed=pool.begin().await.unwrap();
+        sqlx::query("SELECT set_config('app.tenant_id',$1,true)").bind(tenant.to_string()).execute(&mut *seed).await.unwrap();
+        sqlx::query("INSERT INTO stock_movements(id,tenant_id,warehouse_id,item_id,movement_type,direction,quantity,created_by) VALUES($1,$2,$3,$4,'RECEIPT','IN',10,$5)")
+            .bind(Uuid::new_v4()).bind(tenant).bind(warehouse).bind(item).bind(user).execute(&mut *seed).await.unwrap();
+        seed.commit().await.unwrap();
+
+        let (first,second)=tokio::join!(
+            attempt_issue(pool.clone(),tenant,warehouse,item,user,Uuid::new_v4()),
+            attempt_issue(pool.clone(),tenant,warehouse,item,user,Uuid::new_v4())
+        );
+        assert_ne!(first,second,"exactly one concurrent issue must succeed");
+        let remaining=sqlx::query_scalar::<_,String>("SELECT quantity_on_hand::text FROM stock_balances WHERE tenant_id=$1 AND warehouse_id=$2 AND item_id=$3")
+            .bind(tenant).bind(warehouse).bind(item).fetch_one(&pool).await.unwrap();
+        assert_eq!(remaining,"3.0000");
+    }
 }

@@ -103,6 +103,7 @@ async fn list_accounts(State(s): State<AppState>, h: HeaderMap) -> impl IntoResp
     let p=match principal(&h,&pool,"accounting.accounts.read").await {Ok(p)=>p,Err(e)=>return e.into_response()};
     let mut tx=match pool.begin().await {Ok(t)=>t,Err(_)=>return error(StatusCode::SERVICE_UNAVAILABLE,"database unavailable").into_response()};
     if set_tenant(&mut tx,p.tenant_id).await.is_err(){return error(StatusCode::SERVICE_UNAVAILABLE,"database unavailable").into_response();}
+    let p=match domain::authorize_in_transaction(&h,&mut tx,"accounting.accounts.read").await{Ok(p)=>p,Err(status)=>return error(status,"authorization failed").into_response()};
     let rows=sqlx::query("SELECT id,code,name,account_type,normal_balance,is_active FROM accounts WHERE tenant_id=$1 ORDER BY code")
         .bind(p.tenant_id).fetch_all(&mut *tx).await;
     match rows {
@@ -119,6 +120,7 @@ async fn create_account(State(s):State<AppState>,h:HeaderMap,Json(input):Json<Ac
     let id=Uuid::new_v4();
     let mut tx=match pool.begin().await{Ok(t)=>t,Err(_)=>return error(StatusCode::SERVICE_UNAVAILABLE,"database unavailable").into_response()};
     if set_tenant(&mut tx,p.tenant_id).await.is_err(){return error(StatusCode::SERVICE_UNAVAILABLE,"database unavailable").into_response();}
+    let p=match domain::authorize_in_transaction(&h,&mut tx,"accounting.accounts.create").await{Ok(p)=>p,Err(status)=>return error(status,"authorization failed").into_response()};
     let request=json!({"code":&input.code,"name":&input.name,"account_type":&input.account_type,"normal_balance":&input.normal_balance});
     let claim=match domain::claim_idempotency(&mut tx,p.tenant_id,idem,&request).await{Ok(v)=>v,Err(c)=>return error(c,"idempotency conflict").into_response()};
     if let IdempotencyResult::Replay(status,b)=&claim{return (StatusCode::from_u16(*status).unwrap_or(StatusCode::OK),Json(b.clone())).into_response();}
@@ -137,6 +139,7 @@ async fn list_periods(State(s):State<AppState>,h:HeaderMap)->impl IntoResponse{
     let p=match principal(&h,&pool,"accounting.periods.read").await{Ok(p)=>p,Err(e)=>return e.into_response()};
     let mut tx=match pool.begin().await{Ok(t)=>t,Err(_)=>return error(StatusCode::SERVICE_UNAVAILABLE,"database unavailable").into_response()};
     if set_tenant(&mut tx,p.tenant_id).await.is_err(){return error(StatusCode::SERVICE_UNAVAILABLE,"database unavailable").into_response();}
+    let p=match domain::authorize_in_transaction(&h,&mut tx,"accounting.periods.read").await{Ok(p)=>p,Err(status)=>return error(status,"authorization failed").into_response()};
     let rows=sqlx::query("SELECT id,name,starts_on::text,ends_on::text,status FROM accounting_periods WHERE tenant_id=$1 ORDER BY starts_on DESC")
         .bind(p.tenant_id).fetch_all(&mut *tx).await;
     match rows{Ok(rows)=>Json(Value::Array(rows.iter().map(|r|json!({"id":r.get::<Uuid,_>("id"),"name":r.get::<String,_>("name"),"starts_on":r.get::<String,_>("starts_on"),"ends_on":r.get::<String,_>("ends_on"),"status":r.get::<String,_>("status")})).collect())).into_response(),Err(_)=>error(StatusCode::SERVICE_UNAVAILABLE,"database unavailable").into_response()}
@@ -148,6 +151,7 @@ async fn create_period(State(s):State<AppState>,h:HeaderMap,Json(input):Json<Per
     let idem=match idempotency_key(&h){Ok(v)=>v,Err(c)=>return error(c,"Idempotency-Key required").into_response()};
     let id=Uuid::new_v4();let mut tx=match pool.begin().await{Ok(t)=>t,Err(_)=>return error(StatusCode::SERVICE_UNAVAILABLE,"database unavailable").into_response()};
     if set_tenant(&mut tx,p.tenant_id).await.is_err(){return error(StatusCode::SERVICE_UNAVAILABLE,"database unavailable").into_response();}
+    let p=match domain::authorize_in_transaction(&h,&mut tx,"accounting.periods.create").await{Ok(p)=>p,Err(status)=>return error(status,"authorization failed").into_response()};
     let request=json!({"name":&input.name,"starts_on":&input.starts_on,"ends_on":&input.ends_on});
     let claim=match domain::claim_idempotency(&mut tx,p.tenant_id,idem,&request).await{Ok(v)=>v,Err(c)=>return error(c,"idempotency conflict").into_response()};
     if let IdempotencyResult::Replay(status,b)=&claim{return (StatusCode::from_u16(*status).unwrap_or(StatusCode::OK),Json(b.clone())).into_response();}
@@ -168,6 +172,7 @@ async fn close_period(Path(period_id):Path<Uuid>,State(s):State<AppState>,h:Head
     let idem=match idempotency_key(&h){Ok(v)=>v,Err(c)=>return error(c,"Idempotency-Key required").into_response()};
     let mut tx=match pool.begin().await{Ok(t)=>t,Err(_)=>return error(StatusCode::SERVICE_UNAVAILABLE,"database unavailable").into_response()};
     if set_tenant(&mut tx,p.tenant_id).await.is_err(){return error(StatusCode::SERVICE_UNAVAILABLE,"database unavailable").into_response();}
+    let p=match domain::authorize_in_transaction(&h,&mut tx,"accounting.periods.close").await{Ok(p)=>p,Err(status)=>return error(status,"authorization failed").into_response()};
     let request=json!({"period_id":period_id,"operation":"close_period"});
     let claim=match domain::claim_idempotency(&mut tx,p.tenant_id,idem,&request).await{Ok(v)=>v,Err(c)=>return error(c,"idempotency conflict").into_response()};
     if let IdempotencyResult::Replay(status,b)=&claim{return (StatusCode::from_u16(*status).unwrap_or(StatusCode::OK),Json(b.clone())).into_response();}
@@ -196,6 +201,7 @@ async fn list_journals(State(s):State<AppState>,h:HeaderMap)->impl IntoResponse{
     let p=match principal(&h,&pool,"accounting.journals.read").await{Ok(p)=>p,Err(e)=>return e.into_response()};
     let mut tx=match pool.begin().await{Ok(t)=>t,Err(_)=>return error(StatusCode::SERVICE_UNAVAILABLE,"database unavailable").into_response()};
     if set_tenant(&mut tx,p.tenant_id).await.is_err(){return error(StatusCode::SERVICE_UNAVAILABLE,"database unavailable").into_response();}
+    let p=match domain::authorize_in_transaction(&h,&mut tx,"accounting.journals.read").await{Ok(p)=>p,Err(status)=>return error(status,"authorization failed").into_response()};
     let rows=sqlx::query("SELECT id,journal_number,effective_date::text,description,currency,status FROM journal_entries WHERE tenant_id=$1 ORDER BY effective_date DESC, journal_number")
         .bind(p.tenant_id).fetch_all(&mut *tx).await;
     match rows{Ok(rows)=>Json(Value::Array(rows.iter().map(|r|json!({"id":r.get::<Uuid,_>("id"),"journal_number":r.get::<String,_>("journal_number"),"effective_date":r.get::<String,_>("effective_date"),"description":r.get::<String,_>("description"),"currency":r.get::<String,_>("currency"),"status":r.get::<String,_>("status")})).collect())).into_response(),Err(_)=>error(StatusCode::SERVICE_UNAVAILABLE,"database unavailable").into_response()}
@@ -209,6 +215,7 @@ async fn create_journal(State(s):State<AppState>,h:HeaderMap,Json(input):Json<Jo
     let id=Uuid::new_v4();let currency=input.currency.clone().unwrap_or_else(||"MMK".to_string()).to_uppercase();
     let mut tx=match pool.begin().await{Ok(t)=>t,Err(_)=>return error(StatusCode::SERVICE_UNAVAILABLE,"database unavailable").into_response()};
     if set_tenant(&mut tx,p.tenant_id).await.is_err(){return error(StatusCode::SERVICE_UNAVAILABLE,"database unavailable").into_response();}
+    let p=match domain::authorize_in_transaction(&h,&mut tx,"accounting.journals.create").await{Ok(p)=>p,Err(status)=>return error(status,"authorization failed").into_response()};
     let request=json!({"period_id":input.period_id,"journal_number":&input.journal_number,"effective_date":&input.effective_date,"description":&input.description,"currency":&currency,"lines":input.lines.iter().map(|l|json!({"account_id":l.account_id,"description":&l.description,"debit":&l.debit,"credit":&l.credit})).collect::<Vec<_>>()});
     let claim=match domain::claim_idempotency(&mut tx,p.tenant_id,idem,&request).await{Ok(v)=>v,Err(c)=>return error(c,"idempotency conflict").into_response()};
     if let IdempotencyResult::Replay(status,b)=&claim{return (StatusCode::from_u16(*status).unwrap_or(StatusCode::OK),Json(b.clone())).into_response();}
@@ -240,6 +247,7 @@ async fn get_journal(Path(journal_id):Path<Uuid>,State(s):State<AppState>,h:Head
     let p=match principal(&h,&pool,"accounting.journals.read").await{Ok(p)=>p,Err(e)=>return e.into_response()};
     let mut tx=match pool.begin().await{Ok(t)=>t,Err(_)=>return error(StatusCode::SERVICE_UNAVAILABLE,"database unavailable").into_response()};
     if set_tenant(&mut tx,p.tenant_id).await.is_err(){return error(StatusCode::SERVICE_UNAVAILABLE,"database unavailable").into_response();}
+    let p=match domain::authorize_in_transaction(&h,&mut tx,"accounting.journals.read").await{Ok(p)=>p,Err(status)=>return error(status,"authorization failed").into_response()};
     let head=sqlx::query("SELECT id,journal_number,effective_date::text,description,currency,status FROM journal_entries WHERE tenant_id=$1 AND id=$2")
         .bind(p.tenant_id).bind(journal_id).fetch_optional(&mut *tx).await;
     let Some(head)= (match head{Ok(v)=>v,Err(_)=>return error(StatusCode::SERVICE_UNAVAILABLE,"database unavailable").into_response()}) else{return error(StatusCode::NOT_FOUND,"journal not found").into_response();};
@@ -254,6 +262,7 @@ async fn post_journal(Path(journal_id):Path<Uuid>,State(s):State<AppState>,h:Hea
     let idem=match idempotency_key(&h){Ok(v)=>v,Err(c)=>return error(c,"Idempotency-Key required").into_response()};
     let mut tx=match pool.begin().await{Ok(t)=>t,Err(_)=>return error(StatusCode::SERVICE_UNAVAILABLE,"database unavailable").into_response()};
     if set_tenant(&mut tx,p.tenant_id).await.is_err(){return error(StatusCode::SERVICE_UNAVAILABLE,"database unavailable").into_response();}
+    let p=match domain::authorize_in_transaction(&h,&mut tx,"accounting.journals.post").await{Ok(p)=>p,Err(status)=>return error(status,"authorization failed").into_response()};
     let request=json!({"journal_id":journal_id,"operation":"post"});
     let claim=match domain::claim_idempotency(&mut tx,p.tenant_id,idem,&request).await{Ok(v)=>v,Err(c)=>return error(c,"idempotency conflict").into_response()};
     if let IdempotencyResult::Replay(status,b)=&claim{return (StatusCode::from_u16(*status).unwrap_or(StatusCode::OK),Json(b.clone())).into_response();}

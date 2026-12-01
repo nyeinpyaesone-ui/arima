@@ -7,7 +7,6 @@ on:
       - Dockerfile
       - requirements.txt
       - app/**
-      - tests/**
       - .github/workflows/ai-docker-tooling.yml
   pull_request:
     branches: [main]
@@ -15,7 +14,6 @@ on:
       - Dockerfile
       - requirements.txt
       - app/**
-      - tests/**
       - .github/workflows/ai-docker-tooling.yml
   workflow_dispatch:
     inputs:
@@ -144,7 +142,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Check out repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Analyze ChatGPT and Codex plugin readiness
         uses: imMamdouhaboammar/chatgpt-codex-plugin-autopilot@v0.8.0
         with:
@@ -168,7 +166,7 @@ jobs:
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
         run: test -n "$OPENAI_API_KEY" || { echo "::error::Missing OPENAI_API_KEY secret"; exit 1; }
       - name: Check out repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Run OpenCode
         uses: dceoy/opencode-action@v1.1.0
         env:
@@ -191,7 +189,7 @@ jobs:
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
         run: test -n "$OPENAI_API_KEY" || { echo "::error::Missing OPENAI_API_KEY secret"; exit 1; }
       - name: Check out repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Run Docker cagent
         uses: docker/cagent-action@v1.5.5
         with:
@@ -213,7 +211,7 @@ jobs:
       contents: read
     steps:
       - name: Check out repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Validate Docker build inputs
         run: |
           test -s Dockerfile
@@ -256,7 +254,7 @@ jobs:
 
   # Stage 2: publish only after Stage 1 succeeds and the operator explicitly opts in.
   docker-publish:
-    if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish_image }}
+    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.publish_image }}
     needs: docker-build
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -265,7 +263,7 @@ jobs:
       packages: write
     steps:
       - name: Check out repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Set up QEMU
         if: ${{ inputs.multiarch }}
         uses: docker/setup-qemu-action@v4.4.0
@@ -292,7 +290,7 @@ jobs:
 
   # Separate high-cost infrastructure stage; never part of automatic Docker qualification.
   deploy-ollama:
-    if: ${{ inputs.deploy_ollama }}
+    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.deploy_ollama }}
     runs-on: ubuntu-latest
     environment: ollama-deploy
     permissions:

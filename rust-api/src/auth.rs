@@ -174,6 +174,16 @@ async fn signing_key(issuer: &str, kid: &str) -> Result<jsonwebtoken::jwk::Jwk, 
     Ok(key)
 }
 
+fn supported_algorithm(algorithm: Algorithm) -> bool {
+    matches!(algorithm, Algorithm::RS256 | Algorithm::ES256)
+}
+
+fn tenant_from_claim(claims: &Value, claim_name: &str) -> Result<Uuid, AuthError> {
+    claims.get(claim_name).and_then(Value::as_str)
+        .and_then(|value| Uuid::parse_str(value).ok())
+        .ok_or(AuthError::InvalidToken)
+}
+
 async fn verified_claims(token: &str) -> Result<(String, Uuid), AuthError> {
     let issuer = configured_issuer()?;
     let audience = configured_audience()?;
@@ -187,7 +197,7 @@ async fn verified_claims(token: &str) -> Result<(String, Uuid), AuthError> {
     }
 
     let header = decode_header(token).map_err(|_| AuthError::InvalidToken)?;
-    if !matches!(header.alg, Algorithm::RS256 | Algorithm::ES256) {
+    if !supported_algorithm(header.alg) {
         return Err(AuthError::InvalidToken);
     }
     let kid = header.kid.ok_or(AuthError::InvalidToken)?;
@@ -222,11 +232,7 @@ async fn verified_claims(token: &str) -> Result<(String, Uuid), AuthError> {
     if issued_at > now + 30 {
         return Err(AuthError::InvalidToken);
     }
-    let tenant_id = claims
-        .get(&tenant_claim)
-        .and_then(Value::as_str)
-        .and_then(|value| Uuid::parse_str(value).ok())
-        .ok_or(AuthError::InvalidToken)?;
+    let tenant_id = tenant_from_claim(&claims, &tenant_claim)?;
     Ok((subject, tenant_id))
 }
 
@@ -311,6 +317,24 @@ mod tests {
             supabase_issuer("https://example.supabase.co/auth/v1/").unwrap(),
             "https://example.supabase.co/auth/v1"
         );
+    }
+
+    #[test]
+    fn accepts_only_asymmetric_oidc_signing_algorithms() {
+        assert!(supported_algorithm(Algorithm::RS256));
+        assert!(supported_algorithm(Algorithm::ES256));
+        assert!(!supported_algorithm(Algorithm::HS256));
+        assert!(!supported_algorithm(Algorithm::HS384));
+        assert!(!supported_algorithm(Algorithm::HS512));
+    }
+
+    #[test]
+    fn tenant_claim_must_be_a_uuid_string() {
+        let tenant = Uuid::new_v4();
+        let claims = serde_json::json!({"tenant_id": tenant.to_string()});
+        assert_eq!(tenant_from_claim(&claims, "tenant_id").unwrap(), tenant);
+        assert!(tenant_from_claim(&claims, "org_id").is_err());
+        assert!(tenant_from_claim(&serde_json::json!({"tenant_id":"not-a-uuid"}), "tenant_id").is_err());
     }
 
     #[test]

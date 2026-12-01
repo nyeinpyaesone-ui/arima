@@ -16,6 +16,12 @@ use uuid::Uuid;
 const JWKS_TTL: Duration = Duration::from_secs(300);
 const MAX_TOKEN_BYTES: usize = 16_384;
 
+fn trusted_issuer_url(value: &str) -> bool {
+    value.starts_with("https://") || (cfg!(test)
+        && env::var("ARIMA_TEST_ALLOW_HTTP").as_deref() == Ok("1")
+        && value.starts_with("http://127.0.0.1:"))
+}
+
 #[derive(Clone)]
 struct CachedJwks {
     expires_at: tokio::time::Instant,
@@ -105,7 +111,7 @@ async fn fetch_jwks(issuer: &str) -> Result<JwkSet, AuthError> {
         .ok()
         .filter(|value| !value.trim().is_empty())
     {
-        if !jwks_url.starts_with("https://") {
+        if !trusted_issuer_url(&jwks_url) {
             return Err(AuthError::Configuration);
         }
         return client
@@ -134,7 +140,7 @@ async fn fetch_jwks(issuer: &str) -> Result<JwkSet, AuthError> {
         .json::<Discovery>()
         .await
         .map_err(|_| AuthError::Configuration)?;
-    if discovery.issuer != issuer || !discovery.jwks_uri.starts_with("https://") {
+    if discovery.issuer != issuer || !trusted_issuer_url(&discovery.jwks_uri) {
         return Err(AuthError::Configuration);
     }
     client
@@ -189,7 +195,7 @@ async fn verified_claims(token: &str) -> Result<(String, Uuid), AuthError> {
     let audience = configured_audience()?;
     let tenant_claim =
         env::var("ARIMA_OIDC_TENANT_CLAIM").unwrap_or_else(|_| "tenant_id".to_owned());
-    if !issuer.starts_with("https://") || audience.trim().is_empty() {
+    if !trusted_issuer_url(&issuer) || audience.trim().is_empty() {
         return Err(AuthError::Configuration);
     }
     if token.is_empty() || token.len() > MAX_TOKEN_BYTES {
@@ -335,6 +341,88 @@ mod tests {
         assert_eq!(tenant_from_claim(&claims, "tenant_id").unwrap(), tenant);
         assert!(tenant_from_claim(&claims, "org_id").is_err());
         assert!(tenant_from_claim(&serde_json::json!({"tenant_id":"not-a-uuid"}), "tenant_id").is_err());
+    }
+
+
+    #[tokio::test]
+    async fn verifies_signed_oidc_token_and_refreshes_unknown_cached_kid() {
+        use jsonwebtoken::{encode, EncodingKey, Header};
+        use serde::Serialize;
+        use tokio::{io::{AsyncReadExt, AsyncWriteExt}, net::TcpListener};
+
+        static ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        const PRIVATE_KEY: &str = r#"-----BEGIN PRIVATE KEY-----
+MIIEvAIBADANBgkqhkiG9w0BAQEFAASCBKYwggSiAgEAAoIBAQCglUQHjXGTFm7l
+wUyfV44e14IARwkluvkFWYDXQ7LmvmW8VWuaBDO/eUoP2iC5RcVU2jTjTXLqfONy
+ebMx9ySA8Rgg5oa8GUSIktwloADvREQdQP6CgXCTPeN9NViA0mQH7hjY/LWsIcF4
+eXY1v+SYrF9CwJknBnSn2vSvqqSSyo+9a9E0D7qsou98dN5WN7tJc3aBnNBYgD+W
+XQ5CmA21FOgErdWxikaEg4P7zh/9l7bqRE9nRVvs6zjvC09q4cXZrzaCanIlbcBu
+o+NIK3iiyfSnwRY+0ES/cZZsj2D4zs2IRfTGt32FhMa47XgN62CDhA6XEMBuijDg
+FAl9D2UHAgMBAAECggEAA3mQrDD0kl6Ce4LQMy09lm4AyGymJLVzHONqxfOeFAR7
+4YUp/y13yP0TfoTY8czGPAKcJxvfWqwo2o/G4WFwLwsqObW3iuGEQIFf/79g/WCu
+bRIoSrFMkpgm7tqg7WM7DpfSBRctXcGBPXiEpsz/pUykUtyRcHqXBTle03snCUSh
+2+hDlOqhRdEzyoEeJEtdLOG9Wz+ZTBH9P6KMNzzJ6ftIEBSFyQCINJ+qKU6p8Cpr
+Xtfc4o479SSMlZZHdYyjg6/wfSNd9O8Gb2f1bFG24ovXlh/6Y2+fDArW3wmoOzIe
+3rhS3R67S01rr//MY9mJ+wMTLLMG4FeUGh2+k0fhqQKBgQDWIOmGu6LmrbcMXHKn
+7QV0A3tyAZWe7z55Ee8LKJeteymIOFFBM3N19Ffz8P726U4C4C5owtmmKmfceROf
++ugmvOITAjzd/NQ/asbB2ky4xZ2L3D0KRr2K3mAfJfOgr8UwEFHs71WyeTmOMTTH
+Vs3H69hsLL3Xd8oFVym9vjzd8wKBgQC/++nDAOA6pcjLmz3PA9OCH+eiFUZ5fyli
+4iUNu9jt+QDAqRfnYMw70YfkgA117J1HxJoRkUiWeNZynuSs3+ffOOiLmMrPV45X
+JKCo/AQKmRUvMobGnTvhy7/24A5W8pU8rKEAgKo4IWYvnlwXZbc8d8j/D4uGrXlg
+C0aACv5dnQKBgCmocYZCzuht92SyP6Qn2p29Z7DAWil3hgHr2UOkfA3GHkhgHH7A
+0b+q78mHozLKJOEuWBkNfXJybY5ZB9Zh6/RNXvYvw0O0wl4sGcrw+2gfGg1xpXZw
+WMPBi5XDvmgOiiBVrHqZ/WQhbW8aZ5g4bQRt/8bb1Xsr1OPBF1/QuOq9AoGAVvcP
+GhVwfUCR56FH61mJWv2G2MYYaXrvzWoxbLo19v5/l8ZBHL+dZE9y5lAXSN7JFDR7
+sg+EuRy9z6goYCMBDv3hYTLyU+AOi2z9Fe8rCX30ua+Cm7+n242HRJaUCFDUx2pP
+eEHQWaLPfiyW/MZHra15MAjjpDs6qwYQhnn0ZYUCgYAZ/Ndwc+zh8ZNJhwhHvqQR
+2X94qsITNZR8Zoy+8z2tjfC25s9Z7lTOgJI4OvU3dpJsXp7YxLBbecKni65fzupK
+86SNhztMT7ddQwmNLrrY9uHoTgOKn7LTE1TY7T9jaJzbZT7Urp3x5Eip/StaZDoQ
+OTPUfvmZQwEhVNSWVgcQxQ==
+-----END PRIVATE KEY-----"#;
+        #[derive(Serialize)]
+        struct Claims { iss:String, aud:String, exp:u64, iat:u64, sub:String, tenant_id:String }
+
+        let _guard=ENV_LOCK.lock().unwrap();
+        let tenant=Uuid::new_v4();
+        let now=SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs();
+        let listener=TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address=listener.local_addr().unwrap();
+        let issuer=format!("http://127.0.0.1:{}/issuer",address.port());
+        let jwks_url=format!("http://127.0.0.1:{}/jwks",address.port());
+        let jwks=r#"{"keys":[{"kty":"RSA","kid":"rotated-key","use":"sig","alg":"RS256","n":"oJVEB41xkxZu5cFMn1eOHteCAEcJJbr5BVmA10Oy5r5lvFVrmgQzv3lKD9oguUXFVNo0401y6nzjcnmzMfckgPEYIOaGvBlEiJLcJaAA70REHUD-goFwkz3jfTVYgNJkB-4Y2Py1rCHBeHl2Nb_kmKxfQsCZJwZ0p9r0r6qkksqPvWvRNA-6rKLvfHTeVje7SXN2gZzQWIA_ll0OQpgNtRToBK3VsYpGhIOD-84f_Ze26kRPZ0Vb7Os47wtPauHF2a82gmpyJW3AbqPjSCt4osn0p8EWPtBEv3GWbI9g-M7NiEX0xrd9hYTGuO14Detgg4QOlxDAboow4BQJfQ9lBw","e":"AQAB"}]}"#;
+        let server=tokio::spawn(async move {
+            let (mut socket,_)=listener.accept().await.unwrap();
+            let mut request=[0u8;2048]; let _=socket.read(&mut request).await.unwrap();
+            let response=format!("HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{}",jwks.len(),jwks);
+            socket.write_all(response.as_bytes()).await.unwrap();
+        });
+        unsafe {
+            env::set_var("ARIMA_TEST_ALLOW_HTTP","1");
+            env::set_var("ARIMA_OIDC_ISSUER",&issuer);
+            env::set_var("ARIMA_OIDC_AUDIENCE","arima-test");
+            env::set_var("ARIMA_OIDC_TENANT_CLAIM","tenant_id");
+            env::set_var("SUPABASE_JWKS_URL",&jwks_url);
+        }
+        let empty:JwkSet=serde_json::from_str(r#"{"keys":[]}"#).unwrap();
+        cache().write().await.insert(issuer.clone(),CachedJwks{expires_at:tokio::time::Instant::now()+JWKS_TTL,set:empty});
+        let claims=Claims{iss:issuer.clone(),aud:"arima-test".into(),exp:now+300,iat:now,sub:"test-subject".into(),tenant_id:tenant.to_string()};
+        let mut header=Header::new(Algorithm::RS256); header.kid=Some("rotated-key".into());
+        let token=encode(&header,&claims,&EncodingKey::from_rsa_pem(PRIVATE_KEY.as_bytes()).unwrap()).unwrap();
+        let verified=verified_claims(&token).await.unwrap();
+        assert_eq!(verified.0,"test-subject"); assert_eq!(verified.1,tenant);
+        server.await.unwrap();
+
+        let expired=Claims{exp:now.saturating_sub(60),..claims};
+        let expired_token=encode(&header,&expired,&EncodingKey::from_rsa_pem(PRIVATE_KEY.as_bytes()).unwrap()).unwrap();
+        assert!(matches!(verified_claims(&expired_token).await,Err(AuthError::InvalidToken)));
+        unsafe {
+            env::remove_var("ARIMA_TEST_ALLOW_HTTP");
+            env::remove_var("ARIMA_OIDC_ISSUER");
+            env::remove_var("ARIMA_OIDC_AUDIENCE");
+            env::remove_var("ARIMA_OIDC_TENANT_CLAIM");
+            env::remove_var("SUPABASE_JWKS_URL");
+        }
+        cache().write().await.remove(&issuer);
     }
 
     #[test]

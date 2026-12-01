@@ -228,3 +228,9 @@ The supplied timer/countdown roadmap (cross-device timer state, Socket.io synchr
 ## Related project record
 
 See the [Notion canonical implementation specification and gap register](https://app.notion.com/p/428836a9d261819bb3cbd2ca07394209) for the reconciled audit and current external-system evidence.
+
+## 2026-12-01 Rust domain implementation update
+
+The existing PR branch now contains source implementations for tenant-scoped accounting and inventory API route families. Finance writes use tenant-scoped idempotency and audit records in the same transaction; journal creation locks and validates accounting periods and active accounts; posting remains protected by the existing PostgreSQL balancing/immutability triggers. Inventory writes use granular permission codes, idempotency/audit transactions, active warehouse/item checks and the existing stock triggers. Added database-backed tests for idempotency replay/conflict and concurrent stock issues, runtime-role/RLS catalog assertions, and an isolated PostgreSQL 18 dump/restore smoke.
+
+These are implementation changes, not qualification evidence. The latest exact-head workflows 46561991879 and 46561993286 ended in startup_failure with zero jobs. No cargo fmt, Clippy, compile, Rust test, parity test, restore, or API contract result is available for this head. OIDC/JWKS signed-token/key-rotation integration tests and actual provider/tenant identity provisioning remain outstanding. PR stays Draft; no runtime cutover or deployment.

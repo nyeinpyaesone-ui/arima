@@ -143,14 +143,20 @@ async fn list_periods(State(s):State<AppState>,h:HeaderMap)->impl IntoResponse{
 async fn create_period(State(s):State<AppState>,h:HeaderMap,Json(input):Json<PeriodInput>)->impl IntoResponse{
     let Some(pool)=s.database else{return error(StatusCode::SERVICE_UNAVAILABLE,"database unavailable").into_response();};
     let p=match principal(&h,&pool,"accounting:write").await{Ok(p)=>p,Err(e)=>return e.into_response()};
+    let idem=match idempotency_key(&h){Ok(v)=>v,Err(c)=>return error(c,"Idempotency-Key required").into_response()};
     let id=Uuid::new_v4();let mut tx=match pool.begin().await{Ok(t)=>t,Err(_)=>return error(StatusCode::SERVICE_UNAVAILABLE,"database unavailable").into_response()};
     if set_tenant(&mut tx,p.tenant_id).await.is_err(){return error(StatusCode::SERVICE_UNAVAILABLE,"database unavailable").into_response();}
+    let request=json!({"name":&input.name,"starts_on":&input.starts_on,"ends_on":&input.ends_on});
+    let claim=match domain::claim_idempotency(&mut tx,p.tenant_id,idem,&request).await{Ok(v)=>v,Err(c)=>return error(c,"idempotency conflict").into_response()};
+    if let IdempotencyResult::Replay(status,b)=&claim{return (StatusCode::from_u16(*status).unwrap_or(StatusCode::OK),Json(b.clone())).into_response();}
+    let IdempotencyResult::New(iid)=claim else{unreachable!()};
     let r=sqlx::query("INSERT INTO accounting_periods(id,tenant_id,name,starts_on,ends_on) VALUES($1,$2,$3,$4::date,$5::date)")
         .bind(id).bind(p.tenant_id).bind(input.name.trim()).bind(&input.starts_on).bind(&input.ends_on).execute(&mut *tx).await;
     if r.is_err(){return error(StatusCode::CONFLICT,"period dates or name are invalid").into_response();}
-    if audit(&mut tx,p.tenant_id,p.user_id,"accounting_period.created","accounting_period",id,json!({"name":&input.name})).await.is_err(){return error(StatusCode::SERVICE_UNAVAILABLE,"audit write failed").into_response();}
+    let response=json!({"id":id,"name":input.name,"starts_on":input.starts_on,"ends_on":input.ends_on,"status":"OPEN"});
+    if audit(&mut tx,p.tenant_id,p.user_id,"accounting_period.created","accounting_period",id,response.clone()).await.is_err()||domain::complete_idempotency(&mut tx,iid,201,response.clone()).await.is_err(){return error(StatusCode::SERVICE_UNAVAILABLE,"audit/idempotency write failed").into_response();}
     if tx.commit().await.is_err(){return error(StatusCode::SERVICE_UNAVAILABLE,"database unavailable").into_response();}
-    (StatusCode::CREATED,Json(json!({"id":id,"name":input.name,"starts_on":input.starts_on,"ends_on":input.ends_on,"status":"OPEN"}))).into_response()
+    (StatusCode::CREATED,Json(response)).into_response()
 }
 
 async fn list_journals(State(s):State<AppState>,h:HeaderMap)->impl IntoResponse{
@@ -166,10 +172,15 @@ async fn list_journals(State(s):State<AppState>,h:HeaderMap)->impl IntoResponse{
 async fn create_journal(State(s):State<AppState>,h:HeaderMap,Json(input):Json<JournalInput>)->impl IntoResponse{
     let Some(pool)=s.database else{return error(StatusCode::SERVICE_UNAVAILABLE,"database unavailable").into_response();};
     let p=match principal(&h,&pool,"accounting:write").await{Ok(p)=>p,Err(e)=>return e.into_response()};
+    let idem=match idempotency_key(&h){Ok(v)=>v,Err(c)=>return error(c,"Idempotency-Key required").into_response()};
     if input.lines.len()<2||input.lines.len()>500{return error(StatusCode::BAD_REQUEST,"journal requires 2 to 500 lines").into_response();}
     let id=Uuid::new_v4();let currency=input.currency.clone().unwrap_or_else(||"MMK".to_string()).to_uppercase();
     let mut tx=match pool.begin().await{Ok(t)=>t,Err(_)=>return error(StatusCode::SERVICE_UNAVAILABLE,"database unavailable").into_response()};
     if set_tenant(&mut tx,p.tenant_id).await.is_err(){return error(StatusCode::SERVICE_UNAVAILABLE,"database unavailable").into_response();}
+    let request=json!({"period_id":input.period_id,"journal_number":&input.journal_number,"effective_date":&input.effective_date,"description":&input.description,"currency":&currency,"lines":input.lines.iter().map(|l|json!({"account_id":l.account_id,"description":&l.description,"debit":&l.debit,"credit":&l.credit})).collect::<Vec<_>>()});
+    let claim=match domain::claim_idempotency(&mut tx,p.tenant_id,idem,&request).await{Ok(v)=>v,Err(c)=>return error(c,"idempotency conflict").into_response()};
+    if let IdempotencyResult::Replay(status,b)=&claim{return (StatusCode::from_u16(*status).unwrap_or(StatusCode::OK),Json(b.clone())).into_response();}
+    let IdempotencyResult::New(iid)=claim else{unreachable!()};
     let r=sqlx::query("INSERT INTO journal_entries(id,tenant_id,period_id,created_by,journal_number,effective_date,description,currency) VALUES($1,$2,$3,$4,$5,$6::date,$7,$8)")
         .bind(id).bind(p.tenant_id).bind(input.period_id).bind(p.user_id).bind(input.journal_number.trim()).bind(&input.effective_date).bind(input.description.trim()).bind(&currency).execute(&mut *tx).await;
     if r.is_err(){return error(StatusCode::CONFLICT,"journal header violates period, date, or uniqueness constraints").into_response();}
@@ -178,9 +189,10 @@ async fn create_journal(State(s):State<AppState>,h:HeaderMap,Json(input):Json<Jo
             .bind(Uuid::new_v4()).bind(p.tenant_id).bind(id).bind(line.account_id).bind((i+1) as i32).bind(line.description.as_deref().unwrap_or("")).bind(&line.debit).bind(&line.credit).execute(&mut *tx).await;
         if result.is_err(){return error(StatusCode::CONFLICT,"journal line violates account or amount constraints").into_response();}
     }
-    if audit(&mut tx,p.tenant_id,p.user_id,"journal.created","journal_entry",id,json!({"journal_number":&input.journal_number,"line_count":input.lines.len()})).await.is_err(){return error(StatusCode::SERVICE_UNAVAILABLE,"audit write failed").into_response();}
+    let response=json!({"id":id,"journal_number":input.journal_number,"status":"DRAFT","currency":currency,"line_count":input.lines.len()});
+    if audit(&mut tx,p.tenant_id,p.user_id,"journal.created","journal_entry",id,response.clone()).await.is_err()||domain::complete_idempotency(&mut tx,iid,201,response.clone()).await.is_err(){return error(StatusCode::SERVICE_UNAVAILABLE,"audit/idempotency write failed").into_response();}
     if tx.commit().await.is_err(){return error(StatusCode::SERVICE_UNAVAILABLE,"database unavailable").into_response();}
-    (StatusCode::CREATED,Json(json!({"id":id,"journal_number":input.journal_number,"status":"DRAFT","currency":currency,"line_count":input.lines.len()}))).into_response()
+    (StatusCode::CREATED,Json(response)).into_response()
 }
 
 async fn get_journal(Path(journal_id):Path<Uuid>,State(s):State<AppState>,h:HeaderMap)->impl IntoResponse{

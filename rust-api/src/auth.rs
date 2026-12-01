@@ -350,7 +350,7 @@ mod tests {
         use serde::Serialize;
         use tokio::{io::{AsyncReadExt, AsyncWriteExt}, net::TcpListener};
 
-        static ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        static ENV_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
         const PRIVATE_KEY: &str = r#"-----BEGIN PRIVATE KEY-----
 MIIEvAIBADANBgkqhkiG9w0BAQEFAASCBKYwggSiAgEAAoIBAQCglUQHjXGTFm7l
 wUyfV44e14IARwkluvkFWYDXQ7LmvmW8VWuaBDO/eUoP2iC5RcVU2jTjTXLqfONy
@@ -382,7 +382,7 @@ OTPUfvmZQwEhVNSWVgcQxQ==
         #[derive(Serialize)]
         struct Claims { iss:String, aud:String, exp:u64, iat:u64, sub:String, tenant_id:String }
 
-        let _guard=ENV_LOCK.lock().unwrap();
+        let _guard=ENV_LOCK.lock().await;
         let tenant=Uuid::new_v4();
         let now=SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs();
         let listener=TcpListener::bind("127.0.0.1:0").await.unwrap();

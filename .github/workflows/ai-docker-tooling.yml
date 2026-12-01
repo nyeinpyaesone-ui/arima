@@ -1,6 +1,20 @@
 name: AI and Docker Tooling
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - Dockerfile
+      - requirements.txt
+      - app/**
+      - .github/workflows/ai-docker-tooling.yml
+  pull_request:
+    branches: [main]
+    paths:
+      - Dockerfile
+      - requirements.txt
+      - app/**
+      - .github/workflows/ai-docker-tooling.yml
   workflow_dispatch:
     inputs:
       run_vercel_ai:
@@ -188,7 +202,54 @@ jobs:
           max-retries: '0'
 
   docker-build:
-    if: ${{ inputs.build_image || inputs.publish_image || inputs.multiarch || inputs.setup_docker }}
+    # Automatically qualify Docker changes on main and pull requests.
+    # Manual runs build only when one of the explicit build controls is selected.
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.build_image || inputs.publish_image || inputs.multiarch || inputs.setup_docker }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Docker CE (manual opt-in; hosted runners already provide Docker)
+        if: ${{ inputs.setup_docker }}
+        uses: docker/setup-docker-action@v5.7.0
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4.4.1
+      - name: Build ARIMA image for qualification
+        uses: docker/build-push-action@v7.4.0
+        with:
+          context: .
+          file: ./Dockerfile
+          platforms: linux/amd64
+          push: false
+          load: true
+          tags: arima:qualification-${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: Start container for smoke test
+        run: docker run -d --name arima-smoke -p 18080:10000 arima:qualification-${{ github.sha }}
+      - name: Verify readiness endpoint
+        run: |
+          for attempt in $(seq 1 30); do
+            if curl --fail --silent http://127.0.0.1:18080/health/ready; then
+              echo
+              echo "ARIMA container readiness check passed."
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "::error::ARIMA container did not become ready within 60 seconds"
+          docker logs arima-smoke || true
+          exit 1
+      - name: Remove smoke-test container
+        if: ${{ always() }}
+        run: docker rm -f arima-smoke || true
+
+  docker-publish:
+    # Publishing is a separate, explicitly requested manual operation.
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish_image }}
+    needs: docker-build
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -196,33 +257,29 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
-      - name: Set up Docker CE (opt-in; GitHub-hosted runners already provide Docker)
-        if: ${{ inputs.setup_docker }}
-        uses: docker/setup-docker-action@v5.7.0
       - name: Set up QEMU
         if: ${{ inputs.multiarch }}
         uses: docker/setup-qemu-action@v4.4.0
-      - name: Set up Docker Compose
-        uses: docker/setup-compose-action@v2.4.0
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v4.4.1
       - name: Log in to GitHub Container Registry
-        if: ${{ inputs.publish_image }}
         uses: docker/login-action@v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - name: Build (and optionally push) ARIMA image
+      - name: Publish qualified ARIMA image
         uses: docker/build-push-action@v7.4.0
         with:
           context: .
           file: ./Dockerfile
           platforms: ${{ inputs.multiarch && 'linux/amd64,linux/arm64' || 'linux/amd64' }}
-          push: ${{ inputs.publish_image }}
+          push: true
           tags: ghcr.io/${{ github.repository_owner }}/arima:sha-${{ github.sha }}
           provenance: true
           sbom: true
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
 
   deploy-ollama:
     if: ${{ inputs.deploy_ollama }}

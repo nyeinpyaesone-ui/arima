@@ -117,7 +117,7 @@ async fn create_account(State(s):State<AppState>,h:HeaderMap,Json(input):Json<Ac
     let result=sqlx::query("INSERT INTO accounts(id,tenant_id,code,name,account_type,normal_balance) VALUES($1,$2,$3,$4,$5,$6)")
         .bind(id).bind(p.tenant_id).bind(input.code.trim()).bind(input.name.trim()).bind(input.account_type.to_uppercase()).bind(input.normal_balance.to_uppercase()).execute(&mut *tx).await;
     if result.is_err(){return error(StatusCode::CONFLICT,"account violates tenant or account constraints").into_response();}
-    if audit(&mut tx,p.tenant_id,p.user_id,"account.created","account",id,json!({"code":input.code,"name":input.name})).await.is_err(){return error(StatusCode::SERVICE_UNAVAILABLE,"audit write failed").into_response();}
+    if audit(&mut tx,p.tenant_id,p.user_id,"account.created","account",id,json!({"code":&input.code,"name":&input.name})).await.is_err(){return error(StatusCode::SERVICE_UNAVAILABLE,"audit write failed").into_response();}
     if tx.commit().await.is_err(){return error(StatusCode::SERVICE_UNAVAILABLE,"database unavailable").into_response();}
     (StatusCode::CREATED,Json(json!({"id":id,"code":input.code,"name":input.name,"account_type":input.account_type.to_uppercase(),"normal_balance":input.normal_balance.to_uppercase()}))).into_response()
 }
@@ -140,7 +140,7 @@ async fn create_period(State(s):State<AppState>,h:HeaderMap,Json(input):Json<Per
     let r=sqlx::query("INSERT INTO accounting_periods(id,tenant_id,name,starts_on,ends_on) VALUES($1,$2,$3,$4::date,$5::date)")
         .bind(id).bind(p.tenant_id).bind(input.name.trim()).bind(&input.starts_on).bind(&input.ends_on).execute(&mut *tx).await;
     if r.is_err(){return error(StatusCode::CONFLICT,"period dates or name are invalid").into_response();}
-    if audit(&mut tx,p.tenant_id,p.user_id,"accounting_period.created","accounting_period",id,json!({"name":input.name})).await.is_err(){return error(StatusCode::SERVICE_UNAVAILABLE,"audit write failed").into_response();}
+    if audit(&mut tx,p.tenant_id,p.user_id,"accounting_period.created","accounting_period",id,json!({"name":&input.name})).await.is_err(){return error(StatusCode::SERVICE_UNAVAILABLE,"audit write failed").into_response();}
     if tx.commit().await.is_err(){return error(StatusCode::SERVICE_UNAVAILABLE,"database unavailable").into_response();}
     (StatusCode::CREATED,Json(json!({"id":id,"name":input.name,"starts_on":input.starts_on,"ends_on":input.ends_on,"status":"OPEN"}))).into_response()
 }
@@ -170,7 +170,7 @@ async fn create_journal(State(s):State<AppState>,h:HeaderMap,Json(input):Json<Jo
             .bind(Uuid::new_v4()).bind(p.tenant_id).bind(id).bind(line.account_id).bind((i+1) as i32).bind(line.description.as_deref().unwrap_or("")).bind(&line.debit).bind(&line.credit).execute(&mut *tx).await;
         if result.is_err(){return error(StatusCode::CONFLICT,"journal line violates account or amount constraints").into_response();}
     }
-    if audit(&mut tx,p.tenant_id,p.user_id,"journal.created","journal_entry",id,json!({"journal_number":input.journal_number,"line_count":input.lines.len()})).await.is_err(){return error(StatusCode::SERVICE_UNAVAILABLE,"audit write failed").into_response();}
+    if audit(&mut tx,p.tenant_id,p.user_id,"journal.created","journal_entry",id,json!({"journal_number":&input.journal_number,"line_count":input.lines.len()})).await.is_err(){return error(StatusCode::SERVICE_UNAVAILABLE,"audit write failed").into_response();}
     if tx.commit().await.is_err(){return error(StatusCode::SERVICE_UNAVAILABLE,"database unavailable").into_response();}
     (StatusCode::CREATED,Json(json!({"id":id,"journal_number":input.journal_number,"status":"DRAFT","currency":currency,"line_count":input.lines.len()}))).into_response()
 }

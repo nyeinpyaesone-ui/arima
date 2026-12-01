@@ -112,8 +112,7 @@ fn app(state: AppState) -> Router {
         .route("/health/live", get(liveness))
         .route("/health/ready", get(readiness))
         .route("/api/v1/me", get(current_user))
-        .merge(finance::routes())
-        .merge(inventory::routes())
+        .nest("/api/v1", Router::new().merge(finance::routes()).merge(inventory::routes()))
         .with_state(state)
 }
 

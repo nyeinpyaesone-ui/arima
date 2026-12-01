@@ -144,7 +144,7 @@ async fn reserve_stock(State(s):State<AppState>,h:HeaderMap,Json(input):Json<Res
     if !matches!(active,Ok(1)){return error(StatusCode::CONFLICT,"warehouse or item is inactive or unavailable").into_response();}
     let id=Uuid::new_v4();
     let r=sqlx::query("INSERT INTO stock_reservations(id,tenant_id,warehouse_id,item_id,reference_type,reference_id,quantity,created_by) VALUES($1,$2,$3,$4,$5,$6,$7::numeric,$8)")
-        .bind(id).bind(p.tenant_id).bind(input.warehouse_id).bind(input.item_id).bind(input.reference_type).bind(input.reference_id).bind(input.quantity).bind(p.user_id).execute(&mut *tx).await;
+        .bind(id).bind(p.tenant_id).bind(input.warehouse_id).bind(input.item_id).bind(input.reference_type).bind(input.reference_id).bind(&input.quantity).bind(p.user_id).execute(&mut *tx).await;
     if r.is_err(){return error(StatusCode::CONFLICT,"reservation rejected: verify available stock and reference uniqueness").into_response();}
     let response=json!({"id":id,"status":"ACTIVE","quantity":input.quantity});
     if domain::audit(&mut tx,p.tenant_id,p.user_id,"stock.reserved","stock_reservation",id,response.clone()).await.is_err()||domain::complete_idempotency(&mut tx,iid,201,response.clone()).await.is_err(){return error(StatusCode::SERVICE_UNAVAILABLE,"audit/idempotency write failed").into_response();}

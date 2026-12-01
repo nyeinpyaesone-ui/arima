@@ -38,9 +38,6 @@ async fn begin_tenant(pool:&PgPool,tenant:Uuid)->Result<sqlx::Transaction<'_,sql
     domain::set_tenant(&mut tx,tenant).await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
     Ok(tx)
 }
-fn replay(result:IdempotencyResult)->Result<Option<(u16,Value,Uuid)>,StatusCode>{
-    match result { IdempotencyResult::New(id)=>Ok(Some((0,Value::Null,id))), IdempotencyResult::Replay(status,body)=>Ok(Some((status,body,Uuid::nil()))) }
-}
 
 pub fn routes()->Router<AppState>{
     Router::new()
@@ -67,10 +64,10 @@ async fn create_warehouse(State(s):State<AppState>,h:HeaderMap,Json(input):Json<
     let Some(pool)=s.database else{return error(StatusCode::SERVICE_UNAVAILABLE,"database unavailable").into_response()};
     let p=match domain::authorize(&h,&pool,"inventory:write").await{Ok(v)=>v,Err(c)=>return error(c,"authorization failed").into_response()};
     let idem=match key(&h){Ok(v)=>v,Err(c)=>return error(c,"Idempotency-Key required").into_response()};
-    let body=json!({"code":input.code,"name":input.name,"location":input.location});
+    let body=json!({"code":&input.code,"name":&input.name,"location":&input.location});
     let mut tx=match begin_tenant(&pool,p.tenant_id).await{Ok(v)=>v,Err(c)=>return error(c,"database unavailable").into_response()};
     let claim=match domain::claim_idempotency(&mut tx,p.tenant_id,idem,&body).await{Ok(v)=>v,Err(c)=>return error(c,"idempotency conflict").into_response()};
-    if let IdempotencyResult::Replay(status,b)=claim{return (StatusCode::from_u16(status).unwrap_or(StatusCode::OK),Json(b)).into_response();}
+    if let IdempotencyResult::Replay(status,b)=&claim{return (StatusCode::from_u16(*status).unwrap_or(StatusCode::OK),Json(b.clone())).into_response();}
     let IdempotencyResult::New(iid)=claim else{unreachable!()};
     let id=Uuid::new_v4();
     let r=sqlx::query("INSERT INTO warehouses(id,tenant_id,code,name,location) VALUES($1,$2,$3,$4,$5)").bind(id).bind(p.tenant_id).bind(input.code.trim()).bind(input.name.trim()).bind(input.location.as_deref().unwrap_or("")).execute(&mut *tx).await;
@@ -93,7 +90,7 @@ async fn create_item(State(s):State<AppState>,h:HeaderMap,Json(input):Json<ItemI
     let Some(pool)=s.database else{return error(StatusCode::SERVICE_UNAVAILABLE,"database unavailable").into_response()};
     let p=match domain::authorize(&h,&pool,"inventory:write").await{Ok(v)=>v,Err(c)=>return error(c,"authorization failed").into_response()};
     let idem=match key(&h){Ok(v)=>v,Err(c)=>return error(c,"Idempotency-Key required").into_response()};
-    let body=json!({"sku":input.sku,"name":input.name,"base_uom":input.base_uom,"reorder_point":input.reorder_point,"safety_stock":input.safety_stock});
+    let body=json!({"sku":&input.sku,"name":&input.name,"base_uom":&input.base_uom,"reorder_point":&input.reorder_point,"safety_stock":&input.safety_stock});
     let mut tx=match begin_tenant(&pool,p.tenant_id).await{Ok(v)=>v,Err(c)=>return error(c,"database unavailable").into_response()};
     let claim=match domain::claim_idempotency(&mut tx,p.tenant_id,idem,&body).await{Ok(v)=>v,Err(c)=>return error(c,"idempotency conflict").into_response()};
     if let IdempotencyResult::Replay(status,b)=claim{return (StatusCode::from_u16(status).unwrap_or(StatusCode::OK),Json(b)).into_response();}
@@ -112,7 +109,7 @@ async fn movement(State(s):State<AppState>,h:HeaderMap,input:MovementInput,kind:
     let Some(pool)=s.database else{return error(StatusCode::SERVICE_UNAVAILABLE,"database unavailable").into_response()};
     let p=match domain::authorize(&h,&pool,"inventory:write").await{Ok(v)=>v,Err(c)=>return error(c,"authorization failed").into_response()};
     let idem=match key(&h){Ok(v)=>v,Err(c)=>return error(c,"Idempotency-Key required").into_response()};
-    let body=json!({"warehouse_id":input.warehouse_id,"item_id":input.item_id,"quantity":input.quantity,"unit_cost":input.unit_cost,"source_type":input.source_type,"source_id":input.source_id,"kind":kind});
+    let body=json!({"warehouse_id":input.warehouse_id,"item_id":input.item_id,"quantity":&input.quantity,"unit_cost":&input.unit_cost,"source_type":&input.source_type,"source_id":&input.source_id,"kind":kind});
     let mut tx=match begin_tenant(&pool,p.tenant_id).await{Ok(v)=>v,Err(c)=>return error(c,"database unavailable").into_response()};
     let claim=match domain::claim_idempotency(&mut tx,p.tenant_id,idem,&body).await{Ok(v)=>v,Err(c)=>return error(c,"idempotency conflict").into_response()};
     if let IdempotencyResult::Replay(status,b)=claim{return (StatusCode::from_u16(status).unwrap_or(StatusCode::OK),Json(b)).into_response();}
@@ -134,7 +131,7 @@ async fn reserve_stock(State(s):State<AppState>,h:HeaderMap,Json(input):Json<Res
     let Some(pool)=s.database else{return error(StatusCode::SERVICE_UNAVAILABLE,"database unavailable").into_response()};
     let p=match domain::authorize(&h,&pool,"inventory:write").await{Ok(v)=>v,Err(c)=>return error(c,"authorization failed").into_response()};
     let idem=match key(&h){Ok(v)=>v,Err(c)=>return error(c,"Idempotency-Key required").into_response()};
-    let body=json!({"warehouse_id":input.warehouse_id,"item_id":input.item_id,"reference_type":input.reference_type,"reference_id":input.reference_id,"quantity":input.quantity});
+    let body=json!({"warehouse_id":input.warehouse_id,"item_id":input.item_id,"reference_type":&input.reference_type,"reference_id":&input.reference_id,"quantity":&input.quantity});
     let mut tx=match begin_tenant(&pool,p.tenant_id).await{Ok(v)=>v,Err(c)=>return error(c,"database unavailable").into_response()};
     let claim=match domain::claim_idempotency(&mut tx,p.tenant_id,idem,&body).await{Ok(v)=>v,Err(c)=>return error(c,"idempotency conflict").into_response()};
     if let IdempotencyResult::Replay(status,b)=claim{return (StatusCode::from_u16(status).unwrap_or(StatusCode::OK),Json(b)).into_response();}
@@ -186,6 +183,6 @@ async fn list_movements(State(s):State<AppState>,h:HeaderMap)->impl IntoResponse
     let Some(pool)=s.database else{return error(StatusCode::SERVICE_UNAVAILABLE,"database unavailable").into_response()};
     let p=match domain::authorize(&h,&pool,"inventory:read").await{Ok(v)=>v,Err(c)=>return error(c,"authorization failed").into_response()};
     let mut tx=match begin_tenant(&pool,p.tenant_id).await{Ok(v)=>v,Err(c)=>return error(c,"database unavailable").into_response()};
-    let rows=sqlx::query("SELECT id,warehouse_id,item_id,movement_type,direction,quantity::text,occurred_at FROM stock_movements WHERE tenant_id=$1 ORDER BY occurred_at DESC LIMIT 500").bind(p.tenant_id).fetch_all(&mut *tx).await;
-    match rows{Ok(v)=>Json(Value::Array(v.iter().map(|r|json!({"id":r.get::<Uuid,_>("id"),"warehouse_id":r.get::<Uuid,_>("warehouse_id"),"item_id":r.get::<Uuid,_>("item_id"),"movement_type":r.get::<String,_>("movement_type"),"direction":r.get::<String,_>("direction"),"quantity":r.get::<String,_>("quantity"),"occurred_at":r.get::<chrono::DateTime<chrono::Utc>,_>("occurred_at")})).collect())).into_response(),Err(_)=>error(StatusCode::SERVICE_UNAVAILABLE,"database unavailable").into_response()}
+    let rows=sqlx::query("SELECT id,warehouse_id,item_id,movement_type,direction,quantity::text,occurred_at::text AS occurred_at FROM stock_movements WHERE tenant_id=$1 ORDER BY occurred_at DESC LIMIT 500").bind(p.tenant_id).fetch_all(&mut *tx).await;
+    match rows{Ok(v)=>Json(Value::Array(v.iter().map(|r|json!({"id":r.get::<Uuid,_>("id"),"warehouse_id":r.get::<Uuid,_>("warehouse_id"),"item_id":r.get::<Uuid,_>("item_id"),"movement_type":r.get::<String,_>("movement_type"),"direction":r.get::<String,_>("direction"),"quantity":r.get::<String,_>("quantity"),"occurred_at":r.get::<String,_>("occurred_at")})).collect())).into_response(),Err(_)=>error(StatusCode::SERVICE_UNAVAILABLE,"database unavailable").into_response()}
 }

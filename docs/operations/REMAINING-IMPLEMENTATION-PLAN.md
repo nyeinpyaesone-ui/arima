@@ -10,8 +10,8 @@ This plan records the remaining work from the current PR tree. Check an item onl
 
 ## Current verified baseline
 
-- Latest implementation batch at prior head `a21cdcdaeec5829e698b60532256cf7059e54ad3`: Rust accounting and inventory routers, transaction-scoped tenant context, permission checks, audit/idempotency writes, database-triggered stock movements, and initial concurrency/idempotency tests have been added. Exact-head compilation and integration qualification are still pending.
-- Latest exact-head runs `46561991879` (ARIMA CI) and `46561993286` (AI and Docker Tooling) both ended `startup_failure` before job creation; each run has zero jobs. No source-level result exists.
+- Latest implementation batch at prior head `dfb530354ca35c36eac38881fa4c6a6c22346113`: Rust accounting and inventory routers, transaction-scoped tenant context, permission checks, audit/idempotency writes, database-triggered stock movements, and initial concurrency/idempotency tests have been added. Exact-head compilation and integration qualification are still pending.
+- Latest exact-head runs `46562396073` (ARIMA CI) and `46562397162` (AI and Docker Tooling) both ended `startup_failure` before job creation; each run has zero jobs. No source-level result exists.
 
 - PR #1 is open, Draft, mergeable, and unmerged.
 - The branch was reconciled with `main` using merge commit `6d077932352382dee321e1c02bd1ed8a46b00b45`; PR #1 currently targets `main` at `a44d260459e3dfa5c22f67b31d1ff4173f262e83`.
@@ -186,4 +186,4 @@ Implementation commits on the existing feat/arima-platform-core branch, with no 
 - Added an isolated PostgreSQL 18 dump/restore smoke script, invoked by the Rust CI job only for the allow-listed test database names.
 - Corrected the admin database URL in local Dev Container and Rust CI test configuration so SQLAlchemy parity tests authenticate with the actual admin password.
 
-Not yet qualified: Rust formatting, Clippy, compilation, Rust tests, Python parity tests on the new exact head, database restore rehearsal, OpenAPI/response compatibility, signed OIDC/JWKS integration, real non-owner runtime endpoint tests, and all four required CI jobs. Runs 46561991879 and 46561993286 failed before job creation with zero jobs. Do not mark any of the new code production-ready until these gates execute successfully on one exact SHA.
+Not yet qualified: Rust formatting, Clippy, compilation, Rust tests, Python parity tests on the new exact head, database restore rehearsal, OpenAPI/response compatibility, signed OIDC/JWKS integration, real non-owner runtime endpoint tests, and all four required CI jobs. Runs 46562396073 and 46562397162 failed before job creation with zero jobs. Do not mark any of the new code production-ready until these gates execute successfully on one exact SHA.

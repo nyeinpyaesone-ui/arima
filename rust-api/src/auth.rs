@@ -273,7 +273,7 @@ pub async fn authenticate(
         "SELECT DISTINCT p.code
          FROM user_roles ur
          JOIN role_permissions rp
-           ON rp.tenant_id = ur.tenant_id AND rp.role_id = ur.role_id
+           ON rp.role_id = ur.role_id
          JOIN permissions p ON p.id = rp.permission_id
          WHERE ur.tenant_id = $1 AND ur.user_id = $2
          ORDER BY p.code",

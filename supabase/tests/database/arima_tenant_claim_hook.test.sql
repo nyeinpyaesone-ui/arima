@@ -27,6 +27,19 @@ begin
     end if;
     raise notice 'PASS: selected active membership and subject claims';
 
+    begin
+        perform public.custom_access_token_hook(
+            '{"user_id":"a1000000-0000-4000-8000-000000000001","claims":{"sub":"c3000000-0000-4000-8000-000000000003","app_metadata":{"active_tenant_id":"b2000000-0000-4000-8000-000000000002"}}}'::jsonb
+        );
+        raise exception 'mismatched subject unexpectedly received a token';
+    exception
+        when sqlstate 'P0001' then
+            if sqlerrm <> 'Invalid access-token hook event' then
+                raise;
+            end if;
+    end;
+    raise notice 'PASS: subject cannot differ from authenticated user id';
+
     update public.arima_tenant_memberships
        set status = 'suspended'
      where auth_user_id = 'a1000000-0000-4000-8000-000000000001'

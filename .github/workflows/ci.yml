@@ -142,7 +142,7 @@ jobs:
           sudo apt-get install --yes postgresql-client
 
       - name: Install stable Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@1.88.0
         with:
           components: clippy, rustfmt
 
@@ -158,7 +158,7 @@ jobs:
         run: |
           cargo fmt --all -- --check
           cargo clippy --all-targets --all-features -- -D warnings
-          cargo test --all-targets
+          cargo test --all-targets --all-features
 
   rust-container-image:
     needs: rust-api
@@ -166,13 +166,56 @@ jobs:
     timeout-minutes: 30
     permissions:
       contents: read
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_DB: arima_rust_smoke
+          POSTGRES_USER: arima_smoke
+          POSTGRES_PASSWORD: arima_smoke_password
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U arima_smoke -d arima_rust_smoke"
+          --health-interval 5s --health-timeout 5s --health-retries 10
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
       - name: Build isolated Rust API container
         run: docker build --file rust-api/Dockerfile --tag arima-rust-api:qualification-${{ github.sha }} .
+
+      - name: Start Rust API container against the isolated PostgreSQL service
+        run: |
+          docker run --detach --name arima-rust-smoke \
+            --add-host host.docker.internal:host-gateway \
+            --publish 127.0.0.1:18081:10000 \
+            --env PORT=10000 \
+            --env RUST_DATABASE_URL=postgres://arima_smoke:arima_smoke_password@host.docker.internal:5432/arima_rust_smoke \
+            arima-rust-api:qualification-${{ github.sha }}
+
+      - name: Verify Rust API liveness and database readiness
+        run: |
+          for attempt in $(seq 1 30); do
+            if curl --fail --silent http://127.0.0.1:18081/health/live >/dev/null \
+              && curl --fail --silent http://127.0.0.1:18081/health/ready; then
+              echo "Rust API liveness and PostgreSQL readiness passed."
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "::error::Rust API did not become ready against PostgreSQL within 60 seconds"
+          docker logs arima-rust-smoke || true
+          exit 1
+
+      - name: Capture Rust container diagnostics
+        if: failure()
+        run: docker logs arima-rust-smoke || true
+
+      - name: Remove Rust API smoke-test container
+        if: always()
+        run: docker rm --force arima-rust-smoke || true
 
   supabase-hook:
     runs-on: ubuntu-latest

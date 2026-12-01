@@ -114,31 +114,30 @@ jobs:
           --health-cmd "pg_isready -U arima_admin -d arima_rust_test"
           --health-interval 5s --health-timeout 5s --health-retries 10
     env:
+      ARIMA_DEVCONTAINER: "1"
+      ARIMA_DB_NAME: arima_rust_test
+      POSTGRES_DB: arima_rust_test
+      ARIMA_DB_ADMIN_USER: arima_admin
       ARIMA_DB_ADMIN_PASSWORD: arima_admin_test_password
+      ARIMA_DB_RUNTIME_USER: arima_runtime
       ARIMA_DB_RUNTIME_PASSWORD: arima_runtime_test_password
+      ARIMA_DB_MIGRATOR_USER: arima_migrator
+      ARIMA_DB_MIGRATOR_PASSWORD: arima_migrator_test_password
       ARIMA_DB_ADMIN_URL: postgresql://arima_admin@localhost:5432/arima_rust_test
+      MIGRATION_DATABASE_URL: postgresql+psycopg://arima_migrator:arima_migrator_test_password@localhost:5432/arima_rust_test
       RUST_DATABASE_URL: postgres://arima_runtime:arima_runtime_test_password@localhost:5432/arima_rust_test
     steps:
       - name: Checkout
         uses: actions/checkout@v7.0.1
 
-      - name: Provision isolated non-owner runtime role
+      - name: Install Python and PostgreSQL client
+        uses: actions/setup-python@v7.1.0
+        with:
+          python-version: "3.12.13"
+      - name: Install PostgreSQL client
         run: |
-          role_state="$(PGPASSWORD="$ARIMA_DB_ADMIN_PASSWORD" psql "$ARIMA_DB_ADMIN_URL" \
-            -v ON_ERROR_STOP=1 -v runtime_password="$ARIMA_DB_RUNTIME_PASSWORD" -At <<'SQL'
-          SELECT format(
-            'CREATE ROLE arima_runtime LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS PASSWORD %L',
-            :'runtime_password'
-          )
-          WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'arima_runtime')
-          \gexec
-          SELECT (NOT rolsuper AND NOT rolbypassrls)::text
-          FROM pg_roles WHERE rolname = 'arima_runtime';
-          SQL
-          )"
-          test "$role_state" = "t"
-          PGPASSWORD="$ARIMA_DB_RUNTIME_PASSWORD" psql "$RUST_DATABASE_URL" \
-            -v ON_ERROR_STOP=1 -c 'SELECT 1'
+          sudo apt-get update
+          sudo apt-get install --yes postgresql-client
 
       - name: Install stable Rust toolchain
         uses: dtolnay/rust-toolchain@stable
@@ -150,6 +149,9 @@ jobs:
 
       - name: Run Clippy
         run: cargo clippy --manifest-path rust-api/Cargo.toml --all-targets -- -D warnings
+
+      - name: Bootstrap migrations and validate the least-privilege runtime role
+        run: bash scripts/dev-env-setup.sh --in-container
 
       - name: Run Rust tests
         run: cargo test --manifest-path rust-api/Cargo.toml

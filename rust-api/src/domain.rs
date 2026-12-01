@@ -27,6 +27,24 @@ pub async fn authorize(headers: &HeaderMap, pool: &sqlx::PgPool, permission: &st
     }
 }
 
+pub async fn authorize_in_transaction(
+    headers: &HeaderMap,
+    tx: &mut Transaction<'_, Postgres>,
+    permission: &str,
+) -> Result<Principal, StatusCode> {
+    let token = headers.get(axum::http::header::AUTHORIZATION)
+        .and_then(|v| v.to_str().ok());
+    let p = auth::authenticate_in_transaction(token, tx).await.map_err(|e| match e {
+        auth::AuthError::Configuration | auth::AuthError::Database => StatusCode::SERVICE_UNAVAILABLE,
+        auth::AuthError::InvalidToken => StatusCode::UNAUTHORIZED,
+    })?;
+    if p.permissions.iter().any(|v| v == permission || v == "admin:*") {
+        Ok(p)
+    } else {
+        Err(StatusCode::FORBIDDEN)
+    }
+}
+
 pub async fn set_tenant(tx: &mut Transaction<'_, Postgres>, tenant: Uuid)
     -> Result<(), sqlx::Error>
 {

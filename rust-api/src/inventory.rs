@@ -41,20 +41,20 @@ async fn begin_tenant(pool:&PgPool,tenant:Uuid)->Result<sqlx::Transaction<'_,sql
 
 pub fn routes()->Router<AppState>{
     Router::new()
-        .route("/warehouses",get(list_warehouses).post(create_warehouse))
+        .route("/inventory/warehouses",get(list_warehouses).post(create_warehouse))
         .route("/inventory/items",get(list_items).post(create_item))
-        .route("/stock/receipts",post(receive_stock))
-        .route("/stock/issues",post(issue_stock))
-        .route("/stock/reservations",post(reserve_stock))
-        .route("/stock/reservations/{id}/release",post(release_reservation))
-        .route("/stock/reservations/{id}/consume",post(consume_reservation))
-        .route("/stock/balances",get(list_balances))
-        .route("/stock/movements",get(list_movements))
+        .route("/inventory/stock/receipts",post(receive_stock))
+        .route("/inventory/stock/issues",post(issue_stock))
+        .route("/inventory/stock/reservations",post(reserve_stock))
+        .route("/inventory/stock/reservations/{id}/release",post(release_reservation))
+        .route("/inventory/stock/reservations/{id}/consume",post(consume_reservation))
+        .route("/inventory/stock/balances",get(list_balances))
+        .route("/inventory/stock/movements",get(list_movements))
 }
 
 async fn list_warehouses(State(s):State<AppState>,h:HeaderMap)->impl IntoResponse{
     let Some(pool)=s.database else{return error(StatusCode::SERVICE_UNAVAILABLE,"database unavailable").into_response()};
-    let p=match domain::authorize(&h,&pool,"inventory:read").await{Ok(v)=>v,Err(c)=>return error(c,"authorization failed").into_response()};
+    let p=match domain::authorize(&h,&pool,"inventory.stock.read").await{Ok(v)=>v,Err(c)=>return error(c,"authorization failed").into_response()};
     let mut tx=match begin_tenant(&pool,p.tenant_id).await{Ok(v)=>v,Err(c)=>return error(c,"database unavailable").into_response()};
     let rows=sqlx::query("SELECT id,code,name,location,is_active FROM warehouses WHERE tenant_id=$1 ORDER BY code").bind(p.tenant_id).fetch_all(&mut *tx).await;
     match rows{Ok(v)=>Json(Value::Array(v.iter().map(|r|json!({"id":r.get::<Uuid,_>("id"),"code":r.get::<String,_>("code"),"name":r.get::<String,_>("name"),"location":r.get::<String,_>("location"),"is_active":r.get::<bool,_>("is_active")})).collect())).into_response(),Err(_)=>error(StatusCode::SERVICE_UNAVAILABLE,"database unavailable").into_response()}
@@ -62,7 +62,7 @@ async fn list_warehouses(State(s):State<AppState>,h:HeaderMap)->impl IntoRespons
 
 async fn create_warehouse(State(s):State<AppState>,h:HeaderMap,Json(input):Json<WarehouseInput>)->impl IntoResponse{
     let Some(pool)=s.database else{return error(StatusCode::SERVICE_UNAVAILABLE,"database unavailable").into_response()};
-    let p=match domain::authorize(&h,&pool,"inventory:write").await{Ok(v)=>v,Err(c)=>return error(c,"authorization failed").into_response()};
+    let p=match domain::authorize(&h,&pool,"inventory.warehouses.create").await{Ok(v)=>v,Err(c)=>return error(c,"authorization failed").into_response()};
     let idem=match key(&h){Ok(v)=>v,Err(c)=>return error(c,"Idempotency-Key required").into_response()};
     let body=json!({"code":&input.code,"name":&input.name,"location":&input.location});
     let mut tx=match begin_tenant(&pool,p.tenant_id).await{Ok(v)=>v,Err(c)=>return error(c,"database unavailable").into_response()};

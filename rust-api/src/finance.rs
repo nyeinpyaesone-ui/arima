@@ -91,7 +91,7 @@ pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/accounting/accounts", get(list_accounts).post(create_account))
         .route("/accounting/periods", get(list_periods).post(create_period))
-        .route("/accounting/periods/{period_id}/close", post(close_period))
+        
         .route("/accounting/journals", get(list_journals).post(create_journal))
         .route("/accounting/journals/{journal_id}", get(get_journal))
         .route("/accounting/journals/{journal_id}/post", post(post_journal))
@@ -99,7 +99,7 @@ pub fn routes() -> Router<AppState> {
 
 async fn list_accounts(State(s): State<AppState>, h: HeaderMap) -> impl IntoResponse {
     let Some(pool)=s.database else { return error(StatusCode::SERVICE_UNAVAILABLE,"database unavailable").into_response(); };
-    let p=match principal(&h,&pool,"accounting.periods.read").await {Ok(p)=>p,Err(e)=>return e.into_response()};
+    let p=match principal(&h,&pool,"accounting.accounts.read").await {Ok(p)=>p,Err(e)=>return e.into_response()};
     let mut tx=match pool.begin().await {Ok(t)=>t,Err(_)=>return error(StatusCode::SERVICE_UNAVAILABLE,"database unavailable").into_response()};
     if set_tenant(&mut tx,p.tenant_id).await.is_err(){return error(StatusCode::SERVICE_UNAVAILABLE,"database unavailable").into_response();}
     let rows=sqlx::query("SELECT id,code,name,account_type,normal_balance,is_active FROM accounts WHERE tenant_id=$1 ORDER BY code")
@@ -133,7 +133,7 @@ async fn create_account(State(s):State<AppState>,h:HeaderMap,Json(input):Json<Ac
 
 async fn list_periods(State(s):State<AppState>,h:HeaderMap)->impl IntoResponse{
     let Some(pool)=s.database else{return error(StatusCode::SERVICE_UNAVAILABLE,"database unavailable").into_response();};
-    let p=match principal(&h,&pool,"accounting:read").await{Ok(p)=>p,Err(e)=>return e.into_response()};
+    let p=match principal(&h,&pool,"accounting.periods.read").await{Ok(p)=>p,Err(e)=>return e.into_response()};
     let mut tx=match pool.begin().await{Ok(t)=>t,Err(_)=>return error(StatusCode::SERVICE_UNAVAILABLE,"database unavailable").into_response()};
     if set_tenant(&mut tx,p.tenant_id).await.is_err(){return error(StatusCode::SERVICE_UNAVAILABLE,"database unavailable").into_response();}
     let rows=sqlx::query("SELECT id,name,starts_on::text,ends_on::text,status FROM accounting_periods WHERE tenant_id=$1 ORDER BY starts_on DESC")
@@ -143,7 +143,7 @@ async fn list_periods(State(s):State<AppState>,h:HeaderMap)->impl IntoResponse{
 
 async fn create_period(State(s):State<AppState>,h:HeaderMap,Json(input):Json<PeriodInput>)->impl IntoResponse{
     let Some(pool)=s.database else{return error(StatusCode::SERVICE_UNAVAILABLE,"database unavailable").into_response();};
-    let p=match principal(&h,&pool,"accounting:write").await{Ok(p)=>p,Err(e)=>return e.into_response()};
+    let p=match principal(&h,&pool,"accounting.periods.create").await{Ok(p)=>p,Err(e)=>return e.into_response()};
     let idem=match idempotency_key(&h){Ok(v)=>v,Err(c)=>return error(c,"Idempotency-Key required").into_response()};
     let id=Uuid::new_v4();let mut tx=match pool.begin().await{Ok(t)=>t,Err(_)=>return error(StatusCode::SERVICE_UNAVAILABLE,"database unavailable").into_response()};
     if set_tenant(&mut tx,p.tenant_id).await.is_err(){return error(StatusCode::SERVICE_UNAVAILABLE,"database unavailable").into_response();}
@@ -162,7 +162,7 @@ async fn create_period(State(s):State<AppState>,h:HeaderMap,Json(input):Json<Per
 
 async fn list_journals(State(s):State<AppState>,h:HeaderMap)->impl IntoResponse{
     let Some(pool)=s.database else{return error(StatusCode::SERVICE_UNAVAILABLE,"database unavailable").into_response();};
-    let p=match principal(&h,&pool,"accounting:read").await{Ok(p)=>p,Err(e)=>return e.into_response()};
+    let p=match principal(&h,&pool,"accounting.journals.read").await{Ok(p)=>p,Err(e)=>return e.into_response()};
     let mut tx=match pool.begin().await{Ok(t)=>t,Err(_)=>return error(StatusCode::SERVICE_UNAVAILABLE,"database unavailable").into_response()};
     if set_tenant(&mut tx,p.tenant_id).await.is_err(){return error(StatusCode::SERVICE_UNAVAILABLE,"database unavailable").into_response();}
     let rows=sqlx::query("SELECT id,journal_number,effective_date::text,description,currency,status FROM journal_entries WHERE tenant_id=$1 ORDER BY effective_date DESC, journal_number")
@@ -172,7 +172,7 @@ async fn list_journals(State(s):State<AppState>,h:HeaderMap)->impl IntoResponse{
 
 async fn create_journal(State(s):State<AppState>,h:HeaderMap,Json(input):Json<JournalInput>)->impl IntoResponse{
     let Some(pool)=s.database else{return error(StatusCode::SERVICE_UNAVAILABLE,"database unavailable").into_response();};
-    let p=match principal(&h,&pool,"accounting:write").await{Ok(p)=>p,Err(e)=>return e.into_response()};
+    let p=match principal(&h,&pool,"accounting.journals.create").await{Ok(p)=>p,Err(e)=>return e.into_response()};
     let idem=match idempotency_key(&h){Ok(v)=>v,Err(c)=>return error(c,"Idempotency-Key required").into_response()};
     if input.lines.len()<2||input.lines.len()>500{return error(StatusCode::BAD_REQUEST,"journal requires 2 to 500 lines").into_response();}
     let id=Uuid::new_v4();let currency=input.currency.clone().unwrap_or_else(||"MMK".to_string()).to_uppercase();
@@ -198,7 +198,7 @@ async fn create_journal(State(s):State<AppState>,h:HeaderMap,Json(input):Json<Jo
 
 async fn get_journal(Path(journal_id):Path<Uuid>,State(s):State<AppState>,h:HeaderMap)->impl IntoResponse{
     let Some(pool)=s.database else{return error(StatusCode::SERVICE_UNAVAILABLE,"database unavailable").into_response();};
-    let p=match principal(&h,&pool,"accounting:read").await{Ok(p)=>p,Err(e)=>return e.into_response()};
+    let p=match principal(&h,&pool,"accounting.journals.read").await{Ok(p)=>p,Err(e)=>return e.into_response()};
     let mut tx=match pool.begin().await{Ok(t)=>t,Err(_)=>return error(StatusCode::SERVICE_UNAVAILABLE,"database unavailable").into_response()};
     if set_tenant(&mut tx,p.tenant_id).await.is_err(){return error(StatusCode::SERVICE_UNAVAILABLE,"database unavailable").into_response();}
     let head=sqlx::query("SELECT id,journal_number,effective_date::text,description,currency,status FROM journal_entries WHERE tenant_id=$1 AND id=$2")

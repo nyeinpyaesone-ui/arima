@@ -94,6 +94,8 @@ begin
 end;
 $function$;
 
+grant usage on schema public to supabase_auth_admin;
+
 -- Hook execution only. The SECURITY DEFINER owner reads the projection table.
 revoke all on function public.custom_access_token_hook(jsonb)
     from public, anon, authenticated;

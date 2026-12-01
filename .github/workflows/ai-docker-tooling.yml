@@ -6,8 +6,8 @@ on:
     paths:
       - Dockerfile
       - requirements.txt
-      - .dockerignore
       - app/**
+      - tests/**
       - .github/workflows/ai-docker-tooling.yml
   pull_request:
     branches: [main]
@@ -15,6 +15,7 @@ on:
       - Dockerfile
       - requirements.txt
       - app/**
+      - tests/**
       - .github/workflows/ai-docker-tooling.yml
   workflow_dispatch:
     inputs:
@@ -73,7 +74,7 @@ on:
       build_image:
         description: Build the ARIMA image without publishing it
         type: boolean
-        default: false
+        default: true
       setup_docker:
         description: Reinstall/configure Docker CE on the hosted runner (normally unnecessary)
         type: boolean

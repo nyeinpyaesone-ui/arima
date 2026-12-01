@@ -17,16 +17,21 @@ admin_url="${ARIMA_DB_ADMIN_URL%/*}/postgres"
 restore_url="${ARIMA_DB_ADMIN_URL%/*}/$restore_db"
 tmp_dir="$(mktemp -d)"
 cleanup() {
-  psql "$admin_url" -v ON_ERROR_STOP=1 -c "DROP DATABASE IF EXISTS \"$restore_db\" WITH (FORCE)" >/dev/null 2>&1 || true
+  docker run --rm --network host -e DB_URL="$admin_url" postgres:18-alpine \
+    sh -ec 'psql "$DB_URL" -v ON_ERROR_STOP=1 -c "DROP DATABASE IF EXISTS \"'"$restore_db"'\" WITH (FORCE)"' >/dev/null 2>&1 || true
   rm -rf "$tmp_dir"
 }
 trap cleanup EXIT
 
-pg_dump --format=custom --no-owner --no-acl "$ARIMA_DB_ADMIN_URL" --file "$tmp_dir/arima.dump"
-psql "$admin_url" -v ON_ERROR_STOP=1 -c "CREATE DATABASE \"$restore_db\""
-pg_restore --exit-on-error --no-owner --no-acl --dbname "$restore_url" "$tmp_dir/arima.dump"
-
-version="$(psql "$restore_url" -v ON_ERROR_STOP=1 -Atc 'SELECT version_num FROM alembic_version')"
-[[ "$version" == "0005_inventory_core" ]] || { echo "Restored migration version mismatch: $version" >&2; exit 1; }
-psql "$restore_url" -v ON_ERROR_STOP=1 -Atc "SELECT count(*) FROM pg_tables WHERE schemaname='public' AND tablename IN ('tenants','accounts','journal_entries','stock_balances','stock_movements')" | grep -qx '5'
-echo "Backup/restore smoke passed; restored schema at $version."
+docker run --rm --network host -e DB_URL="$ARIMA_DB_ADMIN_URL" -e ADMIN_URL="$admin_url" \
+  -e RESTORE_URL="$restore_url" -e RESTORE_DB="$restore_db" \
+  -v "$tmp_dir:/backup" postgres:18-alpine sh -ec '
+    pg_dump --format=custom --no-owner --no-acl "$DB_URL" --file /backup/arima.dump
+    psql "$ADMIN_URL" -v ON_ERROR_STOP=1 -c "CREATE DATABASE \"$RESTORE_DB\""
+    pg_restore --exit-on-error --no-owner --no-acl --dbname "$RESTORE_URL" /backup/arima.dump
+    version="$(psql "$RESTORE_URL" -v ON_ERROR_STOP=1 -Atc "SELECT version_num FROM alembic_version")"
+    test "$version" = "0005_inventory_core"
+    tables="$(psql "$RESTORE_URL" -v ON_ERROR_STOP=1 -Atc "SELECT count(*) FROM pg_tables WHERE schemaname='''public''' AND tablename IN ('''tenants''','''accounts''','''journal_entries''','''stock_balances''','''stock_movements''')")"
+    test "$tables" = "5"
+  '
+echo "Backup/restore smoke passed; restored schema at 0005_inventory_core."

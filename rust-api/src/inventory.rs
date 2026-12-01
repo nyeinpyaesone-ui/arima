@@ -115,6 +115,9 @@ async fn movement(State(s):State<AppState>,h:HeaderMap,input:MovementInput,kind:
     if let IdempotencyResult::Replay(status,b)=claim{return (StatusCode::from_u16(status).unwrap_or(StatusCode::OK),Json(b)).into_response();}
     let IdempotencyResult::New(iid)=claim else{unreachable!()};
     let id=Uuid::new_v4();
+    let active=sqlx::query_scalar::<_,i64>("SELECT count(*) FROM warehouses w JOIN inventory_items i ON i.tenant_id=w.tenant_id WHERE w.tenant_id=$1 AND w.id=$2 AND i.id=$3 AND w.is_active AND i.is_active")
+        .bind(p.tenant_id).bind(input.warehouse_id).bind(input.item_id).fetch_one(&mut *tx).await;
+    if !matches!(active,Ok(1)){return error(StatusCode::CONFLICT,"warehouse or item is inactive or unavailable").into_response();}
     let (movement,direction)=if kind=="RECEIPT"{("RECEIPT","IN")}else{("ISSUE","OUT")};
     let r=sqlx::query("INSERT INTO stock_movements(id,tenant_id,warehouse_id,item_id,movement_type,direction,quantity,unit_cost,source_type,source_id,created_by) VALUES($1,$2,$3,$4,$5,$6,$7::numeric,$8::numeric,$9,$10,$11)")
         .bind(id).bind(p.tenant_id).bind(input.warehouse_id).bind(input.item_id).bind(movement).bind(direction).bind(&input.quantity).bind(input.unit_cost.as_deref()).bind(input.source_type.as_deref()).bind(input.source_id.as_deref()).bind(p.user_id).execute(&mut *tx).await;
@@ -136,6 +139,9 @@ async fn reserve_stock(State(s):State<AppState>,h:HeaderMap,Json(input):Json<Res
     let claim=match domain::claim_idempotency(&mut tx,p.tenant_id,idem,&body).await{Ok(v)=>v,Err(c)=>return error(c,"idempotency conflict").into_response()};
     if let IdempotencyResult::Replay(status,b)=claim{return (StatusCode::from_u16(status).unwrap_or(StatusCode::OK),Json(b)).into_response();}
     let IdempotencyResult::New(iid)=claim else{unreachable!()};
+    let active=sqlx::query_scalar::<_,i64>("SELECT count(*) FROM warehouses w JOIN inventory_items i ON i.tenant_id=w.tenant_id WHERE w.tenant_id=$1 AND w.id=$2 AND i.id=$3 AND w.is_active AND i.is_active")
+        .bind(p.tenant_id).bind(input.warehouse_id).bind(input.item_id).fetch_one(&mut *tx).await;
+    if !matches!(active,Ok(1)){return error(StatusCode::CONFLICT,"warehouse or item is inactive or unavailable").into_response();}
     let id=Uuid::new_v4();
     let r=sqlx::query("INSERT INTO stock_reservations(id,tenant_id,warehouse_id,item_id,reference_type,reference_id,quantity,created_by) VALUES($1,$2,$3,$4,$5,$6,$7::numeric,$8)")
         .bind(id).bind(p.tenant_id).bind(input.warehouse_id).bind(input.item_id).bind(input.reference_type).bind(input.reference_id).bind(input.quantity).bind(p.user_id).execute(&mut *tx).await;

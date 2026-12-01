@@ -91,6 +91,7 @@ pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/accounting/accounts", get(list_accounts).post(create_account))
         .route("/accounting/periods", get(list_periods).post(create_period))
+        .route("/accounting/periods/{period_id}/close", post(close_period))
         
         .route("/accounting/journals", get(list_journals).post(create_journal))
         .route("/accounting/journals/{journal_id}", get(get_journal))
@@ -158,6 +159,26 @@ async fn create_period(State(s):State<AppState>,h:HeaderMap,Json(input):Json<Per
     if audit(&mut tx,p.tenant_id,p.user_id,"accounting_period.created","accounting_period",id,response.clone()).await.is_err()||domain::complete_idempotency(&mut tx,iid,201,response.clone()).await.is_err(){return error(StatusCode::SERVICE_UNAVAILABLE,"audit/idempotency write failed").into_response();}
     if tx.commit().await.is_err(){return error(StatusCode::SERVICE_UNAVAILABLE,"database unavailable").into_response();}
     (StatusCode::CREATED,Json(response)).into_response()
+}
+
+
+async fn close_period(Path(period_id):Path<Uuid>,State(s):State<AppState>,h:HeaderMap)->impl IntoResponse{
+    let Some(pool)=s.database else{return error(StatusCode::SERVICE_UNAVAILABLE,"database unavailable").into_response();};
+    let p=match principal(&h,&pool,"accounting.periods.close").await{Ok(p)=>p,Err(e)=>return e.into_response()};
+    let idem=match idempotency_key(&h){Ok(v)=>v,Err(c)=>return error(c,"Idempotency-Key required").into_response()};
+    let mut tx=match pool.begin().await{Ok(t)=>t,Err(_)=>return error(StatusCode::SERVICE_UNAVAILABLE,"database unavailable").into_response()};
+    if set_tenant(&mut tx,p.tenant_id).await.is_err(){return error(StatusCode::SERVICE_UNAVAILABLE,"database unavailable").into_response();}
+    let request=json!({"period_id":period_id,"operation":"close"});
+    let claim=match domain::claim_idempotency(&mut tx,p.tenant_id,idem,&request).await{Ok(v)=>v,Err(c)=>return error(c,"idempotency conflict").into_response()};
+    if let IdempotencyResult::Replay(status,b)=&claim{return (StatusCode::from_u16(*status).unwrap_or(StatusCode::OK),Json(b.clone())).into_response();}
+    let IdempotencyResult::New(iid)=claim else{unreachable!()};
+    let row=sqlx::query("UPDATE accounting_periods SET status='CLOSED' WHERE tenant_id=$1 AND id=$2 AND status='OPEN' RETURNING id,name")
+        .bind(p.tenant_id).bind(period_id).fetch_optional(&mut *tx).await;
+    let row=match row{Ok(Some(v))=>v,Ok(None)=>return error(StatusCode::CONFLICT,"open accounting period not found").into_response(),Err(_)=>return error(StatusCode::SERVICE_UNAVAILABLE,"database unavailable").into_response()};
+    let response=json!({"id":period_id,"name":row.get::<String,_>("name"),"status":"CLOSED"});
+    if audit(&mut tx,p.tenant_id,p.user_id,"accounting_period.closed","accounting_period",period_id,response.clone()).await.is_err()||domain::complete_idempotency(&mut tx,iid,200,response.clone()).await.is_err(){return error(StatusCode::SERVICE_UNAVAILABLE,"audit/idempotency write failed").into_response();}
+    if tx.commit().await.is_err(){return error(StatusCode::SERVICE_UNAVAILABLE,"database unavailable").into_response();}
+    Json(response).into_response()
 }
 
 async fn list_journals(State(s):State<AppState>,h:HeaderMap)->impl IntoResponse{

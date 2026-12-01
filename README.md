@@ -27,6 +27,16 @@ pytest
 
 API docs are available at `/docs` when the service is running.
 
+## Supabase Auth
+
+The FastAPI backend verifies Supabase Auth bearer access tokens using the ARIMA project's JWKS endpoint. Copy `.env.example` to `.env` and configure the project URL and publishable key. Keep `SUPABASE_SECRET_KEY` in the deployment secret manager only; it is not required for JWT verification and must never be exposed to a client.
+
+- `GET /api/v1/auth/me` — protected endpoint returning the verified user's ID, email, and role.
+- Tokens must have a valid signature, the ARIMA project issuer, audience `authenticated`, and required expiry/subject claims.
+- The API fails closed when the token is invalid or Supabase auth is not configured.
+
+The API currently uses Python/FastAPI. The JavaScript package `@supabase/server` is not a Python dependency; this implementation uses PyJWT with Supabase JWKS verification.
+
 ## Health endpoints
 
 - `GET /health/live` — process liveness.

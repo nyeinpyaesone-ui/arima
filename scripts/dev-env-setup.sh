@@ -114,6 +114,7 @@ run_admin_sql scripts/db/verify-runtime-security.sql
 echo "Running Python parity checks with the isolated local database administrator..."
 DATABASE_URL="$ARIMA_DB_ADMIN_URL" PGPASSWORD="$ARIMA_DB_ADMIN_PASSWORD" .venv/bin/ruff check app migrations tests
 DATABASE_URL="$ARIMA_DB_ADMIN_URL" PGPASSWORD="$ARIMA_DB_ADMIN_PASSWORD" .venv/bin/pytest
+run_admin_sql scripts/db/verify-runtime-security.sql
 
 if [[ "$SKIP_RUST_CHECKS" -eq 0 ]]; then
   command -v cargo >/dev/null || { echo "Rust stable toolchain is required. Use the Dev Container Rust feature or install rustup." >&2; exit 1; }

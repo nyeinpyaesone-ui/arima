@@ -25,6 +25,8 @@ services:
       DATABASE_URL: postgresql+asyncpg://${ARIMA_DB_RUNTIME_USER:-arima_runtime}:${ARIMA_DB_RUNTIME_PASSWORD:-local_runtime_only}@db:5432/${ARIMA_DB_NAME:-arima_dev}
       RUST_DATABASE_URL: postgres://${ARIMA_DB_RUNTIME_USER:-arima_runtime}:${ARIMA_DB_RUNTIME_PASSWORD:-local_runtime_only}@db:5432/${ARIMA_DB_NAME:-arima_dev}
       MIGRATION_DATABASE_URL: postgresql+psycopg://${ARIMA_DB_MIGRATOR_USER:-arima_migrator}:${ARIMA_DB_MIGRATOR_PASSWORD:-local_migrator_only}@db:5432/${ARIMA_DB_NAME:-arima_dev}
+      SUPABASE_URL: ${SUPABASE_URL:-}
+      SUPABASE_JWKS_URL: ${SUPABASE_JWKS_URL:-}
       ARIMA_OIDC_ISSUER: ${ARIMA_OIDC_ISSUER:-}
       ARIMA_OIDC_AUDIENCE: ${ARIMA_OIDC_AUDIENCE:-}
       ARIMA_OIDC_TENANT_CLAIM: ${ARIMA_OIDC_TENANT_CLAIM:-tenant_id}

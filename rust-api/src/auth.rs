@@ -185,16 +185,31 @@ fn supported_algorithm(algorithm: Algorithm) -> bool {
 }
 
 fn tenant_from_claim(claims: &Value, claim_name: &str) -> Result<Uuid, AuthError> {
-    claims.get(claim_name).and_then(Value::as_str)
-        .and_then(|value| Uuid::parse_str(value).ok())
-        .ok_or(AuthError::InvalidToken)
+    // Supabase app_metadata is admin-controlled; user_metadata is user-editable
+    // and must never be accepted as an authorization claim.
+    if claim_name == "user_metadata" || claim_name.starts_with("user_metadata.") {
+        return Err(AuthError::InvalidToken);
+    }
+
+    let value = claim_name
+        .split('.')
+        .try_fold(claims, |current, segment| current.get(segment))
+        .and_then(Value::as_str)
+        .and_then(|value| Uuid::parse_str(value).ok());
+
+    value.ok_or(AuthError::InvalidToken)
 }
 
 async fn verified_claims(token: &str) -> Result<(String, Uuid), AuthError> {
     let issuer = configured_issuer()?;
     let audience = configured_audience()?;
-    let tenant_claim =
-        env::var("ARIMA_OIDC_TENANT_CLAIM").unwrap_or_else(|_| "tenant_id".to_owned());
+    let tenant_claim = env::var("ARIMA_OIDC_TENANT_CLAIM").unwrap_or_else(|_| {
+        if issuer.ends_with("/auth/v1") {
+            "app_metadata.tenant_id".to_owned()
+        } else {
+            "tenant_id".to_owned()
+        }
+    });
     if !trusted_issuer_url(&issuer) || audience.trim().is_empty() {
         return Err(AuthError::Configuration);
     }
@@ -345,6 +360,18 @@ mod tests {
         assert_eq!(tenant_from_claim(&claims, "tenant_id").unwrap(), tenant);
         assert!(tenant_from_claim(&claims, "org_id").is_err());
         assert!(tenant_from_claim(&serde_json::json!({"tenant_id":"not-a-uuid"}), "tenant_id").is_err());
+
+        let app_metadata_claim = serde_json::json!({
+            "app_metadata": {"tenant_id": tenant.to_string()}
+        });
+        assert_eq!(
+            tenant_from_claim(&app_metadata_claim, "app_metadata.tenant_id").unwrap(),
+            tenant
+        );
+        let user_metadata_claim = serde_json::json!({
+            "user_metadata": {"tenant_id": tenant.to_string()}
+        });
+        assert!(tenant_from_claim(&user_metadata_claim, "user_metadata.tenant_id").is_err());
     }
 
 

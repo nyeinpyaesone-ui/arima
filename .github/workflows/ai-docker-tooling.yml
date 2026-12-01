@@ -6,6 +6,7 @@ on:
     paths:
       - Dockerfile
       - requirements.txt
+      - .dockerignore
       - app/**
       - .github/workflows/ai-docker-tooling.yml
   pull_request:

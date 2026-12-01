@@ -1,8 +1,8 @@
 name: ARIMA CI Startup Probe
 
 on:
-  push:
-    branches: [feat/arima-platform-core]
+  pull_request:
+    branches: [main]
 
 permissions:
   contents: read

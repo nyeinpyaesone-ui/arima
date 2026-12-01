@@ -154,6 +154,47 @@ jobs:
       - name: Run Rust tests
         run: cargo test --manifest-path rust-api/Cargo.toml
 
+  supabase-hook:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_DB: supabase_hook_test
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: hook_test_password
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres -d supabase_hook_test"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DATABASE_URL: postgres://postgres:hook_test_password@localhost:5432/supabase_hook_test
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7.0.1
+
+      - name: Install PostgreSQL client
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes postgresql-client
+
+      - name: Create isolated Supabase Auth test contract
+        run: |
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 <<'SQL'
+          DO $ BEGIN CREATE ROLE anon NOLOGIN; EXCEPTION WHEN duplicate_object THEN NULL; END $;
+          DO $ BEGIN CREATE ROLE authenticated NOLOGIN; EXCEPTION WHEN duplicate_object THEN NULL; END $;
+          DO $ BEGIN CREATE ROLE supabase_auth_admin NOLOGIN; EXCEPTION WHEN duplicate_object THEN NULL; END $;
+          CREATE SCHEMA auth;
+          CREATE TABLE auth.users (id uuid PRIMARY KEY);
+          SQL
+
+      - name: Apply hook migration to isolated PostgreSQL
+        run: psql "$DATABASE_URL" -v ON_ERROR_STOP=1 --file supabase/migrations/20261201000100_arima_tenant_claim_hook.sql
+
+      - name: Validate tenant claim and fail-closed authorization behavior
+        run: psql "$DATABASE_URL" -v ON_ERROR_STOP=1 --file supabase/tests/database/arima_tenant_claim_hook.test.sql
+
   devcontainer-smoke:
     runs-on: ubuntu-latest
     timeout-minutes: 25

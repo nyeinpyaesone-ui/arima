@@ -205,7 +205,7 @@ async fn verified_claims(token: &str) -> Result<(String, Uuid), AuthError> {
     let audience = configured_audience()?;
     let tenant_claim = env::var("ARIMA_OIDC_TENANT_CLAIM").unwrap_or_else(|_| {
         if issuer.ends_with("/auth/v1") {
-            "app_metadata.tenant_id".to_owned()
+            "tenant_id".to_owned()
         } else {
             "tenant_id".to_owned()
         }

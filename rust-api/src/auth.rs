@@ -246,16 +246,25 @@ pub async fn authenticate(
     authorization: Option<&str>,
     pool: &PgPool,
 ) -> Result<Principal, AuthError> {
+    let mut tx = pool.begin().await.map_err(|_| AuthError::Database)?;
+    let principal = authenticate_in_transaction(authorization, &mut tx).await?;
+    tx.commit().await.map_err(|_| AuthError::Database)?;
+    Ok(principal)
+}
+
+pub async fn authenticate_in_transaction(
+    authorization: Option<&str>,
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+) -> Result<Principal, AuthError> {
     let token = authorization
         .and_then(|value| value.strip_prefix("Bearer "))
         .ok_or(AuthError::InvalidToken)?;
     let issuer = configured_issuer()?;
     let (subject, tenant_id) = verified_claims(token).await?;
 
-    let mut tx = pool.begin().await.map_err(|_| AuthError::Database)?;
     sqlx::query("SELECT set_config('app.tenant_id', $1, true)")
         .bind(tenant_id.to_string())
-        .execute(&mut *tx)
+        .execute(&mut **tx)
         .await
         .map_err(|_| AuthError::Database)?;
 
@@ -269,7 +278,7 @@ pub async fn authenticate(
     .bind(tenant_id)
     .bind(&issuer)
     .bind(&subject)
-    .fetch_optional(&mut *tx)
+    .fetch_optional(&mut **tx)
     .await
     .map_err(|_| AuthError::Database)?
     .ok_or(AuthError::InvalidToken)?;
@@ -292,7 +301,7 @@ pub async fn authenticate(
     )
     .bind(tenant_id)
     .bind(user_id)
-    .fetch_all(&mut *tx)
+    .fetch_all(&mut **tx)
     .await
     .map_err(|_| AuthError::Database)?;
     let permissions = rows
@@ -301,12 +310,7 @@ pub async fn authenticate(
         .collect::<Result<Vec<_>, _>>()
         .map_err(|_| AuthError::Database)?;
 
-    tx.commit().await.map_err(|_| AuthError::Database)?;
-    Ok(Principal {
-        user_id,
-        tenant_id,
-        permissions,
-    })
+    Ok(Principal { user_id, tenant_id, permissions })
 }
 
 #[cfg(test)]

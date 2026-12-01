@@ -71,6 +71,18 @@ on:
         description: Provision Ollama and Open WebUI on AWS (may incur cloud charges)
         type: boolean
         default: false
+      confirm_ollama_deploy:
+        description: Type DEPLOY to authorize AWS resource creation for this run
+        type: string
+        default: ''
+      aws_state_bucket:
+        description: Existing S3 bucket for the action's Terraform state
+        type: string
+        default: ''
+      aws_region:
+        description: AWS region for the Ollama deployment
+        type: string
+        default: us-east-1
 
 permissions:
   contents: read
@@ -131,10 +143,6 @@ jobs:
       pull-requests: read
       id-token: write
     steps:
-      - name: Require OpenAI model credential
-        env:
-          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
-        run: test -n "$OPENAI_API_KEY" || { echo "::error::Missing OPENAI_API_KEY secret"; exit 1; }
       - name: Check out repository
         uses: actions/checkout@v4
       - name: Run OpenCode
@@ -146,8 +154,10 @@ jobs:
           model: ${{ inputs.opencode_model }}
           prompt: ${{ inputs.opencode_prompt }}
           agent: build
-          use-github-token: 'true'
+          use-github-token: 'false'
           timeout-minutes: '20'
+        env:
+          OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
 
   cagent:
     if: ${{ inputs.run_cagent }}
@@ -168,7 +178,7 @@ jobs:
           prompt: ${{ inputs.cagent_prompt }}
           openai-api-key: ${{ secrets.OPENAI_API_KEY }}
           yolo: 'false'
-          skip-auth: 'true'
+          github-token: ${{ github.token }}
           timeout: '900'
           max-retries: '0'
 
@@ -212,18 +222,28 @@ jobs:
   deploy-ollama:
     if: ${{ inputs.deploy_ollama }}
     runs-on: ubuntu-latest
+    environment: ollama-deploy
     permissions:
       contents: read
     steps:
-      - name: Require AWS deployment credentials
+      - name: Require explicit deployment confirmation and Terraform state
         env:
+          CONFIRM_DEPLOY: ${{ inputs.confirm_ollama_deploy }}
+          STATE_BUCKET: ${{ inputs.aws_state_bucket }}
           AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
         run: |
-          test -n "$AWS_ACCESS_KEY_ID" || { echo "::error::Missing AWS_ACCESS_KEY_ID repository/environment secret"; exit 1; }
-          test -n "$AWS_SECRET_ACCESS_KEY" || { echo "::error::Missing AWS_SECRET_ACCESS_KEY repository/environment secret"; exit 1; }
+          test "$CONFIRM_DEPLOY" = "DEPLOY" || { echo "::error::Set confirm_ollama_deploy to DEPLOY to authorize AWS resource creation"; exit 1; }
+          test -n "$STATE_BUCKET" || { echo "::error::Provide an existing S3 bucket in aws_state_bucket for Terraform state"; exit 1; }
+          test -n "$AWS_ACCESS_KEY_ID" || { echo "::error::Missing AWS_ACCESS_KEY_ID environment secret"; exit 1; }
+          test -n "$AWS_SECRET_ACCESS_KEY" || { echo "::error::Missing AWS_SECRET_ACCESS_KEY environment secret"; exit 1; }
       - name: Deploy Ollama and Open WebUI to AWS
         uses: bitovi/github-actions-deploy-ollama@v0.2.1
         with:
           aws_access_key_id: ${{ secrets.AWS_ACCESS_KEY_ID }}
           aws_secret_access_key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws_default_region: ${{ inputs.aws_region }}
+          tf_state_file_name: tf-state-aws
+          tf_state_bucket: ${{ inputs.aws_state_bucket }}
+          disable_signup: 'true'
+          aws_ec2_instance_type: t3.large

@@ -10,7 +10,7 @@ This plan records the remaining work from the current PR tree. Check an item onl
 
 ## Current verified baseline
 
-- Latest implementation batch at prior head `689127bc772feba5669f752ef856143416c1107b`: Rust accounting and inventory routers, transaction-scoped tenant context, permission checks, audit/idempotency writes, database-triggered stock movements, and initial concurrency/idempotency tests have been added. Exact-head compilation and integration qualification are still pending.
+- Latest implementation batch at prior head `c74e8acde2817dc68cb56fed753f2832deeb1290`: Rust accounting and inventory routers, transaction-scoped tenant context, permission checks, audit/idempotency writes, database-triggered stock movements, and initial concurrency/idempotency tests have been added. Exact-head compilation and integration qualification are still pending.
 - Latest confirmed workflow runs `46562396073` (ARIMA CI) and `46562397162` (AI and Docker Tooling) on prior head `dfb530354ca35c36eac38881fa4c6a6c22346113` both ended `startup_failure` before job creation; each had zero jobs. No newer Actions run was returned for current head `689127bc772feba5669f752ef856143416c1107b`, so current-head qualification is unavailable.
 
 - PR #1 is open, Draft, mergeable, and unmerged.
@@ -188,3 +188,8 @@ Implementation commits on the existing feat/arima-platform-core branch, with no 
 
 Not yet qualified: Rust formatting, Clippy, compilation, Rust tests, Python parity tests on the new exact head, database restore rehearsal, OpenAPI/response compatibility, signed OIDC/JWKS integration, real non-owner runtime endpoint tests, and all four required CI jobs. Runs 46562396073 and 46562397162 failed before job creation with zero jobs on the previous implementation head; the newer head has no returned Actions run. Do not mark any of the new code production-ready until these gates execute successfully on one exact SHA.
 - Authorization consistency correction: the initial Rust route implementation performed its permission lookup in a separate transaction. This was corrected by adding authenticate_in_transaction/authorize_in_transaction and rechecking the principal and permission in the same transaction that contains the protected operation. The earlier pre-check remains fail-fast only; it is not the final authorization decision.
+
+
+## Exact-head Actions status refresh — 2026-12-01
+
+The current PR head is c74e8acde2817dc68cb56fed753f2832deeb1290. GitHub created three GitHub Actions check suites (125937485680, 125937493733, 125937497921); all three completed with startup_failure and zero check runs. No workflow job logs or artifacts are available. The only commit status returned is Vercel failure: “Deployment rate limited — retry in 24 hours.” Treat it as an external deployment status, not a CI test result. Keep the PR Draft; do not re-request or bypass zero-job workflows until Actions admission is restored.

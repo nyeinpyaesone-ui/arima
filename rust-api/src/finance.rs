@@ -87,7 +87,7 @@ async fn audit(
     Ok(())
 }
 
-pub fn routes() -> Router<AppState> {
+pub(crate) fn routes() -> Router<AppState> {
     Router::new()
         .route("/accounting/accounts", get(list_accounts).post(create_account))
         .route("/accounting/periods", get(list_periods).post(create_period))

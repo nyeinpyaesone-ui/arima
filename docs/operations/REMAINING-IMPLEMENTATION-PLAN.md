@@ -11,10 +11,10 @@ This plan records the remaining work from the current PR tree. Check an item onl
 ## Current verified baseline
 
 - PR #1 is open, Draft, mergeable, and unmerged.
-- Latest reconciliation commit: `6d077932352382dee321e1c02bd1ed8a46b00b45` (two-parent merge; first parent preserves PR history, second parent is `main` at `a44d260459e3dfa5c22f67b31d1ff4173f262e83`).
+- The branch was reconciled with `main` using merge commit `6d077932352382dee321e1c02bd1ed8a46b00b45`; PR #1 currently targets `main` at `a44d260459e3dfa5c22f67b31d1ff4173f262e83`.
 - Cleanup commit `de8713c` removed the unconsumed Dev Container image-publishing workflow and deduplicated the development `httpx` requirement.
-- Retained GitHub Actions workflow: `.github/workflows/ci.yml`; it defines four jobs: `test`, `rust-api`, `supabase-hook`, and `devcontainer-smoke`.
-- Latest checked PR-triggered run before reconciliation: `46545547327` on head `f2a310646bbd711d05eaeb3e0f752795e762f2ce`; it ended in `startup_failure` with zero jobs. This provides no code-level CI result. Reconciliation commit requires a new exact-head run.
+- Two workflows are present: `.github/workflows/ci.yml` (four core validation jobs: `test`, `rust-api`, `supabase-hook`, `devcontainer-smoke`) and `.github/workflows/ai-docker-tooling.yml` (path-filtered Docker qualification plus opt-in AI, image-publish, and AWS deployment jobs). The latter is not a substitute for core CI.
+- Current PR head at this review: `65c1cb6baddd06f57daa8b15efee4afe3bd9c58f`. Exact-head PR runs `46553034963` (ARIMA CI; workflow `435683956`; suite `125912031199`) and `46553036485` (AI and Docker Tooling; workflow `436377245`; suite `125912035051`) both ended `startup_failure` before job creation. The runs have no job logs and provide no source-level result. Re-run qualification only after the Actions admission/startup issue is resolved.
 - Rust currently exposes health/readiness and authenticated `GET /api/v1/me`. Accounting and inventory route tables in `docs/integration/API-CONTRACT.md` remain Python parity contracts, not Rust endpoints.
 - Python/FastAPI and Alembic remain required as the current parity and migration baseline. Do not remove them before the Rust cutover gates below.
 - Render service `arima-platform-api-5tmh` currently tracks `main`, uses the root Docker runtime, and reports `autoDeployTrigger: commit`. The repository `render.yaml` says `checksPass`; that source file has not changed the live service configuration.
@@ -35,13 +35,14 @@ This plan records the remaining work from the current PR tree. Check an item onl
 
 ### 1. Restore reliable CI execution
 
-The failure signature is a workflow-level `startup_failure` with no job graph. Treat this as pre-job admission/registration/policy failure until GitHub provides a diagnostic; do not infer a code defect or claim a green source result. Check workflow registration/state, repository and organization Actions policy, workflow-file resolution on the event ref, check-suite metadata, and run timing. If self-service metadata remains empty, escalate the run ID, attempt, workflow ID, check-suite ID, timestamp, and commit SHA to GitHub Support.
+The failure signature is a workflow-level `startup_failure` with no job graph. Treat this as a GitHub Actions pre-job platform/admission failure until GitHub provides a diagnostic; do not infer a source defect or claim a green result. The repository owner is a personal GitHub account, so an organization-level Actions policy does not apply to this repository. Repository Settings → Actions → General remains unverified because the connected GitHub integration cannot read that administration endpoint. Verify Actions enablement, allowed actions, runner availability, and workflow permissions in the repository UI. If those settings are correct, submit the run evidence to GitHub Support and request backend investigation.
 
-- [ ] Investigate GitHub Actions pre-job `startup_failure` for run `46545547327` and subsequent exact-head runs.
-- [ ] Capture run/attempt identifiers, timestamps, workflow ID, check-suite ID, and any request/correlation IDs exposed by GitHub; escalate to GitHub Support/repository administration if the failure occurs before job creation.
+- [ ] Verify repository Settings → Actions → General and capture the relevant policy state; do not change policy as a workaround.
+- [ ] Investigate exact-head runs `46553034963` and `46553036485` (both `startup_failure`, zero jobs); record workflow IDs `435683956` / `436377245`, check-suite IDs `125912031199` / `125912035051`, event `pull_request`, and head `65c1cb6baddd06f57daa8b15efee4afe3bd9c58f`.
+- [ ] Capture request/correlation IDs and attempt/timing metadata if GitHub exposes them; if repository settings are correct, escalate the complete evidence to GitHub Support.
 - [ ] Do not weaken required checks, remove security gates, or treat a zero-job run as a source pass.
-- [ ] Obtain a fresh PR-triggered run after the platform issue is addressed.
-- [ ] Require all four jobs—`test`, `rust-api`, `supabase-hook`, and `devcontainer-smoke`—to complete on the same head SHA.
+- [ ] Obtain fresh PR-triggered runs for both workflows after the platform issue is addressed; confirm the path filter causes `AI and Docker Tooling` to run only when its declared paths are changed.
+- [ ] Require all four core jobs—`test`, `rust-api`, `supabase-hook`, and `devcontainer-smoke`—to complete successfully on the same unchanged head SHA. Treat the optional AI/Docker workflow as a separate qualification, not a replacement for any core job.
 - [ ] Preserve failure diagnostics and upload test reports without exposing credentials.
 
 **Exit evidence:** exact-head workflow completed; every required job has a terminal successful result and inspectable logs.
@@ -157,3 +158,14 @@ Prioritize only after core identity, finance, inventory, and database gates pass
 - No production secrets, environment variables, database roles, migrations, service settings, or deployments are changed by documentation tasks.
 - Do not add Kubernetes, RabbitMQ, Celery, Elasticsearch, microservices, or a frontend until an evidenced requirement justifies each.
 - Keep PostgreSQL as business truth; Redis is optional coordination only.
+
+
+## Execution order for the current PR head
+
+1. **Actions admission gate:** repository owner verifies Settings → Actions → General. If enabled/allowed configuration is correct, escalate both recorded pre-job failures to GitHub Support. No workflow/job removal or permission weakening is an acceptable workaround.
+2. **Exact-head CI gate:** trigger normal PR validation after admission is restored. Require the four named core jobs to pass on one unchanged SHA; preserve logs and JUnit/SQL evidence. Run the Docker path-filtered workflow only when its declared paths change or when explicitly dispatched for a justified validation.
+3. **Rust security vertical slice:** finish OIDC issuer/audience/JWKS and tenant-claim mapping, then deny-by-default RBAC and tenant isolation tests using a non-owner `NOBYPASSRLS` runtime role. Keep migration-owner credentials isolated.
+4. **Rust domain parity:** port accounting before inventory; include transaction-scoped audit/idempotency and concurrency tests. Do not remove the Python/Alembic parity baseline during this phase.
+5. **Reliability and staging:** prove PostgreSQL outage behavior, backup/restore, immutable image and isolated staging. Review Render's live settings separately; do not mutate the existing service or deploy from this checklist.
+6. **Independent review and release decision:** request fresh review after all code changes and exact-head checks. Keep PR Draft until the owner deliberately marks it ready; merge and production cutover remain separate approvals.
+

@@ -1,6 +1,8 @@
 """HTTP entry point for the ARIMA API foundation."""
 
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI
+
+from app.auth import get_current_user
 
 APP_VERSION = "1.0.0"
 
@@ -29,3 +31,11 @@ async def liveness() -> dict[str, str]:
 async def readiness() -> dict[str, str]:
     # This first increment has no external runtime dependencies.
     return {"status": "ready"}
+
+
+@app.get("/api/v1/me", tags=["auth"])
+async def read_current_user(
+    current_user: dict = Depends(get_current_user),
+) -> dict:
+    """Return the identity associated with a verified Supabase access token."""
+    return current_user

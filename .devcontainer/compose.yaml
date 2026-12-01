@@ -21,7 +21,7 @@ services:
       ARIMA_DB_RUNTIME_PASSWORD: ${ARIMA_DB_RUNTIME_PASSWORD:-local_runtime_only}
       ARIMA_DB_MIGRATOR_USER: ${ARIMA_DB_MIGRATOR_USER:-arima_migrator}
       ARIMA_DB_MIGRATOR_PASSWORD: ${ARIMA_DB_MIGRATOR_PASSWORD:-local_migrator_only}
-      ARIMA_DB_ADMIN_URL: postgresql://${ARIMA_DB_ADMIN_USER:-arima_admin}@db:5432/${ARIMA_DB_NAME:-arima_dev}
+      ARIMA_DB_ADMIN_URL: postgresql://${ARIMA_DB_ADMIN_USER:-arima_admin}:${ARIMA_DB_ADMIN_PASSWORD:-local_admin_only}@db:5432/${ARIMA_DB_NAME:-arima_dev}
       DATABASE_URL: postgresql+asyncpg://${ARIMA_DB_RUNTIME_USER:-arima_runtime}:${ARIMA_DB_RUNTIME_PASSWORD:-local_runtime_only}@db:5432/${ARIMA_DB_NAME:-arima_dev}
       RUST_DATABASE_URL: postgres://${ARIMA_DB_RUNTIME_USER:-arima_runtime}:${ARIMA_DB_RUNTIME_PASSWORD:-local_runtime_only}@db:5432/${ARIMA_DB_NAME:-arima_dev}
       MIGRATION_DATABASE_URL: postgresql+psycopg://${ARIMA_DB_MIGRATOR_USER:-arima_migrator}:${ARIMA_DB_MIGRATOR_PASSWORD:-local_migrator_only}@db:5432/${ARIMA_DB_NAME:-arima_dev}

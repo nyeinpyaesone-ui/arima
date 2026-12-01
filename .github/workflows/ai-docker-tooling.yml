@@ -152,7 +152,6 @@ jobs:
       - name: Run OpenCode
         uses: dceoy/opencode-action@v1.1.0
         env:
-          GITHUB_TOKEN: ${{ github.token }}
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
         with:
           model: ${{ inputs.opencode_model }}
@@ -160,8 +159,6 @@ jobs:
           agent: build
           use-github-token: 'false'
           timeout-minutes: '20'
-        env:
-          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
 
   cagent:
     if: ${{ inputs.run_cagent }}

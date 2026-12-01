@@ -4,17 +4,17 @@
 **Execution branch:** `feat/arima-platform-core`  
 **Tracking PR:** [#1](https://github.com/nyeinpyaesone-ui/arima/pull/1)  
 **Architecture:** Rust/Axum modular monolith; PostgreSQL is authoritative.  
-**Status:** execution checklist; not a release approval.
+**Status:** execution checklist; not a release approval. Last reconciled with `main` on 2026-12-01.
 
 This plan records the remaining work from the current PR tree. Check an item only after its acceptance evidence exists at the exact commit being qualified. A source change, passing image build, queued workflow, or successful migration alone is not end-to-end qualification.
 
 ## Current verified baseline
 
 - PR #1 is open, Draft, mergeable, and unmerged.
-- PR head at plan creation: `de8713c6a3841f47fecdae0a1cfed9822e68274e`.
+- Latest reconciliation commit: `6d077932352382dee321e1c02bd1ed8a46b00b45` (two-parent merge; first parent preserves PR history, second parent is `main` at `a44d260459e3dfa5c22f67b31d1ff4173f262e83`).
 - Cleanup commit `de8713c` removed the unconsumed Dev Container image-publishing workflow and deduplicated the development `httpx` requirement.
-- Retained GitHub Actions workflow: `.github/workflows/ci.yml`; it defines Python parity, Rust API, and Compose Dev Container smoke jobs.
-- Latest checked exact-head run `46540037460` ended in `startup_failure`; GitHub returned zero jobs. No code-level CI result is available for that run.
+- Retained GitHub Actions workflow: `.github/workflows/ci.yml`; it defines four jobs: `test`, `rust-api`, `supabase-hook`, and `devcontainer-smoke`.
+- Latest checked PR-triggered run before reconciliation: `46545547327` on head `f2a310646bbd711d05eaeb3e0f752795e762f2ce`; it ended in `startup_failure` with zero jobs. This provides no code-level CI result. Reconciliation commit requires a new exact-head run.
 - Rust currently exposes health/readiness and authenticated `GET /api/v1/me`. Accounting and inventory route tables in `docs/integration/API-CONTRACT.md` remain Python parity contracts, not Rust endpoints.
 - Python/FastAPI and Alembic remain required as the current parity and migration baseline. Do not remove them before the Rust cutover gates below.
 - Render service `arima-platform-api-5tmh` currently tracks `main`, uses the root Docker runtime, and reports `autoDeployTrigger: commit`. The repository `render.yaml` says `checksPass`; that source file has not changed the live service configuration.
@@ -24,7 +24,9 @@ This plan records the remaining work from the current PR tree. Check an item onl
 
 ### 0. Re-establish the exact baseline
 
-- [ ] Fetch PR #1, branch head, base SHA, changed-file list, and all check runs before each implementation batch.
+- [x] Reconciled the existing feature branch with `main` using a two-parent merge commit; no branch recreation or force push was used.
+
+- [x] Re-fetched PR #1, both branch refs, comparison metadata, changed-file list, and check runs before reconciliation; repeat before every subsequent implementation batch.
 - [ ] Confirm every commit is added to the existing `feat/arima-platform-core` branch; do not create duplicate feature branches.
 - [ ] Keep PR #1 Draft until exact-head CI and independent review pass.
 - [ ] Record commit SHA, changed paths, test commands, run IDs, findings, and revert path for every batch.
@@ -33,11 +35,13 @@ This plan records the remaining work from the current PR tree. Check an item onl
 
 ### 1. Restore reliable CI execution
 
-- [ ] Investigate GitHub Actions pre-job `startup_failure` for run `46540037460` and subsequent exact-head runs.
-- [ ] Capture GitHub run/attempt identifiers, timestamps, workflow ID, and any request/correlation IDs exposed by GitHub; escalate to GitHub Support/repository administration if the failure occurs before job creation.
+The failure signature is a workflow-level `startup_failure` with no job graph. Treat this as pre-job admission/registration/policy failure until GitHub provides a diagnostic; do not infer a code defect or claim a green source result. Check workflow registration/state, repository and organization Actions policy, workflow-file resolution on the event ref, check-suite metadata, and run timing. If self-service metadata remains empty, escalate the run ID, attempt, workflow ID, check-suite ID, timestamp, and commit SHA to GitHub Support.
+
+- [ ] Investigate GitHub Actions pre-job `startup_failure` for run `46545547327` and subsequent exact-head runs.
+- [ ] Capture run/attempt identifiers, timestamps, workflow ID, check-suite ID, and any request/correlation IDs exposed by GitHub; escalate to GitHub Support/repository administration if the failure occurs before job creation.
 - [ ] Do not weaken required checks, remove security gates, or treat a zero-job run as a source pass.
 - [ ] Obtain a fresh PR-triggered run after the platform issue is addressed.
-- [ ] Require all retained jobs—`test`, `rust-api`, and `devcontainer-smoke`—to complete on the same head SHA.
+- [ ] Require all four jobs—`test`, `rust-api`, `supabase-hook`, and `devcontainer-smoke`—to complete on the same head SHA.
 - [ ] Preserve failure diagnostics and upload test reports without exposing credentials.
 
 **Exit evidence:** exact-head workflow completed; every required job has a terminal successful result and inspectable logs.

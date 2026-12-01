@@ -48,13 +48,67 @@ fn cache() -> &'static RwLock<HashMap<String, CachedJwks>> {
     JWKS_CACHE.get_or_init(|| RwLock::new(HashMap::new()))
 }
 
+fn supabase_issuer(project_url: &str) -> Result<String, AuthError> {
+    let base = project_url.trim_end_matches('/');
+    if !base.starts_with("https://") || base.len() <= "https://".len() {
+        return Err(AuthError::Configuration);
+    }
+
+    if base.ends_with("/auth/v1") {
+        Ok(base.to_owned())
+    } else {
+        Ok(format!("{base}/auth/v1"))
+    }
+}
+
+fn configured_issuer() -> Result<String, AuthError> {
+    if let Ok(issuer) = env::var("ARIMA_OIDC_ISSUER") {
+        return Ok(issuer);
+    }
+
+    let project_url = env::var("SUPABASE_URL").map_err(|_| AuthError::Configuration)?;
+    supabase_issuer(&project_url)
+}
+
+fn configured_audience() -> Result<String, AuthError> {
+    if let Ok(audience) = env::var("ARIMA_OIDC_AUDIENCE") {
+        return Ok(audience);
+    }
+
+    if env::var("SUPABASE_URL").is_ok() {
+        return Ok("authenticated".to_owned());
+    }
+
+    Err(AuthError::Configuration)
+}
+
 async fn fetch_jwks(issuer: &str) -> Result<JwkSet, AuthError> {
     let client = Client::builder()
         .timeout(Duration::from_secs(5))
         .redirect(reqwest::redirect::Policy::none())
         .build()
         .map_err(|_| AuthError::Configuration)?;
-    let discovery_url = format!("{}/.well-known/openid-configuration", issuer.trim_end_matches('/'));
+
+    if let Ok(jwks_url) = env::var("SUPABASE_JWKS_URL") {
+        if !jwks_url.starts_with("https://") {
+            return Err(AuthError::Configuration);
+        }
+        return client
+            .get(jwks_url)
+            .send()
+            .await
+            .map_err(|_| AuthError::Configuration)?
+            .error_for_status()
+            .map_err(|_| AuthError::Configuration)?
+            .json::<JwkSet>()
+            .await
+            .map_err(|_| AuthError::Configuration);
+    }
+
+    let discovery_url = format!(
+        "{}/.well-known/openid-configuration",
+        issuer.trim_end_matches('/')
+    );
     let discovery = client
         .get(discovery_url)
         .send()
@@ -106,10 +160,10 @@ async fn signing_key(issuer: &str, kid: &str) -> Result<jsonwebtoken::jwk::Jwk, 
 }
 
 async fn verified_claims(token: &str) -> Result<(String, Uuid), AuthError> {
-    let issuer = env::var("ARIMA_OIDC_ISSUER").map_err(|_| AuthError::Configuration)?;
-    let audience = env::var("ARIMA_OIDC_AUDIENCE").map_err(|_| AuthError::Configuration)?;
-    let tenant_claim = env::var("ARIMA_OIDC_TENANT_CLAIM")
-        .unwrap_or_else(|_| "tenant_id".to_owned());
+    let issuer = configured_issuer()?;
+    let audience = configured_audience()?;
+    let tenant_claim =
+        env::var("ARIMA_OIDC_TENANT_CLAIM").unwrap_or_else(|_| "tenant_id".to_owned());
     if !issuer.starts_with("https://") || audience.trim().is_empty() {
         return Err(AuthError::Configuration);
     }
@@ -168,7 +222,7 @@ pub async fn authenticate(
     let token = authorization
         .and_then(|value| value.strip_prefix("Bearer "))
         .ok_or(AuthError::InvalidToken)?;
-    let issuer = env::var("ARIMA_OIDC_ISSUER").map_err(|_| AuthError::Configuration)?;
+    let issuer = configured_issuer()?;
     let (subject, tenant_id) = verified_claims(token).await?;
 
     let mut tx = pool.begin().await.map_err(|_| AuthError::Database)?;
@@ -226,4 +280,26 @@ pub async fn authenticate(
         tenant_id,
         permissions,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn derives_the_supabase_auth_issuer_from_project_url() {
+        assert_eq!(
+            supabase_issuer("https://example.supabase.co").unwrap(),
+            "https://example.supabase.co/auth/v1"
+        );
+        assert_eq!(
+            supabase_issuer("https://example.supabase.co/auth/v1/").unwrap(),
+            "https://example.supabase.co/auth/v1"
+        );
+    }
+
+    #[test]
+    fn rejects_non_https_supabase_project_urls() {
+        assert!(supabase_issuer("http://example.supabase.co").is_err());
+    }
 }

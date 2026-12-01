@@ -1,17 +1,23 @@
 # GitHub Actions configuration
 
-## Single validation workflow
+## Workflow inventory
 
-`.github/workflows/ci.yml` is the repository's single required validation workflow. It owns:
+The repository currently has two workflow files with different purposes:
+
+- `.github/workflows/ci.yml` is the core PR/push validation workflow. It owns:
 
 - `test`: Python compatibility lint, migrations, and tests while the Rust port is incomplete.
 - `rust-api`: Rust formatting, Clippy, and tests plus isolated PostgreSQL runtime-role connectivity.
 - `supabase-hook`: isolated PostgreSQL execution of the tenant-claim hook migration and fail-closed authorization tests.
 - `devcontainer-smoke`: Dev Container Compose startup, PostgreSQL role bootstrap, migrations, parity tests, and API readiness.
 
-The Dev Container smoke job builds `.devcontainer/Dockerfile` directly. A separately published GHCR Dev Container image is not consumed by `devcontainer.json`, Codespaces, or CI, so image-publishing automation is intentionally not maintained.
+The Dev Container smoke job builds `.devcontainer/Dockerfile` directly. A separately published GHCR Dev Container image is not consumed by `devcontainer.json`, Codespaces, or CI, so a separate Dev Container image publisher is not maintained.
+
+- `.github/workflows/ai-docker-tooling.yml` is a path-filtered Docker qualification workflow and an opt-in manual workflow for AI tools, GHCR image publishing, and a potentially billable AWS Ollama deployment. Its optional jobs do not replace the four core CI jobs. Do not dispatch `deploy_ollama` or `docker-publish` without a separate explicit authorization and verified credentials/state.
 
 ## Concurrency
+
+The core CI workflow runs on pull requests and pushes to `main` / `feat/arima-platform-core`. The AI/Docker workflow runs automatically only for its declared path filters on `main` pushes and PRs targeting `main`; its other jobs require manual `workflow_dispatch` inputs. A skipped path-filtered workflow is not evidence that the four core CI jobs passed.
 
 CI concurrency groups include the GitHub event name as well as the PR head repository/branch identity. This prevents a `push` run and its corresponding `pull_request` run from cancelling one another. Superseded runs of the same event type and branch may still be cancelled; validation gates are unchanged.
 

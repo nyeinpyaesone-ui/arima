@@ -168,15 +168,25 @@ async fn close_period(Path(period_id):Path<Uuid>,State(s):State<AppState>,h:Head
     let idem=match idempotency_key(&h){Ok(v)=>v,Err(c)=>return error(c,"Idempotency-Key required").into_response()};
     let mut tx=match pool.begin().await{Ok(t)=>t,Err(_)=>return error(StatusCode::SERVICE_UNAVAILABLE,"database unavailable").into_response()};
     if set_tenant(&mut tx,p.tenant_id).await.is_err(){return error(StatusCode::SERVICE_UNAVAILABLE,"database unavailable").into_response();}
-    let request=json!({"period_id":period_id,"operation":"close"});
+    let request=json!({"period_id":period_id,"operation":"close_period"});
     let claim=match domain::claim_idempotency(&mut tx,p.tenant_id,idem,&request).await{Ok(v)=>v,Err(c)=>return error(c,"idempotency conflict").into_response()};
     if let IdempotencyResult::Replay(status,b)=&claim{return (StatusCode::from_u16(*status).unwrap_or(StatusCode::OK),Json(b.clone())).into_response();}
     let IdempotencyResult::New(iid)=claim else{unreachable!()};
-    let row=sqlx::query("UPDATE accounting_periods SET status='CLOSED' WHERE tenant_id=$1 AND id=$2 AND status='OPEN' RETURNING id,name")
+    let period=sqlx::query("SELECT id,name,status FROM accounting_periods WHERE tenant_id=$1 AND id=$2 FOR UPDATE")
         .bind(p.tenant_id).bind(period_id).fetch_optional(&mut *tx).await;
-    let row=match row{Ok(Some(v))=>v,Ok(None)=>return error(StatusCode::CONFLICT,"open accounting period not found").into_response(),Err(_)=>return error(StatusCode::SERVICE_UNAVAILABLE,"database unavailable").into_response()};
-    let response=json!({"id":period_id,"name":row.get::<String,_>("name"),"status":"CLOSED"});
-    if audit(&mut tx,p.tenant_id,p.user_id,"accounting_period.closed","accounting_period",period_id,response.clone()).await.is_err()||domain::complete_idempotency(&mut tx,iid,200,response.clone()).await.is_err(){return error(StatusCode::SERVICE_UNAVAILABLE,"audit/idempotency write failed").into_response();}
+    let period=match period{Ok(Some(v))=>v,Ok(None)=>return error(StatusCode::NOT_FOUND,"accounting period not found").into_response(),Err(_)=>return error(StatusCode::SERVICE_UNAVAILABLE,"database unavailable").into_response()};
+    let mut status:String=period.get("status");
+    let name:String=period.get("name");
+    if status=="OPEN"{
+        let drafts=sqlx::query_scalar::<_,i64>("SELECT count(*) FROM journal_entries WHERE tenant_id=$1 AND period_id=$2 AND status='DRAFT'")
+            .bind(p.tenant_id).bind(period_id).fetch_one(&mut *tx).await;
+        if !matches!(drafts,Ok(0)){return error(StatusCode::CONFLICT,"accounting period has unposted draft journals").into_response();}
+        if sqlx::query("UPDATE accounting_periods SET status='CLOSED' WHERE tenant_id=$1 AND id=$2").bind(p.tenant_id).bind(period_id).execute(&mut *tx).await.is_err(){return error(StatusCode::CONFLICT,"accounting period could not be closed").into_response();}
+        status="CLOSED".to_owned();
+        if audit(&mut tx,p.tenant_id,p.user_id,"accounting_period.closed","accounting_period",period_id,json!({"name":&name})).await.is_err(){return error(StatusCode::SERVICE_UNAVAILABLE,"audit write failed").into_response();}
+    }
+    let response=json!({"id":period_id,"name":name,"status":status});
+    if domain::complete_idempotency(&mut tx,iid,200,response.clone()).await.is_err(){return error(StatusCode::SERVICE_UNAVAILABLE,"idempotency write failed").into_response();}
     if tx.commit().await.is_err(){return error(StatusCode::SERVICE_UNAVAILABLE,"database unavailable").into_response();}
     Json(response).into_response()
 }
@@ -203,10 +213,18 @@ async fn create_journal(State(s):State<AppState>,h:HeaderMap,Json(input):Json<Jo
     let claim=match domain::claim_idempotency(&mut tx,p.tenant_id,idem,&request).await{Ok(v)=>v,Err(c)=>return error(c,"idempotency conflict").into_response()};
     if let IdempotencyResult::Replay(status,b)=&claim{return (StatusCode::from_u16(*status).unwrap_or(StatusCode::OK),Json(b.clone())).into_response();}
     let IdempotencyResult::New(iid)=claim else{unreachable!()};
+    let period=sqlx::query("SELECT status,($3::date BETWEEN starts_on AND ends_on) AS date_valid FROM accounting_periods WHERE tenant_id=$1 AND id=$2 FOR UPDATE")
+        .bind(p.tenant_id).bind(input.period_id).bind(&input.effective_date).fetch_optional(&mut *tx).await;
+    let period=match period{Ok(Some(v))=>v,Ok(None)=>return error(StatusCode::NOT_FOUND,"accounting period not found").into_response(),Err(_)=>return error(StatusCode::SERVICE_UNAVAILABLE,"database unavailable").into_response()};
+    if period.get::<String,_>("status")!="OPEN"{return error(StatusCode::CONFLICT,"accounting period is closed").into_response();}
+    if !period.get::<bool,_>("date_valid"){return error(StatusCode::UNPROCESSABLE_ENTITY,"journal date is outside accounting period").into_response();}
     let r=sqlx::query("INSERT INTO journal_entries(id,tenant_id,period_id,created_by,journal_number,effective_date,description,currency) VALUES($1,$2,$3,$4,$5,$6::date,$7,$8)")
         .bind(id).bind(p.tenant_id).bind(input.period_id).bind(p.user_id).bind(input.journal_number.trim()).bind(&input.effective_date).bind(input.description.trim()).bind(&currency).execute(&mut *tx).await;
     if r.is_err(){return error(StatusCode::CONFLICT,"journal header violates period, date, or uniqueness constraints").into_response();}
     for (i,line) in input.lines.iter().enumerate(){
+        let active=sqlx::query_scalar::<_,bool>("SELECT is_active FROM accounts WHERE tenant_id=$1 AND id=$2")
+            .bind(p.tenant_id).bind(line.account_id).fetch_optional(&mut *tx).await;
+        if !matches!(active,Ok(Some(true))){return error(StatusCode::UNPROCESSABLE_ENTITY,"journal references an inactive or unavailable account").into_response();}
         let result=sqlx::query("INSERT INTO journal_lines(id,tenant_id,journal_id,account_id,line_number,description,debit,credit) VALUES($1,$2,$3,$4,$5,$6,$7::numeric,$8::numeric)")
             .bind(Uuid::new_v4()).bind(p.tenant_id).bind(id).bind(line.account_id).bind((i+1) as i32).bind(line.description.as_deref().unwrap_or("")).bind(&line.debit).bind(&line.credit).execute(&mut *tx).await;
         if result.is_err(){return error(StatusCode::CONFLICT,"journal line violates account or amount constraints").into_response();}

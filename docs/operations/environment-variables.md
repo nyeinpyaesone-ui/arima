@@ -20,13 +20,13 @@ Run ./scripts/dev-env-setup.sh. It creates an ignored root .env with independent
 | SUPABASE_JWKS_URL | Rust API | Public HTTPS JWKS endpoint used to verify asymmetric access-token signatures. |
 | ARIMA_OIDC_ISSUER | Rust/Python auth | Exact HTTPS issuer URL from the chosen OIDC provider. For Supabase this is SUPABASE_URL/auth/v1. |
 | ARIMA_OIDC_AUDIENCE | Rust/Python auth | Expected JWT audience. Supabase authenticated-user tokens use authenticated. |
-| ARIMA_OIDC_TENANT_CLAIM | Rust/Python auth | Top-level signed tenant UUID claim; default tenant_id. Must be emitted by a trusted Supabase Custom Access Token Hook or equivalent provider configuration. Never source authorization claims from user_metadata. |
+| ARIMA_OIDC_TENANT_CLAIM | Rust/Python auth | Signed tenant UUID claim path. For Supabase use app_metadata.tenant_id (admin-controlled); for other OIDC providers the default is top-level tenant_id. Never source authorization claims from user_metadata. |
 | PORT | Rust API / Render | HTTP listen port. Local Dev Container sets 8000; Render injects its service port. |
 | RUST_LOG | Rust API | Tracing filter; local default info. |
 
 The Rust API verifies Supabase access tokens directly using the configured JWKS URL, then performs ARIMA's existing issuer/subject identity lookup, active-user/tenant checks, permission resolution, and transaction-scoped tenant context. The expected Supabase audience is authenticated. The accepted signing algorithms are RS256 and ES256; legacy HS256 tokens are intentionally not accepted.
 
-Supabase Auth does not add ARIMA's tenant_id claim by default. Before enabling protected requests, configure a Custom Access Token Hook in the Supabase project to add a top-level tenant_id UUID from an authoritative, administrator-controlled tenant-membership mapping. Do not trust user_metadata for tenant or permission decisions. The claim must correspond to an existing ARIMA tenant and identity mapping; otherwise the API correctly rejects the request.
+Supabase Auth includes app_metadata in signed access tokens. For ARIMA, set ARIMA_OIDC_TENANT_CLAIM=app_metadata.tenant_id and provision that UUID through a trusted Supabase Auth admin workflow (app_metadata is not user-editable). Do not use user_metadata or a client-supplied tenant value. A Custom Access Token Hook is optional if tenant claims must be derived dynamically from an authoritative membership table; if used, it must read trusted server-side data and add the tenant UUID under app_metadata. The claim must correspond to an existing ARIMA tenant and issuer/subject identity mapping; otherwise the API correctly rejects the request.
 
 The Rust service does not call Supabase's Data API, so SUPABASE_PUBLISHABLE_KEY and SUPABASE_SECRET_KEY are not required. Never add a secret key to Git, frontend variables, image build arguments, or logs. Supabase secret keys bypass RLS and must remain server-only if another trusted service later needs them.
 
@@ -51,7 +51,7 @@ Only after Rust API parity and the release gates pass should the production web 
 | SUPABASE_JWKS_URL | Approved Supabase Auth JWKS endpoint | Public HTTPS URL; verify it belongs to the selected issuer. |
 | ARIMA_OIDC_ISSUER | Exact issuer URL from the selected production identity provider | Public configuration; must exactly match JWT iss. |
 | ARIMA_OIDC_AUDIENCE | API audience registered with that provider | Public configuration; must match JWT aud. |
-| ARIMA_OIDC_TENANT_CLAIM | Provider's signed tenant UUID claim | Non-secret configuration; default tenant_id only if verified with real tokens. |
+| ARIMA_OIDC_TENANT_CLAIM | app_metadata.tenant_id for Supabase; otherwise the provider's signed tenant UUID claim | Non-secret configuration. The claim must be populated by trusted admin provisioning and match the existing ARIMA tenant/identity mapping. |
 | RUST_LOG | Approved operational logging level | Non-secret; info is the conservative default. |
 | PORT | Render platform | Do not hardcode or manually set merely to match a local port; the server binds 0.0.0.0:$PORT. |
 

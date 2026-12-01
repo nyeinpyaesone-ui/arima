@@ -109,6 +109,7 @@ MIGRATION_DATABASE_URL="$MIGRATION_DATABASE_URL" .venv/bin/alembic upgrade head
 
 echo "Applying least-privilege runtime grants..."
 run_admin_sql scripts/db/grant-runtime-privileges.sql
+run_admin_sql scripts/db/verify-runtime-security.sql
 
 echo "Running Python parity checks with the isolated local database administrator..."
 DATABASE_URL="$ARIMA_DB_ADMIN_URL" PGPASSWORD="$ARIMA_DB_ADMIN_PASSWORD" .venv/bin/ruff check app migrations tests

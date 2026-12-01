@@ -123,7 +123,7 @@ jobs:
       ARIMA_DB_RUNTIME_PASSWORD: arima_runtime_test_password
       ARIMA_DB_MIGRATOR_USER: arima_migrator
       ARIMA_DB_MIGRATOR_PASSWORD: arima_migrator_test_password
-      ARIMA_DB_ADMIN_URL: postgresql://arima_admin@localhost:5432/arima_rust_test
+      ARIMA_DB_ADMIN_URL: postgresql://arima_admin:arima_admin_test_password@localhost:5432/arima_rust_test
       MIGRATION_DATABASE_URL: postgresql+psycopg://arima_migrator:arima_migrator_test_password@localhost:5432/arima_rust_test
       RUST_DATABASE_URL: postgres://arima_runtime:arima_runtime_test_password@localhost:5432/arima_rust_test
     steps:

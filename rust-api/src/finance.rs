@@ -10,7 +10,7 @@ use serde_json::{json, Value};
 use sqlx::{PgPool, Row};
 use uuid::Uuid;
 
-use crate::{auth, AppState};
+use crate::{auth, domain::{self, IdempotencyResult}, AppState};
 
 #[derive(Deserialize)]
 struct AccountInput {
@@ -44,6 +44,8 @@ struct JournalInput {
     currency: Option<String>,
     lines: Vec<JournalLineInput>,
 }
+
+fn idempotency_key(h: &HeaderMap) -> Result<&str, StatusCode> { h.get("idempotency-key").and_then(|v| v.to_str().ok()).filter(|v| !v.trim().is_empty()).ok_or(StatusCode::BAD_REQUEST) }
 
 fn error(status: StatusCode, detail: &'static str) -> (StatusCode, Json<Value>) {
     (status, Json(json!({"detail": detail})))
@@ -110,16 +112,22 @@ async fn list_accounts(State(s): State<AppState>, h: HeaderMap) -> impl IntoResp
 async fn create_account(State(s):State<AppState>,h:HeaderMap,Json(input):Json<AccountInput>)->impl IntoResponse{
     let Some(pool)=s.database else{return error(StatusCode::SERVICE_UNAVAILABLE,"database unavailable").into_response();};
     let p=match principal(&h,&pool,"accounting:write").await{Ok(p)=>p,Err(e)=>return e.into_response()};
+    let idem=match idempotency_key(&h){Ok(v)=>v,Err(c)=>return error(c,"Idempotency-Key required").into_response()};
     if input.code.trim().is_empty()||input.name.trim().is_empty(){return error(StatusCode::BAD_REQUEST,"code and name are required").into_response();}
     let id=Uuid::new_v4();
     let mut tx=match pool.begin().await{Ok(t)=>t,Err(_)=>return error(StatusCode::SERVICE_UNAVAILABLE,"database unavailable").into_response()};
     if set_tenant(&mut tx,p.tenant_id).await.is_err(){return error(StatusCode::SERVICE_UNAVAILABLE,"database unavailable").into_response();}
+    let request=json!({"code":&input.code,"name":&input.name,"account_type":&input.account_type,"normal_balance":&input.normal_balance});
+    let claim=match domain::claim_idempotency(&mut tx,p.tenant_id,idem,&request).await{Ok(v)=>v,Err(c)=>return error(c,"idempotency conflict").into_response()};
+    if let IdempotencyResult::Replay(status,b)=&claim{return (StatusCode::from_u16(*status).unwrap_or(StatusCode::OK),Json(b.clone())).into_response();}
+    let IdempotencyResult::New(iid)=claim else{unreachable!()};
     let result=sqlx::query("INSERT INTO accounts(id,tenant_id,code,name,account_type,normal_balance) VALUES($1,$2,$3,$4,$5,$6)")
         .bind(id).bind(p.tenant_id).bind(input.code.trim()).bind(input.name.trim()).bind(input.account_type.to_uppercase()).bind(input.normal_balance.to_uppercase()).execute(&mut *tx).await;
     if result.is_err(){return error(StatusCode::CONFLICT,"account violates tenant or account constraints").into_response();}
-    if audit(&mut tx,p.tenant_id,p.user_id,"account.created","account",id,json!({"code":&input.code,"name":&input.name})).await.is_err(){return error(StatusCode::SERVICE_UNAVAILABLE,"audit write failed").into_response();}
+    let response=json!({"id":id,"code":input.code,"name":input.name,"account_type":input.account_type.to_uppercase(),"normal_balance":input.normal_balance.to_uppercase()});
+    if audit(&mut tx,p.tenant_id,p.user_id,"account.created","account",id,response.clone()).await.is_err()||domain::complete_idempotency(&mut tx,iid,201,response.clone()).await.is_err(){return error(StatusCode::SERVICE_UNAVAILABLE,"audit/idempotency write failed").into_response();}
     if tx.commit().await.is_err(){return error(StatusCode::SERVICE_UNAVAILABLE,"database unavailable").into_response();}
-    (StatusCode::CREATED,Json(json!({"id":id,"code":input.code,"name":input.name,"account_type":input.account_type.to_uppercase(),"normal_balance":input.normal_balance.to_uppercase()}))).into_response()
+    (StatusCode::CREATED,Json(response)).into_response()
 }
 
 async fn list_periods(State(s):State<AppState>,h:HeaderMap)->impl IntoResponse{

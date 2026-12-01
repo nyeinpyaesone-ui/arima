@@ -27,7 +27,7 @@ Links: [repository](https://github.com/nyeinpyaesone-ui/arima) · [PR #1](https:
 3. **PostgreSQL is authoritative:** all financial and business state changes are transactionally committed in PostgreSQL.
 4. **Redis is non-authoritative:** optional cache/coordination only; never the financial ledger or source of truth.
 5. **AI cannot bypass controls:** AI outputs are proposals; permissions, business rules, approvals and database transactions remain authoritative.
-6. **OIDC foundation:** provider-agnostic OIDC/JWKS access-token verification exists on PR #1. Provider, issuer, audience, tenant claim mapping, identity provisioning and role assignments remain unconfigured.
+6. **OIDC foundation:** provider-agnostic OIDC/JWKS access-token verification exists on PR #1. The ARIMA Supabase project has the tenant-membership projection table and restricted custom access-token hook applied. The Auth dashboard hook still requires activation; the hook emits top-level `tenant_id`, matching Rust configuration. No Auth users or membership rows exist, so real issuer/subject identities and tenant role assignments remain unprovisioned. See `docs/operations/supabase-auth-hook.md`.
 7. **Database privilege separation:** application runtime uses a dedicated non-superuser, NOBYPASSRLS role that does not own protected tables. Alembic uses a separate migration-owner connection. Runtime must not directly write trigger-maintained `stock_balances`.
 8. **Render Singapore:** current hosting target; existing live service remains on `main`. No feature-branch deployment is implied.
 
@@ -38,7 +38,7 @@ Links: [repository](https://github.com/nyeinpyaesone-ui/arima) · [PR #1](https:
 | ADR-001 | Python/FastAPI async backend | User-approved; implemented on PR branch |
 | ADR-002 | Modular monolith before microservices | Accepted project guardrail |
 | ADR-003 | PostgreSQL authoritative; Redis non-authoritative | Accepted project guardrail |
-| ADR-004 | External OIDC/JWKS identity | Foundation implemented; provider setup pending |
+| ADR-004 | External OIDC/JWKS identity | Supabase hook SQL deployed; dashboard activation and real identity provisioning pending |
 | ADR-005 | Forced tenant RLS and separate runtime/migration DB roles | Required design; live-role qualification pending |
 | ADR-006 | Render Singapore deployment target | Existing service; production qualification pending |
 | ADR-007 | Timer/countdown application scope excluded | Supplied timer roadmap is not an ERP requirement |

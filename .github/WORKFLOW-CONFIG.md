@@ -4,11 +4,16 @@
 
 `.github/workflows/ci.yml` is the repository's single required validation workflow. It owns:
 
-- Python compatibility lint, migrations, and tests while the Rust port is incomplete.
-- Rust formatting, Clippy, and tests.
-- The Dev Container Compose smoke test, including PostgreSQL startup, role bootstrap, migrations, parity tests, and API readiness.
+- `test`: Python compatibility lint, migrations, and tests while the Rust port is incomplete.
+- `rust-api`: Rust formatting, Clippy, and tests plus isolated PostgreSQL runtime-role connectivity.
+- `supabase-hook`: isolated PostgreSQL execution of the tenant-claim hook migration and fail-closed authorization tests.
+- `devcontainer-smoke`: Dev Container Compose startup, PostgreSQL role bootstrap, migrations, parity tests, and API readiness.
 
 The Dev Container smoke job builds `.devcontainer/Dockerfile` directly. A separately published GHCR Dev Container image is not consumed by `devcontainer.json`, Codespaces, or CI, so image-publishing automation is intentionally not maintained.
+
+## Concurrency
+
+CI concurrency groups include the GitHub event name as well as the PR head repository/branch identity. This prevents a `push` run and its corresponding `pull_request` run from cancelling one another. Superseded runs of the same event type and branch may still be cancelled; validation gates are unchanged.
 
 ## Permissions and secrets
 

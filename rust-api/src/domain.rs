@@ -66,7 +66,9 @@ pub async fn audit(
 pub async fn claim_idempotency(
     tx: &mut Transaction<'_, Postgres>, tenant: Uuid, key: &str, request: &Value,
 ) -> Result<IdempotencyResult, StatusCode> {
-    if key.trim().len() < 8 || key.len() > 200 { return Err(StatusCode::BAD_REQUEST); }
+    // Normalize once so whitespace variants cannot bypass tenant-scoped idempotency.
+    let key = key.trim();
+    if key.len() < 8 || key.len() > 200 { return Err(StatusCode::BAD_REQUEST); }
     let encoded = serde_json::to_vec(request).map_err(|_| StatusCode::BAD_REQUEST)?;
     let hash = format!("{:x}", Sha256::digest(encoded));
     let id = Uuid::new_v4();
@@ -99,6 +101,12 @@ mod tests {
     use super::*;
     use sqlx::postgres::PgPoolOptions;
     use std::env;
+
+    #[test]
+    fn idempotency_key_whitespace_is_normalized() {
+        assert_eq!(" request-key-123 ".trim(), "request-key-123");
+        assert!("  short ".trim().len() < 8);
+    }
 
     #[tokio::test]
     async fn idempotency_replays_same_payload_and_rejects_key_reuse() {

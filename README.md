@@ -41,6 +41,18 @@ Python references in the current repository are migration-only unless a specific
 - AI integrations must not bypass business policy or authoritative commits.
 - No production credentials or secrets belong in Git.
 
+## ERP domain scope and architecture
+
+The ERP scope covers Finance & Accounting, HCM, SCM, Manufacturing/MRP, and CRM as bounded contexts in one Rust modular monolith. This is a staged implementation scope, not a claim that every capability is already implemented.
+
+- [Repository structure and module boundaries](docs/architecture/repository-structure.md)
+- [ADR-009: ERP bounded contexts](docs/architecture/adr/ADR-009-erp-domain-modules.md)
+- [ADR-010: API contracts, webhooks and MCP](docs/architecture/adr/ADR-010-api-contracts-and-integrations.md)
+- [Functional and non-functional requirements](docs/integration/ERP-DOMAIN-REQUIREMENTS.md)
+- [Implementation roadmap and acceptance gates](docs/operations/ERP-IMPLEMENTATION-ROADMAP.md)
+- [Coding standards](docs/development/CODING-STANDARDS.md)
+- [Developer guide](docs/development/DEVELOPER-GUIDE.md)
+
 ## Development bootstrap
 
 From the repository root, run:
@@ -49,19 +61,19 @@ From the repository root, run:
 ./scripts/dev-env-setup.sh
 ```
 
-The script generates a local-only ignored `.env` with random database passwords, starts the isolated PostgreSQL 18 Compose service, provisions separate administrator/migration/runtime roles, applies the existing Alembic migrations and least-privilege grants, then runs Python parity and Rust checks.
-
 For VS Code/GitHub Codespaces, reopen in the Dev Container and run:
 
 ```bash
 bash scripts/dev-env-setup.sh --in-container
 ```
 
-The local database uses a new named volume, `arima-postgres-data-rust-roles`; the previous development volume is not removed. To inspect the variable contract, see [environment and secret contract](docs/operations/environment-variables.md). Do not copy local credentials into GitHub Actions or Render.
+The script generates a local-only ignored `.env` with random database passwords, starts the isolated PostgreSQL 18 Compose service, provisions separate administrator/migration/runtime roles, applies the existing Alembic migrations and least-privilege grants, then runs Python parity and Rust checks.
+
+For environment configuration, see [environment and secret contract](docs/operations/environment-variables.md).
 
 ## API integration
 
-The API prefix is `/api/v1`. The existing Python accounting and inventory routes are the parity contract; the Rust implementation has not ported those route groups yet. See [API integration contract](docs/integration/API-CONTRACT.md) for exact paths, headers, error semantics, and frontend wiring guidance.
+The API prefix is `/api/v1`. The existing Python accounting and inventory routes are the parity contract; the Rust implementation has not completed production qualification. See [API integration contract](docs/integration/API-CONTRACT.md) for exact paths, headers, error semantics, and frontend wiring guidance.
 
 The selected identity provider is the dedicated Supabase `arima` project. The Rust API derives the issuer from `SUPABASE_URL` (or accepts the exact `ARIMA_OIDC_ISSUER` override), verifies asymmetric JWT signatures from the Supabase JWKS endpoint, and expects audience `authenticated`. For tenant resolution, set `ARIMA_OIDC_TENANT_CLAIM=app_metadata.tenant_id`; this claim must be provisioned through a trusted Supabase Auth admin workflow and must match an active tenant plus issuer/subject identity mapping in the ARIMA application database. The API can start without OIDC configured, but protected requests fail closed. No Supabase users or tenant assignments are provisioned by this repository change.
 

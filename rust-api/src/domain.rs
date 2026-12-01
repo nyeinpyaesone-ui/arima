@@ -48,7 +48,7 @@ pub async fn audit(
 pub async fn claim_idempotency(
     tx: &mut Transaction<'_, Postgres>, tenant: Uuid, key: &str, request: &Value,
 ) -> Result<IdempotencyResult, StatusCode> {
-    if key.trim().is_empty() || key.len() > 200 { return Err(StatusCode::BAD_REQUEST); }
+    if key.trim().len() < 8 || key.len() > 200 { return Err(StatusCode::BAD_REQUEST); }
     let encoded = serde_json::to_vec(request).map_err(|_| StatusCode::BAD_REQUEST)?;
     let hash = format!("{:x}", Sha256::digest(encoded));
     let id = Uuid::new_v4();

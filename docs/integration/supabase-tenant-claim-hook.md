@@ -54,7 +54,7 @@ that the projection contains correct memberships.
 6. Verify missing, invalid, suspended, and revoked membership prevents token
    issuance. Verify clients cannot select or mutate memberships.
 
-The SQL migration is source-controlled only. It has not been applied to any
+The SQL migration is source-controlled only. CI runs its migration and fail-closed authorization tests against an isolated PostgreSQL instance with a minimal mocked Supabase Auth schema; this is not a full Supabase Auth runtime test. It has not been applied to any
 remote Supabase project, and the hook has not been enabled. Do not configure
 production until the provisioning/synchronization workflow and staging
 end-to-end tests are complete.

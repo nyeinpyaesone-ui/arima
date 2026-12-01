@@ -2,7 +2,7 @@
 -- Provisioning is performed only by a trusted server/admin workflow; never by clients.
 -- This migration is source-controlled only. It is not applied to any remote project.
 
-create table if not exists public.arima_tenant_memberships (
+create table public.arima_tenant_memberships (
     auth_user_id uuid not null references auth.users (id) on delete cascade,
     tenant_id uuid not null,
     status text not null default 'active'
@@ -12,7 +12,7 @@ create table if not exists public.arima_tenant_memberships (
     primary key (auth_user_id, tenant_id)
 );
 
-create index if not exists arima_tenant_memberships_active_lookup
+create index arima_tenant_memberships_active_lookup
     on public.arima_tenant_memberships (auth_user_id, tenant_id)
     where status = 'active';
 
@@ -46,6 +46,7 @@ begin
     if event is null
        or jsonb_typeof(event -> 'user_id') is distinct from 'string'
        or jsonb_typeof(event -> 'claims') is distinct from 'object'
+       or event #>> '{claims,sub}' is distinct from event ->> 'user_id'
        or jsonb_typeof(event #> '{claims,app_metadata}') is distinct from 'object'
     then
         raise exception using

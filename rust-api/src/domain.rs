@@ -6,6 +6,11 @@ use uuid::Uuid;
 
 use crate::auth::{self, Principal};
 
+fn normalize_idempotency_key(key: &str) -> Option<&str> {
+    let key = key.trim();
+    (8..=200).contains(&key.len()).then_some(key)
+}
+
 pub enum IdempotencyResult {
     New(Uuid),
     Replay(u16, Value),
@@ -67,8 +72,7 @@ pub async fn claim_idempotency(
     tx: &mut Transaction<'_, Postgres>, tenant: Uuid, key: &str, request: &Value,
 ) -> Result<IdempotencyResult, StatusCode> {
     // Normalize once so whitespace variants cannot bypass tenant-scoped idempotency.
-    let key = key.trim();
-    if key.len() < 8 || key.len() > 200 { return Err(StatusCode::BAD_REQUEST); }
+    let key = normalize_idempotency_key(key).ok_or(StatusCode::BAD_REQUEST)?;
     let encoded = serde_json::to_vec(request).map_err(|_| StatusCode::BAD_REQUEST)?;
     let hash = format!("{:x}", Sha256::digest(encoded));
     let id = Uuid::new_v4();
@@ -103,9 +107,10 @@ mod tests {
     use std::env;
 
     #[test]
-    fn idempotency_key_whitespace_is_normalized() {
-        assert_eq!(" request-key-123 ".trim(), "request-key-123");
-        assert!("  short ".trim().len() < 8);
+    fn idempotency_key_whitespace_is_normalized_and_length_checked() {
+        assert_eq!(normalize_idempotency_key(" request-key-123 "), Some("request-key-123"));
+        assert_eq!(normalize_idempotency_key("  short "), None);
+        assert_eq!(normalize_idempotency_key(&"x".repeat(201)), None);
     }
 
     #[tokio::test]

@@ -45,7 +45,7 @@ on:
       run_plugin_autopilot:
         description: Analyze repository agent/plugin readiness
         type: boolean
-        default: true
+        default: false
       run_opencode:
         description: Run OpenCode manually with a read-only repository token
         type: boolean
@@ -202,16 +202,23 @@ jobs:
           timeout: '900'
           max-retries: '0'
 
+  # Stage 1: automatically qualify Docker changes on main and pull requests.
+  # Manual runs enter this stage only when an explicit build/publish option is selected.
   docker-build:
-    # Automatically qualify Docker changes on main and pull requests.
-    # Manual runs build only when one of the explicit build controls is selected.
     if: ${{ github.event_name != 'workflow_dispatch' || inputs.build_image || inputs.publish_image || inputs.multiarch || inputs.setup_docker }}
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     permissions:
       contents: read
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
+      - name: Validate Docker build inputs
+        run: |
+          test -s Dockerfile
+          test -s requirements.txt
+          test -s app/main.py
+          echo "Docker build inputs are present."
       - name: Set up Docker CE (manual opt-in; hosted runners already provide Docker)
         if: ${{ inputs.setup_docker }}
         uses: docker/setup-docker-action@v5.7.0
@@ -230,28 +237,28 @@ jobs:
           cache-to: type=gha,mode=max
       - name: Start container for smoke test
         run: docker run -d --name arima-smoke -p 18080:10000 arima:qualification-${{ github.sha }}
-      - name: Verify readiness endpoint
+      - name: Verify liveness and readiness endpoints
         run: |
           for attempt in $(seq 1 30); do
-            if curl --fail --silent http://127.0.0.1:18080/health/ready; then
-              echo
-              echo "ARIMA container readiness check passed."
+            if curl --fail --silent http://127.0.0.1:18080/health/live >/dev/null && curl --fail --silent http://127.0.0.1:18080/health/ready >/dev/null; then
+              echo "ARIMA liveness and readiness checks passed."
               exit 0
             fi
             sleep 2
           done
-          echo "::error::ARIMA container did not become ready within 60 seconds"
+          echo "::error::ARIMA container did not pass health checks within 60 seconds"
           docker logs arima-smoke || true
           exit 1
       - name: Remove smoke-test container
         if: ${{ always() }}
         run: docker rm -f arima-smoke || true
 
+  # Stage 2: publish only after Stage 1 succeeds and the operator explicitly opts in.
   docker-publish:
-    # Publishing is a separate, explicitly requested manual operation.
     if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish_image }}
     needs: docker-build
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     permissions:
       contents: read
       packages: write
@@ -282,6 +289,7 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
+  # Separate high-cost infrastructure stage; never part of automatic Docker qualification.
   deploy-ollama:
     if: ${{ inputs.deploy_ollama }}
     runs-on: ubuntu-latest

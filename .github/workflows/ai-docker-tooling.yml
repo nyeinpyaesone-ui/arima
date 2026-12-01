@@ -84,6 +84,10 @@ jobs:
     if: ${{ inputs.run_vercel_ai }}
     runs-on: ubuntu-latest
     steps:
+      - name: Require Vercel AI Gateway credential
+        env:
+          VERCEL_AI_GATEWAY_API_KEY: ${{ secrets.VERCEL_AI_GATEWAY_API_KEY }}
+        run: test -n "$VERCEL_AI_GATEWAY_API_KEY" || { echo "::error::Missing VERCEL_AI_GATEWAY_API_KEY secret"; exit 1; }
       - name: Generate text with Vercel AI Gateway
         uses: vercel/ai-action@v2.2.0
         with:
@@ -131,6 +135,9 @@ jobs:
         uses: actions/checkout@v4
       - name: Run OpenCode
         uses: dceoy/opencode-action@v1.1.0
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
         with:
           model: ${{ inputs.opencode_model }}
           prompt: ${{ inputs.opencode_prompt }}
@@ -144,6 +151,10 @@ jobs:
     permissions:
       contents: read
     steps:
+      - name: Require OpenAI model credential
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+        run: test -n "$OPENAI_API_KEY" || { echo "::error::Missing OPENAI_API_KEY secret"; exit 1; }
       - name: Check out repository
         uses: actions/checkout@v4
       - name: Run Docker cagent

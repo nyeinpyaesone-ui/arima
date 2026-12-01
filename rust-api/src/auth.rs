@@ -62,20 +62,32 @@ fn supabase_issuer(project_url: &str) -> Result<String, AuthError> {
 }
 
 fn configured_issuer() -> Result<String, AuthError> {
-    if let Ok(issuer) = env::var("ARIMA_OIDC_ISSUER") {
+    if let Some(issuer) = env::var("ARIMA_OIDC_ISSUER")
+        .ok()
+        .filter(|value| !value.trim().is_empty())
+    {
         return Ok(issuer);
     }
 
-    let project_url = env::var("SUPABASE_URL").map_err(|_| AuthError::Configuration)?;
+    let project_url = env::var("SUPABASE_URL")
+        .ok()
+        .filter(|value| !value.trim().is_empty())
+        .ok_or(AuthError::Configuration)?;
     supabase_issuer(&project_url)
 }
 
 fn configured_audience() -> Result<String, AuthError> {
-    if let Ok(audience) = env::var("ARIMA_OIDC_AUDIENCE") {
+    if let Some(audience) = env::var("ARIMA_OIDC_AUDIENCE")
+        .ok()
+        .filter(|value| !value.trim().is_empty())
+    {
         return Ok(audience);
     }
 
-    if env::var("SUPABASE_URL").is_ok() {
+    if env::var("SUPABASE_URL")
+        .ok()
+        .is_some_and(|value| !value.trim().is_empty())
+    {
         return Ok("authenticated".to_owned());
     }
 
@@ -89,7 +101,10 @@ async fn fetch_jwks(issuer: &str) -> Result<JwkSet, AuthError> {
         .build()
         .map_err(|_| AuthError::Configuration)?;
 
-    if let Ok(jwks_url) = env::var("SUPABASE_JWKS_URL") {
+    if let Some(jwks_url) = env::var("SUPABASE_JWKS_URL")
+        .ok()
+        .filter(|value| !value.trim().is_empty())
+    {
         if !jwks_url.starts_with("https://") {
             return Err(AuthError::Configuration);
         }

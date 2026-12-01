@@ -18,7 +18,7 @@ const MAX_TOKEN_BYTES: usize = 16_384;
 
 fn trusted_issuer_url(value: &str) -> bool {
     value.starts_with("https://") || (cfg!(test)
-        && env::var("ARIMA_TEST_ALLOW_HTTP").as_deref() == Ok("1")
+        && env::var("ARIMA_TEST_ALLOW_HTTP").ok().as_deref() == Some("1")
         && value.starts_with("http://127.0.0.1:"))
 }
 

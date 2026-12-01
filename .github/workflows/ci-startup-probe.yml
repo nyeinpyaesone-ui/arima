@@ -1,0 +1,19 @@
+name: ARIMA CI Startup Probe
+
+on:
+  push:
+    branches: [feat/arima-platform-core]
+
+permissions:
+  contents: read
+
+jobs:
+  runner-probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Confirm runner allocation
+        run: |
+          echo "GitHub Actions runner started."
+          echo "Commit: ${GITHUB_SHA}"
+          echo "Event: ${GITHUB_EVENT_NAME}"

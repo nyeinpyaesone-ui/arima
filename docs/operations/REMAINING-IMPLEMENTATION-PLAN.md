@@ -10,12 +10,15 @@ This plan records the remaining work from the current PR tree. Check an item onl
 
 ## Current verified baseline
 
+- Latest implementation batch at prior head `a21cdcdaeec5829e698b60532256cf7059e54ad3`: Rust accounting and inventory routers, transaction-scoped tenant context, permission checks, audit/idempotency writes, database-triggered stock movements, and initial concurrency/idempotency tests have been added. Exact-head compilation and integration qualification are still pending.
+- Latest exact-head runs `46561991879` (ARIMA CI) and `46561993286` (AI and Docker Tooling) both ended `startup_failure` before job creation; each run has zero jobs. No source-level result exists.
+
 - PR #1 is open, Draft, mergeable, and unmerged.
 - The branch was reconciled with `main` using merge commit `6d077932352382dee321e1c02bd1ed8a46b00b45`; PR #1 currently targets `main` at `a44d260459e3dfa5c22f67b31d1ff4173f262e83`.
 - Cleanup commit `de8713c` removed the unconsumed Dev Container image-publishing workflow and deduplicated the development `httpx` requirement.
 - Two workflows are present: `.github/workflows/ci.yml` (four core validation jobs: `test`, `rust-api`, `supabase-hook`, `devcontainer-smoke`) and `.github/workflows/ai-docker-tooling.yml` (path-filtered Docker qualification plus opt-in AI, image-publish, and AWS deployment jobs). The latter is not a substitute for core CI.
 - Current PR head at this review: `65c1cb6baddd06f57daa8b15efee4afe3bd9c58f`. Exact-head PR runs `46553034963` (ARIMA CI; workflow `435683956`; suite `125912031199`) and `46553036485` (AI and Docker Tooling; workflow `436377245`; suite `125912035051`) both ended `startup_failure` before job creation. The runs have no job logs and provide no source-level result. Re-run qualification only after the Actions admission/startup issue is resolved.
-- Rust currently exposes health/readiness and authenticated `GET /api/v1/me`. Accounting and inventory route tables in `docs/integration/API-CONTRACT.md` remain Python parity contracts, not Rust endpoints.
+- Rust now has source implementations for accounting routes (`/api/v1/accounting/...`) and inventory routes (`/api/v1/inventory/...`) in addition to health/readiness and authenticated `GET /api/v1/me`. These handlers are not yet qualified by Rust compilation, exact-head CI, or API contract tests; Python remains the parity reference.
 - Python/FastAPI and Alembic remain required as the current parity and migration baseline. Do not remove them before the Rust cutover gates below.
 - Render service `arima-platform-api-5tmh` currently tracks `main`, uses the root Docker runtime, and reports `autoDeployTrigger: commit`. The repository `render.yaml` says `checksPass`; that source file has not changed the live service configuration.
 - Redis is not currently provisioned or integrated in this repository. It remains optional and non-authoritative.
@@ -169,3 +172,18 @@ Prioritize only after core identity, finance, inventory, and database gates pass
 5. **Reliability and staging:** prove PostgreSQL outage behavior, backup/restore, immutable image and isolated staging. Review Render's live settings separately; do not mutate the existing service or deploy from this checklist.
 6. **Independent review and release decision:** request fresh review after all code changes and exact-head checks. Keep PR Draft until the owner deliberately marks it ready; merge and production cutover remain separate approvals.
 
+
+## Implementation batch — Rust domain API and database qualification foundation (2026-12-01)
+
+Implementation commits on the existing feat/arima-platform-core branch, with no branch recreation:
+
+- Rust finance routes: chart-of-accounts list/create, accounting-period list/create/close, journal list/create/detail/post. Writes require Idempotency-Key; request hashes, responses, audit events and business writes share the PostgreSQL transaction. Journal creation locks and validates the period, date range and active accounts. Period close locks the period and refuses closure while draft journals remain.
+- Rust inventory routes: warehouse/item list/create, stock receipt/issue, reservation/release/consume, balance and movement reads. Mutations use granular seeded permission codes, tenant-scoped idempotency, same-transaction audit, active-entity checks and the existing PostgreSQL movement/reservation triggers.
+- Rust identity/authorization: corrected the permission join to the migrated tenant-scoped role_permissions schema; added unit coverage for asymmetric JWT algorithm allow-list and UUID tenant-claim parsing. JWKS cache refresh on unknown kid remains in code; signed-token/JWKS integration tests and live provider configuration remain pending.
+- Added SQL catalog qualification for the runtime role's LOGIN/NOSUPERUSER/NOBYPASSRLS/NOCREATEDB/NOCREATEROLE/NOINHERIT flags, forced RLS across all 17 tenant-owned tables, protected table grants, and SECURITY DEFINER trigger function configuration.
+- Hardened the RLS test role fixture so it preserves the runtime role's LOGIN state and re-applies the restricted grants after tests.
+- Added Rust database-backed tests for idempotent replay/payload mismatch and concurrent stock issues; the existing Python parity suite already contains concurrent stock issue and concurrent journal idempotency tests.
+- Added an isolated PostgreSQL 18 dump/restore smoke script, invoked by the Rust CI job only for the allow-listed test database names.
+- Corrected the admin database URL in local Dev Container and Rust CI test configuration so SQLAlchemy parity tests authenticate with the actual admin password.
+
+Not yet qualified: Rust formatting, Clippy, compilation, Rust tests, Python parity tests on the new exact head, database restore rehearsal, OpenAPI/response compatibility, signed OIDC/JWKS integration, real non-owner runtime endpoint tests, and all four required CI jobs. Runs 46561991879 and 46561993286 failed before job creation with zero jobs. Do not mark any of the new code production-ready until these gates execute successfully on one exact SHA.

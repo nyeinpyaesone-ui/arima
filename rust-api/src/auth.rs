@@ -419,6 +419,15 @@ OTPUfvmZQwEhVNSWVgcQxQ==
         let expired=Claims{exp:now.saturating_sub(60),..claims};
         let expired_token=encode(&header,&expired,&EncodingKey::from_rsa_pem(PRIVATE_KEY.as_bytes()).unwrap()).unwrap();
         assert!(matches!(verified_claims(&expired_token).await,Err(AuthError::InvalidToken)));
+        let wrong_audience=Claims{iss:issuer.clone(),aud:"wrong-audience".into(),exp:now+300,iat:now,sub:"test-subject".into(),tenant_id:tenant.to_string()};
+        let wrong_audience_token=encode(&header,&wrong_audience,&EncodingKey::from_rsa_pem(PRIVATE_KEY.as_bytes()).unwrap()).unwrap();
+        assert!(matches!(verified_claims(&wrong_audience_token).await,Err(AuthError::InvalidToken)));
+        let wrong_issuer=Claims{iss:format!("{issuer}/wrong"),aud:"arima-test".into(),exp:now+300,iat:now,sub:"test-subject".into(),tenant_id:tenant.to_string()};
+        let wrong_issuer_token=encode(&header,&wrong_issuer,&EncodingKey::from_rsa_pem(PRIVATE_KEY.as_bytes()).unwrap()).unwrap();
+        assert!(matches!(verified_claims(&wrong_issuer_token).await,Err(AuthError::InvalidToken)));
+        let future_iat=Claims{iss:issuer.clone(),aud:"arima-test".into(),exp:now+300,iat:now+3600,sub:"test-subject".into(),tenant_id:tenant.to_string()};
+        let future_iat_token=encode(&header,&future_iat,&EncodingKey::from_rsa_pem(PRIVATE_KEY.as_bytes()).unwrap()).unwrap();
+        assert!(matches!(verified_claims(&future_iat_token).await,Err(AuthError::InvalidToken)));
         unsafe {
             env::remove_var("ARIMA_TEST_ALLOW_HTTP");
             env::remove_var("ARIMA_OIDC_ISSUER");

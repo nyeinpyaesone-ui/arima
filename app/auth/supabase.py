@@ -8,7 +8,6 @@ import jwt
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from jwt import PyJWKClient
-from jwt.exceptions import PyJWTError
 
 _bearer = HTTPBearer(auto_error=False)
 _ALLOWED_ALGORITHMS = ["ES256", "RS256"]
@@ -59,7 +58,7 @@ def get_current_user(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Supabase authentication is not configured",
         ) from exc
-    except (PyJWTError, Exception) as exc:
+    except Exception as exc:
         # Fail closed for invalid tokens and JWKS/network failures; do not expose details.
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,

@@ -306,16 +306,33 @@ async fn activate_bom(State(state):State<AppState>,headers:HeaderMap,Path(id):Pa
     let p=match actor_in_tx(&headers,&mut tx,"manufacturing.boms.activate").await{Ok(v)=>v,Err(e)=>return e};
     let claim=match domain::claim_idempotency(&mut tx,p.tenant_id,key,&request).await{Ok(v)=>v,Err(s)=>return error(s,"idempotency conflict")};
     let idem=match replay(claim){Ok(v)=>v,Err(r)=>return r};
-    let bom=sqlx::query("SELECT status FROM bills_of_material WHERE tenant_id=$1 AND id=$2 FOR UPDATE")
+    let bom=sqlx::query("SELECT status,output_item_id FROM bills_of_material WHERE tenant_id=$1 AND id=$2 FOR UPDATE")
         .bind(p.tenant_id).bind(id).fetch_optional(&mut *tx).await;
     let Ok(Some(bom))=bom else{return error(StatusCode::NOT_FOUND,"BOM not found");};
     if bom.get::<String,_>("status")!="DRAFT"{return error(StatusCode::CONFLICT,"only draft BOMs can be activated");}
+    let output_item_id:Uuid=bom.get("output_item_id");
     let count=sqlx::query_scalar::<_,i64>("SELECT COUNT(*) FROM bill_of_material_lines WHERE tenant_id=$1 AND bom_id=$2")
         .bind(p.tenant_id).bind(id).fetch_one(&mut *tx).await;
     if !matches!(count,Ok(n) if n>0){return error(StatusCode::CONFLICT,"BOM must contain at least one component");}
-    let invalid=sqlx::query_scalar::<_,bool>("SELECT EXISTS(SELECT 1 FROM bill_of_material_lines l JOIN inventory_items i ON i.tenant_id=l.tenant_id AND i.id=l.component_item_id WHERE l.tenant_id=$1 AND l.bom_id=$2 AND i.is_active=false)")
-        .bind(p.tenant_id).bind(id).fetch_one(&mut *tx).await;
-    if !matches!(invalid,Ok(false)){return error(StatusCode::CONFLICT,"BOM contains inactive components");}
+    let inactive=sqlx::query_scalar::<_,bool>("SELECT NOT EXISTS(SELECT 1 FROM inventory_items WHERE tenant_id=$1 AND id=$2 AND is_active=true) OR EXISTS(SELECT 1 FROM bill_of_material_lines l JOIN inventory_items i ON i.tenant_id=l.tenant_id AND i.id=l.component_item_id WHERE l.tenant_id=$1 AND l.bom_id=$3 AND i.is_active=false)")
+        .bind(p.tenant_id).bind(output_item_id).bind(id).fetch_one(&mut *tx).await;
+    if !matches!(inactive,Ok(false)){return error(StatusCode::CONFLICT,"BOM output or component item is inactive in this tenant");}
+    let has_cycle=sqlx::query_scalar::<_,bool>(
+        "WITH RECURSIVE descendants(item_id,path) AS (
+            SELECT l.component_item_id, ARRAY[l.component_item_id]::uuid[]
+            FROM bill_of_material_lines l WHERE l.tenant_id=$1 AND l.bom_id=$2
+            UNION ALL
+            SELECT child.component_item_id, d.path || child.component_item_id
+            FROM descendants d
+            JOIN bills_of_material active_bom
+              ON active_bom.tenant_id=$1 AND active_bom.output_item_id=d.item_id AND active_bom.status='ACTIVE'
+            JOIN bill_of_material_lines child
+              ON child.tenant_id=active_bom.tenant_id AND child.bom_id=active_bom.id
+            WHERE NOT child.component_item_id=ANY(d.path)
+        )
+        SELECT EXISTS(SELECT 1 FROM descendants WHERE item_id=$3)"
+    ).bind(p.tenant_id).bind(id).bind(output_item_id).fetch_one(&mut *tx).await;
+    if !matches!(has_cycle,Ok(false)){return error(StatusCode::CONFLICT,"BOM would create a circular manufacturing dependency");}
     if sqlx::query("UPDATE bills_of_material SET status='ACTIVE' WHERE tenant_id=$1 AND id=$2")
         .bind(p.tenant_id).bind(id).execute(&mut *tx).await.is_err(){return error(StatusCode::SERVICE_UNAVAILABLE,"BOM activation failed");}
     let body=json!({"id":id,"status":"ACTIVE"});

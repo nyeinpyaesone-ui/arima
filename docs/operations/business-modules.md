@@ -45,3 +45,13 @@ All new tenant-owned tables use forced RLS and are included in the runtime secur
 - Migration 0009 and all new Rust modules must pass exact-head formatting, Clippy, compile, migration-upgrade, runtime-role RLS, API contract and PostgreSQL integration tests before use outside isolated development.
 
 No production deployment or remote database migration is part of this implementation.
+
+
+## POS, branch and unit-of-measure slices — 2026-12-02
+
+- POS schema: tenant-scoped registers, one-open-session-per-register constraint, sessions, sale headers/lines, tenders and cash movement records. Migration 0010_pos_core.
+- POS API: register list/create, session list/open, draft sale list/create and pending tender capture. Routes: /api/v1/pos/registers, /api/v1/pos/sessions, /api/v1/pos/sales and /api/v1/pos/sales/{sale_id}/tenders.
+- Organization API: branch list/create and branch-to-warehouse assignment. Routes: /api/v1/organization/branches and /api/v1/organization/branches/{branch_id}/warehouses/{warehouse_id}.
+- Inventory setup API: UOM list/create and item-specific conversion list/create. Routes: /api/v1/inventory/uom and /api/v1/inventory/uom/conversions.
+
+POS remains a draft/tender-capture slice: tender authorization/settlement, checkout, stock reservation/consumption, sales journal posting, cash drawer reconciliation, shift close and receipt printing are not implemented. The schema's cash movement table is not yet wired to the session APIs. Branch-level permission scoping and UOM conversion use in order/stock calculations are also pending. These routes must not be used as a complete POS checkout or daily-close system.

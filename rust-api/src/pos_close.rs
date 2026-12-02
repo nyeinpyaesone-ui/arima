@@ -62,6 +62,7 @@ pub(crate) fn routes() -> Router<AppState> {
     Router::new()
         .route("/pos/sessions/{session_id}/close", post(close_session))
         .route("/pos/tenders/{tender_id}/accept", post(accept_tender))
+        .route("/pos/sessions/{session_id}/cash-movements", post(create_cash_movement))
 }
 
 async fn close_session(
@@ -365,6 +366,108 @@ async fn accept_tender(
         return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
     }
     (StatusCode::OK, Json(body)).into_response()
+}
+
+
+#[derive(Deserialize)]
+struct CashMovementInput {
+    movement_type: String,
+    amount: String,
+    note: Option<String>,
+}
+
+async fn create_cash_movement(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(session_id): Path<Uuid>,
+    Json(input): Json<CashMovementInput>,
+) -> Response {
+    let Some(pool) = state.database else {
+        return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+    };
+    let principal = match domain::authorize(&headers, &pool, "pos.cash_movements.create").await {
+        Ok(value) => value,
+        Err(status) => return error(status, "authorization failed"),
+    };
+    let key = match idempotency_key(&headers) {
+        Ok(value) => value,
+        Err(status) => return error(status, "valid Idempotency-Key required"),
+    };
+    if !matches!(input.movement_type.as_str(), "CASH_IN" | "CASH_OUT" | "REFUND")
+        || !valid_amount(&input.amount)
+        || input.amount.parse::<f64>().map_or(true, |v| v <= 0.0 || !v.is_finite())
+        || input.note.as_ref().is_some_and(|v| v.len() > 255)
+    {
+        return error(StatusCode::BAD_REQUEST, "movement_type, positive amount or note is invalid");
+    }
+    let request = json!({
+        "session_id": session_id,
+        "movement_type": input.movement_type,
+        "amount": input.amount,
+        "note": input.note,
+    });
+    let mut tx = match begin(&pool, principal.tenant_id).await {
+        Ok(value) => value,
+        Err(status) => return error(status, "database unavailable"),
+    };
+    let actor = match domain::authorize_in_transaction(&headers, &mut tx, "pos.cash_movements.create").await {
+        Ok(value) => value,
+        Err(status) => return error(status, "authorization failed"),
+    };
+    let claim = match domain::claim_idempotency(&mut tx, actor.tenant_id, key, &request).await {
+        Ok(value) => value,
+        Err(status) => return error(status, "idempotency conflict"),
+    };
+    if let IdempotencyResult::Replay(status, body) = claim {
+        return (StatusCode::from_u16(status).unwrap_or(StatusCode::OK), Json(body)).into_response();
+    }
+    let IdempotencyResult::New(idempotency_id) = claim else { unreachable!() };
+    let session = sqlx::query(
+        "SELECT status FROM pos_sessions WHERE tenant_id=$1 AND id=$2 FOR UPDATE",
+    )
+    .bind(actor.tenant_id)
+    .bind(session_id)
+    .fetch_optional(&mut *tx)
+    .await;
+    let Ok(Some(session)) = session else {
+        return error(StatusCode::NOT_FOUND, "POS session not found");
+    };
+    if session.get::<String, _>("status") != "OPEN" {
+        return error(StatusCode::CONFLICT, "cash movements require an open POS session");
+    }
+    let id = Uuid::new_v4();
+    if sqlx::query(
+        "INSERT INTO pos_cash_movements(id,tenant_id,session_id,movement_type,amount,note,created_by) VALUES($1,$2,$3,$4,$5::numeric,$6,$7)",
+    )
+    .bind(id)
+    .bind(actor.tenant_id)
+    .bind(session_id)
+    .bind(&input.movement_type)
+    .bind(&input.amount)
+    .bind(input.note.as_deref().unwrap_or(""))
+    .bind(actor.user_id)
+    .execute(&mut *tx)
+    .await
+    .is_err()
+    {
+        return error(StatusCode::CONFLICT, "cash movement rejected");
+    }
+    let body = json!({
+        "id": id,
+        "session_id": session_id,
+        "movement_type": input.movement_type,
+        "amount": input.amount,
+        "status": "RECORDED",
+    });
+    if domain::audit(&mut tx, actor.tenant_id, actor.user_id, "pos_cash_movement.created", "pos_cash_movement", id, body.clone()).await.is_err()
+        || domain::complete_idempotency(&mut tx, idempotency_id, 201, body.clone()).await.is_err()
+    {
+        return error(StatusCode::SERVICE_UNAVAILABLE, "audit/idempotency write failed");
+    }
+    if tx.commit().await.is_err() {
+        return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+    }
+    (StatusCode::CREATED, Json(body)).into_response()
 }
 
 #[cfg(test)]

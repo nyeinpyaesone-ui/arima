@@ -4,7 +4,7 @@
 SELECT 1 / CASE WHEN rolsuper = false AND rolbypassrls = false AND rolcanlogin = true AND rolcreatedb = false AND rolcreaterole = false AND rolinherit = false THEN 1 ELSE 0 END
 FROM pg_roles WHERE rolname = :'runtime_user';
 
-SELECT 1 / CASE WHEN count(*) = 52 THEN 1 ELSE 0 END
+SELECT 1 / CASE WHEN count(*) = 58 THEN 1 ELSE 0 END
 FROM pg_class
 WHERE relkind = 'r'
   AND relnamespace = 'public'::regnamespace
@@ -17,7 +17,7 @@ WHERE relkind = 'r'
     'customer_receipts','customer_receipt_allocations','supplier_invoices','supplier_payments',
     'supplier_payment_allocations','bank_accounts','bank_statement_lines','stock_transfers',
     'stock_adjustments','stock_transfer_lines','stock_adjustment_lines','sales_invoice_lines','supplier_invoice_lines',
-    'bank_reconciliations','bank_reconciliation_lines','branch_warehouses','branches','units_of_measure','item_uom_conversions','pos_registers','pos_sessions','pos_sales','pos_sale_lines','pos_tenders','pos_cash_movements'
+    'bank_reconciliations','bank_reconciliation_lines','branch_warehouses','branches','units_of_measure','item_uom_conversions','pos_registers','pos_sessions','pos_sales','pos_sale_lines','pos_tenders','pos_cash_movements','sales_shipments','sales_shipment_lines','sales_returns','sales_return_lines','purchase_returns','purchase_return_lines'
   ])
   AND relrowsecurity
   AND relforcerowsecurity;

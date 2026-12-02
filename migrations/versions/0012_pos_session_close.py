@@ -23,7 +23,7 @@ def upgrade():
 
 
 def downgrade():
-    op.execute("DELETE FROM permissions WHERE code IN ('pos.sessions.close', 'pos.sessions.reconcile.read')")
+    op.execute("DELETE FROM permissions WHERE code IN ('pos.sessions.close', 'pos.sessions.reconcile.read', 'pos.tenders.accept')")
     op.drop_column("pos_sessions", "close_note")
     op.drop_column("pos_sessions", "cash_variance")
     op.drop_column("pos_sessions", "expected_cash")

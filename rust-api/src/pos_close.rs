@@ -38,6 +38,10 @@ fn valid_amount(value: &str) -> bool {
         })
 }
 
+fn positive_amount(value: &str) -> bool {
+    valid_amount(value) && value.bytes().any(|b| b.is_ascii_digit() && b != b'0')
+}
+
 fn idempotency_key(headers: &HeaderMap) -> Result<&str, StatusCode> {
     headers
         .get("idempotency-key")
@@ -394,8 +398,7 @@ async fn create_cash_movement(
         Err(status) => return error(status, "valid Idempotency-Key required"),
     };
     if !matches!(input.movement_type.as_str(), "CASH_IN" | "CASH_OUT" | "REFUND")
-        || !valid_amount(&input.amount)
-        || input.amount.parse::<f64>().map_or(true, |v| v <= 0.0 || !v.is_finite())
+        || !positive_amount(&input.amount)
         || input.note.as_ref().is_some_and(|v| v.len() > 255)
     {
         return error(StatusCode::BAD_REQUEST, "movement_type, positive amount or note is invalid");
@@ -481,5 +484,7 @@ mod tests {
         assert!(!valid_amount("-1"));
         assert!(!valid_amount("1.00000"));
         assert!(!valid_amount("1."));
+        assert!(positive_amount("0.0001"));
+        assert!(!positive_amount("0.0000"));
     }
 }

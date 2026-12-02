@@ -80,7 +80,7 @@ fn valid_quantity(value: &str) -> bool {
         && whole.len() <= 16
         && whole.bytes().all(|b| b.is_ascii_digit())
         && fraction.is_none_or(|f| !f.is_empty() && f.len() <= 4 && f.bytes().all(|b| b.is_ascii_digit()))
-        && value.parse::<f64>().is_ok_and(|n| n.is_finite() && n > 0.0)
+        && value.bytes().any(|b| b.is_ascii_digit() && b != b'0')
 }
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -188,7 +188,6 @@ async fn create_employee(State(state): State<AppState>, headers: HeaderMap, Json
     let body = json!({"id":id,"employee_number":input.employee_number.trim(),"employment_status":"ACTIVE"});
     if domain::audit(&mut tx,p.tenant_id,p.user_id,"employee.created","employee",id,body.clone()).await.is_err()
         || enqueue_outbox(&mut tx,p.tenant_id,"people.employee.created","employee",id,body.clone()).await.is_err()
-        || enqueue_outbox(&mut tx,p.tenant_id,"people.attendance.recorded","attendance_entry",id,body.clone()).await.is_err()
         || domain::complete_idempotency(&mut tx,idem,201,body.clone()).await.is_err() {
         return error(StatusCode::SERVICE_UNAVAILABLE, "audit/idempotency write failed");
     }
@@ -237,6 +236,7 @@ async fn record_attendance(State(state): State<AppState>, headers: HeaderMap, Js
     }
     let body = json!({"id":id,"employee_id":input.employee_id,"work_date":input.work_date});
     if domain::audit(&mut tx,p.tenant_id,p.user_id,"attendance.recorded","attendance_entry",id,body.clone()).await.is_err()
+        || enqueue_outbox(&mut tx,p.tenant_id,"people.attendance.recorded","attendance_entry",id,body.clone()).await.is_err()
         || domain::complete_idempotency(&mut tx,idem,201,body.clone()).await.is_err() {
         return error(StatusCode::SERVICE_UNAVAILABLE,"audit/idempotency write failed");
     }

@@ -41,6 +41,21 @@ struct SalesOrderInput {
     lines: Vec<SalesOrderLineInput>,
 }
 
+fn decimal(value: &str, positive: bool) -> bool {
+    if value.is_empty() || value.starts_with('-') || value.starts_with('+') { return false; }
+    let mut parts = value.split('.');
+    let whole = parts.next().unwrap_or_default();
+    let fraction = parts.next();
+    if parts.next().is_some() || whole.is_empty() || !whole.bytes().all(|b| b.is_ascii_digit()) || whole.len() > 16 {
+        return false;
+    }
+    if fraction.is_some_and(|v| v.is_empty() || v.len() > 4 || !v.bytes().all(|b| b.is_ascii_digit())) {
+        return false;
+    }
+    if positive { whole.bytes().any(|b| b != b'0') || fraction.is_some_and(|v| v.bytes().any(|b| b != b'0')) }
+    else { true }
+}
+
 fn error(status: StatusCode, detail: &'static str) -> Response {
     (status, Json(json!({"detail": detail}))).into_response()
 }
@@ -164,9 +179,9 @@ async fn create_sales_order(State(state): State<AppState>, headers: HeaderMap, J
         return error(StatusCode::BAD_REQUEST,"currency must be a three-letter code");
     }
     for line in &input.lines {
-        if line.quantity.parse::<rust_decimal::Decimal>().map_or(true,|v|v<=rust_decimal::Decimal::ZERO)
-            || line.unit_price.parse::<rust_decimal::Decimal>().map_or(true,|v|v<rust_decimal::Decimal::ZERO)
-            || line.discount_amount.as_deref().unwrap_or("0").parse::<rust_decimal::Decimal>().map_or(true,|v|v<rust_decimal::Decimal::ZERO) {
+        if !decimal(&line.quantity, true)
+            || !decimal(&line.unit_price, false)
+            || !decimal(line.discount_amount.as_deref().unwrap_or("0"), false) {
             return error(StatusCode::BAD_REQUEST,"line quantities and prices must be valid non-negative decimals; quantity must be positive");
         }
     }

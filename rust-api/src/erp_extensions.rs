@@ -56,7 +56,7 @@ fn valid_text(value: &str, max: usize) -> bool {
 }
 
 fn valid_quantity(value: &str) -> bool {
-    if value.is_empty() || value.starts_with(['-', '+']) { return false; }
+    if value.is_empty() || value.starts_with('-') || value.starts_with('+') { return false; }
     let mut parts = value.split('.');
     let whole = parts.next().unwrap_or_default();
     let fraction = parts.next();
@@ -254,10 +254,7 @@ async fn create_bom(State(state): State<AppState>,headers:HeaderMap,Json(input):
     let claim=match domain::claim_idempotency(&mut tx,p.tenant_id,key,&request).await{Ok(v)=>v,Err(s)=>return error(s,"idempotency conflict")};
     let idem=match replay(claim){Ok(v)=>v,Err(r)=>return r};
     let id=Uuid::new_v4();
-    let inserted=sqlx::query("INSERT INTO bills_of_material(id,tenant_id,code,name,output_item_id,output_quantity,created_by) SELECT $1,$2,$3,$4,i.id,$5::numeric,$6 FROM inventory_items i WHERE i.tenant_id=$2 AND i.id=$5_item")
-        .bind(id).bind(p.tenant_id).bind(input.code.trim()).bind(input.name.trim()).bind(input.output_quantity.as_str()).bind(p.user_id);
-    // Use a separate typed existence check to avoid interpolating identifiers or accepting cross-tenant items.
-    let output_exists=sqlx::query_scalar::<_,bool>("SELECT EXISTS(SELECT 1 FROM inventory_items WHERE tenant_id=$1 AND id=$2 AND is_active=true)")
+    // Verify the output item belongs to this tenant before inserting the BOM.\n    let output_exists=sqlx::query_scalar::<_,bool>("SELECT EXISTS(SELECT 1 FROM inventory_items WHERE tenant_id=$1 AND id=$2 AND is_active=true)")
         .bind(p.tenant_id).bind(input.output_item_id).fetch_one(&mut *tx).await;
     if !matches!(output_exists,Ok(true)){return error(StatusCode::CONFLICT,"BOM output item is not active in this tenant");}
     let inserted=sqlx::query("INSERT INTO bills_of_material(id,tenant_id,code,name,output_item_id,output_quantity,created_by) VALUES($1,$2,$3,$4,$5,$6::numeric,$7)")

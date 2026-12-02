@@ -21,7 +21,6 @@
       "onAutoForward": "notify"
     }
   },
-  "updateContentCommand": "python -m venv .venv && .venv/bin/python -m pip install --upgrade pip && .venv/bin/python -m pip install -r requirements-dev.txt",
   "customizations": {
     "vscode": {
       "extensions": [
@@ -39,5 +38,6 @@
         ]
       }
     }
-  }
+  },
+  "postCreateCommand": "bash scripts/dev-env-setup.sh --in-container"
 }

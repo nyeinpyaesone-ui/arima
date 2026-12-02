@@ -348,7 +348,7 @@ async fn create_work_order(State(state):State<AppState>,headers:HeaderMap,Json(i
         ||input.planned_end.as_deref().is_some_and(chrono_date_invalid){return error(StatusCode::BAD_REQUEST,"work order fields are invalid");}
     let request=match serde_json::to_value(&input){Ok(v)=>v,Err(_)=>return error(StatusCode::BAD_REQUEST,"invalid request")};
     let mut tx=match begin(&pool,principal.tenant_id).await{Ok(v)=>v,Err(e)=>return e};
-    let p=match actor_in_tx(&headers,&mut tx,"manufacturing.work_orders.release").await{Ok(v)=>v,Err(e)=>return e};
+    let p=match actor_in_tx(&headers,&mut tx,"manufacturing.work_orders.create").await{Ok(v)=>v,Err(e)=>return e};
     let claim=match domain::claim_idempotency(&mut tx,p.tenant_id,key,&request).await{Ok(v)=>v,Err(s)=>return error(s,"idempotency conflict")};
     let idem=match replay(claim){Ok(v)=>v,Err(r)=>return r};
     let bom=sqlx::query("SELECT output_item_id,status FROM bills_of_material WHERE tenant_id=$1 AND id=$2 FOR UPDATE")

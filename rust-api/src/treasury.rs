@@ -1,8 +1,8 @@
 use axum::{
-    extract::State,
+    extract::{Path, State},
     http::{HeaderMap,StatusCode},
     response::{IntoResponse,Response},
-    routing::get,
+    routing::{get, put},
     Json,Router,
 };
 use serde::{Deserialize,Serialize};
@@ -19,6 +19,10 @@ struct BankAccountInput{
     bank_name:String,
     account_reference:String,
     currency:Option<String>,
+}
+#[derive(Debug,Deserialize)]
+struct LedgerMappingInput {
+    ledger_account_id: Uuid,
 }
 #[derive(Debug,Deserialize,Serialize)]
 struct StatementLineInput{
@@ -50,8 +54,52 @@ async fn begin(pool:&PgPool,tenant:Uuid)->Result<sqlx::Transaction<'_,sqlx::Post
 pub(crate) fn routes()->Router<AppState>{
     Router::new()
         .route("/treasury/bank-accounts",get(list_accounts).post(create_account))
+        .route("/treasury/bank-accounts/{bank_account_id}/ledger-account", put(map_ledger_account))
         .route("/treasury/bank-statements/lines",get(list_statement_lines).post(import_statement_lines))
 }
+
+async fn map_ledger_account(
+    State(s): State<AppState>,
+    h: HeaderMap,
+    Path(bank_account_id): Path<Uuid>,
+    Json(input): Json<LedgerMappingInput>,
+) -> Response {
+    let Some(pool) = s.database else { return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable") };
+    let p = match domain::authorize(&h, &pool, "treasury.bank_accounts.map_ledger").await {
+        Ok(v) => v, Err(c) => return error(c, "authorization failed"),
+    };
+    let idem = match key(&h) { Ok(v) => v, Err(c) => return error(c, "valid Idempotency-Key required") };
+    let mut tx = match begin(&pool, p.tenant_id).await { Ok(v) => v, Err(c) => return error(c, "database unavailable") };
+    let p = match domain::authorize_in_transaction(&h, &mut tx, "treasury.bank_accounts.map_ledger").await {
+        Ok(v) => v, Err(c) => return error(c, "authorization failed"),
+    };
+    let request = json!({"bank_account_id":bank_account_id,"ledger_account_id":input.ledger_account_id});
+    let claim = match domain::claim_idempotency(&mut tx, p.tenant_id, idem, &request).await {
+        Ok(v) => v, Err(c) => return error(c, "idempotency conflict"),
+    };
+    if let IdempotencyResult::Replay(status, body) = claim {
+        return (StatusCode::from_u16(status).unwrap_or(StatusCode::OK), Json(body)).into_response();
+    }
+    let IdempotencyResult::New(iid) = claim else { unreachable!() };
+    let account = sqlx::query("SELECT account_type,is_active FROM accounts WHERE tenant_id=$1 AND id=$2 FOR UPDATE")
+        .bind(p.tenant_id).bind(input.ledger_account_id).fetch_optional(&mut *tx).await;
+    if !matches!(account, Ok(Some(ref row)) if row.get::<String,_>("account_type")=="ASSET" && row.get::<bool,_>("is_active")) {
+        return error(StatusCode::UNPROCESSABLE_ENTITY, "mapped ledger account must be an active tenant-local ASSET account");
+    }
+    let updated = sqlx::query("UPDATE bank_accounts SET ledger_account_id=$3 WHERE tenant_id=$1 AND id=$2 AND is_active=true")
+        .bind(p.tenant_id).bind(bank_account_id).bind(input.ledger_account_id).execute(&mut *tx).await;
+    if !matches!(updated, Ok(ref result) if result.rows_affected()==1) {
+        return error(StatusCode::NOT_FOUND, "active bank account not found");
+    }
+    let body = json!({"bank_account_id":bank_account_id,"ledger_account_id":input.ledger_account_id});
+    if domain::audit(&mut tx,p.tenant_id,p.user_id,"bank_account.ledger_mapped","bank_account",bank_account_id,body.clone()).await.is_err()
+        || domain::complete_idempotency(&mut tx,iid,200,body.clone()).await.is_err() {
+        return error(StatusCode::SERVICE_UNAVAILABLE, "audit/idempotency write failed");
+    }
+    if tx.commit().await.is_err() { return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable"); }
+    Json(body).into_response()
+}
+
 async fn list_accounts(State(s):State<AppState>,h:HeaderMap)->Response{
     let Some(pool)=s.database else{return error(StatusCode::SERVICE_UNAVAILABLE,"database unavailable")};
     let p=match domain::authorize(&h,&pool,"treasury.bank_accounts.read").await{Ok(v)=>v,Err(c)=>return error(c,"authorization failed")};

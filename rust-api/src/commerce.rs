@@ -219,3 +219,18 @@ async fn create_sales_order(State(state): State<AppState>, headers: HeaderMap, J
     if tx.commit().await.is_err(){return error(StatusCode::SERVICE_UNAVAILABLE,"database unavailable");}
     (StatusCode::CREATED,Json(body)).into_response()
 }
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn decimal_parser_rejects_float_and_excess_precision() {
+        assert!(decimal("12.3400", true));
+        assert!(decimal("0.00", false));
+        assert!(!decimal("0", true));
+        assert!(!decimal("-1", false));
+        assert!(!decimal("1.00000", false));
+        assert!(!decimal("1e3", false));
+    }
+}

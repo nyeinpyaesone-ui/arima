@@ -75,3 +75,12 @@ These workflows update inventory and audit/idempotency records atomically. They 
 - Both state transitions require tenant permission revalidation, idempotency keys and same-transaction audit records.
 
 This adds the first POS checkout/stock-consumption and cash-count close path. It is not yet a complete payment integration or finance posting system: external card/mobile payment authorization and callbacks, automatic sales journal posting, refund workflows, cash drawer movement APIs, shift-level reporting, concurrency/integration tests and end-to-end receipt verification remain outstanding. Exact-head Rust compilation, Clippy, migration execution and PostgreSQL integration qualification are still blocked by the previously observed Actions startup failures; these changes must not be treated as production-qualified.
+
+## POS checkout and drawer controls — 2026-12-02
+
+- Added migration 0012 for POS session expected cash, cash variance, close note, and permissions for tender acceptance, session close and cash drawer movement capture.
+- Added an idempotent tender acceptance action. A sale is completed only when accepted tenders exactly equal the sale total; stock issues are written in the same transaction as tender acceptance and sale completion.
+- Added idempotent cash drawer movement capture for CASH_IN, CASH_OUT and REFUND. Movements require an open session and are audit-recorded.
+- Added session close with a row lock, rejection of draft sales or pending tenders, expected-cash calculation and persisted physical-count variance.
+- Amount validation uses decimal strings and PostgreSQL NUMERIC; no floating-point arithmetic is used for money.
+- This implementation is not production-qualified. Exact-head Actions runs 46800268792 and 46800270937 failed at workflow startup with zero jobs. Formatting, Clippy, compile, Alembic upgrade, PostgreSQL integration, RLS and concurrency tests have not executed.

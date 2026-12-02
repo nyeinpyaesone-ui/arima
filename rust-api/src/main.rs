@@ -5,6 +5,7 @@ mod finance;
 mod finance_ops;
 mod fulfillment;
 mod inventory;
+mod invoice_posting;
 mod procurement;
 mod stock_ops;
 mod treasury;
@@ -122,7 +123,7 @@ fn app(state: AppState) -> Router {
         .route("/health/live", get(liveness))
         .route("/health/ready", get(readiness))
         .route("/api/v1/me", get(current_user))
-        .nest("/api/v1", Router::new().merge(finance::routes()).merge(inventory::routes()).merge(procurement::routes()).merge(operations::routes()).merge(commerce::routes()).merge(stock_ops::routes()).merge(treasury::routes()).merge(finance_ops::routes()).merge(org_inventory_setup::routes()).merge(pos::routes()).merge(pos_close::routes()).merge(fulfillment::routes()))
+        .nest("/api/v1", Router::new().merge(finance::routes()).merge(invoice_posting::routes()).merge(inventory::routes()).merge(procurement::routes()).merge(operations::routes()).merge(commerce::routes()).merge(stock_ops::routes()).merge(treasury::routes()).merge(finance_ops::routes()).merge(org_inventory_setup::routes()).merge(pos::routes()).merge(pos_close::routes()).merge(fulfillment::routes()))
         .with_state(state)
 }
 

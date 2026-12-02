@@ -4,7 +4,7 @@
 SELECT 1 / CASE WHEN rolsuper = false AND rolbypassrls = false AND rolcanlogin = true AND rolcreatedb = false AND rolcreaterole = false AND rolinherit = false THEN 1 ELSE 0 END
 FROM pg_roles WHERE rolname = :'runtime_user';
 
-SELECT 1 / CASE WHEN count(*) = 58 THEN 1 ELSE 0 END
+SELECT 1 / CASE WHEN count(*) = 52 THEN 1 ELSE 0 END
 FROM pg_class
 WHERE relkind = 'r'
   AND relnamespace = 'public'::regnamespace

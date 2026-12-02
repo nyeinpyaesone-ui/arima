@@ -14,7 +14,7 @@ TABLES = (
     "customer_receipts", "customer_receipt_allocations",
     "supplier_invoices", "supplier_payments", "supplier_payment_allocations",
     "bank_accounts", "bank_statement_lines", "stock_transfers",
-    "stock_adjustments", "stock_transfer_lines", "stock_adjustment_lines", "branches", "units_of_measure", "item_uom_conversions",
+    "stock_adjustments", "stock_transfer_lines", "stock_adjustment_lines", "sales_invoice_lines", "supplier_invoice_lines", "bank_reconciliations", "bank_reconciliation_lines", "branch_warehouses", "branches", "units_of_measure", "item_uom_conversions",
 )
 
 PERMISSIONS = (
@@ -312,6 +312,80 @@ def upgrade():
             sa.UniqueConstraint("tenant_id", "adjustment_id", "line_number", name="uq_stock_adjustment_lines_number"),
             sa.CheckConstraint("line_number > 0 AND quantity > 0", name="ck_stock_adjustment_lines_quantity"),
             sa.CheckConstraint("direction IN ('IN','OUT') AND (unit_cost IS NULL OR unit_cost >= 0)", name="ck_stock_adjustment_lines_direction_cost"),
+        ),
+    )
+
+    _tenant_table(
+        "sales_invoice_lines",
+        sa.Column("invoice_id", postgresql.UUID(as_uuid=True), nullable=False),
+        sa.Column("line_number", sa.Integer(), nullable=False),
+        sa.Column("item_id", postgresql.UUID(as_uuid=True), nullable=False),
+        sa.Column("description", sa.String(255), nullable=False, server_default=""),
+        sa.Column("quantity", sa.Numeric(20, 4), nullable=False),
+        sa.Column("unit_price", sa.Numeric(20, 4), nullable=False),
+        sa.Column("line_total", sa.Numeric(20, 4), nullable=False),
+        constraints=(
+            sa.ForeignKeyConstraint(["tenant_id", "invoice_id"], ["sales_invoices.tenant_id", "sales_invoices.id"], ondelete="RESTRICT"),
+            sa.ForeignKeyConstraint(["tenant_id", "item_id"], ["inventory_items.tenant_id", "inventory_items.id"], ondelete="RESTRICT"),
+            sa.UniqueConstraint("tenant_id", "invoice_id", "line_number", name="uq_sales_invoice_lines_number"),
+            sa.CheckConstraint("line_number > 0 AND quantity > 0 AND unit_price >= 0 AND line_total = quantity * unit_price", name="ck_sales_invoice_line_amount"),
+        ),
+    )
+    _tenant_table(
+        "supplier_invoice_lines",
+        sa.Column("invoice_id", postgresql.UUID(as_uuid=True), nullable=False),
+        sa.Column("line_number", sa.Integer(), nullable=False),
+        sa.Column("item_id", postgresql.UUID(as_uuid=True), nullable=False),
+        sa.Column("purchase_order_line_id", postgresql.UUID(as_uuid=True)),
+        sa.Column("description", sa.String(255), nullable=False, server_default=""),
+        sa.Column("quantity", sa.Numeric(20, 4), nullable=False),
+        sa.Column("unit_price", sa.Numeric(20, 4), nullable=False),
+        sa.Column("line_total", sa.Numeric(20, 4), nullable=False),
+        constraints=(
+            sa.ForeignKeyConstraint(["tenant_id", "invoice_id"], ["supplier_invoices.tenant_id", "supplier_invoices.id"], ondelete="RESTRICT"),
+            sa.ForeignKeyConstraint(["tenant_id", "item_id"], ["inventory_items.tenant_id", "inventory_items.id"], ondelete="RESTRICT"),
+            sa.ForeignKeyConstraint(["tenant_id", "purchase_order_line_id"], ["purchase_order_lines.tenant_id", "purchase_order_lines.id"], ondelete="RESTRICT"),
+            sa.UniqueConstraint("tenant_id", "invoice_id", "line_number", name="uq_supplier_invoice_lines_number"),
+            sa.CheckConstraint("line_number > 0 AND quantity > 0 AND unit_price >= 0 AND line_total = quantity * unit_price", name="ck_supplier_invoice_line_amount"),
+        ),
+    )
+    _tenant_table(
+        "bank_reconciliations",
+        sa.Column("bank_account_id", postgresql.UUID(as_uuid=True), nullable=False),
+        sa.Column("statement_start", sa.Date(), nullable=False),
+        sa.Column("statement_end", sa.Date(), nullable=False),
+        sa.Column("opening_balance", sa.Numeric(20, 4), nullable=False),
+        sa.Column("closing_balance", sa.Numeric(20, 4), nullable=False),
+        sa.Column("status", sa.String(12), nullable=False, server_default="DRAFT"),
+        sa.Column("created_by", postgresql.UUID(as_uuid=True), nullable=False),
+        sa.Column("created_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()),
+        constraints=(
+            sa.ForeignKeyConstraint(["tenant_id", "bank_account_id"], ["bank_accounts.tenant_id", "bank_accounts.id"], ondelete="RESTRICT"),
+            sa.ForeignKeyConstraint(["tenant_id", "created_by"], ["users.tenant_id", "users.id"], ondelete="RESTRICT"),
+            sa.CheckConstraint("statement_start <= statement_end AND status IN ('DRAFT','COMPLETED')", name="ck_bank_reconciliation_period_status"),
+        ),
+    )
+    _tenant_table(
+        "bank_reconciliation_lines",
+        sa.Column("reconciliation_id", postgresql.UUID(as_uuid=True), nullable=False),
+        sa.Column("statement_line_id", postgresql.UUID(as_uuid=True), nullable=False),
+        sa.Column("matched_amount", sa.Numeric(20, 4), nullable=False),
+        constraints=(
+            sa.ForeignKeyConstraint(["tenant_id", "reconciliation_id"], ["bank_reconciliations.tenant_id", "bank_reconciliations.id"], ondelete="RESTRICT"),
+            sa.ForeignKeyConstraint(["tenant_id", "statement_line_id"], ["bank_statement_lines.tenant_id", "bank_statement_lines.id"], ondelete="RESTRICT"),
+            sa.UniqueConstraint("tenant_id", "reconciliation_id", "statement_line_id", name="uq_bank_reconciliation_statement_line"),
+            sa.CheckConstraint("matched_amount <> 0", name="ck_bank_reconciliation_matched_amount"),
+        ),
+    )
+    _tenant_table(
+        "branch_warehouses",
+        sa.Column("branch_id", postgresql.UUID(as_uuid=True), nullable=False),
+        sa.Column("warehouse_id", postgresql.UUID(as_uuid=True), nullable=False),
+        constraints=(
+            sa.ForeignKeyConstraint(["tenant_id", "branch_id"], ["branches.tenant_id", "branches.id"], ondelete="RESTRICT"),
+            sa.ForeignKeyConstraint(["tenant_id", "warehouse_id"], ["warehouses.tenant_id", "warehouses.id"], ondelete="RESTRICT"),
+            sa.UniqueConstraint("tenant_id", "branch_id", "warehouse_id", name="uq_branch_warehouse"),
+            sa.UniqueConstraint("tenant_id", "warehouse_id", name="uq_warehouse_branch_assignment"),
         ),
     )
 

@@ -96,3 +96,15 @@ This adds the first POS checkout/stock-consumption and cash-count close path. It
 - Account mappings are explicit per request; no unverified default chart-of-accounts mapping is assumed.
 - This is an initial invoice posting slice, not complete AR/AP. Receipt/payment allocations and posting, credit notes, refunds, bank reconciliation, inventory valuation/COGS, and automated tax/account mapping remain outstanding.
 - Exact-head Rust formatting, Clippy, compile, Alembic upgrade, PostgreSQL integration, RLS and concurrency qualification remain blocked until GitHub Actions creates jobs.
+
+
+## AR/AP cash settlement posting — 2026-12-02
+
+- Added migration 0014 with bank-account-to-ledger mapping and journal links for customer receipts and supplier payments.
+- Added controlled bank ledger mapping through `PUT /api/v1/treasury/bank-accounts/{bank_account_id}/ledger-account`; only an active tenant-local ASSET account can be mapped.
+- Added `POST /api/v1/finance/customer-receipts/{receipt_id}/post` and `POST /api/v1/finance/supplier-payments/{payment_id}/post`.
+- Posting requires a mapped active bank account, a tenant-local AR/AP control account of the expected type, an open accounting period containing the settlement date, and allocations that exactly equal the payment amount.
+- Allocations are locked in deterministic invoice-ID order, restricted to posted invoices for the same party and currency, and checked against the remaining outstanding balance.
+- Journal posting, settlement allocation rows, document status, bank-account/journal links, audit and idempotency response are committed atomically.
+- Remaining finance gaps include credit notes, customer refunds, supplier debit notes, partial/unapplied cash policy, payment reversals, FX, bank statement matching/reconciliation, tax configuration, inventory valuation and COGS.
+- These changes remain unqualified until Rust fmt/Clippy/build/tests, migration execution, PostgreSQL RLS and concurrency checks run successfully on the exact head.

@@ -76,11 +76,8 @@ async fn post_invoice(
     let table = if sales { "sales_invoices" } else { "supplier_invoices" };
     let permission = if sales { "sales.invoices.post" } else { "finance.supplier_invoices.post" };
     let entity = if sales { "sales_invoice" } else { "supplier_invoice" };
-    let Some(debit_type) = (if sales { Some("ASSET") } else { None }) else {
-        unreachable!()
-    };
     let credit_type = if sales { "REVENUE" } else { "LIABILITY" };
-    let debit_types: &[&str] = if sales { &[debit_type] } else { &["EXPENSE", "ASSET"] };
+    let debit_types: &[&str] = if sales { &["ASSET"] } else { &["EXPENSE", "ASSET"] };
 
     let principal = match domain::authorize(&headers, &pool, permission).await {
         Ok(p) => p,

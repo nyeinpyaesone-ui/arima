@@ -128,3 +128,18 @@ async fn list_sales_invoices(State(s):State<AppState>,h:HeaderMap)->Response{lis
 async fn list_supplier_invoices(State(s):State<AppState>,h:HeaderMap)->Response{list_table(s,h,"finance.supplier_invoices.read","SELECT id,invoice_number,supplier_id,currency,status,subtotal::text,tax_amount::text,total_amount::text FROM supplier_invoices WHERE tenant_id=$1 ORDER BY created_at DESC LIMIT 500").await}
 async fn list_customer_receipts(State(s):State<AppState>,h:HeaderMap)->Response{list_table(s,h,"finance.customer_receipts.read","SELECT id,receipt_number,customer_id,currency,amount::text,status,received_on::text FROM customer_receipts WHERE tenant_id=$1 ORDER BY created_at DESC LIMIT 500").await}
 async fn list_supplier_payments(State(s):State<AppState>,h:HeaderMap)->Response{list_table(s,h,"finance.supplier_payments.read","SELECT id,payment_number,supplier_id,currency,amount::text,status,paid_on::text FROM supplier_payments WHERE tenant_id=$1 ORDER BY created_at DESC LIMIT 500").await}
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn financial_decimal_parser_rejects_negative_and_exponent_values() {
+        assert!(decimal("100.0000", true));
+        assert!(decimal("0.00", false));
+        assert!(!decimal("0", true));
+        assert!(!decimal("-1.00", false));
+        assert!(!decimal("2e3", false));
+        assert!(!decimal("1.00000", false));
+    }
+}

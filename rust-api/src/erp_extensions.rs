@@ -376,7 +376,7 @@ async fn release_work_order(State(state):State<AppState>,headers:HeaderMap,Path(
     let key=match idempotency_key(&headers){Ok(v)=>v,Err(_)=>return error(StatusCode::BAD_REQUEST,"valid Idempotency-Key required")};
     let request=json!({"action":"release_work_order","id":id});
     let mut tx=match begin(&pool,principal.tenant_id).await{Ok(v)=>v,Err(e)=>return e};
-    let p=match actor_in_tx(&headers,&mut tx,"manufacturing.work_orders.create").await{Ok(v)=>v,Err(e)=>return e};
+    let p=match actor_in_tx(&headers,&mut tx,"manufacturing.work_orders.release").await{Ok(v)=>v,Err(e)=>return e};
     let claim=match domain::claim_idempotency(&mut tx,p.tenant_id,key,&request).await{Ok(v)=>v,Err(s)=>return error(s,"idempotency conflict")};
     let idem=match replay(claim){Ok(v)=>v,Err(r)=>return r};
     let row=sqlx::query("SELECT status FROM work_orders WHERE tenant_id=$1 AND id=$2 FOR UPDATE").bind(p.tenant_id).bind(id).fetch_optional(&mut *tx).await;

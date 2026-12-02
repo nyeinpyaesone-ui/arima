@@ -65,3 +65,13 @@ POS remains a draft/tender-capture slice: tender authorization/settlement, check
 - Routes: POST /api/v1/sales/orders/{id}/confirm; GET/POST /api/v1/fulfillment/shipments; POST /api/v1/fulfillment/shipments/{id}/post; GET/POST /api/v1/sales/returns; POST /api/v1/sales/returns/{id}/post; GET/POST /api/v1/procurement/returns; POST /api/v1/procurement/returns/{id}/post.
 
 These workflows update inventory and audit/idempotency records atomically. They do not yet create sales credit notes, supplier credit notes, AR/AP adjustments or corresponding general-ledger journals. Dedicated PostgreSQL integration tests for concurrent partial shipments/returns, stock rollback, over-shipment/over-return rejection and idempotent replay remain required.
+
+## POS tender settlement and session close — 2026-12-02
+
+- Migration `0012_pos_session_close` adds expected cash, counted-cash variance and close-note fields to POS sessions, plus `pos.tenders.accept` and `pos.sessions.close` permissions.
+- `POST /api/v1/pos/tenders/{tender_id}/accept` accepts a pending tender only while its sale is draft and its session is open. Accepted tenders may not exceed the sale total.
+- When accepted tenders exactly equal the sale total, the sale is completed and grouped item quantities are issued from the register's assigned warehouse in the same PostgreSQL transaction. Insufficient stock rejects and rolls back tender acceptance, stock movements, sale state, audit and idempotency writes.
+- `POST /api/v1/pos/sessions/{session_id}/close` refuses to close a session with draft sales or pending tenders. Expected cash is calculated from opening float, accepted CASH tenders, cash-in, cash-out and refunds; the submitted physical count and variance are persisted with the close audit event.
+- Both state transitions require tenant permission revalidation, idempotency keys and same-transaction audit records.
+
+This adds the first POS checkout/stock-consumption and cash-count close path. It is not yet a complete payment integration or finance posting system: external card/mobile payment authorization and callbacks, automatic sales journal posting, refund workflows, cash drawer movement APIs, shift-level reporting, concurrency/integration tests and end-to-end receipt verification remain outstanding. Exact-head Rust compilation, Clippy, migration execution and PostgreSQL integration qualification are still blocked by the previously observed Actions startup failures; these changes must not be treated as production-qualified.

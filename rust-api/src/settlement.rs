@@ -95,7 +95,7 @@ async fn post_settlement(
         Err(status) => return error(status, "valid Idempotency-Key required"),
     };
     if input.allocations.is_empty() || input.allocations.len() > 500
-        || input.allocations.iter().any(|a| a.amount.is_empty() || a.amount.starts_with(['-', '+']) || a.amount.contains(['e', 'E']))
+        || input.allocations.iter().any(|a| a.amount.is_empty() || a.amount.starts_with('-') || a.amount.starts_with('+') || a.amount.contains('e') || a.amount.contains('E'))
     {
         return error(StatusCode::BAD_REQUEST, "one to 500 positive decimal allocations are required");
     }
@@ -149,15 +149,16 @@ async fn post_settlement(
     let total: String = header.get("amount");
     let effective_date: String = header.get("effective_date");
 
+    let allocation_amounts: Vec<String> = input.allocations.iter().map(|a| a.amount.clone()).collect();
     let sum = sqlx::query_scalar::<_, bool>(
-        "SELECT COALESCE(SUM(x.amount::numeric),0) = $1::numeric FROM jsonb_to_recordset($2::jsonb) AS x(amount text)"
+        "SELECT COALESCE(SUM(x::numeric),0) = $1::numeric AND bool_and(x::numeric > 0) FROM unnest($2::text[]) AS x"
     )
         .bind(&total)
-        .bind(serde_json::to_value(&input.allocations).unwrap_or_default())
+        .bind(&allocation_amounts)
         .fetch_one(&mut *tx)
         .await;
     if !matches!(sum, Ok(true)) {
-        return error(StatusCode::UNPROCESSABLE_ENTITY, "allocation total must equal the settlement amount");
+        return error(StatusCode::UNPROCESSABLE_ENTITY, "allocations must be positive and total exactly the settlement amount");
     }
 
     let bank = sqlx::query(

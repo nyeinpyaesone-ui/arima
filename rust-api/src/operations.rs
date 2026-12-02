@@ -127,7 +127,6 @@ macro_rules! document_handlers {
     };
 }
 
-document_handlers!(list_sales_orders, create_sales_order, "SALES_ORDER", "sales.orders.read", "sales.orders.create");
 document_handlers!(list_shipments, create_shipment, "SHIPMENT", "fulfillment.shipments.read", "fulfillment.shipments.create");
 document_handlers!(list_sales_returns, create_sales_return, "SALES_RETURN", "sales.returns.read", "sales.returns.create");
 document_handlers!(list_receivables, create_receivable, "RECEIVABLE", "finance.receivables.read", "finance.receivables.create");
@@ -137,7 +136,6 @@ document_handlers!(list_transfers, create_transfer, "WAREHOUSE_TRANSFER", "inven
 
 pub(crate) fn routes() -> Router<AppState> {
     Router::new()
-        .route("/sales/orders", get(list_sales_orders).post(create_sales_order))
         .route("/fulfillment/shipments", get(list_shipments).post(create_shipment))
         .route("/sales/returns", get(list_sales_returns).post(create_sales_return))
         .route("/finance/receivables", get(list_receivables).post(create_receivable))

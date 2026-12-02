@@ -1,8 +1,7 @@
 services:
   app:
-    build:
-      context: ..
-      dockerfile: .devcontainer/Dockerfile
+    image: ghcr.io/nyeinpyaesone-ui/arima-devcontainer:sha-3c715a4a255846cec24bf153f8883983b18008cf
+    pull_policy: always
     command: sleep infinity
     init: true
     user: vscode

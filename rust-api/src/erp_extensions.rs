@@ -44,6 +44,21 @@ async fn actor_in_tx(headers: &HeaderMap, tx: &mut sqlx::Transaction<'_, sqlx::P
     domain::authorize_in_transaction(headers, tx, permission).await.map_err(|status| error(status, "authorization failed"))
 }
 
+
+async fn enqueue_outbox(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    tenant: Uuid,
+    event_type: &str,
+    aggregate_type: &str,
+    aggregate_id: Uuid,
+    payload: Value,
+) -> Result<(), sqlx::Error> {
+    sqlx::query("INSERT INTO integration_outbox(id,tenant_id,event_type,aggregate_type,aggregate_id,payload) VALUES($1,$2,$3,$4,$5,$6)")
+        .bind(Uuid::new_v4()).bind(tenant).bind(event_type).bind(aggregate_type).bind(aggregate_id).bind(payload)
+        .execute(&mut **tx).await?;
+    Ok(())
+}
+
 fn replay(claim: IdempotencyResult) -> Result<Uuid, Response> {
     match claim {
         IdempotencyResult::New(id) => Ok(id),
@@ -122,6 +137,7 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/people/employees", get(list_employees).post(create_employee))
         .route("/people/attendance", get(list_attendance).post(record_attendance))
         .route("/manufacturing/boms", get(list_boms).post(create_bom))
+        .route("/manufacturing/boms/{id}/activate", axum::routing::post(activate_bom))
         .route("/manufacturing/work-orders", get(list_work_orders).post(create_work_order))
         .route("/manufacturing/work-orders/{id}/release", axum::routing::post(release_work_order))
         .route("/integrations/outbox", get(list_outbox))
@@ -171,6 +187,8 @@ async fn create_employee(State(state): State<AppState>, headers: HeaderMap, Json
     if result.is_err() { return error(StatusCode::CONFLICT, "employee number or employee data violates tenant constraints"); }
     let body = json!({"id":id,"employee_number":input.employee_number.trim(),"employment_status":"ACTIVE"});
     if domain::audit(&mut tx,p.tenant_id,p.user_id,"employee.created","employee",id,body.clone()).await.is_err()
+        || enqueue_outbox(&mut tx,p.tenant_id,"people.employee.created","employee",id,body.clone()).await.is_err()
+        || enqueue_outbox(&mut tx,p.tenant_id,"people.attendance.recorded","attendance_entry",id,body.clone()).await.is_err()
         || domain::complete_idempotency(&mut tx,idem,201,body.clone()).await.is_err() {
         return error(StatusCode::SERVICE_UNAVAILABLE, "audit/idempotency write failed");
     }
@@ -272,9 +290,40 @@ async fn create_bom(State(state): State<AppState>,headers:HeaderMap,Json(input):
     }
     let body=json!({"id":id,"code":input.code.trim(),"status":"DRAFT","line_count":input.lines.len()});
     if domain::audit(&mut tx,p.tenant_id,p.user_id,"manufacturing.bom.created","bill_of_material",id,body.clone()).await.is_err()
-        ||domain::complete_idempotency(&mut tx,idem,201,body.clone()).await.is_err(){return error(StatusCode::SERVICE_UNAVAILABLE,"audit/idempotency write failed");}
+        ||enqueue_outbox(&mut tx,p.tenant_id,"manufacturing.bom.created","bill_of_material",id,body.clone()).await.is_err()
+        ||domain::complete_idempotency(&mut tx,idem,201,body.clone()).await.is_err(){return error(StatusCode::SERVICE_UNAVAILABLE,"audit/outbox/idempotency write failed");}
     if tx.commit().await.is_err(){return error(StatusCode::SERVICE_UNAVAILABLE,"database unavailable");}
     (StatusCode::CREATED,Json(body)).into_response()
+}
+
+
+async fn activate_bom(State(state):State<AppState>,headers:HeaderMap,Path(id):Path<Uuid>)->Response{
+    let pool=match pool(&state).await{Ok(v)=>v,Err(e)=>return e};
+    let principal=match actor(&headers,&pool,"manufacturing.boms.create").await{Ok(v)=>v,Err(e)=>return e};
+    let key=match idempotency_key(&headers){Ok(v)=>v,Err(_)=>return error(StatusCode::BAD_REQUEST,"valid Idempotency-Key required")};
+    let request=json!({"action":"activate_bom","id":id});
+    let mut tx=match begin(&pool,principal.tenant_id).await{Ok(v)=>v,Err(e)=>return e};
+    let p=match actor_in_tx(&headers,&mut tx,"manufacturing.boms.create").await{Ok(v)=>v,Err(e)=>return e};
+    let claim=match domain::claim_idempotency(&mut tx,p.tenant_id,key,&request).await{Ok(v)=>v,Err(s)=>return error(s,"idempotency conflict")};
+    let idem=match replay(claim){Ok(v)=>v,Err(r)=>return r};
+    let bom=sqlx::query("SELECT status FROM bills_of_material WHERE tenant_id=$1 AND id=$2 FOR UPDATE")
+        .bind(p.tenant_id).bind(id).fetch_optional(&mut *tx).await;
+    let Ok(Some(bom))=bom else{return error(StatusCode::NOT_FOUND,"BOM not found");};
+    if bom.get::<String,_>("status")!="DRAFT"{return error(StatusCode::CONFLICT,"only draft BOMs can be activated");}
+    let count=sqlx::query_scalar::<_,i64>("SELECT COUNT(*) FROM bill_of_material_lines WHERE tenant_id=$1 AND bom_id=$2")
+        .bind(p.tenant_id).bind(id).fetch_one(&mut *tx).await;
+    if !matches!(count,Ok(n) if n>0){return error(StatusCode::CONFLICT,"BOM must contain at least one component");}
+    let invalid=sqlx::query_scalar::<_,bool>("SELECT EXISTS(SELECT 1 FROM bill_of_material_lines l JOIN inventory_items i ON i.tenant_id=l.tenant_id AND i.id=l.component_item_id WHERE l.tenant_id=$1 AND l.bom_id=$2 AND i.is_active=false)")
+        .bind(p.tenant_id).bind(id).fetch_one(&mut *tx).await;
+    if !matches!(invalid,Ok(false)){return error(StatusCode::CONFLICT,"BOM contains inactive components");}
+    if sqlx::query("UPDATE bills_of_material SET status='ACTIVE' WHERE tenant_id=$1 AND id=$2")
+        .bind(p.tenant_id).bind(id).execute(&mut *tx).await.is_err(){return error(StatusCode::SERVICE_UNAVAILABLE,"BOM activation failed");}
+    let body=json!({"id":id,"status":"ACTIVE"});
+    if domain::audit(&mut tx,p.tenant_id,p.user_id,"manufacturing.bom.activated","bill_of_material",id,body.clone()).await.is_err()
+        ||enqueue_outbox(&mut tx,p.tenant_id,"manufacturing.bom.activated","bill_of_material",id,body.clone()).await.is_err()
+        ||domain::complete_idempotency(&mut tx,idem,200,body.clone()).await.is_err(){return error(StatusCode::SERVICE_UNAVAILABLE,"audit/outbox/idempotency write failed");}
+    if tx.commit().await.is_err(){return error(StatusCode::SERVICE_UNAVAILABLE,"database unavailable");}
+    (StatusCode::OK,Json(body)).into_response()
 }
 
 async fn list_work_orders(State(state):State<AppState>,headers:HeaderMap)->Response{
@@ -315,7 +364,8 @@ async fn create_work_order(State(state):State<AppState>,headers:HeaderMap,Json(i
     if inserted.is_err(){return error(StatusCode::CONFLICT,"work order number or dates violate tenant constraints");}
     let body=json!({"id":id,"order_number":input.order_number.trim(),"status":"PLANNED"});
     if domain::audit(&mut tx,p.tenant_id,p.user_id,"manufacturing.work_order.created","work_order",id,body.clone()).await.is_err()
-        ||domain::complete_idempotency(&mut tx,idem,201,body.clone()).await.is_err(){return error(StatusCode::SERVICE_UNAVAILABLE,"audit/idempotency write failed");}
+        ||enqueue_outbox(&mut tx,p.tenant_id,"manufacturing.work_order.created","work_order",id,body.clone()).await.is_err()
+        ||domain::complete_idempotency(&mut tx,idem,201,body.clone()).await.is_err(){return error(StatusCode::SERVICE_UNAVAILABLE,"audit/outbox/idempotency write failed");}
     if tx.commit().await.is_err(){return error(StatusCode::SERVICE_UNAVAILABLE,"database unavailable");}
     (StatusCode::CREATED,Json(body)).into_response()
 }
@@ -337,7 +387,8 @@ async fn release_work_order(State(state):State<AppState>,headers:HeaderMap,Path(
     }
     let body=json!({"id":id,"status":"RELEASED"});
     if domain::audit(&mut tx,p.tenant_id,p.user_id,"manufacturing.work_order.released","work_order",id,body.clone()).await.is_err()
-        ||domain::complete_idempotency(&mut tx,idem,200,body.clone()).await.is_err(){return error(StatusCode::SERVICE_UNAVAILABLE,"audit/idempotency write failed");}
+        ||enqueue_outbox(&mut tx,p.tenant_id,"manufacturing.work_order.released","work_order",id,body.clone()).await.is_err()
+        ||domain::complete_idempotency(&mut tx,idem,200,body.clone()).await.is_err(){return error(StatusCode::SERVICE_UNAVAILABLE,"audit/outbox/idempotency write failed");}
     if tx.commit().await.is_err(){return error(StatusCode::SERVICE_UNAVAILABLE,"database unavailable");}
     (StatusCode::OK,Json(body)).into_response()
 }

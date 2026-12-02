@@ -378,6 +378,16 @@ def upgrade():
         ),
     )
     _tenant_table(
+        "branches",
+        sa.Column("code", sa.String(40), nullable=False),
+        sa.Column("name", sa.String(160), nullable=False),
+        sa.Column("address", sa.String(255), nullable=False, server_default=""),
+        sa.Column("is_active", sa.Boolean(), nullable=False, server_default=sa.true()),
+        sa.Column("created_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()),
+        constraints=(sa.UniqueConstraint("tenant_id", "code", name="uq_branches_code"),),
+    )
+
+    _tenant_table(
         "branch_warehouses",
         sa.Column("branch_id", postgresql.UUID(as_uuid=True), nullable=False),
         sa.Column("warehouse_id", postgresql.UUID(as_uuid=True), nullable=False),
@@ -387,16 +397,6 @@ def upgrade():
             sa.UniqueConstraint("tenant_id", "branch_id", "warehouse_id", name="uq_branch_warehouse"),
             sa.UniqueConstraint("tenant_id", "warehouse_id", name="uq_warehouse_branch_assignment"),
         ),
-    )
-
-    _tenant_table(
-        "branches",
-        sa.Column("code", sa.String(40), nullable=False),
-        sa.Column("name", sa.String(160), nullable=False),
-        sa.Column("address", sa.String(255), nullable=False, server_default=""),
-        sa.Column("is_active", sa.Boolean(), nullable=False, server_default=sa.true()),
-        sa.Column("created_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()),
-        constraints=(sa.UniqueConstraint("tenant_id", "code", name="uq_branches_code"),),
     )
     _tenant_table(
         "units_of_measure",

@@ -18,7 +18,8 @@ def upgrade():
         INSERT INTO permissions (id, code, description) VALUES
         ('92000000-0000-4000-8000-000000000001', 'pos.sessions.close', 'Close POS sessions and reconcile cash'),
         ('92000000-0000-4000-8000-000000000002', 'pos.sessions.reconcile.read', 'Read POS session cash reconciliation'),
-        ('92000000-0000-4000-8000-000000000003', 'pos.tenders.accept', 'Accept POS tenders and complete fully paid sales')
+        ('92000000-0000-4000-8000-000000000003', 'pos.tenders.accept', 'Accept POS tenders and complete fully paid sales'),
+        ('92000000-0000-4000-8000-000000000004', 'pos.cash_movements.create', 'Record POS cash drawer movements')
         ON CONFLICT (code) DO NOTHING
         """
     )
@@ -28,7 +29,7 @@ def downgrade():
     op.execute(
         """
         DELETE FROM permissions
-        WHERE code IN ('pos.sessions.close', 'pos.sessions.reconcile.read', 'pos.tenders.accept')
+        WHERE code IN ('pos.sessions.close', 'pos.sessions.reconcile.read', 'pos.tenders.accept', 'pos.cash_movements.create')
         """
     )
     op.drop_column("pos_sessions", "close_note")

@@ -19,6 +19,7 @@ PERMISSIONS = (
     ("90000000-0000-4000-8000-000000000007", "manufacturing.work_orders.read", "Read work orders"),
     ("90000000-0000-4000-8000-000000000008", "manufacturing.work_orders.create", "Create work orders"),
     ("90000000-0000-4000-8000-000000000009", "integrations.outbox.read", "Read integration outbox"),
+    ("90000000-0000-4000-8000-000000000010", "manufacturing.work_orders.release", "Release work orders"),
 )
 
 TENANT_TABLES = ("employees", "attendance_entries", "bills_of_material", "bill_of_material_lines", "work_orders", "integration_outbox")

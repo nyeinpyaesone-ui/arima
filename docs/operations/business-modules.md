@@ -55,3 +55,13 @@ No production deployment or remote database migration is part of this implementa
 - Inventory setup API: UOM list/create and item-specific conversion list/create. Routes: /api/v1/inventory/uom and /api/v1/inventory/uom/conversions.
 
 POS remains a draft/tender-capture slice: tender authorization/settlement, checkout, stock reservation/consumption, sales journal posting, cash drawer reconciliation, shift close and receipt printing are not implemented. The schema's cash movement table is not yet wired to the session APIs. Branch-level permission scoping and UOM conversion use in order/stock calculations are also pending. These routes must not be used as a complete POS checkout or daily-close system.
+
+
+## Fulfillment and returns — 2026-12-02
+
+- Migration 0011_fulfillment_returns adds tenant-scoped sales shipments and shipment lines, sales returns and return lines, and purchase returns and return lines. All six tables use forced RLS and are included in the runtime catalog assertion.
+- Sales orders now have an explicit confirm action. Shipments require a confirmed sales order, and posting checks remaining ordered quantity under row locks before recording outbound stock movements.
+- Sales returns require a posted shipment and post inbound stock movements. Purchase returns require a posted goods receipt and post outbound stock movements. Return quantities are checked against original source quantities less prior posted returns under row locks.
+- Routes: POST /api/v1/sales/orders/{id}/confirm; GET/POST /api/v1/fulfillment/shipments; POST /api/v1/fulfillment/shipments/{id}/post; GET/POST /api/v1/sales/returns; POST /api/v1/sales/returns/{id}/post; GET/POST /api/v1/procurement/returns; POST /api/v1/procurement/returns/{id}/post.
+
+These workflows update inventory and audit/idempotency records atomically. They do not yet create sales credit notes, supplier credit notes, AR/AP adjustments or corresponding general-ledger journals. Dedicated PostgreSQL integration tests for concurrent partial shipments/returns, stock rollback, over-shipment/over-return rejection and idempotent replay remain required.

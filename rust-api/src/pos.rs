@@ -144,3 +144,17 @@ async fn add_tender(State(s):State<AppState>,h:HeaderMap,Path(sale_id):Path<Uuid
  if domain::audit(&mut tx,p.tenant_id,p.user_id,"pos_tender.created","pos_tender",id,b.clone()).await.is_err()||domain::complete_idempotency(&mut tx,iid,201,b.clone()).await.is_err(){return error(StatusCode::SERVICE_UNAVAILABLE,"audit/idempotency write failed");}
  if tx.commit().await.is_err(){return error(StatusCode::SERVICE_UNAVAILABLE,"database unavailable");}(StatusCode::CREATED,Json(b)).into_response()
 }
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn pos_amount_parser_rejects_negative_and_over_precision_values() {
+        assert!(decimal("12.5000", true));
+        assert!(decimal("0.00", false));
+        assert!(!decimal("0", true));
+        assert!(!decimal("-1.00", false));
+        assert!(!decimal("1.00000", false));
+    }
+}

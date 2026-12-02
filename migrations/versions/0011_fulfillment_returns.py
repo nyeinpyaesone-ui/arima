@@ -21,6 +21,7 @@ PERMISSIONS = (
     ("92000000-0000-4000-8000-000000000004", "sales.returns.create", "Create and post sales returns"),
     ("92000000-0000-4000-8000-000000000005", "procurement.returns.read", "Read purchase returns"),
     ("92000000-0000-4000-8000-000000000006", "procurement.returns.create", "Create and post purchase returns"),
+    ("92000000-0000-4000-8000-000000000007", "sales.orders.confirm", "Confirm sales orders"),
 )
 
 def _table(name, *columns, constraints=()):
@@ -152,7 +153,7 @@ def upgrade():
     ) + " ON CONFLICT (code) DO NOTHING")
 
 def downgrade():
-    op.execute("DELETE FROM permissions WHERE code LIKE 'procurement.returns.%'")
+    op.execute("DELETE FROM permissions WHERE code LIKE 'procurement.returns.%' OR code = 'sales.orders.confirm'")
     for table in reversed(TABLES):
         op.execute(f"DROP POLICY IF EXISTS tenant_scope_{table} ON {table}")
         op.drop_index(f"ix_{table}_tenant", table_name=table)

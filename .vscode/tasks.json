@@ -5,45 +5,113 @@
       "label": "ARIMA: Environment bootstrap + full QA",
       "type": "shell",
       "command": "bash",
-      "args": ["scripts/dev-env-setup.sh", "--in-container"],
-      "options": { "cwd": "${workspaceFolder}" },
+      "args": [
+        "scripts/dev-env-setup.sh",
+        "--in-container"
+      ],
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
       "problemMatcher": [],
-      "presentation": { "reveal": "always", "panel": "dedicated", "clear": true },
-      "group": { "kind": "build", "isDefault": true }
+      "presentation": {
+        "reveal": "always",
+        "panel": "dedicated",
+        "clear": true
+      },
+      "group": {
+        "kind": "build",
+        "isDefault": true
+      }
+    },
+    {
+      "label": "ARIMA: Build Rust API",
+      "type": "shell",
+      "command": "cargo",
+      "args": [
+        "build",
+        "--manifest-path",
+        "rust-api/Cargo.toml",
+        "--all-targets"
+      ],
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
+      "problemMatcher": [],
+      "group": "build"
     },
     {
       "label": "ARIMA: Rust format check",
       "type": "shell",
       "command": "cargo",
-      "args": ["fmt", "--manifest-path", "rust-api/Cargo.toml", "--", "--check"],
-      "options": { "cwd": "${workspaceFolder}" },
+      "args": [
+        "fmt",
+        "--manifest-path",
+        "rust-api/Cargo.toml",
+        "--",
+        "--check"
+      ],
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
       "problemMatcher": []
     },
     {
       "label": "ARIMA: Rust Clippy",
       "type": "shell",
       "command": "cargo",
-      "args": ["clippy", "--manifest-path", "rust-api/Cargo.toml", "--all-targets", "--all-features", "--", "-D", "warnings"],
-      "options": { "cwd": "${workspaceFolder}" },
+      "args": [
+        "clippy",
+        "--manifest-path",
+        "rust-api/Cargo.toml",
+        "--all-targets",
+        "--all-features",
+        "--",
+        "-D",
+        "warnings"
+      ],
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
       "problemMatcher": []
     },
     {
       "label": "ARIMA: Rust tests",
       "type": "shell",
       "command": "cargo",
-      "args": ["test", "--manifest-path", "rust-api/Cargo.toml", "--all-targets", "--all-features"],
-      "options": { "cwd": "${workspaceFolder}" },
+      "args": [
+        "test",
+        "--manifest-path",
+        "rust-api/Cargo.toml",
+        "--all-targets",
+        "--all-features"
+      ],
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
       "problemMatcher": []
     },
     {
       "label": "ARIMA: Run Rust API",
       "type": "shell",
       "command": "cargo",
-      "args": ["run", "--manifest-path", "rust-api/Cargo.toml"],
-      "options": { "cwd": "${workspaceFolder}" },
+      "args": [
+        "run",
+        "--manifest-path",
+        "rust-api/Cargo.toml"
+      ],
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
       "problemMatcher": [],
       "isBackground": true,
-      "presentation": { "reveal": "always", "panel": "dedicated" }
+      "presentation": {
+        "reveal": "always",
+        "panel": "dedicated"
+      },
+      "dependsOn": [
+        "ARIMA: Build Rust API"
+      ],
+      "dependsOrder": "sequence"
     }
   ]
 }

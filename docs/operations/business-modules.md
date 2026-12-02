@@ -84,3 +84,15 @@ This adds the first POS checkout/stock-consumption and cash-count close path. It
 - Added session close with a row lock, rejection of draft sales or pending tenders, expected-cash calculation and persisted physical-count variance.
 - Amount validation uses decimal strings and PostgreSQL NUMERIC; no floating-point arithmetic is used for money.
 - This implementation is not production-qualified. Exact-head Actions runs 46800268792 and 46800270937 failed at workflow startup with zero jobs. Formatting, Clippy, compile, Alembic upgrade, PostgreSQL integration, RLS and concurrency tests have not executed.
+
+
+## Invoice-to-ledger posting — 2026-12-02
+
+- Added migration 0013 with tenant-scoped journal links on sales and supplier invoices and dedicated posting permissions.
+- Added `POST /api/v1/sales/invoices/{invoice_id}/post` and `POST /api/v1/finance/supplier-invoices/{invoice_id}/post`.
+- Posting requires an open accounting period, an effective date inside that period, active tenant-local ledger accounts with compatible account types, and a valid idempotency key.
+- Sales posting debits receivables, credits revenue, and credits tax payable when tax is non-zero. Supplier posting debits an expense/asset account, debits recoverable tax when non-zero, and credits payables.
+- Journal creation, balanced journal posting, invoice state transition, audit event, idempotency response and invoice-to-journal link are committed in one database transaction.
+- Account mappings are explicit per request; no unverified default chart-of-accounts mapping is assumed.
+- This is an initial invoice posting slice, not complete AR/AP. Receipt/payment allocations and posting, credit notes, refunds, bank reconciliation, inventory valuation/COGS, and automated tax/account mapping remain outstanding.
+- Exact-head Rust formatting, Clippy, compile, Alembic upgrade, PostgreSQL integration, RLS and concurrency qualification remain blocked until GitHub Actions creates jobs.

@@ -299,11 +299,11 @@ async fn create_bom(State(state): State<AppState>,headers:HeaderMap,Json(input):
 
 async fn activate_bom(State(state):State<AppState>,headers:HeaderMap,Path(id):Path<Uuid>)->Response{
     let pool=match pool(&state).await{Ok(v)=>v,Err(e)=>return e};
-    let principal=match actor(&headers,&pool,"manufacturing.boms.create").await{Ok(v)=>v,Err(e)=>return e};
+    let principal=match actor(&headers,&pool,"manufacturing.boms.activate").await{Ok(v)=>v,Err(e)=>return e};
     let key=match idempotency_key(&headers){Ok(v)=>v,Err(_)=>return error(StatusCode::BAD_REQUEST,"valid Idempotency-Key required")};
     let request=json!({"action":"activate_bom","id":id});
     let mut tx=match begin(&pool,principal.tenant_id).await{Ok(v)=>v,Err(e)=>return e};
-    let p=match actor_in_tx(&headers,&mut tx,"manufacturing.boms.create").await{Ok(v)=>v,Err(e)=>return e};
+    let p=match actor_in_tx(&headers,&mut tx,"manufacturing.boms.activate").await{Ok(v)=>v,Err(e)=>return e};
     let claim=match domain::claim_idempotency(&mut tx,p.tenant_id,key,&request).await{Ok(v)=>v,Err(s)=>return error(s,"idempotency conflict")};
     let idem=match replay(claim){Ok(v)=>v,Err(r)=>return r};
     let bom=sqlx::query("SELECT status FROM bills_of_material WHERE tenant_id=$1 AND id=$2 FOR UPDATE")

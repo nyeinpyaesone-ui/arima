@@ -74,14 +74,14 @@ async fn post_shipment(State(s):State<AppState>,h:HeaderMap,Path(id):Path<Uuid>)
  let Ok(Some(hdr))=header else{return error(StatusCode::NOT_FOUND,"shipment not found")};
  if hdr.get::<String,_>("status")!="DRAFT"{return error(StatusCode::CONFLICT,"only draft shipments can be posted");}
  let order_id:Uuid=hdr.get("sales_order_id");let warehouse:Uuid=hdr.get("warehouse_id");
- let _=sqlx::query("SELECT id FROM sales_orders WHERE tenant_id=$1 AND id=$2 FOR UPDATE").bind(p.tenant_id).bind(order_id).fetch_one(&mut *tx).await;
+ if sqlx::query("SELECT id FROM sales_orders WHERE tenant_id=$1 AND id=$2 FOR UPDATE").bind(p.tenant_id).bind(order_id).fetch_one(&mut *tx).await.is_err(){return error(StatusCode::CONFLICT,"sales order is no longer available");}
  let lines=sqlx::query("SELECT id,sales_order_line_id,item_id,quantity::text FROM sales_shipment_lines WHERE tenant_id=$1 AND shipment_id=$2 ORDER BY id FOR UPDATE").bind(p.tenant_id).bind(id).fetch_all(&mut *tx).await;
  let Ok(lines)=lines else{return error(StatusCode::SERVICE_UNAVAILABLE,"shipment lines unavailable")};
  if lines.is_empty(){return error(StatusCode::CONFLICT,"shipment has no lines");}
  for line in &lines{
   let line_id:Uuid=line.get("id");let order_line:Uuid=line.get("sales_order_line_id");let item:Uuid=line.get("item_id");let amount:String=line.get("quantity");
-  let availability=sqlx::query("SELECT l.item_id=l2.item_id AND $4::numeric <= l.quantity_ordered-COALESCE((SELECT SUM(sl.quantity) FROM sales_shipment_lines sl JOIN sales_shipments sh ON sh.tenant_id=sl.tenant_id AND sh.id=sl.shipment_id WHERE sl.tenant_id=l.tenant_id AND sl.sales_order_line_id=l.id AND sh.status='POSTED'),0) AS allowed FROM sales_order_lines l JOIN sales_order_lines l2 ON l2.tenant_id=l.tenant_id AND l2.id=$3 WHERE l.tenant_id=$1 AND l.sales_order_id=$2 AND l.id=$3 FOR UPDATE OF l")
-   .bind(p.tenant_id).bind(order_id).bind(order_line).bind(&amount).fetch_optional(&mut *tx).await;
+  let availability=sqlx::query("SELECT l.item_id=$4 AND $5::numeric <= l.quantity_ordered-COALESCE((SELECT SUM(sl.quantity) FROM sales_shipment_lines sl JOIN sales_shipments sh ON sh.tenant_id=sl.tenant_id AND sh.id=sl.shipment_id WHERE sl.tenant_id=l.tenant_id AND sl.sales_order_line_id=l.id AND sh.status='POSTED'),0) AS allowed FROM sales_order_lines l WHERE l.tenant_id=$1 AND l.sales_order_id=$2 AND l.id=$3 FOR UPDATE OF l")
+   .bind(p.tenant_id).bind(order_id).bind(order_line).bind(item).bind(&amount).fetch_optional(&mut *tx).await;
   if !matches!(availability,Ok(Some(ref r)) if r.get::<bool,_>("allowed")){return error(StatusCode::CONFLICT,"shipment exceeds remaining sales order quantity or item does not match");}
   let movement=sqlx::query("INSERT INTO stock_movements(id,tenant_id,warehouse_id,item_id,movement_type,direction,quantity,source_type,source_id,created_by) VALUES($1,$2,$3,$4,'ISSUE','OUT',$5::numeric,'SALES_SHIPMENT',$6,$7) RETURNING id")
    .bind(Uuid::new_v4()).bind(p.tenant_id).bind(warehouse).bind(item).bind(&amount).bind(id.to_string()).bind(p.user_id).fetch_one(&mut *tx).await;
@@ -174,10 +174,11 @@ async fn post_return(s:AppState,h:HeaderMap,id:Uuid,table:&'static str,line_tabl
   let source_line_id:Uuid=line.get(if is_sales{"shipment_line_id"}else{"goods_receipt_line_id"});
   let item:Uuid=line.get("item_id");let amount:String=line.get("quantity");
   let (source_lines_table,quantity_col,ref_col,warehouse)=if is_sales{("sales_shipment_lines","quantity","shipment_id",Some(src.get::<Uuid,_>("warehouse_id")))}else{("goods_receipt_lines","quantity","goods_receipt_id",None)};
-  let original=sqlx::query(&format!("SELECT quantity::text{} FROM {} WHERE tenant_id=$1 AND id=$2 AND {}=$3 FOR UPDATE",if is_sales{""}else{",warehouse_id"},source_lines_table,ref_col))
+  let original=sqlx::query(&format!("SELECT quantity::text,item_id{} FROM {} WHERE tenant_id=$1 AND id=$2 AND {}=$3 FOR UPDATE",if is_sales{""}else{",warehouse_id"},source_lines_table,ref_col))
     .bind(p.tenant_id).bind(source_line_id).bind(source_id).fetch_optional(&mut *tx).await;
   let Ok(Some(orig))=original else{return error(StatusCode::CONFLICT,"return source line not found")};
   let original_qty:String=orig.get(quantity_col);
+  if orig.get::<Uuid,_>("item_id")!=item{return error(StatusCode::CONFLICT,"return item does not match the source line")};
   let returned=sqlx::query_scalar::<_,String>(&format!("SELECT COALESCE(SUM(rl.quantity),0)::text FROM {} rl JOIN {} rh ON rh.tenant_id=rl.tenant_id AND rh.id=rl.return_id WHERE rl.tenant_id=$1 AND rl.{}=$2 AND rh.status='POSTED'",line_table,table,if is_sales{"shipment_line_id"}else{"goods_receipt_line_id"}))
     .bind(p.tenant_id).bind(source_line_id).fetch_one(&mut *tx).await;
   let Ok(returned)=returned else{return error(StatusCode::SERVICE_UNAVAILABLE,"prior returns unavailable")};

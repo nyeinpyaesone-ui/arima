@@ -1,7 +1,7 @@
 use axum::{extract::State,http::{HeaderMap,StatusCode},response::{IntoResponse,Response},routing::get,Json,Router};
 use serde::{Deserialize,Serialize};
 use serde_json::{json,Value};
-use sqlx::{PgPool,Row};
+use sqlx::{Column,PgPool,Row};
 use uuid::Uuid;
 use crate::{domain::{self,IdempotencyResult},AppState};
 

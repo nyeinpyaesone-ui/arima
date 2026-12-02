@@ -199,3 +199,17 @@ async fn post_return(s:AppState,h:HeaderMap,id:Uuid,table:&'static str,line_tabl
  if tx.commit().await.is_err(){return error(StatusCode::SERVICE_UNAVAILABLE,"database unavailable")};
  (StatusCode::OK,Json(b)).into_response()
 }
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn fulfillment_quantities_require_positive_fixed_precision_decimals() {
+        assert!(qty("1.2500"));
+        assert!(!qty("0"));
+        assert!(!qty("-1"));
+        assert!(!qty("1.00000"));
+        assert!(!qty("1e4"));
+    }
+}

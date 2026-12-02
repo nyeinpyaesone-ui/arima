@@ -20,6 +20,7 @@ PERMISSIONS = (
     ("90000000-0000-4000-8000-000000000008", "manufacturing.work_orders.create", "Create work orders"),
     ("90000000-0000-4000-8000-000000000009", "integrations.outbox.read", "Read integration outbox"),
     ("90000000-0000-4000-8000-000000000010", "manufacturing.work_orders.release", "Release work orders"),
+    ("90000000-0000-4000-8000-000000000011", "manufacturing.boms.activate", "Activate bills of material"),
 )
 
 TENANT_TABLES = ("employees", "attendance_entries", "bills_of_material", "bill_of_material_lines", "work_orders", "integration_outbox")
@@ -164,7 +165,12 @@ def downgrade():
         op.execute(f"DROP POLICY IF EXISTS tenant_scope_{table} ON {table}")
         op.execute(f"ALTER TABLE {table} NO FORCE ROW LEVEL SECURITY")
         op.execute(f"ALTER TABLE {table} DISABLE ROW LEVEL SECURITY")
-    op.execute("DELETE FROM permissions WHERE code LIKE 'people.%' OR code LIKE 'manufacturing.%' OR code = 'integrations.outbox.read'")
+    op.execute("""DELETE FROM permissions WHERE code IN (
+        'people.employees.read','people.employees.create','people.attendance.read','people.attendance.create',
+        'manufacturing.boms.read','manufacturing.boms.create','manufacturing.boms.activate',
+        'manufacturing.work_orders.read','manufacturing.work_orders.create','manufacturing.work_orders.release',
+        'integrations.outbox.read'
+    )""")
     op.drop_index("ix_outbox_pending", table_name="integration_outbox")
     op.drop_table("integration_outbox")
     op.drop_index("ix_work_orders_tenant_status_date", table_name="work_orders")

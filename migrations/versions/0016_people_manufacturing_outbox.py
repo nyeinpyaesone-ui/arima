@@ -10,17 +10,17 @@ branch_labels = None
 depends_on = None
 
 PERMISSIONS = (
-    ("90000000-0000-4000-8000-000000000001", "people.employees.read", "Read employees"),
-    ("90000000-0000-4000-8000-000000000002", "people.employees.create", "Create employees"),
-    ("90000000-0000-4000-8000-000000000003", "people.attendance.read", "Read attendance"),
-    ("90000000-0000-4000-8000-000000000004", "people.attendance.create", "Record attendance"),
-    ("90000000-0000-4000-8000-000000000005", "manufacturing.boms.read", "Read bills of material"),
-    ("90000000-0000-4000-8000-000000000006", "manufacturing.boms.create", "Create bills of material"),
-    ("90000000-0000-4000-8000-000000000007", "manufacturing.work_orders.read", "Read work orders"),
-    ("90000000-0000-4000-8000-000000000008", "manufacturing.work_orders.create", "Create work orders"),
-    ("90000000-0000-4000-8000-000000000009", "integrations.outbox.read", "Read integration outbox"),
-    ("90000000-0000-4000-8000-000000000010", "manufacturing.work_orders.release", "Release work orders"),
-    ("90000000-0000-4000-8000-000000000011", "manufacturing.boms.activate", "Activate bills of material"),
+    ("16000000-0000-4000-8000-000000000001", "people.employees.read", "Read employees"),
+    ("16000000-0000-4000-8000-000000000002", "people.employees.create", "Create employees"),
+    ("16000000-0000-4000-8000-000000000003", "people.attendance.read", "Read attendance"),
+    ("16000000-0000-4000-8000-000000000004", "people.attendance.create", "Record attendance"),
+    ("16000000-0000-4000-8000-000000000005", "manufacturing.boms.read", "Read bills of material"),
+    ("16000000-0000-4000-8000-000000000006", "manufacturing.boms.create", "Create bills of material"),
+    ("16000000-0000-4000-8000-000000000007", "manufacturing.work_orders.read", "Read work orders"),
+    ("16000000-0000-4000-8000-000000000008", "manufacturing.work_orders.create", "Create work orders"),
+    ("16000000-0000-4000-8000-000000000009", "integrations.outbox.read", "Read integration outbox"),
+    ("16000000-0000-4000-8000-000000000010", "manufacturing.work_orders.release", "Release work orders"),
+    ("16000000-0000-4000-8000-000000000011", "manufacturing.boms.activate", "Activate bills of material"),
 )
 
 TENANT_TABLES = ("employees", "attendance_entries", "bills_of_material", "bill_of_material_lines", "work_orders", "integration_outbox")

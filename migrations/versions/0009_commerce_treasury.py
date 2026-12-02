@@ -14,7 +14,7 @@ TABLES = (
     "customer_receipts", "customer_receipt_allocations",
     "supplier_invoices", "supplier_payments", "supplier_payment_allocations",
     "bank_accounts", "bank_statement_lines", "stock_transfers",
-    "stock_adjustments", "branches", "units_of_measure", "item_uom_conversions",
+    "stock_adjustments", "stock_transfer_lines", "stock_adjustment_lines", "branches", "units_of_measure", "item_uom_conversions",
 )
 
 PERMISSIONS = (
@@ -282,6 +282,36 @@ def upgrade():
             sa.ForeignKeyConstraint(["tenant_id", "created_by"], ["users.tenant_id", "users.id"], ondelete="RESTRICT"),
             sa.UniqueConstraint("tenant_id", "adjustment_number", name="uq_stock_adjustments_number"),
             sa.CheckConstraint("status IN ('DRAFT','POSTED','CANCELLED')", name="ck_stock_adjustments_status"),
+        ),
+    )
+
+    _tenant_table(
+        "stock_transfer_lines",
+        sa.Column("transfer_id", postgresql.UUID(as_uuid=True), nullable=False),
+        sa.Column("line_number", sa.Integer(), nullable=False),
+        sa.Column("item_id", postgresql.UUID(as_uuid=True), nullable=False),
+        sa.Column("quantity", sa.Numeric(20, 4), nullable=False),
+        constraints=(
+            sa.ForeignKeyConstraint(["tenant_id", "transfer_id"], ["stock_transfers.tenant_id", "stock_transfers.id"], ondelete="RESTRICT"),
+            sa.ForeignKeyConstraint(["tenant_id", "item_id"], ["inventory_items.tenant_id", "inventory_items.id"], ondelete="RESTRICT"),
+            sa.UniqueConstraint("tenant_id", "transfer_id", "line_number", name="uq_stock_transfer_lines_number"),
+            sa.CheckConstraint("line_number > 0 AND quantity > 0", name="ck_stock_transfer_lines_quantity"),
+        ),
+    )
+    _tenant_table(
+        "stock_adjustment_lines",
+        sa.Column("adjustment_id", postgresql.UUID(as_uuid=True), nullable=False),
+        sa.Column("line_number", sa.Integer(), nullable=False),
+        sa.Column("item_id", postgresql.UUID(as_uuid=True), nullable=False),
+        sa.Column("direction", sa.String(3), nullable=False),
+        sa.Column("quantity", sa.Numeric(20, 4), nullable=False),
+        sa.Column("unit_cost", sa.Numeric(20, 4)),
+        constraints=(
+            sa.ForeignKeyConstraint(["tenant_id", "adjustment_id"], ["stock_adjustments.tenant_id", "stock_adjustments.id"], ondelete="RESTRICT"),
+            sa.ForeignKeyConstraint(["tenant_id", "item_id"], ["inventory_items.tenant_id", "inventory_items.id"], ondelete="RESTRICT"),
+            sa.UniqueConstraint("tenant_id", "adjustment_id", "line_number", name="uq_stock_adjustment_lines_number"),
+            sa.CheckConstraint("line_number > 0 AND quantity > 0", name="ck_stock_adjustment_lines_quantity"),
+            sa.CheckConstraint("direction IN ('IN','OUT') AND (unit_cost IS NULL OR unit_cost >= 0)", name="ck_stock_adjustment_lines_direction_cost"),
         ),
     )
 

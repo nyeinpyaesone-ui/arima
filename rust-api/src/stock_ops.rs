@@ -231,3 +231,17 @@ async fn post_adjustment(State(state):State<AppState>,headers:HeaderMap,Path(id)
     if tx.commit().await.is_err(){return error(StatusCode::SERVICE_UNAVAILABLE,"database unavailable");}
     (StatusCode::OK,Json(body)).into_response()
 }
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn stock_quantities_require_positive_fixed_precision_decimals() {
+        assert!(decimal("0.0001", true));
+        assert!(!decimal("0", true));
+        assert!(!decimal("-2", true));
+        assert!(!decimal("1.00000", true));
+        assert!(!decimal("NaN", true));
+    }
+}

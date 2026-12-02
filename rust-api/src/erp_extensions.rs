@@ -306,6 +306,11 @@ async fn activate_bom(State(state):State<AppState>,headers:HeaderMap,Path(id):Pa
     let p=match actor_in_tx(&headers,&mut tx,"manufacturing.boms.activate").await{Ok(v)=>v,Err(e)=>return e};
     let claim=match domain::claim_idempotency(&mut tx,p.tenant_id,key,&request).await{Ok(v)=>v,Err(s)=>return error(s,"idempotency conflict")};
     let idem=match replay(claim){Ok(v)=>v,Err(r)=>return r};
+    // Serialize BOM activations within a tenant so concurrent activations cannot create a cycle.
+    if sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1::text,0))")
+        .bind(p.tenant_id).execute(&mut *tx).await.is_err(){
+        return error(StatusCode::SERVICE_UNAVAILABLE,"BOM activation lock unavailable");
+    }
     let bom=sqlx::query("SELECT status,output_item_id FROM bills_of_material WHERE tenant_id=$1 AND id=$2 FOR UPDATE")
         .bind(p.tenant_id).bind(id).fetch_optional(&mut *tx).await;
     let Ok(Some(bom))=bom else{return error(StatusCode::NOT_FOUND,"BOM not found");};

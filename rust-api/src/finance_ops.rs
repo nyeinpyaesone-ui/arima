@@ -25,6 +25,13 @@ fn decimal(v:&str,positive:bool)->bool{
     !positive||w.bytes().any(|b|b!=b'0')||f.is_some_and(|x|x.bytes().any(|b|b!=b'0'))
 }
 fn currency(v:Option<&str>)->Option<String>{let c=v.unwrap_or("MMK").to_uppercase();(c.len()==3&&c.bytes().all(|b|b.is_ascii_uppercase())).then_some(c)}
+fn invoice_source_state_valid(table:&str,status:&str)->bool{
+    match table{
+        "sales_invoices"=>status=="CONFIRMED",
+        "supplier_invoices"=>matches!(status,"APPROVED"|"PARTIALLY_RECEIVED"|"RECEIVED"),
+        _=>false,
+    }
+}
 async fn begin(pool:&PgPool,tenant:Uuid)->Result<sqlx::Transaction<'_,sqlx::Postgres>,StatusCode>{let mut tx=pool.begin().await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;domain::set_tenant(&mut tx,tenant).await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;Ok(tx)}
 pub(crate) fn routes()->Router<AppState>{
     Router::new()
@@ -41,6 +48,39 @@ async fn create_invoice(pool:&PgPool,h:&HeaderMap,tenant:Uuid,actor:Uuid,permiss
     let claim=domain::claim_idempotency(&mut tx,tenant,idem,&req).await?;
     if let IdempotencyResult::Replay(s,b)=claim{return Ok((s,b));}
     let IdempotencyResult::New(iid)=claim else{unreachable!()};
+    if table=="sales_invoices" && lines.iter().any(|line|line.purchase_order_line_id.is_some()){
+        return Err(StatusCode::BAD_REQUEST);
+    }
+    if table=="supplier_invoices" && source.is_none() && lines.iter().any(|line|line.purchase_order_line_id.is_some()){
+        return Err(StatusCode::BAD_REQUEST);
+    }
+    if let Some(source_id)=source{
+        let source_sql=match table{
+            "sales_invoices"=>"SELECT customer_id AS party_id,currency,status FROM sales_orders WHERE tenant_id=$1 AND id=$2 FOR UPDATE",
+            "supplier_invoices"=>"SELECT supplier_id AS party_id,currency,status FROM purchase_orders WHERE tenant_id=$1 AND id=$2 FOR UPDATE",
+            _=>return Err(StatusCode::INTERNAL_SERVER_ERROR),
+        };
+        let source_row=sqlx::query(source_sql).bind(tenant).bind(source_id).fetch_optional(&mut *tx).await
+            .map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?
+            .ok_or(StatusCode::UNPROCESSABLE_ENTITY)?;
+        let source_party:Uuid=source_row.get("party_id");
+        let source_currency:String=source_row.get("currency");
+        let source_status:String=source_row.get("status");
+        if source_party!=party || source_currency!=curr || !invoice_source_state_valid(table,&source_status){
+            return Err(StatusCode::UNPROCESSABLE_ENTITY);
+        }
+        if table=="supplier_invoices"{
+            for line in lines{
+                if let Some(source_line_id)=line.purchase_order_line_id{
+                    let belongs=sqlx::query_scalar::<_,bool>(
+                        "SELECT EXISTS(SELECT 1 FROM purchase_order_lines WHERE tenant_id=$1 AND id=$2 AND purchase_order_id=$3 AND item_id=$4)"
+                    ).bind(tenant).bind(source_line_id).bind(source_id).bind(line.item_id).fetch_one(&mut *tx).await
+                        .map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
+                    if !belongs{return Err(StatusCode::UNPROCESSABLE_ENTITY);}
+                }
+            }
+        }
+    }
     let id=Uuid::new_v4();
     let sql=format!("INSERT INTO {table}(id,tenant_id,{party_column},{source_column},invoice_number,currency,subtotal,tax_amount,total_amount,due_date,created_by) VALUES($1,$2,$3,$4,$5,$6,$7::numeric,$8::numeric,$7::numeric+$8::numeric,$9::date,$10)");
     if sqlx::query(&sql).bind(id).bind(tenant).bind(party).bind(source).bind(number.trim()).bind(&curr).bind(subtotal).bind(tax).bind(due).bind(p.user_id).execute(&mut *tx).await.is_err(){return Err(StatusCode::CONFLICT);}
@@ -142,4 +182,20 @@ mod tests {
         assert!(!decimal("2e3", false));
         assert!(!decimal("1.00000", false));
     }
+    #[test]
+    fn sales_invoice_requires_a_confirmed_source_order(){
+        assert!(invoice_source_state_valid("sales_invoices","CONFIRMED"));
+        assert!(!invoice_source_state_valid("sales_invoices","DRAFT"));
+        assert!(!invoice_source_state_valid("sales_invoices","CANCELLED"));
+    }
+
+    #[test]
+    fn supplier_invoice_requires_an_approved_or_receivable_source_order(){
+        assert!(invoice_source_state_valid("supplier_invoices","APPROVED"));
+        assert!(invoice_source_state_valid("supplier_invoices","PARTIALLY_RECEIVED"));
+        assert!(invoice_source_state_valid("supplier_invoices","RECEIVED"));
+        assert!(!invoice_source_state_valid("supplier_invoices","DRAFT"));
+        assert!(!invoice_source_state_valid("supplier_invoices","CANCELLED"));
+    }
+
 }

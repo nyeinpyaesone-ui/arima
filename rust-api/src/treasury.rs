@@ -119,3 +119,18 @@ async fn import_statement_lines(State(s):State<AppState>,h:HeaderMap,Json(input)
     if tx.commit().await.is_err(){return error(StatusCode::SERVICE_UNAVAILABLE,"database unavailable");}
     (StatusCode::CREATED,Json(body)).into_response()
 }
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn bank_amount_parser_accepts_signed_nonzero_decimal_values() {
+        assert!(money("-125.50", true));
+        assert!(money("125.50", true));
+        assert!(!money("0.00", true));
+        assert!(!money("-0", true));
+        assert!(!money("1.00000", true));
+        assert!(!money("-1", false));
+    }
+}

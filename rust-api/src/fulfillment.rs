@@ -104,9 +104,9 @@ async fn list_return_headers(s:AppState,h:HeaderMap,permission:&'static str,sql:
  let rows=sqlx::query(sql).bind(p.tenant_id).fetch_all(&mut *tx).await;
  match rows{Ok(rows)=>Json(Value::Array(rows.iter().map(|r|{let mut v=serde_json::Map::new();for col in r.columns(){let n=col.name();if let Ok(x)=r.try_get::<String,_>(n){v.insert(n.to_owned(),json!(x));}else if let Ok(x)=r.try_get::<Uuid,_>(n){v.insert(n.to_owned(),json!(x));}}Value::Object(v)}).collect())).into_response(),Err(_)=>error(StatusCode::SERVICE_UNAVAILABLE,"database unavailable")}
 }
-async fn create_sales_return(State(s):State<AppState>,h:HeaderMap,Json(i):Json<ReturnInput>)->Response{create_return(s,h,i,"sales_returns","sales_return_lines","sales.returns.create",true).await}
-async fn create_purchase_return(State(s):State<AppState>,h:HeaderMap,Json(i):Json<ReturnInput>)->Response{create_return(s,h,i,"purchase_returns","purchase_return_lines","procurement.returns.create",false).await}
-async fn create_return(s:AppState,h:HeaderMap,i:ReturnInput,table:&'static str,line_table:&'static str,permission:&'static str,is_sales:bool)->Response{
+async fn create_sales_return(State(s):State<AppState>,h:HeaderMap,Json(i):Json<ReturnInput>)->Response{create_return(s,h,i,"sales.returns.create",true).await}
+async fn create_purchase_return(State(s):State<AppState>,h:HeaderMap,Json(i):Json<ReturnInput>)->Response{create_return(s,h,i,"procurement.returns.create",false).await}
+async fn create_return(s:AppState,h:HeaderMap,i:ReturnInput,permission:&'static str,is_sales:bool)->Response{
  let Some(pool)=s.database else{return error(StatusCode::SERVICE_UNAVAILABLE,"database unavailable")};
  let p=match domain::authorize(&h,&pool,permission).await{Ok(v)=>v,Err(c)=>return error(c,"authorization failed")};
  let idem=match key(&h){Ok(v)=>v,Err(c)=>return error(c,"Idempotency-Key required")};

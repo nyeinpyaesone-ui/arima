@@ -74,7 +74,7 @@ async fn post_settlement(
     state: AppState,
     headers: HeaderMap,
     document_id: Uuid,
-    input: SettlementInput,
+    mut input: SettlementInput,
     receipt: bool,
 ) -> Response {
     let Some(pool) = state.database else {
@@ -103,6 +103,7 @@ async fn post_settlement(
     if input.allocations.iter().any(|a| !seen.insert(a.invoice_id)) {
         return error(StatusCode::BAD_REQUEST, "duplicate invoice allocations are not allowed");
     }
+    input.allocations.sort_by_key(|a| a.invoice_id);
 
     let mut tx = match begin(&pool, principal.tenant_id).await {
         Ok(tx) => tx,
@@ -151,7 +152,7 @@ async fn post_settlement(
 
     let allocation_amounts: Vec<String> = input.allocations.iter().map(|a| a.amount.clone()).collect();
     let sum = sqlx::query_scalar::<_, bool>(
-        "SELECT COALESCE(SUM(x::numeric),0) = $1::numeric AND bool_and(x::numeric > 0) FROM unnest($2::text[]) AS x"
+        "SELECT COALESCE(SUM(amount::numeric),0) = $1::numeric AND bool_and(amount::numeric > 0) FROM unnest($2::text[]) AS amounts(amount)"
     )
         .bind(&total)
         .bind(&allocation_amounts)

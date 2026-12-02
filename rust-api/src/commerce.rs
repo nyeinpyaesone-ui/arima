@@ -1,5 +1,5 @@
 use axum::{
-    extract::State,
+    extract::{Path, State},
     http::{HeaderMap, StatusCode},
     response::{IntoResponse, Response},
     routing::get,
@@ -77,6 +77,7 @@ pub(crate) fn routes() -> Router<AppState> {
     Router::new()
         .route("/crm/customers", get(list_customers).post(create_customer))
         .route("/sales/orders", get(list_sales_orders).post(create_sales_order))
+        .route("/sales/orders/{id}/confirm", axum::routing::post(confirm_sales_order))
 }
 
 async fn list_customers(State(state): State<AppState>, headers: HeaderMap) -> Response {
@@ -220,6 +221,30 @@ async fn create_sales_order(State(state): State<AppState>, headers: HeaderMap, J
     (StatusCode::CREATED,Json(body)).into_response()
 }
 
+
+
+async fn confirm_sales_order(State(state):State<AppState>,headers:HeaderMap,Path(id):Path<Uuid>)->Response{
+    let Some(pool)=state.database else{return error(StatusCode::SERVICE_UNAVAILABLE,"database unavailable")};
+    let principal=match domain::authorize(&headers,&pool,"sales.orders.confirm").await{Ok(v)=>v,Err(s)=>return error(s,"authorization failed")};
+    let idem=match key(&headers){Ok(v)=>v,Err(s)=>return error(s,"valid Idempotency-Key required")};
+    let request=json!({"action":"confirm_sales_order","id":id});
+    let mut tx=match begin(&pool,principal.tenant_id).await{Ok(v)=>v,Err(s)=>return error(s,"database unavailable")};
+    let p=match domain::authorize_in_transaction(&headers,&mut tx,"sales.orders.confirm").await{Ok(v)=>v,Err(s)=>return error(s,"authorization failed")};
+    let claim=match domain::claim_idempotency(&mut tx,p.tenant_id,idem,&request).await{Ok(v)=>v,Err(s)=>return error(s,"idempotency conflict")};
+    if let IdempotencyResult::Replay(st,b)=claim{return (StatusCode::from_u16(st).unwrap_or(StatusCode::OK),Json(b)).into_response();}
+    let IdempotencyResult::New(iid)=claim else{unreachable!()};
+    let row=sqlx::query("SELECT status FROM sales_orders WHERE tenant_id=$1 AND id=$2 FOR UPDATE").bind(p.tenant_id).bind(id).fetch_optional(&mut *tx).await;
+    let Ok(Some(row))=row else{return error(StatusCode::NOT_FOUND,"sales order not found")};
+    if row.get::<String,_>("status")!="DRAFT"{return error(StatusCode::CONFLICT,"only draft sales orders can be confirmed");}
+    let count=sqlx::query_scalar::<_,i64>("SELECT COUNT(*) FROM sales_order_lines WHERE tenant_id=$1 AND sales_order_id=$2").bind(p.tenant_id).bind(id).fetch_one(&mut *tx).await;
+    if !matches!(count,Ok(n) if n>0){return error(StatusCode::CONFLICT,"sales order must contain at least one line");}
+    if sqlx::query("UPDATE sales_orders SET status='CONFIRMED' WHERE tenant_id=$1 AND id=$2").bind(p.tenant_id).bind(id).execute(&mut *tx).await.is_err(){return error(StatusCode::SERVICE_UNAVAILABLE,"sales order confirmation failed");}
+    let body=json!({"id":id,"status":"CONFIRMED"});
+    if domain::audit(&mut tx,p.tenant_id,p.user_id,"sales_order.confirmed","sales_order",id,body.clone()).await.is_err()
+        || domain::complete_idempotency(&mut tx,iid,200,body.clone()).await.is_err(){return error(StatusCode::SERVICE_UNAVAILABLE,"audit/idempotency write failed");}
+    if tx.commit().await.is_err(){return error(StatusCode::SERVICE_UNAVAILABLE,"database unavailable");}
+    (StatusCode::OK,Json(body)).into_response()
+}
 
 #[cfg(test)]
 mod tests {

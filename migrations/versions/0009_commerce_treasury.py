@@ -14,7 +14,7 @@ TABLES = (
     "customer_receipts", "customer_receipt_allocations",
     "supplier_invoices", "supplier_payments", "supplier_payment_allocations",
     "bank_accounts", "bank_statement_lines", "stock_transfers",
-    "stock_adjustments", "stock_transfer_lines", "stock_adjustment_lines", "sales_invoice_lines", "supplier_invoice_lines", "bank_reconciliations", "bank_reconciliation_lines", "branch_warehouses", "branches", "units_of_measure", "item_uom_conversions",
+    "stock_adjustments", "stock_transfer_lines", "stock_adjustment_lines", "sales_invoice_lines", "supplier_invoice_lines", "bank_reconciliations", "bank_reconciliation_lines", "branches", "branch_warehouses", "units_of_measure", "item_uom_conversions",
 )
 
 PERMISSIONS = (

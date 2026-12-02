@@ -74,7 +74,8 @@ async fn post_shipment(State(s):State<AppState>,h:HeaderMap,Path(id):Path<Uuid>)
  let Ok(Some(hdr))=header else{return error(StatusCode::NOT_FOUND,"shipment not found")};
  if hdr.get::<String,_>("status")!="DRAFT"{return error(StatusCode::CONFLICT,"only draft shipments can be posted");}
  let order_id:Uuid=hdr.get("sales_order_id");let warehouse:Uuid=hdr.get("warehouse_id");
- if sqlx::query("SELECT id FROM sales_orders WHERE tenant_id=$1 AND id=$2 FOR UPDATE").bind(p.tenant_id).bind(order_id).fetch_one(&mut *tx).await.is_err(){return error(StatusCode::CONFLICT,"sales order is no longer available");}
+ let order=sqlx::query("SELECT status FROM sales_orders WHERE tenant_id=$1 AND id=$2 FOR UPDATE").bind(p.tenant_id).bind(order_id).fetch_optional(&mut *tx).await;
+ if !matches!(order,Ok(Some(ref row)) if row.get::<String,_>("status")=="CONFIRMED"){return error(StatusCode::CONFLICT,"sales order must remain confirmed while shipment posts");}
  let lines=sqlx::query("SELECT id,sales_order_line_id,item_id,quantity::text FROM sales_shipment_lines WHERE tenant_id=$1 AND shipment_id=$2 ORDER BY id FOR UPDATE").bind(p.tenant_id).bind(id).fetch_all(&mut *tx).await;
  let Ok(lines)=lines else{return error(StatusCode::SERVICE_UNAVAILABLE,"shipment lines unavailable")};
  if lines.is_empty(){return error(StatusCode::CONFLICT,"shipment has no lines");}

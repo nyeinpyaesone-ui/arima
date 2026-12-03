@@ -59,6 +59,13 @@ async fn income_statement(
         Ok(value) => value,
         Err(status) => return error(status, "authorization or database failure"),
     };
+    let range_valid = sqlx::query_scalar::<_, bool>(
+        "SELECT COALESCE($1::date,date_trunc('year',CURRENT_DATE)::date) <= COALESCE($2::date,CURRENT_DATE)"
+    ).bind(query.from_date.as_deref()).bind(query.as_of.as_deref())
+    .fetch_one(&pool).await;
+    if !matches!(range_valid, Ok(true)) {
+        return error(StatusCode::BAD_REQUEST, "date range is invalid or from_date is after as_of");
+    }
     let rows = sqlx::query(
         "SELECT a.account_type,a.code,a.name,a.normal_balance,j.currency, \
          COALESCE(SUM(CASE WHEN a.normal_balance='DEBIT' THEN l.debit-l.credit ELSE l.credit-l.debit END),0)::text AS net_activity \

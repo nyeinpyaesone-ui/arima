@@ -4,6 +4,7 @@ mod domain;
 mod erp_extensions;
 mod finance;
 mod finance_ops;
+mod finance_reports;
 mod fulfillment;
 mod inventory;
 mod invoice_posting;
@@ -125,7 +126,7 @@ fn app(state: AppState) -> Router {
         .route("/health/live", get(liveness))
         .route("/health/ready", get(readiness))
         .route("/api/v1/me", get(current_user))
-        .nest("/api/v1", Router::new().merge(finance::routes()).merge(invoice_posting::routes()).merge(settlement::routes()).merge(inventory::routes()).merge(procurement::routes()).merge(operations::routes()).merge(commerce::routes()).merge(stock_ops::routes()).merge(treasury::routes()).merge(finance_ops::routes()).merge(org_inventory_setup::routes()).merge(pos::routes()).merge(pos_close::routes()).merge(fulfillment::routes()).merge(erp_extensions::routes()))
+        .nest("/api/v1", Router::new().merge(finance::routes()).merge(invoice_posting::routes()).merge(settlement::routes()).merge(inventory::routes()).merge(procurement::routes()).merge(operations::routes()).merge(commerce::routes()).merge(stock_ops::routes()).merge(treasury::routes()).merge(finance_ops::routes()).merge(finance_reports::routes()).merge(org_inventory_setup::routes()).merge(pos::routes()).merge(pos_close::routes()).merge(fulfillment::routes()).merge(erp_extensions::routes()))
         .with_state(state)
 }
 

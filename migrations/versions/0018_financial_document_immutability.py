@@ -24,13 +24,13 @@ def upgrade():
             IF TG_OP <> 'INSERT' THEN
                 CASE TG_TABLE_NAME
                     WHEN 'sales_invoice_lines' THEN
-                        SELECT status INTO v_status FROM sales_invoices WHERE tenant_id=OLD.tenant_id AND id=OLD.invoice_id;
+                        SELECT status INTO v_status FROM sales_invoices WHERE tenant_id=OLD.tenant_id AND id=OLD.invoice_id FOR UPDATE;
                     WHEN 'supplier_invoice_lines' THEN
-                        SELECT status INTO v_status FROM supplier_invoices WHERE tenant_id=OLD.tenant_id AND id=OLD.invoice_id;
+                        SELECT status INTO v_status FROM supplier_invoices WHERE tenant_id=OLD.tenant_id AND id=OLD.invoice_id FOR UPDATE;
                     WHEN 'customer_receipt_allocations' THEN
-                        SELECT status INTO v_status FROM customer_receipts WHERE tenant_id=OLD.tenant_id AND id=OLD.receipt_id;
+                        SELECT status INTO v_status FROM customer_receipts WHERE tenant_id=OLD.tenant_id AND id=OLD.receipt_id FOR UPDATE;
                     WHEN 'supplier_payment_allocations' THEN
-                        SELECT status INTO v_status FROM supplier_payments WHERE tenant_id=OLD.tenant_id AND id=OLD.payment_id;
+                        SELECT status INTO v_status FROM supplier_payments WHERE tenant_id=OLD.tenant_id AND id=OLD.payment_id FOR UPDATE;
                     ELSE RAISE EXCEPTION 'unsupported financial child table';
                 END CASE;
                 IF v_status = 'POSTED' THEN RAISE EXCEPTION 'children of posted financial documents are immutable'; END IF;
@@ -39,13 +39,13 @@ def upgrade():
                 v_status := NULL;
                 CASE TG_TABLE_NAME
                     WHEN 'sales_invoice_lines' THEN
-                        SELECT status INTO v_status FROM sales_invoices WHERE tenant_id=NEW.tenant_id AND id=NEW.invoice_id;
+                        SELECT status INTO v_status FROM sales_invoices WHERE tenant_id=NEW.tenant_id AND id=NEW.invoice_id FOR UPDATE;
                     WHEN 'supplier_invoice_lines' THEN
-                        SELECT status INTO v_status FROM supplier_invoices WHERE tenant_id=NEW.tenant_id AND id=NEW.invoice_id;
+                        SELECT status INTO v_status FROM supplier_invoices WHERE tenant_id=NEW.tenant_id AND id=NEW.invoice_id FOR UPDATE;
                     WHEN 'customer_receipt_allocations' THEN
-                        SELECT status INTO v_status FROM customer_receipts WHERE tenant_id=NEW.tenant_id AND id=NEW.receipt_id;
+                        SELECT status INTO v_status FROM customer_receipts WHERE tenant_id=NEW.tenant_id AND id=NEW.receipt_id FOR UPDATE;
                     WHEN 'supplier_payment_allocations' THEN
-                        SELECT status INTO v_status FROM supplier_payments WHERE tenant_id=NEW.tenant_id AND id=NEW.payment_id;
+                        SELECT status INTO v_status FROM supplier_payments WHERE tenant_id=NEW.tenant_id AND id=NEW.payment_id FOR UPDATE;
                     ELSE RAISE EXCEPTION 'unsupported financial child table';
                 END CASE;
                 IF v_status = 'POSTED' THEN RAISE EXCEPTION 'cannot add children to posted financial documents'; END IF;

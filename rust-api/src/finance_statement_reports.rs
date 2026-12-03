@@ -106,16 +106,6 @@ async fn income_statement(
         Ok(value) => value,
         Err(_) => return error(StatusCode::SERVICE_UNAVAILABLE, "income statement totals failed"),
     };
-    let summaries: Vec<Value> = totals.iter().map(|row| {
-        let revenue: String = row.get("revenue");
-        let expenses: String = row.get("expenses");
-        json!({
-            "currency": row.get::<String,_>("currency"),
-            "revenue": revenue,
-            "expenses": expenses,
-            "net_income": sqlx::types::BigDecimal::from(0).to_string()
-        })
-    }).collect();
     let summaries = match sqlx::query(
         "SELECT j.currency, \
          (COALESCE(SUM(l.credit-l.debit) FILTER (WHERE a.account_type='REVENUE'),0) - \

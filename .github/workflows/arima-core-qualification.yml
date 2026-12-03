@@ -1,0 +1,46 @@
+name: ARIMA Core Qualification
+
+on:
+  push:
+    branches: [arima]
+  pull_request:
+    branches: [arima]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.head.repo.full_name || github.repository }}-${{ github.event.pull_request.head.ref || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  core-qualification:
+    name: PostgreSQL, Python parity, Rust checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      CARGO_TERM_COLOR: always
+      RUST_BACKTRACE: 1
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements-dev.txt
+
+      - name: Set up stable Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Run repository qualification
+        run: bash scripts/dev-env-setup.sh
+
+      - name: Stop disposable PostgreSQL service
+        if: always() && hashFiles('.env') != ''
+        run: docker compose --env-file .env --file .devcontainer/compose.yaml down

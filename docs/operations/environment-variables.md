@@ -20,13 +20,13 @@ Run ./scripts/dev-env-setup.sh. It creates an ignored root .env with independent
 | SUPABASE_JWKS_URL | Rust API | Public HTTPS JWKS endpoint used to verify asymmetric access-token signatures. |
 | ARIMA_OIDC_ISSUER | Rust/Python auth | Exact HTTPS issuer URL from the chosen OIDC provider. For Supabase this is SUPABASE_URL/auth/v1. |
 | ARIMA_OIDC_AUDIENCE | Rust/Python auth | Expected JWT audience. Supabase authenticated-user tokens use authenticated. |
-| ARIMA_OIDC_TENANT_CLAIM | Rust/Python auth | Signed tenant UUID claim path. Both runtimes support dotted paths. For Supabase use app_metadata.tenant_id (admin-controlled); for other OIDC providers the default is top-level tenant_id. Never source authorization claims from user_metadata. |
+| ARIMA_OIDC_TENANT_CLAIM | Rust/Python auth | Signed tenant UUID claim path. Both runtimes support dotted paths. For the ARIMA Supabase hook use the top-level tenant_id claim emitted after validating app_metadata.active_tenant_id against an active membership. Never source authorization claims from user_metadata. |
 | PORT | Rust API / Render | HTTP listen port. Local Dev Container sets 8000; Render injects its service port. |
 | RUST_LOG | Rust API | Tracing filter; local default info. |
 
 The Rust API and legacy Python parity runtime verify OIDC access tokens using asymmetric signing keys from the configured JWKS endpoint. Both require exact issuer and audience validation, reject unsupported signing algorithms, and resolve the configured tenant claim before performing the existing issuer/subject identity lookup, active-user/tenant checks, permission resolution, and transaction-scoped tenant context.
 
-For Supabase, set ARIMA_OIDC_TENANT_CLAIM=app_metadata.tenant_id. Provision that UUID through a trusted Supabase Auth admin workflow because app_metadata is admin-controlled and included in signed access tokens. Never use user_metadata or a client-supplied tenant value. A Custom Access Token Hook is optional if tenant claims must be derived dynamically from an authoritative membership table; if used, it must read trusted server-side data and add the tenant UUID under app_metadata. The claim must correspond to an existing ARIMA tenant and issuer/subject identity mapping; otherwise the API correctly rejects the request.
+For the ARIMA Supabase project, the custom access-token hook reads the trusted admin-controlled app_metadata.active_tenant_id value, verifies that it matches an active row in public.arima_tenant_memberships, and emits the validated UUID as a top-level tenant_id claim. Set ARIMA_OIDC_TENANT_CLAIM=tenant_id. Never configure app_metadata.active_tenant_id as the API's tenant claim: it is the hook's trusted input, not its output. Never use user_metadata or a client-supplied tenant value. The emitted tenant UUID must correspond to an existing ARIMA tenant and issuer/subject identity mapping; otherwise the API correctly rejects the request.
 
 The Rust service does not call Supabase's Data API, so SUPABASE_PUBLISHABLE_KEY and SUPABASE_SECRET_KEY are not required. Never add a secret key to Git, frontend variables, image build arguments, or logs. Supabase secret keys bypass RLS and must remain server-only if another trusted service later needs them.
 
@@ -53,7 +53,7 @@ Only after Rust API parity and the release gates pass should the production web 
 | SUPABASE_JWKS_URL | Approved Supabase Auth JWKS endpoint | Public HTTPS URL; verify it belongs to the selected issuer. |
 | ARIMA_OIDC_ISSUER | Exact issuer URL from the selected production identity provider | Public configuration; must exactly match JWT iss. |
 | ARIMA_OIDC_AUDIENCE | API audience registered with that provider | Public configuration; must match JWT aud. |
-| ARIMA_OIDC_TENANT_CLAIM | app_metadata.tenant_id for Supabase; otherwise the provider's signed tenant UUID claim | Non-secret configuration. The claim must be populated by trusted admin provisioning and match the existing ARIMA tenant/identity mapping. |
+| ARIMA_OIDC_TENANT_CLAIM | tenant_id for the ARIMA Supabase hook; otherwise the provider's signed tenant UUID claim | Non-secret configuration. The claim must be populated by trusted admin provisioning and match the existing ARIMA tenant/identity mapping. |
 | RUST_LOG | Approved operational logging level | Non-secret; info is the conservative default. |
 | PORT | Render platform | Do not hardcode or manually set merely to match a local port; the server binds 0.0.0.0:$PORT. |
 

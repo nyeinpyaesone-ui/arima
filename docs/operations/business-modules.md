@@ -131,3 +131,12 @@ This adds the first POS checkout/stock-consumption and cash-count close path. It
 - Journal balance validation and posted-journal immutability remain enforced by the finance-core database triggers; settlement allocation checks continue to lock invoices in deterministic ID order and compare against posted allocations.
 
 This hardening is committed to the default branch, but it is not yet qualified. The GitHub connector returned no push workflow runs or commit status checks for the latest commit. Alembic upgrade/downgrade, Rust formatting, Clippy, compilation, PostgreSQL trigger behavior, tenant/RLS isolation, concurrent line mutation versus posting, duplicate replay, and rollback tests remain required. No production database migration or deployment was performed.
+
+
+## AR/AP aging and general-ledger trial balance reports — 2026-12-04
+
+- Added read-only `GET /api/v1/finance/reports/receivables-aging` and `GET /api/v1/finance/reports/payables-aging` endpoints. Both report posted invoices only, subtract allocations from posted receipts/payments, and return invoice-level outstanding balances plus currency-separated current, 1–30, 31–60, 61–90 and over-90-day buckets.
+- Added `GET /api/v1/accounting/reports/trial-balance`, aggregating posted journal lines through an optional `as_of=YYYY-MM-DD` date. Draft journals are excluded from account balances and debit/credit totals are compared using PostgreSQL NUMERIC.
+- Reports are tenant-scoped, revalidate permissions inside a transaction, preserve money values as decimal strings, and default the report date to the database's current date. No balances are written or adjusted by these report endpoints.
+- Permissions reuse existing read scopes: `sales.invoices.read`, `finance.supplier_invoices.read` and `accounting.journals.read`.
+- These endpoints are implemented but not qualified: Rust formatting, Clippy, compilation, route/API tests, PostgreSQL integration, RLS-negative tests and reconciliation fixtures remain required.

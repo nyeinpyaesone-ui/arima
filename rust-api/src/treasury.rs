@@ -468,7 +468,7 @@ async fn create_reconciliation(
         {
             return error(StatusCode::CONFLICT, "statement or ledger line is already linked to another reconciliation");
         }
-        if sqlx::query(
+        if !sqlx::query(
             "UPDATE bank_statement_lines SET reconciled=true \
              WHERE tenant_id=$1 AND id=$2 AND reconciled=false",
         )
@@ -478,7 +478,6 @@ async fn create_reconciliation(
         .await
         .map(|result| result.rows_affected() == 1)
         .unwrap_or(false)
-        == false
         {
             return error(StatusCode::CONFLICT, "statement line reconciliation state changed");
         }

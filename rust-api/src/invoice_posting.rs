@@ -145,6 +145,20 @@ async fn post_invoice(
             Ok(v) => v,
             Err(_) => return error(StatusCode::SERVICE_UNAVAILABLE, "invoice amount unavailable"),
         };
+    // The journal line constraint requires every line to carry a positive amount.
+    // Validate the invoice equation here as well: otherwise negative tax or a stale/
+    // inconsistent header can create an unbalanced journal or a permanently unpostable invoice.
+    let amounts_valid = sqlx::query_scalar::<_, bool>(
+        "SELECT $1::numeric > 0 AND $2::numeric >= 0 AND $3::numeric > 0 AND $1::numeric + $2::numeric = $3::numeric"
+    )
+        .bind(&subtotal)
+        .bind(&tax_amount)
+        .bind(&total_amount)
+        .fetch_one(&mut *tx)
+        .await;
+    if !matches!(amounts_valid, Ok(true)) {
+        return error(StatusCode::UNPROCESSABLE_ENTITY, "invoice subtotal and tax must be non-negative and sum exactly to a positive total");
+    }
     if tax_is_positive && input.tax_account_id.is_none() {
         return error(StatusCode::UNPROCESSABLE_ENTITY, "tax account is required when tax amount is positive");
     }

@@ -34,10 +34,9 @@ async fn posting_integrity(
         Ok(value) => value,
         Err(_) => return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable"),
     };
-    domain::set_tenant(&mut tx, principal.tenant_id)
-        .await
-        .map_err(|_| ())
-        .ok();
+    if domain::set_tenant(&mut tx, principal.tenant_id).await.is_err() {
+        return error(StatusCode::SERVICE_UNAVAILABLE, "tenant context unavailable");
+    }
     if let Err(status) = domain::authorize_in_transaction(
         &headers,
         &mut tx,

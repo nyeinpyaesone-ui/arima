@@ -488,11 +488,12 @@ async fn create_reconciliation(
          FROM journal_lines jl \
          JOIN journal_entries je ON je.tenant_id=jl.tenant_id AND je.id=jl.journal_id \
          WHERE jl.tenant_id=$1 AND jl.account_id=$2 AND je.status='POSTED' \
-           AND je.effective_date < $3::date",
+           AND je.effective_date < $3::date AND je.currency=$4",
     )
     .bind(principal.tenant_id)
     .bind(ledger_account_id)
     .bind(&input.statement_start)
+    .bind(&bank_currency)
     .fetch_one(&mut *tx)
     .await;
     let closing_ledger = sqlx::query_scalar::<_, String>(
@@ -500,11 +501,12 @@ async fn create_reconciliation(
          FROM journal_lines jl \
          JOIN journal_entries je ON je.tenant_id=jl.tenant_id AND je.id=jl.journal_id \
          WHERE jl.tenant_id=$1 AND jl.account_id=$2 AND je.status='POSTED' \
-           AND je.effective_date <= $3::date",
+           AND je.effective_date <= $3::date AND je.currency=$4",
     )
     .bind(principal.tenant_id)
     .bind(ledger_account_id)
     .bind(&input.statement_end)
+    .bind(&bank_currency)
     .fetch_one(&mut *tx)
     .await;
     let (opening_ledger, closing_ledger) = match (opening_ledger, closing_ledger) {

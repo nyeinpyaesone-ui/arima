@@ -55,19 +55,11 @@ PY
   fi
 
   chmod 600 .env
-  if [[ "$GENERATE_ENV_ONLY" -eq 1 ]]; then
-    echo "Dev Container credentials prepared; no services were started."
-    exit 0
-  fi
-
-  command -v docker >/dev/null || { echo "Docker Engine is required. Start Docker/Podman with Compose v2." >&2; exit 1; }
-  docker compose version >/dev/null
   # Parse only simple KEY=value entries; do not execute the .env file as shell code.
   while IFS='=' read -r key value; do
     [[ "$key" =~ ^[A-Z][A-Z0-9_]*$ ]] || continue
     export "$key=$value"
   done < .env
-  docker compose --env-file "$ROOT_DIR/.env" --file .devcontainer/compose.yaml up -d db
 else
   : "${ARIMA_DB_ADMIN_URL:?Dev Container must provide ARIMA_DB_ADMIN_URL}"
   : "${ARIMA_DB_ADMIN_PASSWORD:?ARIMA_DB_ADMIN_PASSWORD is required}"
@@ -77,6 +69,7 @@ fi
 
 : "${ARIMA_DB_NAME:?ARIMA_DB_NAME is required}"
 : "${ARIMA_DB_ADMIN_USER:?ARIMA_DB_ADMIN_USER is required}"
+: "${ARIMA_DB_ADMIN_PASSWORD:?ARIMA_DB_ADMIN_PASSWORD is required}"
 : "${ARIMA_DB_RUNTIME_USER:?ARIMA_DB_RUNTIME_USER is required}"
 : "${ARIMA_DB_RUNTIME_PASSWORD:?ARIMA_DB_RUNTIME_PASSWORD is required}"
 : "${ARIMA_DB_MIGRATOR_USER:?ARIMA_DB_MIGRATOR_USER is required}"
@@ -89,6 +82,17 @@ for credential in ARIMA_DB_ADMIN_PASSWORD ARIMA_DB_RUNTIME_PASSWORD ARIMA_DB_MIG
     exit 1
   fi
 done
+
+if [[ "$GENERATE_ENV_ONLY" -eq 1 ]]; then
+  echo "Dev Container credentials prepared; no services were started."
+  exit 0
+fi
+
+if [[ "${ARIMA_DEVCONTAINER:-0}" != "1" ]]; then
+  command -v docker >/dev/null || { echo "Docker Engine is required. Start Docker/Podman with Compose v2." >&2; exit 1; }
+  docker compose version >/dev/null
+  docker compose --env-file "$ROOT_DIR/.env" --file .devcontainer/compose.yaml up -d db
+fi
 
 if [[ "${ARIMA_DEVCONTAINER:-0}" == "1" ]]; then
   for attempt in $(seq 1 40); do

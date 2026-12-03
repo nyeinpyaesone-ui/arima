@@ -4,7 +4,7 @@
   "service": "app",
   "workspaceFolder": "/workspaces/arima",
   "shutdownAction": "stopCompose",
-  "initializeCommand": "bash scripts/dev-env-setup.sh --generate-env-only",
+  "initializeCommand": "bash \"${localWorkspaceFolder}/scripts/dev-env-setup.sh\" --generate-env-only",
   "features": {
     "ghcr.io/devcontainers/features/rust:1": {}
   },

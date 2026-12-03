@@ -74,7 +74,7 @@ async fn aging_report(
         Err(status) => return error(status, "authorization or database failure"),
     };
 
-    let (invoice_table, allocation_table, settlement_table, allocation_doc_column, party_column) =
+    let (invoice_table, allocation_table, settlement_table, allocation_doc_column, party_column, settlement_date_column) =
         if receivables {
             (
                 "sales_invoices",
@@ -82,6 +82,7 @@ async fn aging_report(
                 "customer_receipts",
                 "receipt_id",
                 "customer_id",
+                "received_on",
             )
         } else {
             (
@@ -90,6 +91,7 @@ async fn aging_report(
                 "supplier_payments",
                 "payment_id",
                 "supplier_id",
+                "paid_on",
             )
         };
 
@@ -98,7 +100,7 @@ async fn aging_report(
          i.due_date::text AS due_date, i.total_amount::text AS invoice_total, \
          (i.total_amount - COALESCE((SELECT SUM(a.amount) FROM {allocation_table} a \
            JOIN {settlement_table} s ON s.tenant_id=a.tenant_id AND s.id=a.{allocation_doc_column} \
-           WHERE a.tenant_id=i.tenant_id AND a.invoice_id=i.id AND s.status='POSTED'),0))::text AS outstanding, \
+           WHERE a.tenant_id=i.tenant_id AND a.invoice_id=i.id AND s.status='POSTED' AND s.{settlement_date_column} <= COALESCE($2::date,CURRENT_DATE)),0))::text AS outstanding, \
          GREATEST((COALESCE($2::date,CURRENT_DATE) - COALESCE(i.due_date,COALESCE($2::date,CURRENT_DATE))),0)::int AS days_overdue, \
          CASE WHEN COALESCE(i.due_date,COALESCE($2::date,CURRENT_DATE)) >= COALESCE($2::date,CURRENT_DATE) THEN 'CURRENT' \
               WHEN COALESCE($2::date,CURRENT_DATE) - COALESCE(i.due_date,COALESCE($2::date,CURRENT_DATE)) <= 30 THEN 'DAYS_1_30' \
@@ -108,7 +110,7 @@ async fn aging_report(
          FROM {invoice_table} i WHERE i.tenant_id=$1 AND i.status='POSTED' \
          AND i.total_amount > COALESCE((SELECT SUM(a.amount) FROM {allocation_table} a \
            JOIN {settlement_table} s ON s.tenant_id=a.tenant_id AND s.id=a.{allocation_doc_column} \
-           WHERE a.tenant_id=i.tenant_id AND a.invoice_id=i.id AND s.status='POSTED'),0) \
+           WHERE a.tenant_id=i.tenant_id AND a.invoice_id=i.id AND s.status='POSTED' AND s.{settlement_date_column} <= COALESCE($2::date,CURRENT_DATE)),0) \
          ORDER BY i.currency,i.due_date NULLS LAST,i.invoice_number"
     );
     let details = match sqlx::query(&detail_sql)
@@ -128,13 +130,13 @@ async fn aging_report(
         "WITH open_items AS (SELECT i.currency, \
          (i.total_amount - COALESCE((SELECT SUM(a.amount) FROM {allocation_table} a \
            JOIN {settlement_table} s ON s.tenant_id=a.tenant_id AND s.id=a.{allocation_doc_column} \
-           WHERE a.tenant_id=i.tenant_id AND a.invoice_id=i.id AND s.status='POSTED'),0)) AS outstanding, \
+           WHERE a.tenant_id=i.tenant_id AND a.invoice_id=i.id AND s.status='POSTED' AND s.{settlement_date_column} <= COALESCE($2::date,CURRENT_DATE)),0)) AS outstanding, \
          GREATEST((COALESCE($2::date,CURRENT_DATE)-COALESCE(i.due_date,COALESCE($2::date,CURRENT_DATE))),0) AS days_overdue, \
          (COALESCE(i.due_date,COALESCE($2::date,CURRENT_DATE)) >= COALESCE($2::date,CURRENT_DATE)) AS is_current \
          FROM {invoice_table} i WHERE i.tenant_id=$1 AND i.status='POSTED' \
          AND i.total_amount > COALESCE((SELECT SUM(a.amount) FROM {allocation_table} a \
            JOIN {settlement_table} s ON s.tenant_id=a.tenant_id AND s.id=a.{allocation_doc_column} \
-           WHERE a.tenant_id=i.tenant_id AND a.invoice_id=i.id AND s.status='POSTED'),0)) \
+           WHERE a.tenant_id=i.tenant_id AND a.invoice_id=i.id AND s.status='POSTED' AND s.{settlement_date_column} <= COALESCE($2::date,CURRENT_DATE)),0)) \
          SELECT currency, SUM(outstanding)::text AS total, \
          COALESCE(SUM(outstanding) FILTER (WHERE is_current),0)::text AS current, \
          COALESCE(SUM(outstanding) FILTER (WHERE NOT is_current AND days_overdue <= 30),0)::text AS days_1_30, \

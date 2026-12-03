@@ -35,8 +35,8 @@ All new tenant-owned tables use forced RLS and are included in the runtime secur
 
 ## Remaining posting and qualification boundary
 
-- Sales invoices, supplier invoices, customer receipts and supplier payments are draft capture only. Invoice/payment posting, ledger journal generation, allocations, partial settlement, overpayment handling, credit notes, void/reversal and aging reports remain to be implemented.
-- Bank statement import exists, but true reconciliation is not complete. It needs an authoritative internal cashbook/ledger transaction model, matching rules, variance handling, lock/close workflow and journal integration.
+- Sales invoices and supplier invoices have ledger-posting routes; customer receipts and supplier payments have allocation-backed settlement posting. Credit notes, refunds, reversals, partial/unapplied cash policy, aging and automated tax/account mapping remain outstanding.
+- Bank statement reconciliation is implemented as an exact-match workflow against immutable posted journal lines, with period balance checks and same-transaction audit/idempotency. It remains unqualified until PostgreSQL integration and concurrency tests pass.
 - Branch and UOM supporting tables exist; branch-scoped authorization/accounting and conversion use in stock/order transactions are not yet wired into the APIs.
 - Stock transfers and adjustments now have posting routes, but require PostgreSQL integration tests for concurrency, duplicate lines, insufficient stock rollback, same-item multi-line behavior, idempotent replay and append-only movement evidence.
 - Sales order fulfillment/shipment, returns and purchase returns still need explicit stock reservation/consumption/reversal workflows and lifecycle state transitions.
@@ -108,3 +108,15 @@ This adds the first POS checkout/stock-consumption and cash-count close path. It
 - Journal posting, settlement allocation rows, document status, bank-account/journal links, audit and idempotency response are committed atomically.
 - Remaining finance gaps include credit notes, customer refunds, supplier debit notes, partial/unapplied cash policy, payment reversals, FX, bank statement matching/reconciliation, tax configuration, inventory valuation and COGS.
 - These changes remain unqualified until Rust fmt/Clippy/build/tests, migration execution, PostgreSQL RLS and concurrency checks run successfully on the exact head.
+
+
+## Bank statement reconciliation — 2026-12-03
+
+- Migration `0017_bank_reconciliation` links each reconciliation line to one immutable posted `journal_lines` row using a tenant-scoped foreign key and unique constraint.
+- `POST /api/v1/treasury/bank-reconciliations` accepts the bank account, statement period, opening/closing balances and explicit statement-line-to-journal-line matches.
+- Reconciliation requires an active bank account mapped to an active tenant-local ASSET ledger account. Every imported statement line in the period must be matched exactly once.
+- Each match must agree on signed amount (ledger debit less credit), effective date and currency; a journal line cannot be reused by another reconciliation.
+- Opening and closing statement balances must equal the corresponding posted-ledger balances, and statement lines must roll forward to the supplied closing balance.
+- The operation uses a serializable PostgreSQL transaction, locks the bank account, statement lines and matched journal lines, and commits the completed reconciliation, statement flags, audit event and idempotency response atomically.
+- Permission: `treasury.bank_reconciliations.create`. No automatic fuzzy matching, unexplained variance posting, or bank-fee journal creation is performed.
+- Exact-head Rust formatting, Clippy, compilation, migration-upgrade, RLS and PostgreSQL integration/concurrency tests have not been run in this environment. This slice is not production-qualified.

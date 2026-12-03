@@ -234,16 +234,18 @@ async fn trial_balance(
         Err(status) => return error(status, "authorization or database failure"),
     };
     let rows = match sqlx::query(
-        "SELECT a.id,a.code,a.name,a.account_type,a.normal_balance, \
-         COALESCE(SUM(l.debit) FILTER (WHERE j.id IS NOT NULL),0)::text AS debit_total, \
-         COALESCE(SUM(l.credit) FILTER (WHERE j.id IS NOT NULL),0)::text AS credit_total, \
-         GREATEST(COALESCE(SUM(l.debit-l.credit) FILTER (WHERE j.id IS NOT NULL),0),0)::text AS debit_balance, \
-         GREATEST(COALESCE(SUM(l.credit-l.debit) FILTER (WHERE j.id IS NOT NULL),0),0)::text AS credit_balance \
-         FROM accounts a LEFT JOIN journal_lines l ON l.tenant_id=a.tenant_id AND l.account_id=a.id \
-         LEFT JOIN journal_entries j ON j.tenant_id=l.tenant_id AND j.id=l.journal_id \
-           AND j.status='POSTED' AND j.effective_date <= COALESCE($2::date,CURRENT_DATE) \
-         WHERE a.tenant_id=$1 GROUP BY a.id,a.code,a.name,a.account_type,a.normal_balance \
-         ORDER BY a.code"
+        "SELECT a.id,a.code,a.name,a.account_type,a.normal_balance,activity.currency, \
+         COALESCE(activity.debit_total,0)::text AS debit_total, \
+         COALESCE(activity.credit_total,0)::text AS credit_total, \
+         GREATEST(COALESCE(activity.debit_total,0)-COALESCE(activity.credit_total,0),0)::text AS debit_balance, \
+         GREATEST(COALESCE(activity.credit_total,0)-COALESCE(activity.debit_total,0),0)::text AS credit_balance \
+         FROM accounts a LEFT JOIN ( \
+           SELECT l.tenant_id,l.account_id,j.currency,SUM(l.debit) AS debit_total,SUM(l.credit) AS credit_total \
+           FROM journal_lines l JOIN journal_entries j ON j.tenant_id=l.tenant_id AND j.id=l.journal_id \
+           WHERE l.tenant_id=$1 AND j.status='POSTED' AND j.effective_date <= COALESCE($2::date,CURRENT_DATE) \
+           GROUP BY l.tenant_id,l.account_id,j.currency \
+         ) activity ON activity.tenant_id=a.tenant_id AND activity.account_id=a.id \
+         WHERE a.tenant_id=$1 ORDER BY activity.currency NULLS LAST,a.code"
     )
     .bind(principal.tenant_id)
     .bind(query.as_of.as_deref())
@@ -256,47 +258,47 @@ async fn trial_balance(
         }
         Err(_) => return error(StatusCode::SERVICE_UNAVAILABLE, "trial balance query failed"),
     };
-    let accounts: Vec<Value> = rows
-        .iter()
-        .map(|row| {
-            json!({
-                "account_id": row.get::<Uuid, _>("id"),
-                "code": row.get::<String, _>("code"),
-                "name": row.get::<String, _>("name"),
-                "account_type": row.get::<String, _>("account_type"),
-                "normal_balance": row.get::<String, _>("normal_balance"),
-                "debit_total": row.get::<String, _>("debit_total"),
-                "credit_total": row.get::<String, _>("credit_total"),
-                "debit_balance": row.get::<String, _>("debit_balance"),
-                "credit_balance": row.get::<String, _>("credit_balance")
-            })
-        })
-        .collect();
-    let totals = sqlx::query(
-        "SELECT COALESCE(SUM(l.debit),0)::text AS debit_total, \
-         COALESCE(SUM(l.credit),0)::text AS credit_total \
+    let accounts: Vec<Value> = rows.iter().map(|row| json!({
+        "account_id": row.get::<Uuid, _>("id"),
+        "code": row.get::<String, _>("code"),
+        "name": row.get::<String, _>("name"),
+        "account_type": row.get::<String, _>("account_type"),
+        "normal_balance": row.get::<String, _>("normal_balance"),
+        "currency": row.get::<Option<String>, _>("currency"),
+        "debit_total": row.get::<String, _>("debit_total"),
+        "credit_total": row.get::<String, _>("credit_total"),
+        "debit_balance": row.get::<String, _>("debit_balance"),
+        "credit_balance": row.get::<String, _>("credit_balance")
+    })).collect();
+    let totals = match sqlx::query(
+        "SELECT j.currency,SUM(l.debit)::text AS debit_total,SUM(l.credit)::text AS credit_total \
          FROM journal_lines l JOIN journal_entries j ON j.tenant_id=l.tenant_id AND j.id=l.journal_id \
-         WHERE l.tenant_id=$1 AND j.status='POSTED' AND j.effective_date <= COALESCE($2::date,CURRENT_DATE)"
+         WHERE l.tenant_id=$1 AND j.status='POSTED' AND j.effective_date <= COALESCE($2::date,CURRENT_DATE) \
+         GROUP BY j.currency ORDER BY j.currency"
     )
     .bind(principal.tenant_id)
     .bind(query.as_of.as_deref())
-    .fetch_one(&mut *tx)
-    .await;
-    let totals = match totals {
-        Ok(row) => row,
+    .fetch_all(&mut *tx)
+    .await {
+        Ok(value) => value,
         Err(_) => return error(StatusCode::SERVICE_UNAVAILABLE, "trial balance totals unavailable"),
     };
-    let debit_total: String = totals.get("debit_total");
-    let credit_total: String = totals.get("credit_total");
-    let balanced = match sqlx::query_scalar::<_, bool>("SELECT $1::numeric = $2::numeric")
-        .bind(&debit_total)
-        .bind(&credit_total)
-        .fetch_one(&mut *tx)
-        .await
-    {
-        Ok(value) => value,
-        Err(_) => return error(StatusCode::SERVICE_UNAVAILABLE, "trial balance validation failed"),
-    };
+    let mut currency_totals = Vec::with_capacity(totals.len());
+    for row in totals {
+        let debit: String = row.get("debit_total");
+        let credit: String = row.get("credit_total");
+        let balanced = match sqlx::query_scalar::<_, bool>("SELECT $1::numeric = $2::numeric")
+            .bind(&debit).bind(&credit).fetch_one(&mut *tx).await {
+                Ok(value) => value,
+                Err(_) => return error(StatusCode::SERVICE_UNAVAILABLE, "trial balance validation failed"),
+            };
+        currency_totals.push(json!({
+            "currency": row.get::<String, _>("currency"),
+            "debit": debit,
+            "credit": credit,
+            "balanced": balanced
+        }));
+    }
     let as_of = match sqlx::query_scalar::<_, String>("SELECT COALESCE($1::date,CURRENT_DATE)::text")
         .bind(query.as_of.as_deref()).fetch_one(&mut *tx).await {
             Ok(value) => value,
@@ -305,7 +307,7 @@ async fn trial_balance(
     Json(json!({
         "as_of": as_of,
         "accounts": accounts,
-        "totals": { "debit": debit_total, "credit": credit_total, "balanced": balanced }
+        "totals_by_currency": currency_totals
     }))
     .into_response()
 }

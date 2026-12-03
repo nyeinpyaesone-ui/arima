@@ -1,0 +1,300 @@
+use axum::{
+    extract::{Query, State},
+    http::{HeaderMap, StatusCode},
+    response::{IntoResponse, Response},
+    routing::get,
+    Json, Router,
+};
+use serde::Deserialize;
+use serde_json::{json, Value};
+use sqlx::{PgPool, Row};
+use uuid::Uuid;
+
+use crate::{domain, AppState};
+
+#[derive(Debug, Deserialize)]
+struct AsOfQuery {
+    as_of: Option<String>,
+}
+
+fn error(status: StatusCode, detail: &'static str) -> Response {
+    (status, Json(json!({ "detail": detail }))).into_response()
+}
+
+async fn begin_report(
+    pool: &PgPool,
+    headers: &HeaderMap,
+    tenant_id: Uuid,
+    permission: &str,
+) -> Result<sqlx::Transaction<'_, sqlx::Postgres>, StatusCode> {
+    let mut tx = pool.begin().await.map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+    domain::set_tenant(&mut tx, tenant_id)
+        .await
+        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+    domain::authorize_in_transaction(headers, &mut tx, permission).await?;
+    Ok(tx)
+}
+
+pub(crate) fn routes() -> Router<AppState> {
+    Router::new()
+        .route(
+            "/finance/reports/receivables-aging",
+            get(receivables_aging),
+        )
+        .route(
+            "/finance/reports/payables-aging",
+            get(payables_aging),
+        )
+        .route(
+            "/accounting/reports/trial-balance",
+            get(trial_balance),
+        )
+}
+
+async fn aging_report(
+    state: AppState,
+    headers: HeaderMap,
+    query: AsOfQuery,
+    receivables: bool,
+) -> Response {
+    let Some(pool) = state.database else {
+        return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+    };
+    let permission = if receivables {
+        "sales.invoices.read"
+    } else {
+        "finance.supplier_invoices.read"
+    };
+    let principal = match domain::authorize(&headers, &pool, permission).await {
+        Ok(value) => value,
+        Err(status) => return error(status, "authorization failed"),
+    };
+    let mut tx = match begin_report(&pool, &headers, principal.tenant_id, permission).await {
+        Ok(value) => value,
+        Err(status) => return error(status, "authorization or database failure"),
+    };
+
+    let (invoice_table, allocation_table, settlement_table, allocation_doc_column, party_column) =
+        if receivables {
+            (
+                "sales_invoices",
+                "customer_receipt_allocations",
+                "customer_receipts",
+                "receipt_id",
+                "customer_id",
+            )
+        } else {
+            (
+                "supplier_invoices",
+                "supplier_payment_allocations",
+                "supplier_payments",
+                "payment_id",
+                "supplier_id",
+            )
+        };
+
+    let detail_sql = format!(
+        "SELECT i.id, i.invoice_number, i.{party_column} AS party_id, i.currency, \
+         i.due_date::text AS due_date, i.total_amount::text AS invoice_total, \
+         (i.total_amount - COALESCE((SELECT SUM(a.amount) FROM {allocation_table} a \
+           JOIN {settlement_table} s ON s.tenant_id=a.tenant_id AND s.id=a.{allocation_doc_column} \
+           WHERE a.tenant_id=i.tenant_id AND a.invoice_id=i.id AND s.status='POSTED'),0))::text AS outstanding, \
+         GREATEST((COALESCE($2::date,CURRENT_DATE) - COALESCE(i.due_date,i.created_at::date)),0)::int AS days_overdue, \
+         CASE WHEN COALESCE(i.due_date,i.created_at::date) >= COALESCE($2::date,CURRENT_DATE) THEN 'CURRENT' \
+              WHEN COALESCE($2::date,CURRENT_DATE) - COALESCE(i.due_date,i.created_at::date) <= 30 THEN 'DAYS_1_30' \
+              WHEN COALESCE($2::date,CURRENT_DATE) - COALESCE(i.due_date,i.created_at::date) <= 60 THEN 'DAYS_31_60' \
+              WHEN COALESCE($2::date,CURRENT_DATE) - COALESCE(i.due_date,i.created_at::date) <= 90 THEN 'DAYS_61_90' \
+              ELSE 'OVER_90' END AS aging_bucket \
+         FROM {invoice_table} i WHERE i.tenant_id=$1 AND i.status='POSTED' \
+         AND i.total_amount > COALESCE((SELECT SUM(a.amount) FROM {allocation_table} a \
+           JOIN {settlement_table} s ON s.tenant_id=a.tenant_id AND s.id=a.{allocation_doc_column} \
+           WHERE a.tenant_id=i.tenant_id AND a.invoice_id=i.id AND s.status='POSTED'),0) \
+         ORDER BY i.currency,i.due_date NULLS LAST,i.invoice_number"
+    );
+    let details = match sqlx::query(&detail_sql)
+        .bind(principal.tenant_id)
+        .bind(query.as_of.as_deref())
+        .fetch_all(&mut *tx)
+        .await
+    {
+        Ok(rows) => rows,
+        Err(sqlx::Error::Database(db)) if db.code().as_deref() == Some("22007") => {
+            return error(StatusCode::BAD_REQUEST, "as_of must be a valid YYYY-MM-DD date");
+        }
+        Err(_) => return error(StatusCode::SERVICE_UNAVAILABLE, "aging report query failed"),
+    };
+
+    let summary_sql = format!(
+        "WITH open_items AS (SELECT i.currency, \
+         (i.total_amount - COALESCE((SELECT SUM(a.amount) FROM {allocation_table} a \
+           JOIN {settlement_table} s ON s.tenant_id=a.tenant_id AND s.id=a.{allocation_doc_column} \
+           WHERE a.tenant_id=i.tenant_id AND a.invoice_id=i.id AND s.status='POSTED'),0)) AS outstanding, \
+         GREATEST((COALESCE($2::date,CURRENT_DATE)-COALESCE(i.due_date,i.created_at::date)),0) AS days_overdue, \
+         (COALESCE(i.due_date,i.created_at::date) >= COALESCE($2::date,CURRENT_DATE)) AS is_current \
+         FROM {invoice_table} i WHERE i.tenant_id=$1 AND i.status='POSTED' \
+         AND i.total_amount > COALESCE((SELECT SUM(a.amount) FROM {allocation_table} a \
+           JOIN {settlement_table} s ON s.tenant_id=a.tenant_id AND s.id=a.{allocation_doc_column} \
+           WHERE a.tenant_id=i.tenant_id AND a.invoice_id=i.id AND s.status='POSTED'),0)) \
+         SELECT currency, SUM(outstanding)::text AS total, \
+         COALESCE(SUM(outstanding) FILTER (WHERE is_current),0)::text AS current, \
+         COALESCE(SUM(outstanding) FILTER (WHERE NOT is_current AND days_overdue <= 30),0)::text AS days_1_30, \
+         COALESCE(SUM(outstanding) FILTER (WHERE days_overdue BETWEEN 31 AND 60),0)::text AS days_31_60, \
+         COALESCE(SUM(outstanding) FILTER (WHERE days_overdue BETWEEN 61 AND 90),0)::text AS days_61_90, \
+         COALESCE(SUM(outstanding) FILTER (WHERE days_overdue > 90),0)::text AS over_90 \
+         FROM open_items GROUP BY currency ORDER BY currency"
+    );
+    let summaries = match sqlx::query(&summary_sql)
+        .bind(principal.tenant_id)
+        .bind(query.as_of.as_deref())
+        .fetch_all(&mut *tx)
+        .await
+    {
+        Ok(rows) => rows,
+        Err(_) => return error(StatusCode::SERVICE_UNAVAILABLE, "aging summary query failed"),
+    };
+
+    let invoice_values: Vec<Value> = details
+        .iter()
+        .map(|row| {
+            json!({
+                "invoice_id": row.get::<Uuid, _>("id"),
+                "invoice_number": row.get::<String, _>("invoice_number"),
+                "party_id": row.get::<Uuid, _>("party_id"),
+                "currency": row.get::<String, _>("currency"),
+                "due_date": row.get::<Option<String>, _>("due_date"),
+                "invoice_total": row.get::<String, _>("invoice_total"),
+                "outstanding": row.get::<String, _>("outstanding"),
+                "days_overdue": row.get::<i32, _>("days_overdue"),
+                "aging_bucket": row.get::<String, _>("aging_bucket")
+            })
+        })
+        .collect();
+    let summary_values: Vec<Value> = summaries
+        .iter()
+        .map(|row| {
+            json!({
+                "currency": row.get::<String, _>("currency"),
+                "total": row.get::<String, _>("total"),
+                "current": row.get::<String, _>("current"),
+                "days_1_30": row.get::<String, _>("days_1_30"),
+                "days_31_60": row.get::<String, _>("days_31_60"),
+                "days_61_90": row.get::<String, _>("days_61_90"),
+                "over_90": row.get::<String, _>("over_90")
+            })
+        })
+        .collect();
+    let as_of = query.as_of.unwrap_or_else(|| "CURRENT_DATE".to_owned());
+    Json(json!({
+        "as_of": as_of,
+        "basis": if receivables { "ACCOUNTS_RECEIVABLE" } else { "ACCOUNTS_PAYABLE" },
+        "invoice_count": invoice_values.len(),
+        "invoices": invoice_values,
+        "totals_by_currency": summary_values
+    }))
+    .into_response()
+}
+
+async fn receivables_aging(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(query): Query<AsOfQuery>,
+) -> Response {
+    aging_report(state, headers, query, true).await
+}
+
+async fn payables_aging(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(query): Query<AsOfQuery>,
+) -> Response {
+    aging_report(state, headers, query, false).await
+}
+
+async fn trial_balance(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(query): Query<AsOfQuery>,
+) -> Response {
+    let Some(pool) = state.database else {
+        return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+    };
+    let permission = "accounting.journals.read";
+    let principal = match domain::authorize(&headers, &pool, permission).await {
+        Ok(value) => value,
+        Err(status) => return error(status, "authorization failed"),
+    };
+    let mut tx = match begin_report(&pool, &headers, principal.tenant_id, permission).await {
+        Ok(value) => value,
+        Err(status) => return error(status, "authorization or database failure"),
+    };
+    let rows = match sqlx::query(
+        "SELECT a.id,a.code,a.name,a.account_type,a.normal_balance, \
+         COALESCE(SUM(l.debit),0)::text AS debit_total, \
+         COALESCE(SUM(l.credit),0)::text AS credit_total, \
+         GREATEST(COALESCE(SUM(l.debit-l.credit),0),0)::text AS debit_balance, \
+         GREATEST(COALESCE(SUM(l.credit-l.debit),0),0)::text AS credit_balance \
+         FROM accounts a LEFT JOIN journal_lines l ON l.tenant_id=a.tenant_id AND l.account_id=a.id \
+         LEFT JOIN journal_entries j ON j.tenant_id=l.tenant_id AND j.id=l.journal_id \
+           AND j.status='POSTED' AND j.effective_date <= COALESCE($2::date,CURRENT_DATE) \
+         WHERE a.tenant_id=$1 GROUP BY a.id,a.code,a.name,a.account_type,a.normal_balance \
+         ORDER BY a.code"
+    )
+    .bind(principal.tenant_id)
+    .bind(query.as_of.as_deref())
+    .fetch_all(&mut *tx)
+    .await
+    {
+        Ok(rows) => rows,
+        Err(sqlx::Error::Database(db)) if db.code().as_deref() == Some("22007") => {
+            return error(StatusCode::BAD_REQUEST, "as_of must be a valid YYYY-MM-DD date");
+        }
+        Err(_) => return error(StatusCode::SERVICE_UNAVAILABLE, "trial balance query failed"),
+    };
+    let accounts: Vec<Value> = rows
+        .iter()
+        .map(|row| {
+            json!({
+                "account_id": row.get::<Uuid, _>("id"),
+                "code": row.get::<String, _>("code"),
+                "name": row.get::<String, _>("name"),
+                "account_type": row.get::<String, _>("account_type"),
+                "normal_balance": row.get::<String, _>("normal_balance"),
+                "debit_total": row.get::<String, _>("debit_total"),
+                "credit_total": row.get::<String, _>("credit_total"),
+                "debit_balance": row.get::<String, _>("debit_balance"),
+                "credit_balance": row.get::<String, _>("credit_balance")
+            })
+        })
+        .collect();
+    let totals = sqlx::query(
+        "SELECT COALESCE(SUM(l.debit),0)::text AS debit_total, \
+         COALESCE(SUM(l.credit),0)::text AS credit_total \
+         FROM journal_lines l JOIN journal_entries j ON j.tenant_id=l.tenant_id AND j.id=l.journal_id \
+         WHERE l.tenant_id=$1 AND j.status='POSTED' AND j.effective_date <= COALESCE($2::date,CURRENT_DATE)"
+    )
+    .bind(principal.tenant_id)
+    .bind(query.as_of.as_deref())
+    .fetch_one(&mut *tx)
+    .await;
+    let totals = match totals {
+        Ok(row) => row,
+        Err(_) => return error(StatusCode::SERVICE_UNAVAILABLE, "trial balance totals unavailable"),
+    };
+    let debit_total: String = totals.get("debit_total");
+    let credit_total: String = totals.get("credit_total");
+    let balanced = match sqlx::query_scalar::<_, bool>("SELECT $1::numeric = $2::numeric")
+        .bind(&debit_total)
+        .bind(&credit_total)
+        .fetch_one(&mut *tx)
+        .await
+    {
+        Ok(value) => value,
+        Err(_) => return error(StatusCode::SERVICE_UNAVAILABLE, "trial balance validation failed"),
+    };
+    Json(json!({
+        "as_of": query.as_of.unwrap_or_else(|| "CURRENT_DATE".to_owned()),
+        "accounts": accounts,
+        "totals": { "debit": debit_total, "credit": credit_total, "balanced": balanced }
+    }))
+    .into_response()
+}

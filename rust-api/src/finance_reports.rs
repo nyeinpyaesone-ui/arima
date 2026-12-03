@@ -99,11 +99,11 @@ async fn aging_report(
          (i.total_amount - COALESCE((SELECT SUM(a.amount) FROM {allocation_table} a \
            JOIN {settlement_table} s ON s.tenant_id=a.tenant_id AND s.id=a.{allocation_doc_column} \
            WHERE a.tenant_id=i.tenant_id AND a.invoice_id=i.id AND s.status='POSTED'),0))::text AS outstanding, \
-         GREATEST((COALESCE($2::date,CURRENT_DATE) - COALESCE(i.due_date,i.created_at::date)),0)::int AS days_overdue, \
-         CASE WHEN COALESCE(i.due_date,i.created_at::date) >= COALESCE($2::date,CURRENT_DATE) THEN 'CURRENT' \
-              WHEN COALESCE($2::date,CURRENT_DATE) - COALESCE(i.due_date,i.created_at::date) <= 30 THEN 'DAYS_1_30' \
-              WHEN COALESCE($2::date,CURRENT_DATE) - COALESCE(i.due_date,i.created_at::date) <= 60 THEN 'DAYS_31_60' \
-              WHEN COALESCE($2::date,CURRENT_DATE) - COALESCE(i.due_date,i.created_at::date) <= 90 THEN 'DAYS_61_90' \
+         GREATEST((COALESCE($2::date,CURRENT_DATE) - COALESCE(i.due_date,COALESCE($2::date,CURRENT_DATE))),0)::int AS days_overdue, \
+         CASE WHEN COALESCE(i.due_date,COALESCE($2::date,CURRENT_DATE)) >= COALESCE($2::date,CURRENT_DATE) THEN 'CURRENT' \
+              WHEN COALESCE($2::date,CURRENT_DATE) - COALESCE(i.due_date,COALESCE($2::date,CURRENT_DATE)) <= 30 THEN 'DAYS_1_30' \
+              WHEN COALESCE($2::date,CURRENT_DATE) - COALESCE(i.due_date,COALESCE($2::date,CURRENT_DATE)) <= 60 THEN 'DAYS_31_60' \
+              WHEN COALESCE($2::date,CURRENT_DATE) - COALESCE(i.due_date,COALESCE($2::date,CURRENT_DATE)) <= 90 THEN 'DAYS_61_90' \
               ELSE 'OVER_90' END AS aging_bucket \
          FROM {invoice_table} i WHERE i.tenant_id=$1 AND i.status='POSTED' \
          AND i.total_amount > COALESCE((SELECT SUM(a.amount) FROM {allocation_table} a \
@@ -129,8 +129,8 @@ async fn aging_report(
          (i.total_amount - COALESCE((SELECT SUM(a.amount) FROM {allocation_table} a \
            JOIN {settlement_table} s ON s.tenant_id=a.tenant_id AND s.id=a.{allocation_doc_column} \
            WHERE a.tenant_id=i.tenant_id AND a.invoice_id=i.id AND s.status='POSTED'),0)) AS outstanding, \
-         GREATEST((COALESCE($2::date,CURRENT_DATE)-COALESCE(i.due_date,i.created_at::date)),0) AS days_overdue, \
-         (COALESCE(i.due_date,i.created_at::date) >= COALESCE($2::date,CURRENT_DATE)) AS is_current \
+         GREATEST((COALESCE($2::date,CURRENT_DATE)-COALESCE(i.due_date,COALESCE($2::date,CURRENT_DATE))),0) AS days_overdue, \
+         (COALESCE(i.due_date,COALESCE($2::date,CURRENT_DATE)) >= COALESCE($2::date,CURRENT_DATE)) AS is_current \
          FROM {invoice_table} i WHERE i.tenant_id=$1 AND i.status='POSTED' \
          AND i.total_amount > COALESCE((SELECT SUM(a.amount) FROM {allocation_table} a \
            JOIN {settlement_table} s ON s.tenant_id=a.tenant_id AND s.id=a.{allocation_doc_column} \

@@ -120,3 +120,14 @@ This adds the first POS checkout/stock-consumption and cash-count close path. It
 - The operation uses a serializable PostgreSQL transaction, locks the bank account, statement lines and matched journal lines, and commits the completed reconciliation, statement flags, audit event and idempotency response atomically.
 - Permission: `treasury.bank_reconciliations.create`. No automatic fuzzy matching, unexplained variance posting, or bank-fee journal creation is performed.
 - Exact-head Rust formatting, Clippy, compilation, migration-upgrade, RLS and PostgreSQL integration/concurrency tests have not been run in this environment. This slice is not production-qualified.
+
+
+## Financial posting integrity hardening — 2026-12-04
+
+- Invoice posting now revalidates the document equation (subtotal + tax = total) with PostgreSQL NUMERIC and rejects negative tax or non-positive totals.
+- Before creating a journal, invoice posting re-aggregates persisted invoice lines and requires at least one line whose exact sum equals the stored subtotal. This prevents stale or altered line data from being posted against an inconsistent header.
+- Migration 0018_financial_document_immutability adds database triggers for sales/supplier invoices, customer receipts, supplier payments, invoice lines and settlement allocations. Once a document is POSTED, its header and child evidence cannot be inserted, updated or deleted.
+- Child-row triggers lock the owning document row before checking its state. This serializes child mutations against the transition to POSTED and closes the race where a line/allocation could change while posting was committing.
+- Journal balance validation and posted-journal immutability remain enforced by the finance-core database triggers; settlement allocation checks continue to lock invoices in deterministic ID order and compare against posted allocations.
+
+This hardening is committed to the default branch, but it is not yet qualified. The GitHub connector returned no push workflow runs or commit status checks for the latest commit. Alembic upgrade/downgrade, Rust formatting, Clippy, compilation, PostgreSQL trigger behavior, tenant/RLS isolation, concurrent line mutation versus posting, duplicate replay, and rollback tests remain required. No production database migration or deployment was performed.

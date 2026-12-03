@@ -151,3 +151,6 @@ This hardening is committed to the default branch, but it is not yet qualified. 
 - Trial balance and statements preserve currency boundaries. No cross-currency totals are calculated because the current ledger does not define an authoritative FX conversion/rate policy.
 - All new reporting routes are read-only, tenant-scoped and use the existing `accounting.journals.read` permission. Monetary values are returned as decimal strings.
 - These routes are implemented but not qualified. Rust formatting, Clippy, compilation, endpoint tests, PostgreSQL integration, RLS-negative tests, multi-currency fixtures and reconciliation fixtures remain outstanding.
+
+- The posting-integrity endpoint is diagnostic only: it reports discrepancies and never repairs or rewrites financial records. Investigate each exception and use a controlled correction/reversal workflow.
+- Income-statement date ranges reject invalid dates and ranges where `from_date` is later than `as_of`.

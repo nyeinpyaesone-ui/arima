@@ -183,7 +183,11 @@ async fn aging_report(
             })
         })
         .collect();
-    let as_of = query.as_of.unwrap_or_else(|| "CURRENT_DATE".to_owned());
+    let as_of = match sqlx::query_scalar::<_, String>("SELECT COALESCE($1::date,CURRENT_DATE)::text")
+        .bind(query.as_of.as_deref()).fetch_one(&mut *tx).await {
+            Ok(value) => value,
+            Err(_) => return error(StatusCode::BAD_REQUEST, "as_of must be a valid YYYY-MM-DD date"),
+        };
     Json(json!({
         "as_of": as_of,
         "basis": if receivables { "ACCOUNTS_RECEIVABLE" } else { "ACCOUNTS_PAYABLE" },
@@ -291,8 +295,13 @@ async fn trial_balance(
         Ok(value) => value,
         Err(_) => return error(StatusCode::SERVICE_UNAVAILABLE, "trial balance validation failed"),
     };
+    let as_of = match sqlx::query_scalar::<_, String>("SELECT COALESCE($1::date,CURRENT_DATE)::text")
+        .bind(query.as_of.as_deref()).fetch_one(&mut *tx).await {
+            Ok(value) => value,
+            Err(_) => return error(StatusCode::BAD_REQUEST, "as_of must be a valid YYYY-MM-DD date"),
+        };
     Json(json!({
-        "as_of": query.as_of.unwrap_or_else(|| "CURRENT_DATE".to_owned()),
+        "as_of": as_of,
         "accounts": accounts,
         "totals": { "debit": debit_total, "credit": credit_total, "balanced": balanced }
     }))

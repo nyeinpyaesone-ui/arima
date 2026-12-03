@@ -478,7 +478,7 @@ async fn create_reconciliation(
         .await
         .map(|result| result.rows_affected() == 1)
         .unwrap_or(false)
-            == false
+        == false
         {
             return error(StatusCode::CONFLICT, "statement line reconciliation state changed");
         }

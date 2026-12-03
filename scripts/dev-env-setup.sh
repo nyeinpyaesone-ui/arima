@@ -5,17 +5,22 @@ ROOT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT_DIR"
 
 SKIP_RUST_CHECKS=0
+GENERATE_ENV_ONLY=0
 for arg in "$@"; do
   case "$arg" in
     --in-container) export ARIMA_DEVCONTAINER=1 ;;
     --skip-rust-checks) SKIP_RUST_CHECKS=1 ;;
+    --generate-env-only) GENERATE_ENV_ONLY=1 ;;
     *) echo "Unknown argument: $arg" >&2; exit 2 ;;
   esac
 done
 
+if [[ "$GENERATE_ENV_ONLY" -eq 1 && "${ARIMA_DEVCONTAINER:-0}" == "1" ]]; then
+  echo "--generate-env-only must run on the host before the Dev Container starts." >&2
+  exit 2
+fi
+
 if [[ "${ARIMA_DEVCONTAINER:-0}" != "1" ]]; then
-  command -v docker >/dev/null || { echo "Docker Engine is required. Start Docker/Podman with Compose v2." >&2; exit 1; }
-  docker compose version >/dev/null
   if [[ ! -f .env ]]; then
     command -v python3 >/dev/null || { echo "python3 is required to generate local credentials." >&2; exit 1; }
     umask 077
@@ -48,7 +53,15 @@ Path(".env").chmod(0o600)
 PY
     echo "Created .env with unique local-only database passwords."
   fi
+
   chmod 600 .env
+  if [[ "$GENERATE_ENV_ONLY" -eq 1 ]]; then
+    echo "Dev Container credentials prepared; no services were started."
+    exit 0
+  fi
+
+  command -v docker >/dev/null || { echo "Docker Engine is required. Start Docker/Podman with Compose v2." >&2; exit 1; }
+  docker compose version >/dev/null
   # Parse only simple KEY=value entries; do not execute the .env file as shell code.
   while IFS='=' read -r key value; do
     [[ "$key" =~ ^[A-Z][A-Z0-9_]*$ ]] || continue
@@ -57,7 +70,7 @@ PY
   docker compose --env-file "$ROOT_DIR/.env" --file .devcontainer/compose.yaml up -d db
 else
   : "${ARIMA_DB_ADMIN_URL:?Dev Container must provide ARIMA_DB_ADMIN_URL}"
-  : "${ARIMA_DB_ADMIN_PASSWORD:?Dev Container must provide ARIMA_DB_ADMIN_PASSWORD}"
+  : "${ARIMA_DB_ADMIN_PASSWORD:?ARIMA_DB_ADMIN_PASSWORD is required}"
   : "${MIGRATION_DATABASE_URL:?MIGRATION_DATABASE_URL is required}"
   : "${RUST_DATABASE_URL:?RUST_DATABASE_URL is required}"
 fi
@@ -68,6 +81,14 @@ fi
 : "${ARIMA_DB_RUNTIME_PASSWORD:?ARIMA_DB_RUNTIME_PASSWORD is required}"
 : "${ARIMA_DB_MIGRATOR_USER:?ARIMA_DB_MIGRATOR_USER is required}"
 : "${ARIMA_DB_MIGRATOR_PASSWORD:?ARIMA_DB_MIGRATOR_PASSWORD is required}"
+
+for credential in ARIMA_DB_ADMIN_PASSWORD ARIMA_DB_RUNTIME_PASSWORD ARIMA_DB_MIGRATOR_PASSWORD; do
+  value="${!credential:-}"
+  if [[ "${#value}" -lt 32 || "$value" == "GENERATED_BY_SETUP_SCRIPT" || "$value" == "local_admin_only" || "$value" == "local_runtime_only" || "$value" == "local_migrator_only" ]]; then
+    echo "$credential must be a unique credential of at least 32 characters; regenerate the local .env and reopen the container." >&2
+    exit 1
+  fi
+done
 
 if [[ "${ARIMA_DEVCONTAINER:-0}" == "1" ]]; then
   for attempt in $(seq 1 40); do

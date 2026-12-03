@@ -6,9 +6,9 @@ Rust is the final API runtime target (Axum/Tokio/SQLx). Python/FastAPI and Alemb
 
 ## Start
 
-1. Open this repository in VS Code and choose **Dev Containers: Reopen in Container**, or create a Codespace from PR #1.
-2. Wait for the Dev Container feature and Python dependencies to finish installing.
-3. Run the repository bootstrap from the Dev Container terminal:
+1. Open this repository in VS Code and choose **Dev Containers: Reopen in Container**, or create a Codespace from the `arima` branch.
+2. Before Compose starts, `initializeCommand` runs `scripts/dev-env-setup.sh --generate-env-only`. It creates an ignored root `.env` with three independent 192-bit local database passwords and file mode `0600`. Existing local credentials are preserved.
+3. Wait for the Dev Container feature and `postCreateCommand` bootstrap to finish. The post-create step runs:
 
    ```bash
    bash scripts/dev-env-setup.sh --in-container
@@ -34,9 +34,9 @@ The Dev Container forwards API port 8000 and PostgreSQL port 5432. The database 
 - `RUST_DATABASE_URL` / `DATABASE_URL`: non-owner `arima_runtime` connection with `NOBYPASSRLS`.
 - `ARIMA_OIDC_ISSUER` and `ARIMA_OIDC_AUDIENCE`: optional for starting the API, required for protected API requests. Use a real development OIDC tenant/provider; do not invent production values.
 
-The bootstrap creates a new named local volume, `arima-postgres-data-rust-roles`, so the earlier development volume is not overwritten or deleted. Local credentials are generated into the ignored root `.env` file when the bootstrap is run outside the Dev Container. Never copy local credentials into GitHub or Render.
+Compose has no predictable password fallback. Missing credentials stop container creation instead of starting PostgreSQL with shared default passwords. The generated `.env` is local to the workspace and ignored by Git. Never copy local credentials into GitHub or Render.
 
-The script runs the existing Alembic migration lineage and applies explicit runtime grants. It keeps the runtime role away from direct writes to `stock_balances`, and prevents updates/deletes to append-only audit and stock movement rows. Re-run the bootstrap after changing the local schema/grants.
+The bootstrap creates a new named local volume, `arima-postgres-data-rust-roles`, so the earlier development volume is not overwritten or deleted. The script runs the existing Alembic migration lineage and applies explicit runtime grants. It keeps the runtime role away from direct writes to `stock_balances`, and prevents updates/deletes to append-only audit and stock movement rows. Re-run the bootstrap after changing the local schema/grants.
 
 ## Validation
 

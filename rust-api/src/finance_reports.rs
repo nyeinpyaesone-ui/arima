@@ -233,10 +233,10 @@ async fn trial_balance(
     };
     let rows = match sqlx::query(
         "SELECT a.id,a.code,a.name,a.account_type,a.normal_balance, \
-         COALESCE(SUM(l.debit),0)::text AS debit_total, \
-         COALESCE(SUM(l.credit),0)::text AS credit_total, \
-         GREATEST(COALESCE(SUM(l.debit-l.credit),0),0)::text AS debit_balance, \
-         GREATEST(COALESCE(SUM(l.credit-l.debit),0),0)::text AS credit_balance \
+         COALESCE(SUM(l.debit) FILTER (WHERE j.id IS NOT NULL),0)::text AS debit_total, \
+         COALESCE(SUM(l.credit) FILTER (WHERE j.id IS NOT NULL),0)::text AS credit_total, \
+         GREATEST(COALESCE(SUM(l.debit-l.credit) FILTER (WHERE j.id IS NOT NULL),0),0)::text AS debit_balance, \
+         GREATEST(COALESCE(SUM(l.credit-l.debit) FILTER (WHERE j.id IS NOT NULL),0),0)::text AS credit_balance \
          FROM accounts a LEFT JOIN journal_lines l ON l.tenant_id=a.tenant_id AND l.account_id=a.id \
          LEFT JOIN journal_entries j ON j.tenant_id=l.tenant_id AND j.id=l.journal_id \
            AND j.status='POSTED' AND j.effective_date <= COALESCE($2::date,CURRENT_DATE) \

@@ -87,7 +87,7 @@ async fn income_statement(
         "currency": row.get::<String,_>("currency"),
         "net_activity": row.get::<String,_>("net_activity")
     })).collect();
-    let summaries = sqlx::query(
+    let summaries = match sqlx::query(
         "SELECT j.currency, \
          COALESCE(SUM(l.credit-l.debit) FILTER (WHERE a.account_type='REVENUE'),0)::text AS revenue, \
          COALESCE(SUM(l.debit-l.credit) FILTER (WHERE a.account_type='EXPENSE'),0)::text AS expenses, \

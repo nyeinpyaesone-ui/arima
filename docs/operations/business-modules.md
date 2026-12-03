@@ -140,3 +140,14 @@ This hardening is committed to the default branch, but it is not yet qualified. 
 - Reports are tenant-scoped, revalidate permissions inside a transaction, preserve money values as decimal strings, and default the report date to the database's current date. No balances are written or adjusted by these report endpoints.
 - Permissions reuse existing read scopes: `sales.invoices.read`, `finance.supplier_invoices.read` and `accounting.journals.read`.
 - These endpoints are implemented but not qualified: Rust formatting, Clippy, compilation, route/API tests, PostgreSQL integration, RLS-negative tests and reconciliation fixtures remain required.
+
+
+## Financial statements, account activity and posting diagnostics — 2026-12-04
+
+- `GET /api/v1/accounting/reports/income-statement?from_date=YYYY-MM-DD&as_of=YYYY-MM-DD` returns posted revenue and expense account activity and net income, grouped by currency. The default period starts at the database current year's first day.
+- `GET /api/v1/accounting/reports/balance-sheet?as_of=YYYY-MM-DD` returns posted asset, liability and equity balances, grouped by currency. It is explicitly a pre-closing view; revenue and expense balances are not silently treated as retained earnings.
+- `GET /api/v1/accounting/accounts/{account_id}/activity?from_date=YYYY-MM-DD&as_of=YYYY-MM-DD` returns the selected account's posted journal-line activity.
+- `GET /api/v1/finance/reports/posting-integrity` checks posted sales invoices, supplier invoices, customer receipts and supplier payments for missing/unposted journals, currency mismatches, journal amount mismatches and settlement allocation mismatches.
+- Trial balance and statements preserve currency boundaries. No cross-currency totals are calculated because the current ledger does not define an authoritative FX conversion/rate policy.
+- All new reporting routes are read-only, tenant-scoped and use the existing `accounting.journals.read` permission. Monetary values are returned as decimal strings.
+- These routes are implemented but not qualified. Rust formatting, Clippy, compilation, endpoint tests, PostgreSQL integration, RLS-negative tests, multi-currency fixtures and reconciliation fixtures remain outstanding.

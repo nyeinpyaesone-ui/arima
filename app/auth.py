@@ -30,6 +30,24 @@ class VerifiedToken:
     claims: dict[str, Any]
 
 
+def _nested_claim(claims: dict[str, Any], claim_path: str) -> Any:
+    """Resolve a dotted JWT claim path without accepting user-editable metadata."""
+    segments = claim_path.split(".")
+    if (
+        not claim_path
+        or any(not segment for segment in segments)
+        or segments[0] == "user_metadata"
+    ):
+        return None
+
+    value: Any = claims
+    for segment in segments:
+        if not isinstance(value, dict):
+            return None
+        value = value.get(segment)
+    return value
+
+
 async def load_jwks(issuer: str, force_refresh: bool = False) -> list[dict[str, Any]]:
     cached = _JWKS_CACHE.get(issuer)
     if not force_refresh and cached and cached[0] > time.monotonic():
@@ -128,7 +146,7 @@ async def verify_access_token(token: str) -> VerifiedToken:
         raise InvalidAccessToken("Bearer token validation failed") from exc
 
     subject = claims.get("sub")
-    raw_tenant_id = claims.get(tenant_claim)
+    raw_tenant_id = _nested_claim(claims, tenant_claim)
     if not isinstance(subject, str) or not subject.strip():
         raise InvalidAccessToken("Bearer token has no subject")
     if not isinstance(raw_tenant_id, str):

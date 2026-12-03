@@ -20,13 +20,13 @@ Run ./scripts/dev-env-setup.sh. It creates an ignored root .env with independent
 | SUPABASE_JWKS_URL | Rust API | Public HTTPS JWKS endpoint used to verify asymmetric access-token signatures. |
 | ARIMA_OIDC_ISSUER | Rust/Python auth | Exact HTTPS issuer URL from the chosen OIDC provider. For Supabase this is SUPABASE_URL/auth/v1. |
 | ARIMA_OIDC_AUDIENCE | Rust/Python auth | Expected JWT audience. Supabase authenticated-user tokens use authenticated. |
-| ARIMA_OIDC_TENANT_CLAIM | Rust/Python auth | Signed tenant UUID claim path. For Supabase use app_metadata.tenant_id (admin-controlled); for other OIDC providers the default is top-level tenant_id. Never source authorization claims from user_metadata. |
+| ARIMA_OIDC_TENANT_CLAIM | Rust/Python auth | Signed tenant UUID claim path. Both runtimes support dotted paths. For Supabase use app_metadata.tenant_id (admin-controlled); for other OIDC providers the default is top-level tenant_id. Never source authorization claims from user_metadata. |
 | PORT | Rust API / Render | HTTP listen port. Local Dev Container sets 8000; Render injects its service port. |
 | RUST_LOG | Rust API | Tracing filter; local default info. |
 
-The Rust API verifies Supabase access tokens directly using the configured JWKS URL, then performs ARIMA's existing issuer/subject identity lookup, active-user/tenant checks, permission resolution, and transaction-scoped tenant context. The expected Supabase audience is authenticated. The accepted signing algorithms are RS256 and ES256; legacy HS256 tokens are intentionally not accepted.
+The Rust API and legacy Python parity runtime verify OIDC access tokens using asymmetric signing keys from the configured JWKS endpoint. Both require exact issuer and audience validation, reject unsupported signing algorithms, and resolve the configured tenant claim before performing the existing issuer/subject identity lookup, active-user/tenant checks, permission resolution, and transaction-scoped tenant context.
 
-Supabase Auth includes app_metadata in signed access tokens. For ARIMA, set ARIMA_OIDC_TENANT_CLAIM=app_metadata.tenant_id and provision that UUID through a trusted Supabase Auth admin workflow (app_metadata is not user-editable). Do not use user_metadata or a client-supplied tenant value. A Custom Access Token Hook is optional if tenant claims must be derived dynamically from an authoritative membership table; if used, it must read trusted server-side data and add the tenant UUID under app_metadata. The claim must correspond to an existing ARIMA tenant and issuer/subject identity mapping; otherwise the API correctly rejects the request.
+For Supabase, set ARIMA_OIDC_TENANT_CLAIM=app_metadata.tenant_id. Provision that UUID through a trusted Supabase Auth admin workflow because app_metadata is admin-controlled and included in signed access tokens. Never use user_metadata or a client-supplied tenant value. A Custom Access Token Hook is optional if tenant claims must be derived dynamically from an authoritative membership table; if used, it must read trusted server-side data and add the tenant UUID under app_metadata. The claim must correspond to an existing ARIMA tenant and issuer/subject identity mapping; otherwise the API correctly rejects the request.
 
 The Rust service does not call Supabase's Data API, so SUPABASE_PUBLISHABLE_KEY and SUPABASE_SECRET_KEY are not required. Never add a secret key to Git, frontend variables, image build arguments, or logs. Supabase secret keys bypass RLS and must remain server-only if another trusted service later needs them.
 
@@ -34,9 +34,11 @@ The @supabase/server package is a JavaScript server/Edge runtime library, not a 
 
 ## GitHub Actions
 
-The current workflows use the automatically issued GITHUB_TOKEN. The GHCR publishing job alone receives packages: write; PR validation and test jobs remain read-only. No manually copied PAT, Render token, database password, OIDC private key, or custom repository secret is required for the existing workflows.
+There are currently no tracked .github/workflows/*.yml or *.yaml files on the inspected arima branch. Composite actions under .github/actions are reusable components; they do not execute independently. Consequently, there are no active workflow consumers for repository Actions variables or secrets on this branch.
 
-Do not add a PAT just to publish the Dev Container image. Keep package publishing limited to the trusted push/workflow-dispatch job and retain immutable sha-<commit> tags.
+When workflows are restored, use the automatically issued GITHUB_TOKEN with least-privilege permissions scoped per job. Keep PR validation read-only. Grant packages: write only to the trusted image-publishing job. Use disposable, job-scoped PostgreSQL credentials for CI tests; never inject production database credentials into CI.
+
+Do not create repository Actions secrets or variables merely because a name appears in this inventory. Add a value only after a tracked workflow or approved deployment environment has a verified consumer. Core CI must not depend on production DATABASE_URL, RUST_DATABASE_URL, MIGRATION_DATABASE_URL, Supabase service-role keys, Render/Vercel tokens, or personal access tokens. No manually copied PAT or custom GitHub token is required for standard workflow token operations.
 
 ## Render production configuration — not applied
 

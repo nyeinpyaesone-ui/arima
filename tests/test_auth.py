@@ -61,6 +61,45 @@ def test_verifies_signed_oidc_token(monkeypatch: pytest.MonkeyPatch) -> None:
     assert str(verified.tenant_id) == TENANT_ID
 
 
+def test_verifies_admin_controlled_nested_tenant_claim(monkeypatch: pytest.MonkeyPatch) -> None:
+    private_key, public_jwk = _signing_material()
+    _configure_oidc(monkeypatch)
+    monkeypatch.setenv("ARIMA_OIDC_TENANT_CLAIM", "app_metadata.tenant_id")
+
+    async def fake_load_jwks(issuer: str, force_refresh: bool = False):
+        return [public_jwk]
+
+    monkeypatch.setattr("app.auth.load_jwks", fake_load_jwks)
+    token = _token(
+        private_key,
+        tenant_id=None,
+        app_metadata={"tenant_id": TENANT_ID},
+    )
+
+    verified = asyncio.run(verify_access_token(token))
+
+    assert str(verified.tenant_id) == TENANT_ID
+
+
+def test_rejects_user_editable_tenant_metadata(monkeypatch: pytest.MonkeyPatch) -> None:
+    private_key, public_jwk = _signing_material()
+    _configure_oidc(monkeypatch)
+    monkeypatch.setenv("ARIMA_OIDC_TENANT_CLAIM", "user_metadata.tenant_id")
+
+    async def fake_load_jwks(issuer: str, force_refresh: bool = False):
+        return [public_jwk]
+
+    monkeypatch.setattr("app.auth.load_jwks", fake_load_jwks)
+    token = _token(
+        private_key,
+        tenant_id=None,
+        user_metadata={"tenant_id": TENANT_ID},
+    )
+
+    with pytest.raises(InvalidAccessToken):
+        asyncio.run(verify_access_token(token))
+
+
 def test_rejects_wrong_audience(monkeypatch: pytest.MonkeyPatch) -> None:
     private_key, public_jwk = _signing_material()
     _configure_oidc(monkeypatch)

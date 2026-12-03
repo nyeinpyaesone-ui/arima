@@ -257,8 +257,6 @@ async fn create_reconciliation(
         Ok(value) => value,
         Err(_) => return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable"),
     };
-    // Prevent concurrent ledger postings from changing the cashbook snapshot
-    // while the reconciliation is being verified.
     if sqlx::query("SET TRANSACTION ISOLATION LEVEL SERIALIZABLE")
         .execute(&mut *tx)
         .await

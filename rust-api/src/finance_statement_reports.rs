@@ -22,10 +22,10 @@ fn error(status: StatusCode, detail: &'static str) -> Response {
     (status, Json(json!({ "detail": detail }))).into_response()
 }
 
-async fn authorized(
-    pool: &PgPool,
+async fn authorized<'a>(
+    pool: &'a PgPool,
     headers: &HeaderMap,
-) -> Result<(Uuid, Uuid, sqlx::Transaction<'_, sqlx::Postgres>), StatusCode> {
+) -> Result<(Uuid, Uuid, sqlx::Transaction<'a, sqlx::Postgres>), StatusCode> {
     let principal = domain::authorize(headers, pool, "accounting.journals.read").await?;
     let mut tx = pool.begin().await.map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
     domain::set_tenant(&mut tx, principal.tenant_id)

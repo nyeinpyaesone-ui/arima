@@ -87,10 +87,12 @@ async fn income_statement(
         "currency": row.get::<String,_>("currency"),
         "net_activity": row.get::<String,_>("net_activity")
     })).collect();
-    let totals = sqlx::query(
+    let summaries = sqlx::query(
         "SELECT j.currency, \
          COALESCE(SUM(l.credit-l.debit) FILTER (WHERE a.account_type='REVENUE'),0)::text AS revenue, \
-         COALESCE(SUM(l.debit-l.credit) FILTER (WHERE a.account_type='EXPENSE'),0)::text AS expenses \
+         COALESCE(SUM(l.debit-l.credit) FILTER (WHERE a.account_type='EXPENSE'),0)::text AS expenses, \
+         (COALESCE(SUM(l.credit-l.debit) FILTER (WHERE a.account_type='REVENUE'),0) - \
+          COALESCE(SUM(l.debit-l.credit) FILTER (WHERE a.account_type='EXPENSE'),0))::text AS net_income \
          FROM journal_lines l JOIN journal_entries j ON j.tenant_id=l.tenant_id AND j.id=l.journal_id \
          JOIN accounts a ON a.tenant_id=l.tenant_id AND a.id=l.account_id \
          WHERE l.tenant_id=$1 AND j.status='POSTED' AND a.account_type IN ('REVENUE','EXPENSE') \
@@ -101,30 +103,17 @@ async fn income_statement(
     .bind(query.from_date.as_deref())
     .bind(query.as_of.as_deref())
     .fetch_all(&mut *tx)
-    .await;
-    let totals = match totals {
-        Ok(value) => value,
-        Err(_) => return error(StatusCode::SERVICE_UNAVAILABLE, "income statement totals failed"),
-    };
-    let summaries = match sqlx::query(
-        "SELECT j.currency, \
-         (COALESCE(SUM(l.credit-l.debit) FILTER (WHERE a.account_type='REVENUE'),0) - \
-          COALESCE(SUM(l.debit-l.credit) FILTER (WHERE a.account_type='EXPENSE'),0))::text AS net_income \
-         FROM journal_lines l JOIN journal_entries j ON j.tenant_id=l.tenant_id AND j.id=l.journal_id \
-         JOIN accounts a ON a.tenant_id=l.tenant_id AND a.id=l.account_id \
-         WHERE l.tenant_id=$1 AND j.status='POSTED' AND a.account_type IN ('REVENUE','EXPENSE') \
-           AND j.effective_date BETWEEN COALESCE($2::date,date_trunc('year',CURRENT_DATE)::date) AND COALESCE($3::date,CURRENT_DATE) \
-         GROUP BY j.currency ORDER BY j.currency"
-    )
-    .bind(tenant_id).bind(query.from_date.as_deref()).bind(query.as_of.as_deref())
-    .fetch_all(&mut *tx).await {
-        Ok(net) => totals.iter().zip(net.iter()).map(|(row, net)| json!({
+    .await {
+        Ok(value) => value.iter().map(|row| json!({
             "currency": row.get::<String,_>("currency"),
             "revenue": row.get::<String,_>("revenue"),
             "expenses": row.get::<String,_>("expenses"),
-            "net_income": net.get::<String,_>("net_income")
+            "net_income": row.get::<String,_>("net_income")
         })).collect::<Vec<Value>>(),
-        Err(_) => return error(StatusCode::SERVICE_UNAVAILABLE, "income statement net income failed"),
+        Err(sqlx::Error::Database(db)) if db.code().as_deref() == Some("22007") => {
+            return error(StatusCode::BAD_REQUEST, "date filters must use YYYY-MM-DD");
+        }
+        Err(_) => return error(StatusCode::SERVICE_UNAVAILABLE, "income statement totals failed"),
     };
     let from_date = match sqlx::query_scalar::<_, String>(
         "SELECT COALESCE($1::date,date_trunc('year',CURRENT_DATE)::date)::text"

@@ -1,3 +1,5 @@
+use std::collections::{HashMap, HashSet};
+
 use axum::{
     extract::{Path, State},
     http::{HeaderMap,StatusCode},
@@ -56,6 +58,7 @@ pub(crate) fn routes()->Router<AppState>{
         .route("/treasury/bank-accounts",get(list_accounts).post(create_account))
         .route("/treasury/bank-accounts/{bank_account_id}/ledger-account", put(map_ledger_account))
         .route("/treasury/bank-statements/lines",get(list_statement_lines).post(import_statement_lines))
+        .route("/treasury/bank-reconciliations", post(create_reconciliation))
 }
 
 async fn map_ledger_account(
@@ -166,6 +169,440 @@ async fn import_statement_lines(State(s):State<AppState>,h:HeaderMap,Json(input)
     if domain::audit(&mut tx,p.tenant_id,p.user_id,"bank_statement.imported","bank_account",input.bank_account_id,body.clone()).await.is_err()||domain::complete_idempotency(&mut tx,iid,201,body.clone()).await.is_err(){return error(StatusCode::SERVICE_UNAVAILABLE,"audit/idempotency write failed");}
     if tx.commit().await.is_err(){return error(StatusCode::SERVICE_UNAVAILABLE,"database unavailable");}
     (StatusCode::CREATED,Json(body)).into_response()
+}
+
+
+#[derive(Debug, Deserialize, Serialize)]
+struct ReconciliationMatch {
+    statement_line_id: Uuid,
+    journal_line_id: Uuid,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+struct ReconciliationInput {
+    bank_account_id: Uuid,
+    statement_start: String,
+    statement_end: String,
+    opening_balance: String,
+    closing_balance: String,
+    matches: Vec<ReconciliationMatch>,
+}
+
+fn balance_value(value: &str) -> bool {
+    if value.is_empty() || value.starts_with('+') {
+        return false;
+    }
+    let raw = value.strip_prefix('-').unwrap_or(value);
+    let mut parts = raw.split('.');
+    let whole = parts.next().unwrap_or_default();
+    let fraction = parts.next();
+    !whole.is_empty()
+        && whole.len() <= 16
+        && whole.bytes().all(|byte| byte.is_ascii_digit())
+        && parts.next().is_none()
+        && fraction.is_none_or(|part| {
+            !part.is_empty() && part.len() <= 4 && part.bytes().all(|byte| byte.is_ascii_digit())
+        })
+}
+
+async fn create_reconciliation(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(mut input): Json<ReconciliationInput>,
+) -> Response {
+    let Some(pool) = state.database else {
+        return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+    };
+    let principal = match domain::authorize(
+        &headers,
+        &pool,
+        "treasury.bank_reconciliations.create",
+    )
+    .await
+    {
+        Ok(value) => value,
+        Err(status) => return error(status, "authorization failed"),
+    };
+    let idempotency_key = match key(&headers) {
+        Ok(value) => value,
+        Err(status) => return error(status, "valid Idempotency-Key required"),
+    };
+
+    if input.statement_start.trim().is_empty()
+        || input.statement_end.trim().is_empty()
+        || !balance_value(&input.opening_balance)
+        || !balance_value(&input.closing_balance)
+        || input.matches.is_empty()
+        || input.matches.len() > 1000
+    {
+        return error(StatusCode::BAD_REQUEST, "valid statement dates, balances and 1..=1000 matches are required");
+    }
+
+    input.matches.sort_by_key(|entry| entry.statement_line_id);
+    let mut statement_ids = HashSet::with_capacity(input.matches.len());
+    let mut journal_ids = HashSet::with_capacity(input.matches.len());
+    if input.matches.iter().any(|entry| {
+        !statement_ids.insert(entry.statement_line_id)
+            || !journal_ids.insert(entry.journal_line_id)
+    }) {
+        return error(StatusCode::BAD_REQUEST, "duplicate statement or journal line matches are not allowed");
+    }
+
+    let request = match serde_json::to_value(&input) {
+        Ok(value) => value,
+        Err(_) => return error(StatusCode::BAD_REQUEST, "invalid request"),
+    };
+
+    let mut tx = match pool.begin().await {
+        Ok(value) => value,
+        Err(_) => return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable"),
+    };
+    // Prevent concurrent ledger postings from changing the cashbook snapshot
+    // while the reconciliation is being verified.
+    if sqlx::query("SET TRANSACTION ISOLATION LEVEL SERIALIZABLE")
+        .execute(&mut *tx)
+        .await
+        .is_err()
+        || domain::set_tenant(&mut tx, principal.tenant_id).await.is_err()
+    {
+        return error(StatusCode::SERVICE_UNAVAILABLE, "database transaction could not be initialized");
+    }
+
+    let principal = match domain::authorize_in_transaction(
+        &headers,
+        &mut tx,
+        "treasury.bank_reconciliations.create",
+    )
+    .await
+    {
+        Ok(value) => value,
+        Err(status) => return error(status, "authorization failed"),
+    };
+    let claim = match domain::claim_idempotency(
+        &mut tx,
+        principal.tenant_id,
+        idempotency_key,
+        &request,
+    )
+    .await
+    {
+        Ok(value) => value,
+        Err(status) => return error(status, "idempotency conflict"),
+    };
+    if let IdempotencyResult::Replay(status, body) = claim {
+        return (StatusCode::from_u16(status).unwrap_or(StatusCode::OK), Json(body)).into_response();
+    }
+    let IdempotencyResult::New(idempotency_id) = claim else {
+        unreachable!()
+    };
+
+    let bank = sqlx::query(
+        "SELECT ba.ledger_account_id,ba.currency,ba.is_active,a.account_type,a.is_active AS ledger_is_active \
+         FROM bank_accounts ba \
+         LEFT JOIN accounts a ON a.tenant_id=ba.tenant_id AND a.id=ba.ledger_account_id \
+         WHERE ba.tenant_id=$1 AND ba.id=$2 FOR UPDATE OF ba",
+    )
+    .bind(principal.tenant_id)
+    .bind(input.bank_account_id)
+    .fetch_optional(&mut *tx)
+    .await;
+    let bank = match bank {
+        Ok(Some(row)) => row,
+        Ok(None) => return error(StatusCode::NOT_FOUND, "bank account not found"),
+        Err(_) => return error(StatusCode::SERVICE_UNAVAILABLE, "bank account unavailable"),
+    };
+    if !bank.get::<bool, _>("is_active") {
+        return error(StatusCode::CONFLICT, "bank account is inactive");
+    }
+    let Some(ledger_account_id) = bank.get::<Option<Uuid>, _>("ledger_account_id") else {
+        return error(StatusCode::CONFLICT, "bank account must be mapped to a ledger account");
+    };
+    if bank.get::<Option<String>, _>("account_type").as_deref() != Some("ASSET")
+        || bank.get::<Option<bool>, _>("ledger_is_active") != Some(true)
+    {
+        return error(StatusCode::CONFLICT, "bank account must map to an active tenant-local ASSET account");
+    }
+    let bank_currency: String = bank.get("currency");
+
+    let date_check = sqlx::query_scalar::<_, bool>(
+        "SELECT $1::date <= $2::date",
+    )
+    .bind(&input.statement_start)
+    .bind(&input.statement_end)
+    .fetch_one(&mut *tx)
+    .await;
+    if !matches!(date_check, Ok(true)) {
+        return error(StatusCode::BAD_REQUEST, "statement start must not be after statement end");
+    }
+
+    let statement_rows = sqlx::query(
+        "SELECT id,amount::text AS amount,currency,transaction_date::text AS transaction_date,reconciled \
+         FROM bank_statement_lines \
+         WHERE tenant_id=$1 AND bank_account_id=$2 \
+           AND transaction_date BETWEEN $3::date AND $4::date \
+         ORDER BY id FOR UPDATE",
+    )
+    .bind(principal.tenant_id)
+    .bind(input.bank_account_id)
+    .bind(&input.statement_start)
+    .bind(&input.statement_end)
+    .fetch_all(&mut *tx)
+    .await;
+    let statement_rows = match statement_rows {
+        Ok(rows) => rows,
+        Err(_) => return error(StatusCode::SERVICE_UNAVAILABLE, "statement lines unavailable"),
+    };
+    if statement_rows.len() != input.matches.len() {
+        return error(StatusCode::CONFLICT, "every statement line in the period must be matched exactly once");
+    }
+
+    let mut statement_map = HashMap::with_capacity(statement_rows.len());
+    for row in statement_rows {
+        let id: Uuid = row.get("id");
+        if row.get::<bool, _>("reconciled") {
+            return error(StatusCode::CONFLICT, "statement period contains an already reconciled line");
+        }
+        let currency: String = row.get("currency");
+        if currency != bank_currency {
+            return error(StatusCode::CONFLICT, "statement line currency differs from the bank account currency");
+        }
+        statement_map.insert(
+            id,
+            (
+                row.get::<String, _>("amount"),
+                currency,
+                row.get::<String, _>("transaction_date"),
+            ),
+        );
+    }
+    if input.matches.iter().any(|entry| !statement_map.contains_key(&entry.statement_line_id)) {
+        return error(StatusCode::UNPROCESSABLE_ENTITY, "statement line does not belong to this bank account and period");
+    }
+
+    let reconciliation_id = Uuid::new_v4();
+    if sqlx::query(
+        "INSERT INTO bank_reconciliations \
+         (id,tenant_id,bank_account_id,statement_start,statement_end,opening_balance,closing_balance,status,created_by) \
+         VALUES($1,$2,$3,$4::date,$5::date,$6::numeric,$7::numeric,'DRAFT',$8)",
+    )
+    .bind(reconciliation_id)
+    .bind(principal.tenant_id)
+    .bind(input.bank_account_id)
+    .bind(&input.statement_start)
+    .bind(&input.statement_end)
+    .bind(&input.opening_balance)
+    .bind(&input.closing_balance)
+    .bind(principal.user_id)
+    .execute(&mut *tx)
+    .await
+    .is_err()
+    {
+        return error(StatusCode::CONFLICT, "reconciliation header could not be created");
+    }
+
+    for entry in &input.matches {
+        let (statement_amount, currency, statement_date) =
+            match statement_map.get(&entry.statement_line_id) {
+                Some(value) => value,
+                None => return error(StatusCode::UNPROCESSABLE_ENTITY, "statement line is unavailable"),
+            };
+        let journal = sqlx::query(
+            "SELECT jl.debit::text AS debit,jl.credit::text AS credit, \
+                    je.effective_date::text AS effective_date,je.currency \
+             FROM journal_lines jl \
+             JOIN journal_entries je ON je.tenant_id=jl.tenant_id AND je.id=jl.journal_id \
+             WHERE jl.tenant_id=$1 AND jl.id=$2 AND jl.account_id=$3 AND je.status='POSTED' \
+             FOR UPDATE OF jl,je",
+        )
+        .bind(principal.tenant_id)
+        .bind(entry.journal_line_id)
+        .bind(ledger_account_id)
+        .fetch_optional(&mut *tx)
+        .await;
+        let journal = match journal {
+            Ok(Some(row)) => row,
+            Ok(None) => return error(StatusCode::UNPROCESSABLE_ENTITY, "journal line is not a posted entry for this bank ledger account"),
+            Err(_) => return error(StatusCode::SERVICE_UNAVAILABLE, "ledger entry unavailable"),
+        };
+        if journal.get::<String, _>("currency") != *currency
+            || journal.get::<String, _>("effective_date") != *statement_date
+        {
+            return error(StatusCode::CONFLICT, "ledger and statement dates or currencies do not match");
+        }
+        let exact_amount = sqlx::query_scalar::<_, bool>(
+            "SELECT $1::numeric = $2::numeric - $3::numeric",
+        )
+        .bind(statement_amount)
+        .bind(journal.get::<String, _>("debit"))
+        .bind(journal.get::<String, _>("credit"))
+        .fetch_one(&mut *tx)
+        .await;
+        if !matches!(exact_amount, Ok(true)) {
+            return error(StatusCode::CONFLICT, "statement amount does not exactly match the signed ledger movement");
+        }
+        let already_linked = sqlx::query_scalar::<_, bool>(
+            "SELECT EXISTS(SELECT 1 FROM bank_reconciliation_lines WHERE tenant_id=$1 AND journal_line_id=$2)",
+        )
+        .bind(principal.tenant_id)
+        .bind(entry.journal_line_id)
+        .fetch_one(&mut *tx)
+        .await;
+        if !matches!(already_linked, Ok(false)) {
+            return error(StatusCode::CONFLICT, "ledger line has already been reconciled");
+        }
+
+        if sqlx::query(
+            "INSERT INTO bank_reconciliation_lines \
+             (id,tenant_id,reconciliation_id,statement_line_id,journal_line_id,matched_amount) \
+             VALUES($1,$2,$3,$4,$5,$6::numeric)",
+        )
+        .bind(Uuid::new_v4())
+        .bind(principal.tenant_id)
+        .bind(reconciliation_id)
+        .bind(entry.statement_line_id)
+        .bind(entry.journal_line_id)
+        .bind(statement_amount)
+        .execute(&mut *tx)
+        .await
+        .is_err()
+        {
+            return error(StatusCode::CONFLICT, "statement or ledger line is already linked to another reconciliation");
+        }
+        if sqlx::query(
+            "UPDATE bank_statement_lines SET reconciled=true \
+             WHERE tenant_id=$1 AND id=$2 AND reconciled=false",
+        )
+        .bind(principal.tenant_id)
+        .bind(entry.statement_line_id)
+        .execute(&mut *tx)
+        .await
+        .map(|result| result.rows_affected() == 1)
+        .unwrap_or(false)
+            == false
+        {
+            return error(StatusCode::CONFLICT, "statement line reconciliation state changed");
+        }
+    }
+
+    let opening_ledger = sqlx::query_scalar::<_, String>(
+        "SELECT COALESCE(SUM(jl.debit-jl.credit),0)::text \
+         FROM journal_lines jl \
+         JOIN journal_entries je ON je.tenant_id=jl.tenant_id AND je.id=jl.journal_id \
+         WHERE jl.tenant_id=$1 AND jl.account_id=$2 AND je.status='POSTED' \
+           AND je.effective_date < $3::date",
+    )
+    .bind(principal.tenant_id)
+    .bind(ledger_account_id)
+    .bind(&input.statement_start)
+    .fetch_one(&mut *tx)
+    .await;
+    let closing_ledger = sqlx::query_scalar::<_, String>(
+        "SELECT COALESCE(SUM(jl.debit-jl.credit),0)::text \
+         FROM journal_lines jl \
+         JOIN journal_entries je ON je.tenant_id=jl.tenant_id AND je.id=jl.journal_id \
+         WHERE jl.tenant_id=$1 AND jl.account_id=$2 AND je.status='POSTED' \
+           AND je.effective_date <= $3::date",
+    )
+    .bind(principal.tenant_id)
+    .bind(ledger_account_id)
+    .bind(&input.statement_end)
+    .fetch_one(&mut *tx)
+    .await;
+    let (opening_ledger, closing_ledger) = match (opening_ledger, closing_ledger) {
+        (Ok(opening), Ok(closing)) => (opening, closing),
+        _ => return error(StatusCode::SERVICE_UNAVAILABLE, "ledger balances unavailable"),
+    };
+    let balances_match = sqlx::query_scalar::<_, bool>(
+        "SELECT $1::numeric=$2::numeric AND $3::numeric=$4::numeric",
+    )
+    .bind(&input.opening_balance)
+    .bind(opening_ledger)
+    .bind(&input.closing_balance)
+    .bind(closing_ledger)
+    .fetch_one(&mut *tx)
+    .await;
+    if !matches!(balances_match, Ok(true)) {
+        return error(StatusCode::CONFLICT, "statement opening or closing balance does not reconcile to the posted general ledger");
+    }
+
+    let statement_roll_forward = sqlx::query_scalar::<_, bool>(
+        "SELECT $1::numeric + COALESCE(SUM(amount),0) = $2::numeric \
+         FROM bank_statement_lines \
+         WHERE tenant_id=$3 AND bank_account_id=$4 \
+           AND transaction_date BETWEEN $5::date AND $6::date",
+    )
+    .bind(&input.opening_balance)
+    .bind(&input.closing_balance)
+    .bind(principal.tenant_id)
+    .bind(input.bank_account_id)
+    .bind(&input.statement_start)
+    .bind(&input.statement_end)
+    .fetch_one(&mut *tx)
+    .await;
+    if !matches!(statement_roll_forward, Ok(true)) {
+        return error(StatusCode::CONFLICT, "statement lines do not roll forward from opening to closing balance");
+    }
+
+    if sqlx::query(
+        "UPDATE bank_reconciliations SET status='COMPLETED' \
+         WHERE tenant_id=$1 AND id=$2 AND status='DRAFT'",
+    )
+    .bind(principal.tenant_id)
+    .bind(reconciliation_id)
+    .execute(&mut *tx)
+    .await
+    .is_err()
+    {
+        return error(StatusCode::SERVICE_UNAVAILABLE, "reconciliation completion failed");
+    }
+    let body = json!({
+        "id": reconciliation_id,
+        "bank_account_id": input.bank_account_id,
+        "status": "COMPLETED",
+        "statement_start": input.statement_start,
+        "statement_end": input.statement_end,
+        "opening_balance": input.opening_balance,
+        "closing_balance": input.closing_balance,
+        "matched_line_count": input.matches.len(),
+        "ledger_account_id": ledger_account_id
+    });
+    if domain::audit(
+        &mut tx,
+        principal.tenant_id,
+        principal.user_id,
+        "bank_reconciliation.completed",
+        "bank_reconciliation",
+        reconciliation_id,
+        body.clone(),
+    )
+    .await
+    .is_err()
+        || domain::complete_idempotency(&mut tx, idempotency_id, 201, body.clone())
+            .await
+            .is_err()
+    {
+        return error(StatusCode::SERVICE_UNAVAILABLE, "audit/idempotency write failed");
+    }
+    if tx.commit().await.is_err() {
+        return error(StatusCode::SERVICE_UNAVAILABLE, "reconciliation transaction failed");
+    }
+    (StatusCode::CREATED, Json(body)).into_response()
+}
+
+#[cfg(test)]
+mod reconciliation_tests {
+    use super::*;
+
+    #[test]
+    fn reconciliation_balance_parser_accepts_zero_and_signed_decimal_values() {
+        assert!(balance_value("0"));
+        assert!(balance_value("0.0000"));
+        assert!(balance_value("-125.50"));
+        assert!(!balance_value("+1.00"));
+        assert!(!balance_value("1.00000"));
+        assert!(!balance_value("1e3"));
+        assert!(!balance_value(""));
+    }
 }
 
 

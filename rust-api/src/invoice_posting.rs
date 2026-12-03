@@ -159,6 +159,36 @@ async fn post_invoice(
     if !matches!(amounts_valid, Ok(true)) {
         return error(StatusCode::UNPROCESSABLE_ENTITY, "invoice subtotal and tax must be non-negative and sum exactly to a positive total");
     }
+
+    // Re-read persisted invoice lines under the invoice row lock. Draft line rows can
+    // otherwise drift from the header after creation and produce a valid-looking but
+    // financially incorrect journal.
+    let line_table = if sales { "sales_invoice_lines" } else { "supplier_invoice_lines" };
+    let line_totals_sql = format!(
+        "SELECT COUNT(*)::bigint AS line_count, COALESCE(SUM(line_total), 0)::text AS line_total FROM {line_table} WHERE tenant_id=$1 AND invoice_id=$2"
+    );
+    let line_totals = sqlx::query(&line_totals_sql)
+        .bind(principal.tenant_id)
+        .bind(invoice_id)
+        .fetch_one(&mut *tx)
+        .await;
+    let line_totals = match line_totals {
+        Ok(row) => row,
+        Err(_) => return error(StatusCode::SERVICE_UNAVAILABLE, "invoice lines unavailable"),
+    };
+    let line_count: i64 = line_totals.get("line_count");
+    let line_total: String = line_totals.get("line_total");
+    let lines_match = sqlx::query_scalar::<_, bool>(
+        "SELECT $1::bigint > 0 AND $2::numeric = $3::numeric"
+    )
+        .bind(line_count)
+        .bind(&line_total)
+        .bind(&subtotal)
+        .fetch_one(&mut *tx)
+        .await;
+    if !matches!(lines_match, Ok(true)) {
+        return error(StatusCode::UNPROCESSABLE_ENTITY, "invoice lines must exist and sum exactly to the invoice subtotal");
+    }
     if tax_is_positive && input.tax_account_id.is_none() {
         return error(StatusCode::UNPROCESSABLE_ENTITY, "tax account is required when tax amount is positive");
     }

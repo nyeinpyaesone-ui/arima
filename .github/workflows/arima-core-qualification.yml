@@ -61,7 +61,7 @@ jobs:
           SELECT format(
             'CREATE ROLE arima_runtime LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS PASSWORD %L',
             :'runtime_password'
-          ) \\gexec
+          ) \gexec
           CREATE DATABASE arima_ci OWNER postgres;
           GRANT CONNECT ON DATABASE arima_ci TO arima_runtime;
           SQL

@@ -97,7 +97,7 @@ jobs:
         shell: bash
         run: |
           set -Eeuo pipefail
-          pytest -q tests/test_tenant_rls.py tests/test_finance.py tests/test_inventory.py tests/test_finance_api.py tests/test_inventory_api.py
+          pytest -q
 
       - name: Qualify isolated PostgreSQL backup and restore
         env:

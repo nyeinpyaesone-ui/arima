@@ -29,14 +29,12 @@ API docs are available at `/docs` when the service is running.
 
 ## Supabase Auth
 
-The API validates Supabase access tokens with the project's Auth user endpoint. Configure these environment variables in the runtime (and locally in an untracked `.env` file):
+Clients authenticate with Supabase Auth and send the returned access token as `Authorization: Bearer <access-token>`. Use `.env.example` as a template for runtime environment variables. Set `SUPABASE_URL` to the ARIMA Supabase project URL for both routes.
 
-- `SUPABASE_URL=https://cbfuumwdwcnkyrlvryvt.supabase.co`
-- `SUPABASE_PUBLISHABLE_KEY` — the project's publishable API key. This is safe to use as an API key, but keep runtime configuration outside Git.
+- `GET /api/v1/me` validates the token with the project's Auth user endpoint and returns the verified user's ID and email. Set `SUPABASE_PUBLISHABLE_KEY` to the project's publishable key. Missing or invalid tokens receive `401`; missing configuration or an Auth service outage receives `503`.
+- `GET /api/v1/auth/me` verifies the token with PyJWT using the project's JWKS and returns the user's ID, email, and role. `SUPABASE_JWKS_URL` is optional and defaults to the project's Auth JWKS endpoint. Tokens must have a valid signature, the project issuer, audience `authenticated`, and required expiry and subject claims. Missing or invalid tokens and JWKS failures receive `401`; missing project configuration receives `503`.
 
-Never configure a Supabase secret/service-role key in the application or expose one to clients.
-
-Clients authenticate with Supabase Auth and send the returned access token as `Authorization: Bearer <access-token>`. The protected `GET /api/v1/me` route verifies the token with Supabase and returns the verified user's ID and email. Missing or invalid tokens receive `401`; missing runtime configuration or an Auth service outage receives `503`.
+Neither route requires a Supabase secret or service role key. Keep such keys in the deployment secret manager and never expose them to clients.
 
 This repository is currently an API-only FastAPI service; it does not contain a browser frontend or login page. Authorization roles, tenant membership, and business-data access policies are not inferred from user-editable metadata and must be added explicitly when those application domains are introduced.
 

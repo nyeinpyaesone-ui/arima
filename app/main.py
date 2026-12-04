@@ -3,6 +3,7 @@
 from fastapi import Depends, FastAPI
 
 from app.auth import get_current_user
+from app.auth.supabase import get_current_user as get_current_user_claims
 
 APP_VERSION = "1.0.0"
 
@@ -39,3 +40,13 @@ async def read_current_user(
 ) -> dict:
     """Return the identity associated with a verified Supabase access token."""
     return current_user
+
+
+@app.get("/api/v1/auth/me", tags=["auth"])
+async def current_user(claims: dict = Depends(get_current_user_claims)) -> dict[str, str | None]:
+    """Return a minimal identity view for the verified Supabase session."""
+    return {
+        "id": claims["sub"],
+        "email": claims.get("email"),
+        "role": claims.get("role"),
+    }

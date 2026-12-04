@@ -1,16 +1,16 @@
 use axum::{
+    Json, Router,
     extract::{Query, State},
     http::{HeaderMap, StatusCode},
     response::{IntoResponse, Response},
     routing::get,
-    Json, Router,
 };
 use serde::Deserialize;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use sqlx::{PgPool, Row};
 use uuid::Uuid;
 
-use crate::{domain, AppState};
+use crate::{AppState, domain};
 
 #[derive(Debug, Deserialize)]
 struct AsOfQuery {
@@ -27,7 +27,10 @@ async fn begin_report(
     tenant_id: Uuid,
     permission: &str,
 ) -> Result<sqlx::Transaction<'_, sqlx::Postgres>, StatusCode> {
-    let mut tx = pool.begin().await.map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+    let mut tx = pool
+        .begin()
+        .await
+        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
     domain::set_tenant(&mut tx, tenant_id)
         .await
         .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
@@ -37,18 +40,9 @@ async fn begin_report(
 
 pub(crate) fn routes() -> Router<AppState> {
     Router::new()
-        .route(
-            "/finance/reports/receivables-aging",
-            get(receivables_aging),
-        )
-        .route(
-            "/finance/reports/payables-aging",
-            get(payables_aging),
-        )
-        .route(
-            "/accounting/reports/trial-balance",
-            get(trial_balance),
-        )
+        .route("/finance/reports/receivables-aging", get(receivables_aging))
+        .route("/finance/reports/payables-aging", get(payables_aging))
+        .route("/accounting/reports/trial-balance", get(trial_balance))
 }
 
 async fn aging_report(
@@ -74,26 +68,32 @@ async fn aging_report(
         Err(status) => return error(status, "authorization or database failure"),
     };
 
-    let (invoice_table, allocation_table, settlement_table, allocation_doc_column, party_column, settlement_date_column) =
-        if receivables {
-            (
-                "sales_invoices",
-                "customer_receipt_allocations",
-                "customer_receipts",
-                "receipt_id",
-                "customer_id",
-                "received_on",
-            )
-        } else {
-            (
-                "supplier_invoices",
-                "supplier_payment_allocations",
-                "supplier_payments",
-                "payment_id",
-                "supplier_id",
-                "paid_on",
-            )
-        };
+    let (
+        invoice_table,
+        allocation_table,
+        settlement_table,
+        allocation_doc_column,
+        party_column,
+        settlement_date_column,
+    ) = if receivables {
+        (
+            "sales_invoices",
+            "customer_receipt_allocations",
+            "customer_receipts",
+            "receipt_id",
+            "customer_id",
+            "received_on",
+        )
+    } else {
+        (
+            "supplier_invoices",
+            "supplier_payment_allocations",
+            "supplier_payments",
+            "payment_id",
+            "supplier_id",
+            "paid_on",
+        )
+    };
 
     let detail_sql = format!(
         "SELECT i.id, i.invoice_number, i.{party_column} AS party_id, i.currency, \
@@ -121,7 +121,10 @@ async fn aging_report(
     {
         Ok(rows) => rows,
         Err(sqlx::Error::Database(db)) if db.code().as_deref() == Some("22007") => {
-            return error(StatusCode::BAD_REQUEST, "as_of must be a valid YYYY-MM-DD date");
+            return error(
+                StatusCode::BAD_REQUEST,
+                "as_of must be a valid YYYY-MM-DD date",
+            );
         }
         Err(_) => return error(StatusCode::SERVICE_UNAVAILABLE, "aging report query failed"),
     };
@@ -152,7 +155,12 @@ async fn aging_report(
         .await
     {
         Ok(rows) => rows,
-        Err(_) => return error(StatusCode::SERVICE_UNAVAILABLE, "aging summary query failed"),
+        Err(_) => {
+            return error(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "aging summary query failed",
+            );
+        }
     };
 
     let invoice_values: Vec<Value> = details
@@ -185,10 +193,19 @@ async fn aging_report(
             })
         })
         .collect();
-    let as_of = match sqlx::query_scalar::<_, String>("SELECT COALESCE($1::date,CURRENT_DATE)::text")
-        .bind(query.as_of.as_deref()).fetch_one(&mut *tx).await {
+    let as_of =
+        match sqlx::query_scalar::<_, String>("SELECT COALESCE($1::date,CURRENT_DATE)::text")
+            .bind(query.as_of.as_deref())
+            .fetch_one(&mut *tx)
+            .await
+        {
             Ok(value) => value,
-            Err(_) => return error(StatusCode::BAD_REQUEST, "as_of must be a valid YYYY-MM-DD date"),
+            Err(_) => {
+                return error(
+                    StatusCode::BAD_REQUEST,
+                    "as_of must be a valid YYYY-MM-DD date",
+                );
+            }
         };
     Json(json!({
         "as_of": as_of,
@@ -258,18 +275,23 @@ async fn trial_balance(
         }
         Err(_) => return error(StatusCode::SERVICE_UNAVAILABLE, "trial balance query failed"),
     };
-    let accounts: Vec<Value> = rows.iter().map(|row| json!({
-        "account_id": row.get::<Uuid, _>("id"),
-        "code": row.get::<String, _>("code"),
-        "name": row.get::<String, _>("name"),
-        "account_type": row.get::<String, _>("account_type"),
-        "normal_balance": row.get::<String, _>("normal_balance"),
-        "currency": row.get::<Option<String>, _>("currency"),
-        "debit_total": row.get::<String, _>("debit_total"),
-        "credit_total": row.get::<String, _>("credit_total"),
-        "debit_balance": row.get::<String, _>("debit_balance"),
-        "credit_balance": row.get::<String, _>("credit_balance")
-    })).collect();
+    let accounts: Vec<Value> = rows
+        .iter()
+        .map(|row| {
+            json!({
+                "account_id": row.get::<Uuid, _>("id"),
+                "code": row.get::<String, _>("code"),
+                "name": row.get::<String, _>("name"),
+                "account_type": row.get::<String, _>("account_type"),
+                "normal_balance": row.get::<String, _>("normal_balance"),
+                "currency": row.get::<Option<String>, _>("currency"),
+                "debit_total": row.get::<String, _>("debit_total"),
+                "credit_total": row.get::<String, _>("credit_total"),
+                "debit_balance": row.get::<String, _>("debit_balance"),
+                "credit_balance": row.get::<String, _>("credit_balance")
+            })
+        })
+        .collect();
     let totals = match sqlx::query(
         "SELECT j.currency,SUM(l.debit)::text AS debit_total,SUM(l.credit)::text AS credit_total \
          FROM journal_lines l JOIN journal_entries j ON j.tenant_id=l.tenant_id AND j.id=l.journal_id \
@@ -288,10 +310,19 @@ async fn trial_balance(
         let debit: String = row.get("debit_total");
         let credit: String = row.get("credit_total");
         let balanced = match sqlx::query_scalar::<_, bool>("SELECT $1::numeric = $2::numeric")
-            .bind(&debit).bind(&credit).fetch_one(&mut *tx).await {
-                Ok(value) => value,
-                Err(_) => return error(StatusCode::SERVICE_UNAVAILABLE, "trial balance validation failed"),
-            };
+            .bind(&debit)
+            .bind(&credit)
+            .fetch_one(&mut *tx)
+            .await
+        {
+            Ok(value) => value,
+            Err(_) => {
+                return error(
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    "trial balance validation failed",
+                );
+            }
+        };
         currency_totals.push(json!({
             "currency": row.get::<String, _>("currency"),
             "debit": debit,
@@ -299,10 +330,19 @@ async fn trial_balance(
             "balanced": balanced
         }));
     }
-    let as_of = match sqlx::query_scalar::<_, String>("SELECT COALESCE($1::date,CURRENT_DATE)::text")
-        .bind(query.as_of.as_deref()).fetch_one(&mut *tx).await {
+    let as_of =
+        match sqlx::query_scalar::<_, String>("SELECT COALESCE($1::date,CURRENT_DATE)::text")
+            .bind(query.as_of.as_deref())
+            .fetch_one(&mut *tx)
+            .await
+        {
             Ok(value) => value,
-            Err(_) => return error(StatusCode::BAD_REQUEST, "as_of must be a valid YYYY-MM-DD date"),
+            Err(_) => {
+                return error(
+                    StatusCode::BAD_REQUEST,
+                    "as_of must be a valid YYYY-MM-DD date",
+                );
+            }
         };
     Json(json!({
         "as_of": as_of,

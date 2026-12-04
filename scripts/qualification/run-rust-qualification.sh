@@ -33,6 +33,13 @@ done
 
 psql "$RUST_DATABASE_URL" --set ON_ERROR_STOP=1 --command 'SELECT 1' >/dev/null
 
+echo "Verifying the application database role is non-superuser and cannot bypass RLS..."
+runtime_role="$(psql "$RUST_DATABASE_URL" --set ON_ERROR_STOP=1 --no-psqlrc --tuples-only --no-align --field-separator='|' --command "SELECT current_user, rolsuper, rolbypassrls FROM pg_roles WHERE rolname = current_user")"
+if [[ "$runtime_role" != "arima_runtime|f|f" ]]; then
+  echo "Unsafe PostgreSQL runtime role: $runtime_role" >&2
+  exit 1
+fi
+
 test -s rust-api/Cargo.lock || {
   echo "Committed rust-api/Cargo.lock is required for reproducible qualification." >&2
   exit 1

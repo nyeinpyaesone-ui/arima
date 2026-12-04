@@ -204,13 +204,7 @@ fn tenant_from_claim(claims: &Value, claim_name: &str) -> Result<Uuid, AuthError
 async fn verified_claims(token: &str) -> Result<(String, Uuid), AuthError> {
     let issuer = configured_issuer()?;
     let audience = configured_audience()?;
-    let tenant_claim = env::var("ARIMA_OIDC_TENANT_CLAIM").unwrap_or_else(|_| {
-        if issuer.ends_with("/auth/v1") {
-            "tenant_id".to_owned()
-        } else {
-            "tenant_id".to_owned()
-        }
-    });
+    let tenant_claim = env::var("ARIMA_OIDC_TENANT_CLAIM").unwrap_or_else(|_| "tenant_id".to_owned());
     if !trusted_issuer_url(&issuer) || audience.trim().is_empty() {
         return Err(AuthError::Configuration);
     }

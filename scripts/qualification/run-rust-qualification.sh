@@ -33,16 +33,20 @@ done
 
 psql "$RUST_DATABASE_URL" --set ON_ERROR_STOP=1 --command 'SELECT 1' >/dev/null
 
-echo "Generating the dependency lock for this clean CI checkout..."
-cargo generate-lockfile --manifest-path rust-api/Cargo.toml
+test -s rust-api/Cargo.lock || {
+  echo "Committed rust-api/Cargo.lock is required for reproducible qualification." >&2
+  exit 1
+}
+echo "Validating the committed dependency lock..."
+cargo metadata --manifest-path rust-api/Cargo.toml --locked --no-deps --format-version 1 >/dev/null
 
 echo "Checking Rust formatting..."
 cargo fmt --manifest-path rust-api/Cargo.toml --all -- --check
 
 echo "Running Clippy with warnings denied..."
-cargo clippy --manifest-path rust-api/Cargo.toml --all-targets --all-features -- -D warnings
+cargo clippy --manifest-path rust-api/Cargo.toml --locked --all-targets --all-features -- -D warnings
 
 echo "Running Rust unit and PostgreSQL connectivity tests..."
-cargo test --manifest-path rust-api/Cargo.toml --all-targets --all-features
+cargo test --manifest-path rust-api/Cargo.toml --locked --all-targets --all-features
 
 echo "Rust core qualification completed."

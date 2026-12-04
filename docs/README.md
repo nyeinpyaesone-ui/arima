@@ -22,8 +22,6 @@
 ## Operations
 
 - [ERP implementation roadmap](operations/ERP-IMPLEMENTATION-ROADMAP.md)
-- [Master implementation plan](operations/MASTER-IMPLEMENTATION-PLAN.md)
-- [Remaining implementation plan](operations/REMAINING-IMPLEMENTATION-PLAN.md)
 - [Business modules](operations/business-modules.md)
 - [Environment variables and secrets](operations/environment-variables.md)
 - [Finance implementation handoff](operations/finance-implementation-handoff.md)

@@ -46,8 +46,11 @@ jobs:
         shell: bash
         run: |
           set -Eeuo pipefail
-          mapfile -t files < <(git diff --name-only -- rust-api | sort)
-          files+=(rust-api/Cargo.lock)
+          mapfile -t files < <(git status --porcelain -- rust-api | awk '{print $2}' | sort -u)
+          if (("${#files[@]}" == 0)); then
+            echo "Rust sources and committed lockfile are already clean."
+            exit 0
+          fi
           for file in "${files[@]}"; do
             [[ -f "$file" ]] || continue
             encoded="$(base64 -w0 "$file")"

@@ -461,8 +461,7 @@ async fn post_settlement(
         .execute(&mut *tx)
         .await
         .map(|r| r.rows_affected() == 1)
-        .unwrap_or(false)
-        == false
+        .unwrap_or(false) == false
     {
         return error(StatusCode::CONFLICT, "settlement state transition failed");
     }

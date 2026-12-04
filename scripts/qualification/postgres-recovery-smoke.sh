@@ -7,8 +7,13 @@ set -Eeuo pipefail
 : "${ARIMA_DB_ADMIN_URL:?ARIMA_DB_ADMIN_URL is required}"
 
 case "$ARIMA_DB_NAME" in
-  arima_rust_test|arima_dev) ;;
+  arima_ci|arima_rust_test|arima_dev) ;;
   *) echo "Refusing recovery smoke against unrecognized database: $ARIMA_DB_NAME" >&2; exit 2 ;;
+esac
+
+case "$ARIMA_DB_ADMIN_URL" in
+  postgres://*@127.0.0.1:*/*|postgres://*@localhost:*/*) ;;
+  *) echo "Recovery smoke is restricted to a local isolated PostgreSQL service." >&2; exit 2 ;;
 esac
 
 restore_db="${ARIMA_DB_NAME}_restore_${RANDOM}"
@@ -30,8 +35,8 @@ docker run --rm --network host -e DB_URL="$ARIMA_DB_ADMIN_URL" -e ADMIN_URL="$ad
     psql "$ADMIN_URL" -v ON_ERROR_STOP=1 -c "CREATE DATABASE \"$RESTORE_DB\""
     pg_restore --exit-on-error --no-owner --no-acl --dbname "$RESTORE_URL" /backup/arima.dump
     version="$(psql "$RESTORE_URL" -v ON_ERROR_STOP=1 -Atc "SELECT version_num FROM alembic_version")"
-    test "$version" = "0005_inventory_core"
+    test "$version" = "0018_fin_doc_immutable"
     tables="$(psql "$RESTORE_URL" -v ON_ERROR_STOP=1 -Atc "SELECT count(*) FROM pg_tables WHERE schemaname = current_schema()")"
     test "$tables" -ge 18
   '
-echo "Backup/restore smoke passed; restored schema at 0005_inventory_core."
+echo "Backup/restore smoke passed; restored schema at 0018_fin_doc_immutable."

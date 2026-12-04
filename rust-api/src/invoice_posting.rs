@@ -382,14 +382,15 @@ async fn post_invoice(
     let update_sql = format!(
         "UPDATE {table} SET status='POSTED',posted_journal_id=$3 WHERE tenant_id=$1 AND id=$2 AND status='DRAFT'"
     );
-    if !sqlx::query(&update_sql)
+    if sqlx::query(&update_sql)
         .bind(principal.tenant_id)
         .bind(invoice_id)
         .bind(journal_id)
         .execute(&mut *tx)
         .await
         .map(|r| r.rows_affected() == 1)
-        .unwrap_or(false) == false
+        .unwrap_or(false)
+        == false
     {
         return error(StatusCode::CONFLICT, "invoice state transition failed");
     }

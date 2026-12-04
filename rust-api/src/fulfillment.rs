@@ -488,9 +488,9 @@ async fn create_return(
         unreachable!()
     };
     let source_table = if is_sales {
-        ("shipment_id", "sales_shipments")
+        "sales_shipments"
     } else {
-        ("goods_receipt_id", "goods_receipts")
+        "goods_receipts"
     };
     let source = sqlx::query(&format!(
         "SELECT id,status,{} FROM {} WHERE tenant_id=$1 AND id=$2 FOR UPDATE",

@@ -6,7 +6,7 @@ on:
       - ci/fix-core-qualification-runner
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: arima-rust-format-repair
@@ -38,21 +38,26 @@ jobs:
           cargo fmt --manifest-path rust-api/Cargo.toml --all -- --check
           cargo metadata --manifest-path rust-api/Cargo.toml --locked --no-deps --format-version 1 >/dev/null
 
-      - name: Package generated lockfile and formatted sources
+      - name: Commit formatted sources and generated lockfile through GitHub API
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPOSITORY: ${{ github.repository }}
+          TARGET_BRANCH: ci/fix-core-qualification-runner
         shell: bash
         run: |
           set -Eeuo pipefail
-          mkdir -p /tmp/arima-rust-repair/rust-api
-          cp rust-api/Cargo.lock /tmp/arima-rust-repair/rust-api/Cargo.lock
-          git diff --binary > /tmp/arima-rust-repair/source-format.patch
-          git diff --name-only -- rust-api | tee /tmp/arima-rust-repair/changed-files.txt
-          test -s /tmp/arima-rust-repair/rust-api/Cargo.lock
-          tar -C /tmp/arima-rust-repair -czf /tmp/arima-rust-repair.tar.gz .
-
-      - name: Upload repair artifact
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: arima-rust-repair
-          path: /tmp/arima-rust-repair.tar.gz
-          if-no-files-found: error
-          retention-days: 3
+          mapfile -t files < <(git diff --name-only -- rust-api | sort)
+          files+=(rust-api/Cargo.lock)
+          for file in "${files[@]}"; do
+            [[ -f "$file" ]] || continue
+            encoded="$(base64 -w0 "$file")"
+            if sha="$(gh api "repos/${GH_REPOSITORY}/contents/${file}?ref=${TARGET_BRANCH}" --jq .sha 2>/dev/null)"; then
+              gh api --method PUT "repos/${GH_REPOSITORY}/contents/${file}" \
+                -f message="chore(rust): format and lock dependencies" \
+                -f content="$encoded" -f sha="$sha" -f branch="$TARGET_BRANCH" >/dev/null
+            else
+              gh api --method PUT "repos/${GH_REPOSITORY}/contents/${file}" \
+                -f message="chore(rust): format and lock dependencies" \
+                -f content="$encoded" -f branch="$TARGET_BRANCH" >/dev/null
+            fi
+          done

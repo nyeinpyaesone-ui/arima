@@ -86,3 +86,8 @@ The bootstrap runs both Rust checks and the Python parity suite. CI separately e
 The root `Dockerfile` and live Render service remain on the existing Python runtime until Rust parity, security, staging, and recovery gates pass. The Render Blueprint's checks-gated setting does not by itself change the live service configuration.
 
 Production cutover requires a reviewed Rust production image, verified `/health/ready` behavior and Render `PORT` binding, independent Rust/PostgreSQL/security review, staging qualification, backup/restore evidence, and explicit release approval. No remote migration or live deployment is authorized by ADR-008 alone.
+
+
+## Rust container and Kubernetes delivery
+
+The Rust API has a separate BuildKit image and an explicitly gated GHCR/Kubernetes delivery path. It does not replace the root Python Dockerfile or the current Render runtime. See [container and Kubernetes architecture](docs/operations/CONTAINER-AND-KUBERNETES-ARCHITECTURE.md) for the deployment flow, required cluster Secrets and release boundaries.

@@ -1,0 +1,12 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: arima-api-config
+  namespace: arima
+data:
+  PORT: "10000"
+  RUST_LOG: "info"
+  SUPABASE_URL: ""
+  SUPABASE_JWKS_URL: ""
+  ARIMA_OIDC_AUDIENCE: "authenticated"
+  ARIMA_OIDC_TENANT_CLAIM: "tenant_id"

@@ -1,42 +1,38 @@
-# GitHub Actions configuration status
+# GitHub Actions configuration
 
-## Current branch status
+## Checked-in delivery workflow
 
-The `arima` branch currently contains **no files under `.github/workflows/`**. The previously documented workflow inventory below is therefore a target configuration, not an active CI system.
+The arima branch contains one dedicated workflow:
 
-- No automatic push, pull-request, scheduled, or manual workflow runs can be triggered from this branch until workflow YAML files are deliberately restored.
-- `.github/actions/` may contain reusable composite actions, but those actions do not run independently.
-- Do not report a commit as CI-qualified when no workflow run or check-run exists for its SHA.
-- Restoring workflow files is a separate repository change. Do not recreate deleted workflows implicitly as part of feature implementation.
+- .github/workflows/rust-container-delivery.yml
 
-## Required qualification workflow (when explicitly restored)
+It provides a narrow Rust container delivery path:
 
-The intended core qualification workflow should include:
+- Pull requests targeting arima and pushes to arima build the Rust API image for linux/amd64 and linux/arm64 with BuildKit. These runs do not publish or deploy.
+- GHCR publication is a separate manual job, restricted to workflow_dispatch from refs/heads/arima and packages: write permission.
+- Publication requires a committed rust-api/Cargo.lock.
+- Kubernetes rollout is optional and manual. It requires both publish and deploy_to_kubernetes inputs, the kubernetes GitHub environment, KUBE_CONFIG_B64, and the required Kubernetes Secrets.
+- The deployment applies the image by immutable OCI digest.
 
-- Workflow linting for YAML, action references, embedded shell and composite actions.
-- Python compatibility tests, Alembic migration checks and isolated PostgreSQL tests.
-- Rust formatting, Clippy, unit tests and database integration tests.
-- Rust container build and live/readiness smoke checks against disposable PostgreSQL.
-- Supabase tenant-claim hook tests against disposable PostgreSQL only.
-- Dev Container build, migration, parity and readiness smoke tests.
+## Qualification boundary
 
-Optional AI, provider, package-publishing and cloud-provisioning jobs must remain separate from core qualification. Core CI must not require production credentials.
+This workflow verifies that the Rust container can be built. It is not the core ERP qualification pipeline and does not run the complete Rust test suite, Clippy, rustfmt, Python parity tests, Alembic migration checks, PostgreSQL/RLS integration tests, Dev Container tests, load tests, or recovery tests.
+
+Do not report a commit as production-qualified from a successful container build alone. Restore or add the remaining qualification jobs only as a separately scoped change with explicit test and service contracts.
 
 ## Permissions and credentials
 
-- Core CI should have repository read access only unless a specific job requires more.
-- GHCR publishing, if restored, must be a separate manual job restricted to the intended protected branch and package-write permission.
-- Cloud provisioning must be manual, explicitly confirmed, and isolated behind its own environment.
-- PostgreSQL credentials used by tests must be disposable and job-scoped.
-- Core CI must not require production database, Supabase service-role, Render, Vercel or personal access token secrets.
+- Automatic build jobs have repository contents: read permission only.
+- The manual publishing job receives packages: write and uses the job-scoped GITHUB_TOKEN.
+- Kubernetes credentials are not stored in Git. KUBE_CONFIG_B64 is required only by the manual deploy job.
+- The cluster must already contain arima-runtime and ghcr-pull-secret in the arima namespace.
+- GHCR pull credentials should have read:packages only.
+- The API runtime receives only the least-privilege RUST_DATABASE_URL. Migration-owner credentials must not be passed to the API.
 
 ## Runtime and deployment boundary
 
-- The root Python API remains the compatibility runtime until Rust reaches API, OIDC/JWKS, RBAC, tenant RLS, audit, idempotency, accounting, inventory and recovery parity.
-- `rust-api/Dockerfile` can be built and smoke-tested without switching the live Render service to Rust.
-- A repository file change does not itself authorize a live deployment.
-- Do not change live services, secrets, databases, branch protection or deployment targets as part of routine code qualification.
-
-## Codespaces prebuilds
-
-Prebuild configuration is a repository Settings action, not a workflow. Configure it under **Settings → Codespaces → Prebuilds** only after the Dev Container definition and exact-head qualification are stable, then verify that a newly created Codespace actually uses the prebuild.
+- The root Dockerfile and live Render deployment remain on the Python compatibility runtime.
+- The Rust Kubernetes manifests are a separate deployment target and do not automatically change Render, production databases, secrets, branch protection or cloud infrastructure.
+- PostgreSQL is external and authoritative; no PostgreSQL StatefulSet or automatic migration job is included.
+- No worker Deployment is included because the repository does not yet contain a dedicated worker executable.
+- Redis is optional infrastructure and is not required for the current API/database path.

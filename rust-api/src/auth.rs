@@ -5,7 +5,7 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
-use jsonwebtoken::{decode, decode_header, jwk::JwkSet, Algorithm, DecodingKey, Validation};
+use jsonwebtoken::{Algorithm, DecodingKey, Validation, decode, decode_header, jwk::JwkSet};
 use reqwest::Client;
 use serde::Deserialize;
 use serde_json::Value;
@@ -17,9 +17,10 @@ const JWKS_TTL: Duration = Duration::from_secs(300);
 const MAX_TOKEN_BYTES: usize = 16_384;
 
 fn trusted_issuer_url(value: &str) -> bool {
-    value.starts_with("https://") || (cfg!(test)
-        && env::var("ARIMA_TEST_ALLOW_HTTP").ok().as_deref() == Some("1")
-        && value.starts_with("http://127.0.0.1:"))
+    value.starts_with("https://")
+        || (cfg!(test)
+            && env::var("ARIMA_TEST_ALLOW_HTTP").ok().as_deref() == Some("1")
+            && value.starts_with("http://127.0.0.1:"))
 }
 
 #[derive(Clone)]
@@ -298,9 +299,15 @@ pub async fn authenticate_in_transaction(
     .map_err(|_| AuthError::Database)?
     .ok_or(AuthError::InvalidToken)?;
 
-    let user_id: Uuid = identity.try_get("user_id").map_err(|_| AuthError::Database)?;
-    let user_active: bool = identity.try_get("user_is_active").map_err(|_| AuthError::Database)?;
-    let tenant_active: bool = identity.try_get("tenant_is_active").map_err(|_| AuthError::Database)?;
+    let user_id: Uuid = identity
+        .try_get("user_id")
+        .map_err(|_| AuthError::Database)?;
+    let user_active: bool = identity
+        .try_get("user_is_active")
+        .map_err(|_| AuthError::Database)?;
+    let tenant_active: bool = identity
+        .try_get("tenant_is_active")
+        .map_err(|_| AuthError::Database)?;
     if !user_active || !tenant_active {
         return Err(AuthError::InvalidToken);
     }
@@ -325,7 +332,11 @@ pub async fn authenticate_in_transaction(
         .collect::<Result<Vec<_>, _>>()
         .map_err(|_| AuthError::Database)?;
 
-    Ok(Principal { user_id, tenant_id, permissions })
+    Ok(Principal {
+        user_id,
+        tenant_id,
+        permissions,
+    })
 }
 
 #[cfg(test)]
@@ -359,7 +370,9 @@ mod tests {
         let claims = serde_json::json!({"tenant_id": tenant.to_string()});
         assert_eq!(tenant_from_claim(&claims, "tenant_id").unwrap(), tenant);
         assert!(tenant_from_claim(&claims, "org_id").is_err());
-        assert!(tenant_from_claim(&serde_json::json!({"tenant_id":"not-a-uuid"}), "tenant_id").is_err());
+        assert!(
+            tenant_from_claim(&serde_json::json!({"tenant_id":"not-a-uuid"}), "tenant_id").is_err()
+        );
 
         let app_metadata_claim = serde_json::json!({
             "app_metadata": {"tenant_id": tenant.to_string()}
@@ -374,12 +387,14 @@ mod tests {
         assert!(tenant_from_claim(&user_metadata_claim, "user_metadata.tenant_id").is_err());
     }
 
-
     #[tokio::test]
     async fn verifies_signed_oidc_token_and_refreshes_unknown_cached_kid() {
-        use jsonwebtoken::{encode, EncodingKey, Header};
+        use jsonwebtoken::{EncodingKey, Header, encode};
         use serde::Serialize;
-        use tokio::{io::{AsyncReadExt, AsyncWriteExt}, net::TcpListener};
+        use tokio::{
+            io::{AsyncReadExt, AsyncWriteExt},
+            net::TcpListener,
+        };
 
         static ENV_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
         const PRIVATE_KEY: &str = r#"-----BEGIN PRIVATE KEY-----
@@ -411,50 +426,141 @@ eEHQWaLPfiyW/MZHra15MAjjpDs6qwYQhnn0ZYUCgYAZ/Ndwc+zh8ZNJhwhHvqQR
 OTPUfvmZQwEhVNSWVgcQxQ==
 -----END PRIVATE KEY-----"#;
         #[derive(Serialize)]
-        struct Claims { iss:String, aud:String, exp:u64, iat:u64, sub:String, tenant_id:String }
+        struct Claims {
+            iss: String,
+            aud: String,
+            exp: u64,
+            iat: u64,
+            sub: String,
+            tenant_id: String,
+        }
 
-        let _guard=ENV_LOCK.lock().await;
-        let tenant=Uuid::new_v4();
-        let now=SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs();
-        let listener=TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let address=listener.local_addr().unwrap();
-        let issuer=format!("http://127.0.0.1:{}/issuer",address.port());
-        let jwks_url=format!("http://127.0.0.1:{}/jwks",address.port());
-        let jwks=r#"{"keys":[{"kty":"RSA","kid":"rotated-key","use":"sig","alg":"RS256","n":"oJVEB41xkxZu5cFMn1eOHteCAEcJJbr5BVmA10Oy5r5lvFVrmgQzv3lKD9oguUXFVNo0401y6nzjcnmzMfckgPEYIOaGvBlEiJLcJaAA70REHUD-goFwkz3jfTVYgNJkB-4Y2Py1rCHBeHl2Nb_kmKxfQsCZJwZ0p9r0r6qkksqPvWvRNA-6rKLvfHTeVje7SXN2gZzQWIA_ll0OQpgNtRToBK3VsYpGhIOD-84f_Ze26kRPZ0Vb7Os47wtPauHF2a82gmpyJW3AbqPjSCt4osn0p8EWPtBEv3GWbI9g-M7NiEX0xrd9hYTGuO14Detgg4QOlxDAboow4BQJfQ9lBw","e":"AQAB"}]}"#;
-        let server=tokio::spawn(async move {
-            let (mut socket,_)=listener.accept().await.unwrap();
-            let mut request=[0u8;2048]; let _=socket.read(&mut request).await.unwrap();
-            let response=format!("HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{}",jwks.len(),jwks);
+        let _guard = ENV_LOCK.lock().await;
+        let tenant = Uuid::new_v4();
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_secs();
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let issuer = format!("http://127.0.0.1:{}/issuer", address.port());
+        let jwks_url = format!("http://127.0.0.1:{}/jwks", address.port());
+        let jwks = r#"{"keys":[{"kty":"RSA","kid":"rotated-key","use":"sig","alg":"RS256","n":"oJVEB41xkxZu5cFMn1eOHteCAEcJJbr5BVmA10Oy5r5lvFVrmgQzv3lKD9oguUXFVNo0401y6nzjcnmzMfckgPEYIOaGvBlEiJLcJaAA70REHUD-goFwkz3jfTVYgNJkB-4Y2Py1rCHBeHl2Nb_kmKxfQsCZJwZ0p9r0r6qkksqPvWvRNA-6rKLvfHTeVje7SXN2gZzQWIA_ll0OQpgNtRToBK3VsYpGhIOD-84f_Ze26kRPZ0Vb7Os47wtPauHF2a82gmpyJW3AbqPjSCt4osn0p8EWPtBEv3GWbI9g-M7NiEX0xrd9hYTGuO14Detgg4QOlxDAboow4BQJfQ9lBw","e":"AQAB"}]}"#;
+        let server = tokio::spawn(async move {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let mut request = [0u8; 2048];
+            let _ = socket.read(&mut request).await.unwrap();
+            let response = format!(
+                "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{}",
+                jwks.len(),
+                jwks
+            );
             socket.write_all(response.as_bytes()).await.unwrap();
         });
         unsafe {
-            env::set_var("ARIMA_TEST_ALLOW_HTTP","1");
-            env::set_var("ARIMA_OIDC_ISSUER",&issuer);
-            env::set_var("ARIMA_OIDC_AUDIENCE","arima-test");
-            env::set_var("ARIMA_OIDC_TENANT_CLAIM","tenant_id");
-            env::set_var("SUPABASE_JWKS_URL",&jwks_url);
+            env::set_var("ARIMA_TEST_ALLOW_HTTP", "1");
+            env::set_var("ARIMA_OIDC_ISSUER", &issuer);
+            env::set_var("ARIMA_OIDC_AUDIENCE", "arima-test");
+            env::set_var("ARIMA_OIDC_TENANT_CLAIM", "tenant_id");
+            env::set_var("SUPABASE_JWKS_URL", &jwks_url);
         }
-        let empty:JwkSet=serde_json::from_str(r#"{"keys":[]}"#).unwrap();
-        cache().write().await.insert(issuer.clone(),CachedJwks{expires_at:tokio::time::Instant::now()+JWKS_TTL,set:empty});
-        let claims=Claims{iss:issuer.clone(),aud:"arima-test".into(),exp:now+300,iat:now,sub:"test-subject".into(),tenant_id:tenant.to_string()};
-        let mut header=Header::new(Algorithm::RS256); header.kid=Some("rotated-key".into());
-        let token=encode(&header,&claims,&EncodingKey::from_rsa_pem(PRIVATE_KEY.as_bytes()).unwrap()).unwrap();
-        let verified=verified_claims(&token).await.unwrap();
-        assert_eq!(verified.0,"test-subject"); assert_eq!(verified.1,tenant);
+        let empty: JwkSet = serde_json::from_str(r#"{"keys":[]}"#).unwrap();
+        cache().write().await.insert(
+            issuer.clone(),
+            CachedJwks {
+                expires_at: tokio::time::Instant::now() + JWKS_TTL,
+                set: empty,
+            },
+        );
+        let claims = Claims {
+            iss: issuer.clone(),
+            aud: "arima-test".into(),
+            exp: now + 300,
+            iat: now,
+            sub: "test-subject".into(),
+            tenant_id: tenant.to_string(),
+        };
+        let mut header = Header::new(Algorithm::RS256);
+        header.kid = Some("rotated-key".into());
+        let token = encode(
+            &header,
+            &claims,
+            &EncodingKey::from_rsa_pem(PRIVATE_KEY.as_bytes()).unwrap(),
+        )
+        .unwrap();
+        let verified = verified_claims(&token).await.unwrap();
+        assert_eq!(verified.0, "test-subject");
+        assert_eq!(verified.1, tenant);
         server.await.unwrap();
 
-        let expired=Claims{exp:now.saturating_sub(60),..claims};
-        let expired_token=encode(&header,&expired,&EncodingKey::from_rsa_pem(PRIVATE_KEY.as_bytes()).unwrap()).unwrap();
-        assert!(matches!(verified_claims(&expired_token).await,Err(AuthError::InvalidToken)));
-        let wrong_audience=Claims{iss:issuer.clone(),aud:"wrong-audience".into(),exp:now+300,iat:now,sub:"test-subject".into(),tenant_id:tenant.to_string()};
-        let wrong_audience_token=encode(&header,&wrong_audience,&EncodingKey::from_rsa_pem(PRIVATE_KEY.as_bytes()).unwrap()).unwrap();
-        assert!(matches!(verified_claims(&wrong_audience_token).await,Err(AuthError::InvalidToken)));
-        let wrong_issuer=Claims{iss:format!("{issuer}/wrong"),aud:"arima-test".into(),exp:now+300,iat:now,sub:"test-subject".into(),tenant_id:tenant.to_string()};
-        let wrong_issuer_token=encode(&header,&wrong_issuer,&EncodingKey::from_rsa_pem(PRIVATE_KEY.as_bytes()).unwrap()).unwrap();
-        assert!(matches!(verified_claims(&wrong_issuer_token).await,Err(AuthError::InvalidToken)));
-        let future_iat=Claims{iss:issuer.clone(),aud:"arima-test".into(),exp:now+300,iat:now+3600,sub:"test-subject".into(),tenant_id:tenant.to_string()};
-        let future_iat_token=encode(&header,&future_iat,&EncodingKey::from_rsa_pem(PRIVATE_KEY.as_bytes()).unwrap()).unwrap();
-        assert!(matches!(verified_claims(&future_iat_token).await,Err(AuthError::InvalidToken)));
+        let expired = Claims {
+            exp: now.saturating_sub(60),
+            ..claims
+        };
+        let expired_token = encode(
+            &header,
+            &expired,
+            &EncodingKey::from_rsa_pem(PRIVATE_KEY.as_bytes()).unwrap(),
+        )
+        .unwrap();
+        assert!(matches!(
+            verified_claims(&expired_token).await,
+            Err(AuthError::InvalidToken)
+        ));
+        let wrong_audience = Claims {
+            iss: issuer.clone(),
+            aud: "wrong-audience".into(),
+            exp: now + 300,
+            iat: now,
+            sub: "test-subject".into(),
+            tenant_id: tenant.to_string(),
+        };
+        let wrong_audience_token = encode(
+            &header,
+            &wrong_audience,
+            &EncodingKey::from_rsa_pem(PRIVATE_KEY.as_bytes()).unwrap(),
+        )
+        .unwrap();
+        assert!(matches!(
+            verified_claims(&wrong_audience_token).await,
+            Err(AuthError::InvalidToken)
+        ));
+        let wrong_issuer = Claims {
+            iss: format!("{issuer}/wrong"),
+            aud: "arima-test".into(),
+            exp: now + 300,
+            iat: now,
+            sub: "test-subject".into(),
+            tenant_id: tenant.to_string(),
+        };
+        let wrong_issuer_token = encode(
+            &header,
+            &wrong_issuer,
+            &EncodingKey::from_rsa_pem(PRIVATE_KEY.as_bytes()).unwrap(),
+        )
+        .unwrap();
+        assert!(matches!(
+            verified_claims(&wrong_issuer_token).await,
+            Err(AuthError::InvalidToken)
+        ));
+        let future_iat = Claims {
+            iss: issuer.clone(),
+            aud: "arima-test".into(),
+            exp: now + 300,
+            iat: now + 3600,
+            sub: "test-subject".into(),
+            tenant_id: tenant.to_string(),
+        };
+        let future_iat_token = encode(
+            &header,
+            &future_iat,
+            &EncodingKey::from_rsa_pem(PRIVATE_KEY.as_bytes()).unwrap(),
+        )
+        .unwrap();
+        assert!(matches!(
+            verified_claims(&future_iat_token).await,
+            Err(AuthError::InvalidToken)
+        ));
         unsafe {
             env::remove_var("ARIMA_TEST_ALLOW_HTTP");
             env::remove_var("ARIMA_OIDC_ISSUER");

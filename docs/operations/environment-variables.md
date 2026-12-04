@@ -34,11 +34,11 @@ The @supabase/server package is a JavaScript server/Edge runtime library, not a 
 
 ## GitHub Actions
 
-There are currently no tracked .github/workflows/*.yml or *.yaml files on the inspected arima branch. Composite actions under .github/actions are reusable components; they do not execute independently. Consequently, there are no active workflow consumers for repository Actions variables or secrets on this branch.
+The tracked `.github/workflows/arima-core-qualification.yml` workflow runs on pushes to `arima`, pull requests targeting `arima`, and manual dispatch. It invokes the repository's `scripts/dev-env-setup.sh` on the GitHub-hosted runner, which generates unique disposable local credentials and starts the Compose PostgreSQL service. The workflow does not use a production database, repository Actions secrets, a personal access token, or Supabase credentials.
 
-When workflows are restored, use the automatically issued GITHUB_TOKEN with least-privilege permissions scoped per job. Keep PR validation read-only. Grant packages: write only to the trusted image-publishing job. Use disposable, job-scoped PostgreSQL credentials for CI tests; never inject production database credentials into CI.
+The workflow uses the automatically issued `GITHUB_TOKEN` with `contents: read`. Keep PR validation read-only. Grant `packages: write` only to a separate trusted image-publishing job. The cleanup step must stop the Compose services, remove the disposable database volume, and delete the generated `.env` file even when qualification fails.
 
-Do not create repository Actions secrets or variables merely because a name appears in this inventory. Add a value only after a tracked workflow or approved deployment environment has a verified consumer. Core CI must not depend on production DATABASE_URL, RUST_DATABASE_URL, MIGRATION_DATABASE_URL, Supabase service-role keys, Render/Vercel tokens, or personal access tokens. No manually copied PAT or custom GitHub token is required for standard workflow token operations.
+Do not create repository Actions secrets or variables merely because a name appears in this inventory. Add a value only after a tracked workflow or approved deployment environment has a verified consumer. Core CI must not depend on production database URLs, Supabase service-role keys, Render/Vercel tokens, or personal access tokens. No manually copied PAT or custom GitHub token is required for standard workflow token operations.
 
 ## Render production configuration — not applied
 

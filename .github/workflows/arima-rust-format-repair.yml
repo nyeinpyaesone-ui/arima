@@ -35,7 +35,7 @@ jobs:
         run: |
           set -Eeuo pipefail
           cargo generate-lockfile --manifest-path rust-api/Cargo.toml
-          cargo fmt --manifest-path rust-api/Cargo.toml --all -- --emit files
+          rustfmt --edition 2024 rust-api/src/*.rs
           cargo fmt --manifest-path rust-api/Cargo.toml --all -- --check
 
       - name: Commit generated lockfile and formatting

@@ -2,6 +2,8 @@
 
 Independent implementation of the ARIMA Enterprise Operations Platform.
 
+Repository documentation index: [docs/README.md](docs/README.md).
+
 ## Architecture decision
 
 **Rust is the canonical backend language and final runtime target.** The accepted decision is recorded in [ADR-008](docs/architecture/adr/ADR-008-rust-backend-migration.md), which supersedes the earlier Python/FastAPI target-language decision.

@@ -1,15 +1,15 @@
 use axum::{
+    Json, Router,
     extract::State,
     http::{HeaderMap, StatusCode},
     response::{IntoResponse, Response},
     routing::get,
-    Json, Router,
 };
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use sqlx::{PgPool, Row};
 use uuid::Uuid;
 
-use crate::{domain, AppState};
+use crate::{AppState, domain};
 
 fn error(status: StatusCode, detail: &'static str) -> Response {
     (status, Json(json!({ "detail": detail }))).into_response()
@@ -19,10 +19,7 @@ pub(crate) fn routes() -> Router<AppState> {
     Router::new().route("/finance/reports/posting-integrity", get(posting_integrity))
 }
 
-async fn posting_integrity(
-    State(state): State<AppState>,
-    headers: HeaderMap,
-) -> Response {
+async fn posting_integrity(State(state): State<AppState>, headers: HeaderMap) -> Response {
     let Some(pool) = state.database else {
         return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
     };
@@ -34,14 +31,18 @@ async fn posting_integrity(
         Ok(value) => value,
         Err(_) => return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable"),
     };
-    if domain::set_tenant(&mut tx, principal.tenant_id).await.is_err() {
-        return error(StatusCode::SERVICE_UNAVAILABLE, "tenant context unavailable");
+    if domain::set_tenant(&mut tx, principal.tenant_id)
+        .await
+        .is_err()
+    {
+        return error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "tenant context unavailable",
+        );
     }
-    if let Err(status) = domain::authorize_in_transaction(
-        &headers,
-        &mut tx,
-        "accounting.journals.read",
-    ).await {
+    if let Err(status) =
+        domain::authorize_in_transaction(&headers, &mut tx, "accounting.journals.read").await
+    {
         return error(status, "authorization failed");
     }
 
@@ -98,9 +99,18 @@ async fn posting_integrity(
 
     let mut issues: Vec<Value> = Vec::new();
     for (document_type, sql) in checks {
-        let rows = match sqlx::query(sql).bind(principal.tenant_id).fetch_all(&mut *tx).await {
+        let rows = match sqlx::query(sql)
+            .bind(principal.tenant_id)
+            .fetch_all(&mut *tx)
+            .await
+        {
             Ok(value) => value,
-            Err(_) => return error(StatusCode::SERVICE_UNAVAILABLE, "posting integrity query failed"),
+            Err(_) => {
+                return error(
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    "posting integrity query failed",
+                );
+            }
         };
         issues.extend(rows.iter().map(|row| json!({
             "document_type": document_type,

@@ -131,25 +131,31 @@ pub(crate) fn routes() -> Router<AppState> {
         )
 }
 
-async fn create_invoice(
-    pool: &PgPool,
-    h: &HeaderMap,
+struct InvoiceCreate<'a> {
+    pool: &'a PgPool,
+    headers: &'a HeaderMap,
     tenant: Uuid,
-    actor: Uuid,
-    permission: &str,
-    idem: &str,
+    permission: &'a str,
+    idempotency_key: &'a str,
     table: &'static str,
     party_column: &'static str,
     party: Uuid,
     source_column: &'static str,
     source: Option<Uuid>,
-    number: &str,
-    curr: String,
-    subtotal: &str,
-    tax: &str,
-    due: Option<&str>,
-    lines: &[InvoiceLine],
-) -> Result<(u16, Value), StatusCode> {
+    number: &'a str,
+    currency: String,
+    subtotal: &'a str,
+    tax: &'a str,
+    due: Option<&'a str>,
+    lines: &'a [InvoiceLine],
+}
+
+async fn create_invoice(input: InvoiceCreate<'_>) -> Result<(u16, Value), StatusCode> {
+    let InvoiceCreate {
+        pool, headers: h, tenant, permission, idempotency_key: idem, table,
+        party_column, party, source_column, source, number, currency: curr,
+        subtotal, tax, due, lines,
+    } = input;
     let mut tx = begin(pool, tenant).await?;
     let p = domain::authorize_in_transaction(h, &mut tx, permission).await?;
     let req = json!({"table":table,"party":party,"source":source,"number":number,"currency":curr,"subtotal":subtotal,"tax":tax,"due":due,"lines":lines});
@@ -310,7 +316,6 @@ async fn create_invoice(
     tx.commit()
         .await
         .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
-    let _ = actor;
     Ok((201, body))
 }
 
@@ -349,25 +354,24 @@ async fn create_sales_invoice(
             "invalid invoice number, totals or lines",
         );
     }
-    match create_invoice(
-        &pool,
-        &h,
-        p.tenant_id,
-        p.user_id,
-        "sales.invoices.create",
-        idem,
-        "sales_invoices",
-        "customer_id",
-        i.customer_id,
-        "sales_order_id",
-        i.sales_order_id,
-        &i.invoice_number,
-        curr,
-        &i.subtotal,
+    match create_invoice(InvoiceCreate {
+        pool: &pool,
+        headers: &h,
+        tenant: p.tenant_id,
+        permission: "sales.invoices.create",
+        idempotency_key: idem,
+        table: "sales_invoices",
+        party_column: "customer_id",
+        party: i.customer_id,
+        source_column: "sales_order_id",
+        source: i.sales_order_id,
+        number: &i.invoice_number,
+        currency: curr,
+        subtotal: &i.subtotal,
         tax,
-        i.due_date.as_deref(),
-        &i.lines,
-    )
+        due: i.due_date.as_deref(),
+        lines: &i.lines,
+    })
     .await
     {
         Ok((s, b)) => (
@@ -417,25 +421,24 @@ async fn create_supplier_invoice(
             "invalid supplier invoice number, totals or lines",
         );
     }
-    match create_invoice(
-        &pool,
-        &h,
-        p.tenant_id,
-        p.user_id,
-        "finance.supplier_invoices.create",
-        idem,
-        "supplier_invoices",
-        "supplier_id",
-        i.supplier_id,
-        "purchase_order_id",
-        i.purchase_order_id,
-        &i.invoice_number,
-        curr,
-        &i.subtotal,
+    match create_invoice(InvoiceCreate {
+        pool: &pool,
+        headers: &h,
+        tenant: p.tenant_id,
+        permission: "finance.supplier_invoices.create",
+        idempotency_key: idem,
+        table: "supplier_invoices",
+        party_column: "supplier_id",
+        party: i.supplier_id,
+        source_column: "purchase_order_id",
+        source: i.purchase_order_id,
+        number: &i.invoice_number,
+        currency: curr,
+        subtotal: &i.subtotal,
         tax,
-        i.due_date.as_deref(),
-        &i.lines,
-    )
+        due: i.due_date.as_deref(),
+        lines: &i.lines,
+    })
     .await
     {
         Ok((s, b)) => (
@@ -455,20 +458,18 @@ async fn create_customer_receipt(
     h: HeaderMap,
     Json(i): Json<ReceiptInput>,
 ) -> Response {
-    create_payment(
-        s,
-        h,
-        i.customer_id,
-        &i.receipt_number,
-        i.currency.as_deref(),
-        &i.amount,
-        &i.received_on,
-        "customer_receipts",
-        "customer_id",
-        "receipt_number",
-        "received_on",
-        "finance.customer_receipts.create",
-    )
+    create_payment(s, h, PaymentCreate {
+        party: i.customer_id,
+        number: &i.receipt_number,
+        currency: i.currency.as_deref(),
+        amount: &i.amount,
+        date: &i.received_on,
+        table: "customer_receipts",
+        party_column: "customer_id",
+        number_column: "receipt_number",
+        date_column: "received_on",
+        permission: "finance.customer_receipts.create",
+    })
     .await
 }
 async fn create_supplier_payment(
@@ -476,36 +477,39 @@ async fn create_supplier_payment(
     h: HeaderMap,
     Json(i): Json<SupplierPaymentInput>,
 ) -> Response {
-    create_payment(
-        s,
-        h,
-        i.supplier_id,
-        &i.payment_number,
-        i.currency.as_deref(),
-        &i.amount,
-        &i.paid_on,
-        "supplier_payments",
-        "supplier_id",
-        "payment_number",
-        "paid_on",
-        "finance.supplier_payments.create",
-    )
+    create_payment(s, h, PaymentCreate {
+        party: i.supplier_id,
+        number: &i.payment_number,
+        currency: i.currency.as_deref(),
+        amount: &i.amount,
+        date: &i.paid_on,
+        table: "supplier_payments",
+        party_column: "supplier_id",
+        number_column: "payment_number",
+        date_column: "paid_on",
+        permission: "finance.supplier_payments.create",
+    })
     .await
 }
-async fn create_payment(
-    s: AppState,
-    h: HeaderMap,
+struct PaymentCreate<'a> {
     party: Uuid,
-    number: &str,
-    curr: Option<&str>,
-    amount: &str,
-    date: &str,
+    number: &'a str,
+    currency: Option<&'a str>,
+    amount: &'a str,
+    date: &'a str,
     table: &'static str,
-    party_col: &'static str,
-    number_col: &'static str,
-    date_col: &'static str,
+    party_column: &'static str,
+    number_column: &'static str,
+    date_column: &'static str,
     permission: &'static str,
-) -> Response {
+}
+
+async fn create_payment(s: AppState, h: HeaderMap, input: PaymentCreate<'_>) -> Response {
+    let PaymentCreate {
+        party, number, currency: curr, amount, date, table,
+        party_column: party_col, number_column: number_col,
+        date_column: date_col, permission,
+    } = input;
     let Some(pool) = s.database else {
         return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
     };

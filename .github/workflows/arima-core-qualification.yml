@@ -116,7 +116,7 @@ jobs:
           done
           test "$ready" = "1"
           curl --fail --silent http://127.0.0.1:18080/health/ready >/dev/null
-          auth_status="$(curl --silent --output /tmp/arima-current-user.json --write-out '%{http_code}' http://127.0.0.1:18080/api/v1/me)"
+          auth_status="$(curl --silent --header 'Authorization: Bearer qualification-invalid-token' --output /tmp/arima-current-user.json --write-out '%{http_code}' http://127.0.0.1:18080/api/v1/me)"
           test "$auth_status" = "503"
           grep -q "OIDC authentication is not configured" /tmp/arima-current-user.json
 

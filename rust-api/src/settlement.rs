@@ -406,7 +406,7 @@ async fn post_settlement(
         ("0", total.as_str())
     };
     let (debit2, credit2) = if receipt {
-        ("0", &total)
+        ("0", total.as_str())
     } else {
         (total.as_str(), "0")
     };

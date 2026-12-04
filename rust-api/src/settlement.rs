@@ -453,7 +453,7 @@ async fn post_settlement(
     let update = format!(
         "UPDATE {table} SET status='POSTED',bank_account_id=$3,posted_journal_id=$4 WHERE tenant_id=$1 AND id=$2 AND status='DRAFT'"
     );
-    if sqlx::query(&update)
+    if !sqlx::query(&update)
         .bind(principal.tenant_id)
         .bind(document_id)
         .bind(input.bank_account_id)

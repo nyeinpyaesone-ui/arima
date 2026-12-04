@@ -401,14 +401,14 @@ async fn post_settlement(
         (input.control_account_id, bank_ledger)
     };
     let (debit, credit) = if receipt {
-        (&total, "0")
+        (total.as_str(), "0")
     } else {
-        ("0", &total)
+        ("0", total.as_str())
     };
     let (debit2, credit2) = if receipt {
         ("0", &total)
     } else {
-        (&total, "0")
+        (total.as_str(), "0")
     };
     for (index, (account_id, debit_value, credit_value)) in [
         (debit_account, debit, credit),

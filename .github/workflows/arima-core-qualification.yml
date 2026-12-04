@@ -117,8 +117,8 @@ jobs:
           test "$ready" = "1"
           curl --fail --silent http://127.0.0.1:18080/health/ready >/dev/null
           anonymous_status="$(curl --silent --output /tmp/arima-anonymous-user.json --write-out '%{http_code}' http://127.0.0.1:18080/api/v1/me)"
-          test "$anonymous_status" = "503"
-          grep -q "OIDC authentication is not configured" /tmp/arima-anonymous-user.json
+          test "$anonymous_status" = "401"
+          grep -q "Invalid access token" /tmp/arima-anonymous-user.json
           auth_status="$(curl --silent --header 'Authorization: Bearer qualification-invalid-token' --output /tmp/arima-current-user.json --write-out '%{http_code}' http://127.0.0.1:18080/api/v1/me)"
           test "$auth_status" = "503"
           grep -q "OIDC authentication is not configured" /tmp/arima-current-user.json

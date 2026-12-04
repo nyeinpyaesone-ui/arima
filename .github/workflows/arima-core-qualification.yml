@@ -85,7 +85,7 @@ jobs:
           python -m pip install --disable-pip-version-check -r requirements-dev.txt
           alembic upgrade head
           revision="$(psql --host 127.0.0.1 --username postgres --dbname arima_ci --no-psqlrc --tuples-only --no-align --command 'SELECT version_num FROM alembic_version')"
-          test "$revision" = "0018_financial_document_immutability"
+          test "$revision" = "0018_fin_doc_immutable"
           echo "Alembic schema qualified at $revision"
 
       - name: Run Rust qualification

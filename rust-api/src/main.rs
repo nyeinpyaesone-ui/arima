@@ -1,0 +1,218 @@
+mod auth;
+mod commerce;
+mod domain;
+mod erp_extensions;
+mod finance;
+mod finance_ops;
+mod finance_reports;
+mod finance_statement_reports;
+mod finance_integrity;
+mod fulfillment;
+mod inventory;
+mod invoice_posting;
+mod settlement;
+mod procurement;
+mod stock_ops;
+mod treasury;
+mod operations;
+mod org_inventory_setup;
+mod pos;
+mod pos_close;
+
+use std::{env, net::SocketAddr};
+
+use axum::{
+    extract::State,
+    http::{HeaderMap, StatusCode},
+    response::IntoResponse,
+    routing::get,
+    Json, Router,
+};
+use serde::Serialize;
+use sqlx::{postgres::PgPoolOptions, PgPool};
+use tokio::net::TcpListener;
+use tracing_subscriber::EnvFilter;
+
+const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
+
+#[derive(Clone, Default)]
+pub(crate) struct AppState {
+    pub(crate) database: Option<PgPool>,
+}
+
+#[derive(Serialize)]
+struct ServiceInfo {
+    name: &'static str,
+    version: &'static str,
+    status: &'static str,
+}
+
+#[derive(Serialize)]
+struct Health {
+    status: &'static str,
+}
+
+async fn root() -> Json<ServiceInfo> {
+    Json(ServiceInfo {
+        name: "ARIMA Operations Platform API",
+        version: APP_VERSION,
+        status: "foundation",
+    })
+}
+
+async fn liveness() -> Json<Health> {
+    Json(Health { status: "alive" })
+}
+
+async fn readiness(State(state): State<AppState>) -> impl IntoResponse {
+    let Some(pool) = state.database.as_ref() else {
+        return (
+            StatusCode::SERVICE_UNAVAILABLE,
+            Json(Health { status: "not_ready" }),
+        );
+    };
+
+    if sqlx::query_scalar::<_, i32>("SELECT 1")
+        .fetch_one(pool)
+        .await
+        .is_ok_and(|value| value == 1)
+    {
+        (StatusCode::OK, Json(Health { status: "ready" }))
+    } else {
+        (
+            StatusCode::SERVICE_UNAVAILABLE,
+            Json(Health { status: "not_ready" }),
+        )
+    }
+}
+
+async fn current_user(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> impl IntoResponse {
+    let Some(pool) = state.database.as_ref() else {
+        return (
+            StatusCode::SERVICE_UNAVAILABLE,
+            Json(serde_json::json!({"detail":"database is not configured"})),
+        );
+    };
+    let authorization = headers.get(axum::http::header::AUTHORIZATION)
+        .and_then(|value| value.to_str().ok());
+    match auth::authenticate(authorization, pool).await {
+        Ok(principal) => (
+            StatusCode::OK,
+            Json(serde_json::json!({
+                "user_id": principal.user_id.to_string(),
+                "tenant_id": principal.tenant_id.to_string(),
+                "permissions": principal.permissions,
+            })),
+        ),
+        Err(auth::AuthError::Configuration) => (
+            StatusCode::SERVICE_UNAVAILABLE,
+            Json(serde_json::json!({"detail":"OIDC authentication is not configured"})),
+        ),
+        Err(auth::AuthError::InvalidToken) => (
+            StatusCode::UNAUTHORIZED,
+            Json(serde_json::json!({"detail":"Invalid access token"})),
+        ),
+        Err(auth::AuthError::Database) => (
+            StatusCode::SERVICE_UNAVAILABLE,
+            Json(serde_json::json!({"detail":"identity store unavailable"})),
+        ),
+    }
+}
+
+fn app(state: AppState) -> Router {
+    Router::new()
+        .route("/", get(root))
+        .route("/health/live", get(liveness))
+        .route("/health/ready", get(readiness))
+        .route("/api/v1/me", get(current_user))
+        .nest("/api/v1", Router::new().merge(finance::routes()).merge(invoice_posting::routes()).merge(settlement::routes()).merge(inventory::routes()).merge(procurement::routes()).merge(operations::routes()).merge(commerce::routes()).merge(stock_ops::routes()).merge(treasury::routes()).merge(finance_ops::routes()).merge(finance_reports::routes()).merge(finance_statement_reports::routes()).merge(finance_integrity::routes()).merge(org_inventory_setup::routes()).merge(pos::routes()).merge(pos_close::routes()).merge(fulfillment::routes()).merge(erp_extensions::routes()))
+        .with_state(state)
+}
+
+#[tokio::main]
+async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    tracing_subscriber::fmt()
+        .with_env_filter(
+            EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info")),
+        )
+        .init();
+
+    let database_url = env::var("RUST_DATABASE_URL")
+        .or_else(|_| env::var("DATABASE_URL"))
+        .map_err(|_| {
+            std::io::Error::new(
+                std::io::ErrorKind::NotFound,
+                "RUST_DATABASE_URL or DATABASE_URL must be configured",
+            )
+        })?;
+    if database_url.trim().is_empty() {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "database URL must not be empty",
+        )
+        .into());
+    }
+
+    let database = PgPoolOptions::new()
+        .max_connections(10)
+        .acquire_timeout(std::time::Duration::from_secs(5))
+        .connect_lazy(&database_url)?;
+    let state = AppState {
+        database: Some(database),
+    };
+
+    let port = env::var("PORT")
+        .unwrap_or_else(|_| "10000".to_owned())
+        .parse::<u16>()?;
+    let address = SocketAddr::from(([0, 0, 0, 0], port));
+    let listener = TcpListener::bind(address).await?;
+
+    tracing::info!(%address, "ARIMA Rust API starting");
+    axum::serve(listener, app(state)).await?;
+
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn liveness_is_independent_of_database_availability() {
+        let live = liveness().await;
+        assert_eq!(live.0.status, "alive");
+    }
+
+    #[tokio::test]
+    async fn readiness_fails_closed_without_a_database() {
+        let response = readiness(State(AppState::default())).await.into_response();
+        assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+    }
+
+    #[tokio::test]
+    async fn readiness_requires_a_successful_postgres_query() {
+        let url = env::var("RUST_DATABASE_URL")
+            .or_else(|_| env::var("DATABASE_URL"))
+            .expect("Rust CI must provide a PostgreSQL test database");
+        let pool = PgPoolOptions::new()
+            .max_connections(2)
+            .connect(&url)
+            .await
+            .expect("PostgreSQL test service must accept connections");
+        let response = readiness(State(AppState { database: Some(pool) }))
+            .await
+            .into_response();
+        assert_eq!(response.status(), StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn root_preserves_the_existing_api_identity_contract() {
+        let response = root().await;
+        assert_eq!(response.0.name, "ARIMA Operations Platform API");
+        assert_eq!(response.0.version, APP_VERSION);
+        assert_eq!(response.0.status, "foundation");
+    }
+}

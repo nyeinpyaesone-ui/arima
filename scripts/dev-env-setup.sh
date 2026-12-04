@@ -1,0 +1,154 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+
+ROOT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$ROOT_DIR"
+
+SKIP_RUST_CHECKS=0
+GENERATE_ENV_ONLY=0
+for arg in "$@"; do
+  case "$arg" in
+    --in-container) export ARIMA_DEVCONTAINER=1 ;;
+    --skip-rust-checks) SKIP_RUST_CHECKS=1 ;;
+    --generate-env-only) GENERATE_ENV_ONLY=1 ;;
+    *) echo "Unknown argument: $arg" >&2; exit 2 ;;
+  esac
+done
+
+if [[ "$GENERATE_ENV_ONLY" -eq 1 && "${ARIMA_DEVCONTAINER:-0}" == "1" ]]; then
+  echo "--generate-env-only must run on the host before the Dev Container starts." >&2
+  exit 2
+fi
+
+if [[ "${ARIMA_DEVCONTAINER:-0}" != "1" ]]; then
+  if [[ ! -f .env ]]; then
+    command -v python3 >/dev/null || { echo "python3 is required to generate local credentials." >&2; exit 1; }
+    umask 077
+    python3 - <<'PY'
+from pathlib import Path
+import secrets
+
+admin = secrets.token_hex(24)
+runtime = secrets.token_hex(24)
+migrator = secrets.token_hex(24)
+content = f"""ARIMA_DB_NAME=arima_dev
+ARIMA_DB_ADMIN_USER=arima_admin
+ARIMA_DB_ADMIN_PASSWORD={admin}
+ARIMA_DB_RUNTIME_USER=arima_runtime
+ARIMA_DB_RUNTIME_PASSWORD={runtime}
+ARIMA_DB_MIGRATOR_USER=arima_migrator
+ARIMA_DB_MIGRATOR_PASSWORD={migrator}
+ARIMA_DB_ADMIN_URL=postgresql://arima_admin:{admin}@127.0.0.1:5432/arima_dev
+DATABASE_URL=postgresql+asyncpg://arima_runtime:{runtime}@127.0.0.1:5432/arima_dev
+RUST_DATABASE_URL=postgres://arima_runtime:{runtime}@127.0.0.1:5432/arima_dev
+MIGRATION_DATABASE_URL=postgresql+psycopg://arima_migrator:{migrator}@127.0.0.1:5432/arima_dev
+ARIMA_OIDC_ISSUER=
+ARIMA_OIDC_AUDIENCE=
+ARIMA_OIDC_TENANT_CLAIM=tenant_id
+PORT=8000
+RUST_LOG=info
+"""
+Path(".env").write_text(content, encoding="utf-8")
+Path(".env").chmod(0o600)
+PY
+    echo "Created .env with unique local-only database passwords."
+  fi
+
+  chmod 600 .env
+  # Parse only simple KEY=value entries; do not execute the .env file as shell code.
+  while IFS='=' read -r key value; do
+    [[ "$key" =~ ^[A-Z][A-Z0-9_]*$ ]] || continue
+    export "$key=$value"
+  done < .env
+else
+  : "${ARIMA_DB_ADMIN_URL:?Dev Container must provide ARIMA_DB_ADMIN_URL}"
+  : "${ARIMA_DB_ADMIN_PASSWORD:?ARIMA_DB_ADMIN_PASSWORD is required}"
+  : "${MIGRATION_DATABASE_URL:?MIGRATION_DATABASE_URL is required}"
+  : "${RUST_DATABASE_URL:?RUST_DATABASE_URL is required}"
+fi
+
+: "${ARIMA_DB_NAME:?ARIMA_DB_NAME is required}"
+: "${ARIMA_DB_ADMIN_USER:?ARIMA_DB_ADMIN_USER is required}"
+: "${ARIMA_DB_ADMIN_PASSWORD:?ARIMA_DB_ADMIN_PASSWORD is required}"
+: "${ARIMA_DB_RUNTIME_USER:?ARIMA_DB_RUNTIME_USER is required}"
+: "${ARIMA_DB_RUNTIME_PASSWORD:?ARIMA_DB_RUNTIME_PASSWORD is required}"
+: "${ARIMA_DB_MIGRATOR_USER:?ARIMA_DB_MIGRATOR_USER is required}"
+: "${ARIMA_DB_MIGRATOR_PASSWORD:?ARIMA_DB_MIGRATOR_PASSWORD is required}"
+
+for credential in ARIMA_DB_ADMIN_PASSWORD ARIMA_DB_RUNTIME_PASSWORD ARIMA_DB_MIGRATOR_PASSWORD; do
+  value="${!credential:-}"
+  if [[ "${#value}" -lt 32 || "$value" == "GENERATED_BY_SETUP_SCRIPT" || "$value" == "local_admin_only" || "$value" == "local_runtime_only" || "$value" == "local_migrator_only" ]]; then
+    echo "$credential must be a unique credential of at least 32 characters; regenerate the local .env and reopen the container." >&2
+    exit 1
+  fi
+done
+
+if [[ "$GENERATE_ENV_ONLY" -eq 1 ]]; then
+  echo "Dev Container credentials prepared; no services were started."
+  exit 0
+fi
+
+if [[ "${ARIMA_DEVCONTAINER:-0}" != "1" ]]; then
+  command -v docker >/dev/null || { echo "Docker Engine is required. Start Docker/Podman with Compose v2." >&2; exit 1; }
+  docker compose version >/dev/null
+  docker compose --env-file "$ROOT_DIR/.env" --file .devcontainer/compose.yaml up -d db
+fi
+
+if [[ "${ARIMA_DEVCONTAINER:-0}" == "1" ]]; then
+  for attempt in $(seq 1 40); do
+    if pg_isready -h db -p 5432 -U "$ARIMA_DB_ADMIN_USER" -d "$ARIMA_DB_NAME" >/dev/null 2>&1; then
+      break
+    fi
+    [[ "$attempt" -lt 40 ]] || { echo "PostgreSQL did not become ready at db:5432." >&2; exit 1; }
+    sleep 2
+  done
+  run_admin_sql() {
+    PGPASSWORD="$ARIMA_DB_ADMIN_PASSWORD" psql "$ARIMA_DB_ADMIN_URL" -v ON_ERROR_STOP=1 -f "$1"
+  }
+else
+  for attempt in $(seq 1 40); do
+    if docker compose --env-file "$ROOT_DIR/.env" --file .devcontainer/compose.yaml exec -T db pg_isready -U "$ARIMA_DB_ADMIN_USER" -d "$ARIMA_DB_NAME" >/dev/null 2>&1; then
+      break
+    fi
+    [[ "$attempt" -lt 40 ]] || { echo "PostgreSQL did not become ready." >&2; exit 1; }
+    sleep 2
+  done
+  run_admin_sql() {
+    docker compose --env-file "$ROOT_DIR/.env" --file .devcontainer/compose.yaml exec -T db sh -lc \
+      'PGPASSWORD="$POSTGRES_PASSWORD" psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1 -f -' < "$1"
+  }
+fi
+
+echo "Provisioning separate NOBYPASSRLS runtime and migration roles..."
+run_admin_sql scripts/db/bootstrap-roles.sql
+
+command -v python3 >/dev/null || { echo "python3 is required for Alembic and parity tests." >&2; exit 1; }
+if [[ ! -x .venv/bin/python ]]; then
+  python3 -m venv .venv
+fi
+.venv/bin/python -m pip install --upgrade pip
+.venv/bin/python -m pip install -r requirements-dev.txt
+
+echo "Applying the existing Alembic migration lineage..."
+MIGRATION_DATABASE_URL="$MIGRATION_DATABASE_URL" .venv/bin/alembic upgrade head
+
+echo "Applying least-privilege runtime grants..."
+run_admin_sql scripts/db/grant-runtime-privileges.sql
+run_admin_sql scripts/db/verify-runtime-security.sql
+
+echo "Running Python parity checks with the isolated local database administrator..."
+DATABASE_URL="$ARIMA_DB_ADMIN_URL" PGPASSWORD="$ARIMA_DB_ADMIN_PASSWORD" .venv/bin/ruff check app migrations tests
+DATABASE_URL="$ARIMA_DB_ADMIN_URL" PGPASSWORD="$ARIMA_DB_ADMIN_PASSWORD" .venv/bin/pytest
+run_admin_sql scripts/db/verify-runtime-security.sql
+
+if [[ "$SKIP_RUST_CHECKS" -eq 0 ]]; then
+  command -v cargo >/dev/null || { echo "Rust stable toolchain is required. Use the Dev Container Rust feature or install rustup." >&2; exit 1; }
+  echo "Running Rust formatting, Clippy, and PostgreSQL readiness tests as $ARIMA_DB_RUNTIME_USER..."
+  cargo fmt --manifest-path rust-api/Cargo.toml -- --check
+  RUST_DATABASE_URL="$RUST_DATABASE_URL" cargo clippy --manifest-path rust-api/Cargo.toml --all-targets -- -D warnings
+  RUST_DATABASE_URL="$RUST_DATABASE_URL" cargo test --manifest-path rust-api/Cargo.toml
+fi
+
+echo "ARIMA development bootstrap and configured checks completed."
+echo "Local API port: ${PORT:-8000}; PostgreSQL: ${ARIMA_DB_NAME}."
+echo "OIDC protected endpoints require ARIMA_OIDC_ISSUER and ARIMA_OIDC_AUDIENCE."

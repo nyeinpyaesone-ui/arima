@@ -1,0 +1,490 @@
+use axum::{
+    extract::{Path, State},
+    http::{HeaderMap, StatusCode},
+    response::{IntoResponse, Response},
+    routing::post,
+    Json, Router,
+};
+use serde::Deserialize;
+use serde_json::json;
+use sqlx::{PgPool, Row};
+use uuid::Uuid;
+
+use crate::{domain::{self, IdempotencyResult}, AppState};
+
+#[derive(Deserialize)]
+struct CloseSessionInput {
+    closing_cash: String,
+    note: Option<String>,
+}
+
+fn error(status: StatusCode, detail: &'static str) -> Response {
+    (status, Json(json!({"detail": detail}))).into_response()
+}
+
+fn valid_amount(value: &str) -> bool {
+    if value.is_empty() || value.starts_with('-') || value.starts_with('+') {
+        return false;
+    }
+    let mut parts = value.split('.');
+    let whole = parts.next().unwrap_or_default();
+    let fraction = parts.next();
+    parts.next().is_none()
+        && !whole.is_empty()
+        && whole.len() <= 16
+        && whole.bytes().all(|b| b.is_ascii_digit())
+        && fraction.map_or(true, |v| {
+            !v.is_empty() && v.len() <= 4 && v.bytes().all(|b| b.is_ascii_digit())
+        })
+}
+
+fn positive_amount(value: &str) -> bool {
+    valid_amount(value) && value.bytes().any(|b| b.is_ascii_digit() && b != b'0')
+}
+
+fn idempotency_key(headers: &HeaderMap) -> Result<&str, StatusCode> {
+    headers
+        .get("idempotency-key")
+        .and_then(|v| v.to_str().ok())
+        .map(str::trim)
+        .filter(|v| (8..=200).contains(&v.len()))
+        .ok_or(StatusCode::BAD_REQUEST)
+}
+
+async fn begin(
+    pool: &PgPool,
+    tenant_id: Uuid,
+) -> Result<sqlx::Transaction<'_, sqlx::Postgres>, StatusCode> {
+    let mut tx = pool.begin().await.map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+    domain::set_tenant(&mut tx, tenant_id)
+        .await
+        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+    Ok(tx)
+}
+
+pub(crate) fn routes() -> Router<AppState> {
+    Router::new()
+        .route("/pos/sessions/{session_id}/close", post(close_session))
+        .route("/pos/tenders/{tender_id}/accept", post(accept_tender))
+        .route("/pos/sessions/{session_id}/cash-movements", post(create_cash_movement))
+}
+
+async fn close_session(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(session_id): Path<Uuid>,
+    Json(input): Json<CloseSessionInput>,
+) -> Response {
+    let Some(pool) = state.database else {
+        return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+    };
+    let principal = match domain::authorize(&headers, &pool, "pos.sessions.close").await {
+        Ok(value) => value,
+        Err(status) => return error(status, "authorization failed"),
+    };
+    let key = match idempotency_key(&headers) {
+        Ok(value) => value,
+        Err(status) => return error(status, "valid Idempotency-Key required"),
+    };
+    if !valid_amount(&input.closing_cash)
+        || input.note.as_ref().is_some_and(|v| v.len() > 500)
+    {
+        return error(StatusCode::BAD_REQUEST, "closing_cash must be a non-negative decimal and note must be at most 500 characters");
+    }
+
+    let request = json!({
+        "session_id": session_id,
+        "closing_cash": input.closing_cash,
+        "note": input.note,
+    });
+    let mut tx = match begin(&pool, principal.tenant_id).await {
+        Ok(value) => value,
+        Err(status) => return error(status, "database unavailable"),
+    };
+    let actor = match domain::authorize_in_transaction(
+        &headers,
+        &mut tx,
+        "pos.sessions.close",
+    )
+    .await
+    {
+        Ok(value) => value,
+        Err(status) => return error(status, "authorization failed"),
+    };
+    let claim = match domain::claim_idempotency(&mut tx, actor.tenant_id, key, &request).await {
+        Ok(value) => value,
+        Err(status) => return error(status, "idempotency conflict"),
+    };
+    if let IdempotencyResult::Replay(status, body) = claim {
+        return (
+            StatusCode::from_u16(status).unwrap_or(StatusCode::OK),
+            Json(body),
+        )
+            .into_response();
+    }
+    let IdempotencyResult::New(idempotency_id) = claim else {
+        unreachable!()
+    };
+
+    let session = sqlx::query(
+        "SELECT status, opening_float::text FROM pos_sessions WHERE tenant_id=$1 AND id=$2 FOR UPDATE",
+    )
+    .bind(actor.tenant_id)
+    .bind(session_id)
+    .fetch_optional(&mut *tx)
+    .await;
+    let Ok(Some(session)) = session else {
+        return error(StatusCode::NOT_FOUND, "POS session not found");
+    };
+    if session.get::<String, _>("status") != "OPEN" {
+        return error(StatusCode::CONFLICT, "POS session is not open");
+    }
+
+    let unfinished = sqlx::query_scalar::<_, bool>(
+        "SELECT EXISTS (SELECT 1 FROM pos_sales WHERE tenant_id=$1 AND session_id=$2 AND status='DRAFT')          OR EXISTS (SELECT 1 FROM pos_tenders t JOIN pos_sales s ON s.tenant_id=t.tenant_id AND s.id=t.sale_id          WHERE t.tenant_id=$1 AND s.session_id=$2 AND t.status='PENDING')",
+    )
+    .bind(actor.tenant_id)
+    .bind(session_id)
+    .fetch_one(&mut *tx)
+    .await;
+    if !matches!(unfinished, Ok(false)) {
+        return error(StatusCode::CONFLICT, "session has draft sales or pending tenders");
+    }
+
+    let totals = sqlx::query(
+        "SELECT (            $3::numeric            + COALESCE((SELECT SUM(t.amount) FROM pos_tenders t JOIN pos_sales s ON s.tenant_id=t.tenant_id AND s.id=t.sale_id              WHERE t.tenant_id=$1 AND s.session_id=$2 AND t.status='ACCEPTED' AND t.tender_type='CASH'),0)            + COALESCE((SELECT SUM(CASE WHEN movement_type='CASH_IN' THEN amount ELSE -amount END)              FROM pos_cash_movements WHERE tenant_id=$1 AND session_id=$2),0)          )::text AS expected_cash",
+    )
+    .bind(actor.tenant_id)
+    .bind(session_id)
+    .bind(session.get::<String, _>("opening_float"))
+    .fetch_one(&mut *tx)
+    .await;
+    let Ok(totals) = totals else {
+        return error(StatusCode::SERVICE_UNAVAILABLE, "cash reconciliation query failed");
+    };
+    let expected_cash: String = totals.get("expected_cash");
+    let variance = sqlx::query_scalar::<_, String>(
+        "SELECT ($1::numeric - $2::numeric)::text",
+    )
+    .bind(&input.closing_cash)
+    .bind(&expected_cash)
+    .fetch_one(&mut *tx)
+    .await;
+    let Ok(variance) = variance else {
+        return error(StatusCode::BAD_REQUEST, "cash variance calculation failed");
+    };
+
+    let updated = sqlx::query(
+        "UPDATE pos_sessions SET status='CLOSED', closed_by=$3, closed_at=now(),          closing_cash=$4::numeric, expected_cash=$5::numeric, cash_variance=$6::numeric, close_note=$7          WHERE tenant_id=$1 AND id=$2 AND status='OPEN'",
+    )
+    .bind(actor.tenant_id)
+    .bind(session_id)
+    .bind(actor.user_id)
+    .bind(&input.closing_cash)
+    .bind(&expected_cash)
+    .bind(&variance)
+    .bind(input.note.as_deref().unwrap_or(""))
+    .execute(&mut *tx)
+    .await;
+    if !matches!(updated, Ok(ref result) if result.rows_affected() == 1) {
+        return error(StatusCode::CONFLICT, "POS session could not be closed");
+    }
+
+    let body = json!({
+        "session_id": session_id,
+        "status": "CLOSED",
+        "opening_float": session.get::<String, _>("opening_float"),
+        "expected_cash": expected_cash,
+        "closing_cash": input.closing_cash,
+        "cash_variance": variance,
+    });
+    if domain::audit(
+        &mut tx,
+        actor.tenant_id,
+        actor.user_id,
+        "pos_session.closed",
+        "pos_session",
+        session_id,
+        body.clone(),
+    )
+    .await
+    .is_err()
+        || domain::complete_idempotency(&mut tx, idempotency_id, 200, body.clone())
+            .await
+            .is_err()
+    {
+        return error(StatusCode::SERVICE_UNAVAILABLE, "audit/idempotency write failed");
+    }
+    if tx.commit().await.is_err() {
+        return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+    }
+    (StatusCode::OK, Json(body)).into_response()
+}
+
+
+async fn accept_tender(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(tender_id): Path<Uuid>,
+) -> Response {
+    let Some(pool) = state.database else {
+        return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+    };
+    let principal = match domain::authorize(&headers, &pool, "pos.tenders.accept").await {
+        Ok(value) => value,
+        Err(status) => return error(status, "authorization failed"),
+    };
+    let key = match idempotency_key(&headers) {
+        Ok(value) => value,
+        Err(status) => return error(status, "valid Idempotency-Key required"),
+    };
+    let request = json!({"tender_id": tender_id, "action": "accept"});
+    let mut tx = match begin(&pool, principal.tenant_id).await {
+        Ok(value) => value,
+        Err(status) => return error(status, "database unavailable"),
+    };
+    let actor = match domain::authorize_in_transaction(&headers, &mut tx, "pos.tenders.accept").await {
+        Ok(value) => value,
+        Err(status) => return error(status, "authorization failed"),
+    };
+    let claim = match domain::claim_idempotency(&mut tx, actor.tenant_id, key, &request).await {
+        Ok(value) => value,
+        Err(status) => return error(status, "idempotency conflict"),
+    };
+    if let IdempotencyResult::Replay(status, body) = claim {
+        return (StatusCode::from_u16(status).unwrap_or(StatusCode::OK), Json(body)).into_response();
+    }
+    let IdempotencyResult::New(idempotency_id) = claim else { unreachable!() };
+
+    let row = sqlx::query(
+        "SELECT t.status AS tender_status, t.amount::text AS tender_amount, t.sale_id,          s.status AS sale_status, s.session_id, s.total_amount::text AS total_amount,          ps.status AS session_status, r.warehouse_id          FROM pos_tenders t          JOIN pos_sales s ON s.tenant_id=t.tenant_id AND s.id=t.sale_id          JOIN pos_sessions ps ON ps.tenant_id=s.tenant_id AND ps.id=s.session_id          JOIN pos_registers r ON r.tenant_id=ps.tenant_id AND r.id=ps.register_id          WHERE t.tenant_id=$1 AND t.id=$2 FOR UPDATE OF t,s,ps",
+    )
+    .bind(actor.tenant_id)
+    .bind(tender_id)
+    .fetch_optional(&mut *tx)
+    .await;
+    let Ok(Some(row)) = row else {
+        return error(StatusCode::NOT_FOUND, "POS tender not found");
+    };
+    if row.get::<String, _>("tender_status") != "PENDING"
+        || row.get::<String, _>("sale_status") != "DRAFT"
+        || row.get::<String, _>("session_status") != "OPEN"
+    {
+        return error(StatusCode::CONFLICT, "tender, sale or session is not in an accept-ready state");
+    }
+
+    let sale_id: Uuid = row.get("sale_id");
+    let accepted = sqlx::query_scalar::<_, String>(
+        "SELECT COALESCE(SUM(amount),0)::text FROM pos_tenders          WHERE tenant_id=$1 AND sale_id=$2 AND status='ACCEPTED'",
+    )
+    .bind(actor.tenant_id)
+    .bind(sale_id)
+    .fetch_one(&mut *tx)
+    .await;
+    let Ok(accepted) = accepted else {
+        return error(StatusCode::SERVICE_UNAVAILABLE, "accepted tender total unavailable");
+    };
+    let new_total = sqlx::query_scalar::<_, bool>(
+        "SELECT ($1::numeric + $2::numeric) <= $3::numeric",
+    )
+    .bind(&accepted)
+    .bind(row.get::<String, _>("tender_amount"))
+    .bind(row.get::<String, _>("total_amount"))
+    .fetch_one(&mut *tx)
+    .await;
+    if !matches!(new_total, Ok(true)) {
+        return error(StatusCode::CONFLICT, "accepted tenders cannot exceed the sale total");
+    }
+    if sqlx::query("UPDATE pos_tenders SET status='ACCEPTED' WHERE tenant_id=$1 AND id=$2 AND status='PENDING'")
+        .bind(actor.tenant_id).bind(tender_id).execute(&mut *tx).await
+        .is_err()
+    {
+        return error(StatusCode::CONFLICT, "tender acceptance failed");
+    }
+
+    let fully_paid = sqlx::query_scalar::<_, bool>(
+        "SELECT ($1::numeric + $2::numeric) = $3::numeric",
+    )
+    .bind(&accepted)
+    .bind(row.get::<String, _>("tender_amount"))
+    .bind(row.get::<String, _>("total_amount"))
+    .fetch_one(&mut *tx)
+    .await;
+    let mut completed = false;
+    if matches!(fully_paid, Ok(true)) {
+        let lines = sqlx::query(
+            "SELECT item_id, SUM(quantity)::text AS quantity FROM pos_sale_lines              WHERE tenant_id=$1 AND sale_id=$2 GROUP BY item_id ORDER BY item_id",
+        )
+        .bind(actor.tenant_id)
+        .bind(sale_id)
+        .fetch_all(&mut *tx)
+        .await;
+        let Ok(lines) = lines else {
+            return error(StatusCode::SERVICE_UNAVAILABLE, "POS sale lines unavailable");
+        };
+        if lines.is_empty() {
+            return error(StatusCode::CONFLICT, "sale has no inventory lines");
+        }
+        let warehouse_id: Uuid = row.get("warehouse_id");
+        for line in &lines {
+            if sqlx::query(
+                "INSERT INTO stock_movements(id,tenant_id,warehouse_id,item_id,movement_type,direction,quantity,source_type,source_id,created_by)                  VALUES($1,$2,$3,$4,'ISSUE','OUT',$5::numeric,'POS_SALE',$6,$7)",
+            )
+            .bind(Uuid::new_v4())
+            .bind(actor.tenant_id)
+            .bind(warehouse_id)
+            .bind(line.get::<Uuid, _>("item_id"))
+            .bind(line.get::<String, _>("quantity"))
+            .bind(sale_id.to_string())
+            .bind(actor.user_id)
+            .execute(&mut *tx)
+            .await
+            .is_err()
+            {
+                return error(StatusCode::CONFLICT, "insufficient stock or POS stock issue rejected");
+            }
+        }
+        if sqlx::query("UPDATE pos_sales SET status='COMPLETED' WHERE tenant_id=$1 AND id=$2 AND status='DRAFT'")
+            .bind(actor.tenant_id).bind(sale_id).execute(&mut *tx).await
+            .is_err()
+        {
+            return error(StatusCode::SERVICE_UNAVAILABLE, "POS sale completion failed");
+        }
+        completed = true;
+    }
+
+    let body = json!({
+        "tender_id": tender_id,
+        "sale_id": sale_id,
+        "tender_status": "ACCEPTED",
+        "sale_status": if completed { "COMPLETED" } else { "DRAFT" },
+        "stock_consumed": completed,
+    });
+    if domain::audit(&mut tx, actor.tenant_id, actor.user_id, "pos_tender.accepted", "pos_tender", tender_id, body.clone()).await.is_err()
+        || (completed && domain::audit(&mut tx, actor.tenant_id, actor.user_id, "pos_sale.completed", "pos_sale", sale_id, body.clone()).await.is_err())
+        || domain::complete_idempotency(&mut tx, idempotency_id, 200, body.clone()).await.is_err()
+    {
+        return error(StatusCode::SERVICE_UNAVAILABLE, "audit/idempotency write failed");
+    }
+    if tx.commit().await.is_err() {
+        return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+    }
+    (StatusCode::OK, Json(body)).into_response()
+}
+
+
+#[derive(Deserialize)]
+struct CashMovementInput {
+    movement_type: String,
+    amount: String,
+    note: Option<String>,
+}
+
+async fn create_cash_movement(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(session_id): Path<Uuid>,
+    Json(input): Json<CashMovementInput>,
+) -> Response {
+    let Some(pool) = state.database else {
+        return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+    };
+    let principal = match domain::authorize(&headers, &pool, "pos.cash_movements.create").await {
+        Ok(value) => value,
+        Err(status) => return error(status, "authorization failed"),
+    };
+    let key = match idempotency_key(&headers) {
+        Ok(value) => value,
+        Err(status) => return error(status, "valid Idempotency-Key required"),
+    };
+    if !matches!(input.movement_type.as_str(), "CASH_IN" | "CASH_OUT" | "REFUND")
+        || !positive_amount(&input.amount)
+        || input.note.as_ref().is_some_and(|v| v.len() > 255)
+    {
+        return error(StatusCode::BAD_REQUEST, "movement_type, positive amount or note is invalid");
+    }
+    let request = json!({
+        "session_id": session_id,
+        "movement_type": input.movement_type,
+        "amount": input.amount,
+        "note": input.note,
+    });
+    let mut tx = match begin(&pool, principal.tenant_id).await {
+        Ok(value) => value,
+        Err(status) => return error(status, "database unavailable"),
+    };
+    let actor = match domain::authorize_in_transaction(&headers, &mut tx, "pos.cash_movements.create").await {
+        Ok(value) => value,
+        Err(status) => return error(status, "authorization failed"),
+    };
+    let claim = match domain::claim_idempotency(&mut tx, actor.tenant_id, key, &request).await {
+        Ok(value) => value,
+        Err(status) => return error(status, "idempotency conflict"),
+    };
+    if let IdempotencyResult::Replay(status, body) = claim {
+        return (StatusCode::from_u16(status).unwrap_or(StatusCode::OK), Json(body)).into_response();
+    }
+    let IdempotencyResult::New(idempotency_id) = claim else { unreachable!() };
+    let session = sqlx::query(
+        "SELECT status FROM pos_sessions WHERE tenant_id=$1 AND id=$2 FOR UPDATE",
+    )
+    .bind(actor.tenant_id)
+    .bind(session_id)
+    .fetch_optional(&mut *tx)
+    .await;
+    let Ok(Some(session)) = session else {
+        return error(StatusCode::NOT_FOUND, "POS session not found");
+    };
+    if session.get::<String, _>("status") != "OPEN" {
+        return error(StatusCode::CONFLICT, "cash movements require an open POS session");
+    }
+    let id = Uuid::new_v4();
+    if sqlx::query(
+        "INSERT INTO pos_cash_movements(id,tenant_id,session_id,movement_type,amount,note,created_by) VALUES($1,$2,$3,$4,$5::numeric,$6,$7)",
+    )
+    .bind(id)
+    .bind(actor.tenant_id)
+    .bind(session_id)
+    .bind(&input.movement_type)
+    .bind(&input.amount)
+    .bind(input.note.as_deref().unwrap_or(""))
+    .bind(actor.user_id)
+    .execute(&mut *tx)
+    .await
+    .is_err()
+    {
+        return error(StatusCode::CONFLICT, "cash movement rejected");
+    }
+    let body = json!({
+        "id": id,
+        "session_id": session_id,
+        "movement_type": input.movement_type,
+        "amount": input.amount,
+        "status": "RECORDED",
+    });
+    if domain::audit(&mut tx, actor.tenant_id, actor.user_id, "pos_cash_movement.created", "pos_cash_movement", id, body.clone()).await.is_err()
+        || domain::complete_idempotency(&mut tx, idempotency_id, 201, body.clone()).await.is_err()
+    {
+        return error(StatusCode::SERVICE_UNAVAILABLE, "audit/idempotency write failed");
+    }
+    if tx.commit().await.is_err() {
+        return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+    }
+    (StatusCode::CREATED, Json(body)).into_response()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cash_count_parser_rejects_negative_and_excess_precision() {
+        assert!(valid_amount("1000"));
+        assert!(valid_amount("1000.2500"));
+        assert!(!valid_amount("-1"));
+        assert!(!valid_amount("1.00000"));
+        assert!(!valid_amount("1."));
+        assert!(positive_amount("0.0001"));
+        assert!(!positive_amount("0.0000"));
+    }
+}

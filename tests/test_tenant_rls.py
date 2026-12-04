@@ -1,0 +1,272 @@
+from uuid import UUID, uuid4
+
+import pytest
+from sqlalchemy import select, text
+from sqlalchemy.exc import DBAPIError
+from sqlalchemy.orm import Session
+
+from app.models import Account, InventoryItem, StockBalance, Tenant, User, UserIdentity, Warehouse
+from app.tenant_context import set_tenant_context
+
+
+def _prepare_runtime_role(sync_engine) -> None:
+    with sync_engine.begin() as connection:
+        connection.execute(
+            text(
+                """
+                DO $role$
+                BEGIN
+                    CREATE ROLE arima_runtime NOLOGIN NOSUPERUSER NOBYPASSRLS;
+                EXCEPTION
+                    WHEN duplicate_object THEN NULL;
+                END
+                $role$
+                """
+            )
+        )
+        connection.execute(
+            text("ALTER ROLE arima_runtime NOCREATEDB NOCREATEROLE NOINHERIT NOSUPERUSER NOBYPASSRLS")
+        )
+        connection.execute(text("GRANT USAGE ON SCHEMA public TO arima_runtime"))
+        connection.execute(
+            text(
+                "GRANT SELECT, INSERT, UPDATE, DELETE "
+                "ON ALL TABLES IN SCHEMA public TO arima_runtime"
+            )
+        )
+        connection.execute(text("REVOKE UPDATE, DELETE ON audit_events FROM arima_runtime"))
+        connection.execute(text("REVOKE INSERT, UPDATE, DELETE ON stock_balances FROM arima_runtime"))
+        connection.execute(text("REVOKE UPDATE, DELETE ON stock_movements FROM arima_runtime"))
+
+
+def _seed_two_tenants(session: Session) -> tuple[UUID, UUID]:
+    tenant_a, tenant_b = uuid4(), uuid4()
+    user_a, user_b = uuid4(), uuid4()
+    session.execute(
+        text(
+            """
+            INSERT INTO tenants (id, name, slug)
+            VALUES (:id, :name, :slug)
+            """
+        ),
+        [
+            {"id": tenant_a, "name": "Tenant A", "slug": f"tenant-{tenant_a}"},
+            {"id": tenant_b, "name": "Tenant B", "slug": f"tenant-{tenant_b}"},
+        ],
+    )
+    session.execute(
+        text(
+            """
+            INSERT INTO users
+                (id, tenant_id, email, password_hash, display_name)
+            VALUES
+                (:id, :tenant_id, :email, :password_hash, :display_name)
+            """
+        ),
+        [
+            {
+                "id": user_a,
+                "tenant_id": tenant_a,
+                "email": f"{user_a}@example.test",
+                "password_hash": "not-a-real-password-hash",
+                "display_name": "Tenant A User",
+            },
+            {
+                "id": user_b,
+                "tenant_id": tenant_b,
+                "email": f"{user_b}@example.test",
+                "password_hash": "not-a-real-password-hash",
+                "display_name": "Tenant B User",
+            },
+        ],
+    )
+    session.execute(
+        text(
+            """
+            INSERT INTO user_identities
+                (id, tenant_id, user_id, issuer, subject)
+            VALUES
+                (:id, :tenant_id, :user_id, :issuer, :subject)
+            """
+        ),
+        [
+            {
+                "id": uuid4(),
+                "tenant_id": tenant_a,
+                "user_id": user_a,
+                "issuer": "https://issuer.example.test",
+                "subject": f"subject-{user_a}",
+            },
+            {
+                "id": uuid4(),
+                "tenant_id": tenant_b,
+                "user_id": user_b,
+                "issuer": "https://issuer.example.test",
+                "subject": f"subject-{user_b}",
+            },
+        ],
+    )
+    session.execute(
+        text(
+            """
+            INSERT INTO accounts
+                (id, tenant_id, code, name, account_type, normal_balance)
+            VALUES
+                (:account_a, :tenant_a, '1000', 'Tenant A Cash', 'ASSET', 'DEBIT'),
+                (:account_b, :tenant_b, '1000', 'Tenant B Cash', 'ASSET', 'DEBIT')
+            """
+        ),
+        {
+            "account_a": uuid4(),
+            "tenant_a": tenant_a,
+            "account_b": uuid4(),
+            "tenant_b": tenant_b,
+        },
+    )
+    warehouse_a, warehouse_b = uuid4(), uuid4()
+    item_a, item_b = uuid4(), uuid4()
+    session.execute(
+        text(
+            """
+            INSERT INTO warehouses (id, tenant_id, code, name)
+            VALUES
+                (:warehouse_a, :tenant_a, 'MAIN', 'Tenant A Main'),
+                (:warehouse_b, :tenant_b, 'MAIN', 'Tenant B Main')
+            """
+        ),
+        {
+            "warehouse_a": warehouse_a,
+            "tenant_a": tenant_a,
+            "warehouse_b": warehouse_b,
+            "tenant_b": tenant_b,
+        },
+    )
+    session.execute(
+        text(
+            """
+            INSERT INTO inventory_items (id, tenant_id, sku, name, base_uom)
+            VALUES
+                (:item_a, :tenant_a, 'SKU-001', 'Tenant A Item', 'EA'),
+                (:item_b, :tenant_b, 'SKU-001', 'Tenant B Item', 'EA')
+            """
+        ),
+        {
+            "item_a": item_a,
+            "tenant_a": tenant_a,
+            "item_b": item_b,
+            "tenant_b": tenant_b,
+        },
+    )
+    set_tenant_context(session, tenant_a)
+    session.execute(
+        text(
+            """
+            INSERT INTO stock_movements
+                (id, tenant_id, warehouse_id, item_id, movement_type, direction,
+                 quantity, created_by)
+            VALUES (:id, :tenant_id, :warehouse_id, :item_id, 'RECEIPT', 'IN', 10, :created_by)
+            """
+        ),
+        {
+            "id": uuid4(),
+            "tenant_id": tenant_a,
+            "warehouse_id": warehouse_a,
+            "item_id": item_a,
+            "created_by": user_a,
+        },
+    )
+    set_tenant_context(session, tenant_b)
+    session.execute(
+        text(
+            """
+            INSERT INTO stock_movements
+                (id, tenant_id, warehouse_id, item_id, movement_type, direction,
+                 quantity, created_by)
+            VALUES (:id, :tenant_id, :warehouse_id, :item_id, 'RECEIPT', 'IN', 10, :created_by)
+            """
+        ),
+        {
+            "id": uuid4(),
+            "tenant_id": tenant_b,
+            "warehouse_id": warehouse_b,
+            "item_id": item_b,
+            "created_by": user_b,
+        },
+    )
+    return tenant_a, tenant_b
+
+
+def test_rls_filters_tenant_rows_and_requires_context(sync_engine) -> None:
+    _prepare_runtime_role(sync_engine)
+
+    with Session(sync_engine) as session, session.begin():
+        tenant_a, _ = _seed_two_tenants(session)
+        session.execute(text("SELECT set_config('app.tenant_id', '', true)"))
+        session.execute(text("SET LOCAL ROLE arima_runtime"))
+
+        # No tenant context must fail closed.
+        assert session.scalars(select(Tenant.id)).all() == []
+        assert session.scalars(select(User.id)).all() == []
+
+        set_tenant_context(session, tenant_a)
+        assert session.scalars(select(Tenant.id)).all() == [tenant_a]
+        users = session.scalars(select(User.tenant_id)).all()
+        assert users == [tenant_a]
+        identities = session.scalars(select(UserIdentity.tenant_id)).all()
+        assert identities == [tenant_a]
+        accounts = session.scalars(select(Account.tenant_id)).all()
+        assert accounts == [tenant_a]
+        warehouses = session.scalars(select(Warehouse.tenant_id)).all()
+        assert warehouses == [tenant_a]
+        items = session.scalars(select(InventoryItem.tenant_id)).all()
+        assert items == [tenant_a]
+        balances = session.scalars(select(StockBalance.tenant_id)).all()
+        assert balances == [tenant_a]
+
+
+def test_rls_rejects_cross_tenant_insert(sync_engine) -> None:
+    _prepare_runtime_role(sync_engine)
+
+    with pytest.raises(DBAPIError), Session(sync_engine) as session, session.begin():
+        tenant_a, _ = _seed_two_tenants(session)
+        session.execute(text("SET LOCAL ROLE arima_runtime"))
+        set_tenant_context(session, tenant_a)
+        foreign_tenant = uuid4()
+        session.execute(
+            text(
+                """
+                INSERT INTO tenants (id, name, slug)
+                VALUES (:id, 'Foreign tenant', :slug)
+                """
+            ),
+            {"id": foreign_tenant, "slug": f"foreign-{foreign_tenant}"},
+        )
+
+
+def test_audit_events_reject_update_and_truncate(sync_engine) -> None:
+    tenant_id, event_id = uuid4(), uuid4()
+
+    with sync_engine.begin() as connection:
+        connection.execute(
+            text("INSERT INTO tenants (id, name, slug) VALUES (:id, 'Audit tenant', :slug)"),
+            {"id": tenant_id, "slug": f"audit-{tenant_id}"},
+        )
+        connection.execute(
+            text(
+                """
+                INSERT INTO audit_events
+                    (id, tenant_id, action, entity_type, entity_id, event_data)
+                VALUES (:id, :tenant_id, 'created', 'test', 'one', '{}'::json)
+                """
+            ),
+            {"id": event_id, "tenant_id": tenant_id},
+        )
+
+    with pytest.raises(DBAPIError), sync_engine.begin() as connection:
+        connection.execute(
+            text("UPDATE audit_events SET action = 'changed' WHERE id = :id"),
+            {"id": event_id},
+        )
+
+    with pytest.raises(DBAPIError), sync_engine.begin() as connection:
+        connection.execute(text("TRUNCATE TABLE audit_events"))

@@ -6,8 +6,7 @@ on:
       - ci/fix-core-qualification-runner
 
 permissions:
-  contents: write
-  actions: write
+  contents: read
 
 concurrency:
   group: arima-rust-format-repair
@@ -35,32 +34,25 @@ jobs:
         run: |
           set -Eeuo pipefail
           cargo generate-lockfile --manifest-path rust-api/Cargo.toml
-          rustfmt --edition 2024 rust-api/src/*.rs
+          find rust-api -type f -name '*.rs' -print0 | xargs -0 rustfmt --edition 2024
           cargo fmt --manifest-path rust-api/Cargo.toml --all -- --check
+          cargo metadata --manifest-path rust-api/Cargo.toml --locked --no-deps --format-version 1 >/dev/null
 
-      - name: Commit generated lockfile and formatting
+      - name: Package generated lockfile and formatted sources
         shell: bash
         run: |
           set -Eeuo pipefail
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add rust-api/Cargo.lock rust-api/src
-          if ! git diff --cached --quiet; then
-            git commit -m "chore(rust): format sources and lock dependencies"
-            git push origin HEAD:ci/fix-core-qualification-runner
-          fi
+          mkdir -p /tmp/arima-rust-repair/rust-api
+          cp rust-api/Cargo.lock /tmp/arima-rust-repair/rust-api/Cargo.lock
+          git diff --binary > /tmp/arima-rust-repair/source-format.patch
+          git diff --name-only -- rust-api | tee /tmp/arima-rust-repair/changed-files.txt
+          test -s /tmp/arima-rust-repair/rust-api/Cargo.lock
+          tar -C /tmp/arima-rust-repair -czf /tmp/arima-rust-repair.tar.gz .
 
-      - name: Dispatch exact-head Rust qualification
-        env:
-          GH_TOKEN: ${{ github.token }}
-        shell: bash
-        run: |
-          set -Eeuo pipefail
-          curl --fail-with-body --silent --show-error \
-            --request POST \
-            --header "Accept: application/vnd.github+json" \
-            --header "Authorization: Bearer ${GH_TOKEN}" \
-            --header "X-GitHub-Api-Version: 2022-11-28" \
-            --header "Content-Type: application/json" \
-            --data '{"ref":"ci/fix-core-qualification-runner"}' \
-            "https://api.github.com/repos/${GITHUB_REPOSITORY}/actions/workflows/arima-core-qualification.yml/dispatches"
+      - name: Upload repair artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: arima-rust-repair
+          path: /tmp/arima-rust-repair.tar.gz
+          if-no-files-found: error
+          retention-days: 3

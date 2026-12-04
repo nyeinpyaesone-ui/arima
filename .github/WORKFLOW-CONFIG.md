@@ -2,12 +2,13 @@
 
 ## Current branch status
 
-The `arima` branch currently contains **no files under `.github/workflows/`**. The previously documented workflow inventory below is therefore a target configuration, not an active CI system.
+The default `arima` branch previously had no active files under `.github/workflows/`. This branch restores a single core qualification workflow at `.github/workflows/arima-core-qualification.yml`.
 
-- No automatic push, pull-request, scheduled, or manual workflow runs can be triggered from this branch until workflow YAML files are deliberately restored.
-- `.github/actions/` may contain reusable composite actions, but those actions do not run independently.
-- Do not report a commit as CI-qualified when no workflow run or check-run exists for its SHA.
-- Restoring workflow files is a separate repository change. Do not recreate deleted workflows implicitly as part of feature implementation.
+- Pull requests targeting `arima` and pushes to `arima` run the repository's existing `scripts/dev-env-setup.sh` qualification path.
+- The workflow has read-only repository permissions, disposable Compose PostgreSQL credentials generated locally by the setup script, and no production secrets.
+- It runs Alembic upgrades, Python parity checks, runtime-role security verification, Rust formatting, Clippy and Rust tests as defined by the setup script.
+- It does not publish images, provision cloud resources, mutate remote databases, or deploy.
+- Do not report a commit as CI-qualified until the exact-head workflow run and every required job have completed successfully.
 
 ## Required qualification workflow (when explicitly restored)
 

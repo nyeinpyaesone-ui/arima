@@ -112,7 +112,7 @@ fn valid_quantity(value: &str) -> bool {
         && !whole.is_empty()
         && whole.len() <= 16
         && whole.bytes().all(|b| b.is_ascii_digit())
-        && fraction.map_or(true, |f| {
+        && fraction.is_none_or(|f| {
             !f.is_empty() && f.len() <= 4 && f.bytes().all(|b| b.is_ascii_digit())
         })
         && value.bytes().any(|b| b.is_ascii_digit() && b != b'0')

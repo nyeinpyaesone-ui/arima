@@ -29,13 +29,14 @@ API docs are available at `/docs` when the service is running.
 
 ## Supabase Auth
 
-The FastAPI backend verifies Supabase Auth bearer access tokens using the ARIMA project's JWKS endpoint. Copy `.env.example` to `.env` and configure the project URL and publishable key. Keep `SUPABASE_SECRET_KEY` in the deployment secret manager only; it is not required for JWT verification and must never be exposed to a client.
+Clients authenticate with Supabase Auth and send the returned access token as `Authorization: Bearer <access-token>`. Use `.env.example` as a template for runtime environment variables. Set `SUPABASE_URL` to the ARIMA Supabase project URL for both routes.
 
-- `GET /api/v1/auth/me` — protected endpoint returning the verified user's ID, email, and role.
-- Tokens must have a valid signature, the ARIMA project issuer, audience `authenticated`, and required expiry/subject claims.
-- The API fails closed when the token is invalid or Supabase auth is not configured.
+- `GET /api/v1/me` validates the token with the project's Auth user endpoint and returns the verified user's ID and email. Set `SUPABASE_PUBLISHABLE_KEY` to the project's publishable key. Missing or invalid tokens receive `401`; missing configuration or an Auth service outage receives `503`.
+- `GET /api/v1/auth/me` verifies the token with PyJWT using the project's JWKS and returns the user's ID, email, and role. `SUPABASE_JWKS_URL` is optional and defaults to the project's Auth JWKS endpoint. Tokens must have a valid signature, the project issuer, audience `authenticated`, and required expiry and subject claims. Missing or invalid tokens and JWKS failures receive `401`; missing project configuration receives `503`.
 
-The API currently uses Python/FastAPI. The JavaScript package `@supabase/server` is not a Python dependency; this implementation uses PyJWT with Supabase JWKS verification.
+Neither route requires a Supabase secret or service role key. Keep such keys in the deployment secret manager and never expose them to clients.
+
+This repository is currently an API-only FastAPI service; it does not contain a browser frontend or login page. Authorization roles, tenant membership, and business-data access policies are not inferred from user-editable metadata and must be added explicitly when those application domains are introduced.
 
 ## Health endpoints
 

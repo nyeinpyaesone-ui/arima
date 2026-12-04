@@ -700,8 +700,7 @@ async fn post_return(
         "goods_receipts"
     };
     let header = sqlx::query(&format!(
-        "SELECT {},status FROM {} WHERE tenant_id=$1 AND id=$2 FOR UPDATE",
-        source_col, table
+        "SELECT {source_col},status FROM {table} WHERE tenant_id=$1 AND id=$2 FOR UPDATE"
     ))
     .bind(p.tenant_id)
     .bind(id)
@@ -715,8 +714,7 @@ async fn post_return(
     };
     let source_id: Uuid = hdr.get(source_col);
     let source = sqlx::query(&format!(
-        "SELECT * FROM {} WHERE tenant_id=$1 AND id=$2 FOR UPDATE",
-        source_table
+        "SELECT * FROM {source_table} WHERE tenant_id=$1 AND id=$2 FOR UPDATE"
     ))
     .bind(p.tenant_id)
     .bind(source_id)
@@ -729,8 +727,7 @@ async fn post_return(
         return error(StatusCode::CONFLICT, "source document is not posted");
     };
     let lines = sqlx::query(&format!(
-        "SELECT * FROM {} WHERE tenant_id=$1 AND return_id=$2 ORDER BY id FOR UPDATE",
-        line_table
+        "SELECT * FROM {line_table} WHERE tenant_id=$1 AND return_id=$2 ORDER BY id FOR UPDATE"
     ))
     .bind(p.tenant_id)
     .bind(id)
@@ -810,8 +807,7 @@ async fn post_return(
             }
         };
         if sqlx::query(&format!(
-            "UPDATE {} SET stock_movement_id=$1 WHERE tenant_id=$2 AND id=$3",
-            line_table
+            "UPDATE {line_table} SET stock_movement_id=$1 WHERE tenant_id=$2 AND id=$3"
         ))
         .bind(movement_id)
         .bind(p.tenant_id)
@@ -827,8 +823,7 @@ async fn post_return(
         };
     }
     if sqlx::query(&format!(
-        "UPDATE {} SET status='POSTED',posted_at=now() WHERE tenant_id=$1 AND id=$2",
-        table
+        "UPDATE {table} SET status='POSTED',posted_at=now() WHERE tenant_id=$1 AND id=$2"
     ))
     .bind(p.tenant_id)
     .bind(id)

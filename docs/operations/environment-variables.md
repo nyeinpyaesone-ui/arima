@@ -34,9 +34,9 @@ The @supabase/server package is a JavaScript server/Edge runtime library, not a 
 
 ## GitHub Actions
 
-The tracked `.github/workflows/arima-core-qualification.yml` workflow runs on pushes to `arima`, pull requests targeting `arima`, and manual dispatch. It invokes the repository's `scripts/dev-env-setup.sh` on the GitHub-hosted runner, which generates unique disposable local credentials and starts the Compose PostgreSQL service. The workflow does not use a production database, repository Actions secrets, a personal access token, or Supabase credentials.
+The tracked `.github/workflows/arima-core-qualification.yml` workflow runs on pushes to `arima` and its qualification branch, pull requests targeting `arima`, and manual dispatch. It provisions an isolated PostgreSQL service directly on the GitHub-hosted runner, creates a dedicated non-superuser `NOBYPASSRLS` runtime role, and invokes `scripts/qualification/run-rust-qualification.sh`. The qualification script currently generates a fresh Cargo dependency lock during the run; a committed `rust-api/Cargo.lock` and locked dependency resolution remain required before this workflow can be described as reproducible. The workflow does not use a production database, repository Actions secrets, a personal access token, or Supabase credentials.
 
-The workflow uses the automatically issued `GITHUB_TOKEN` with `contents: read`. Keep PR validation read-only. Grant `packages: write` only to a separate trusted image-publishing job. The cleanup step must stop the Compose services, remove the disposable database volume, and delete the generated `.env` file even when qualification fails.
+The workflow uses the automatically issued `GITHUB_TOKEN` with `contents: read`. Keep PR validation read-only. Grant `packages: write` only to a separate trusted image-publishing job. The PostgreSQL service is ephemeral and is discarded with the hosted runner after the job.
 
 Do not create repository Actions secrets or variables merely because a name appears in this inventory. Add a value only after a tracked workflow or approved deployment environment has a verified consumer. Core CI must not depend on production database URLs, Supabase service-role keys, Render/Vercel tokens, or personal access tokens. No manually copied PAT or custom GitHub token is required for standard workflow token operations.
 

@@ -40,9 +40,9 @@ echo "Checking Rust formatting..."
 cargo fmt --manifest-path rust-api/Cargo.toml --all -- --check
 
 echo "Running Clippy with warnings denied..."
-cargo clippy --manifest-path rust-api/Cargo.toml --all-targets -- -D warnings
+cargo clippy --manifest-path rust-api/Cargo.toml --all-targets --all-features -- -D warnings
 
-echo "Running Rust unit and PostgreSQL integration tests..."
-cargo test --manifest-path rust-api/Cargo.toml --all-targets
+echo "Running Rust unit and PostgreSQL connectivity tests..."
+cargo test --manifest-path rust-api/Cargo.toml --all-targets --all-features
 
 echo "Rust core qualification completed."

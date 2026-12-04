@@ -389,8 +389,7 @@ async fn post_invoice(
         .execute(&mut *tx)
         .await
         .map(|r| r.rows_affected() == 1)
-        .unwrap_or(false)
-        == false
+        .unwrap_or(false) == false
     {
         return error(StatusCode::CONFLICT, "invoice state transition failed");
     }

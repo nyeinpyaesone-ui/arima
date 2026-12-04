@@ -39,6 +39,7 @@ jobs:
       CARGO_TERM_COLOR: always
       RUST_BACKTRACE: "1"
       RUST_DATABASE_URL: postgres://arima_runtime:arima-ci-runtime-password@127.0.0.1:5432/arima_ci
+      ARIMA_DB_ADMIN_URL: postgres://postgres:postgres-ci-admin-password@127.0.0.1:5432/arima_ci
 
     steps:
       - name: Check out source
@@ -68,6 +69,32 @@ jobs:
           PGPASSWORD="$RUNTIME_PASSWORD" psql "$RUST_DATABASE_URL" \
             --set ON_ERROR_STOP=1 --command 'SELECT 1'
 
+      - name: Install Python domain-test dependencies
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.12"
+
+      - name: Apply complete Alembic migration lineage
+        env:
+          DATABASE_URL: postgresql+psycopg://postgres:postgres-ci-admin-password@127.0.0.1:5432/arima_ci
+          MIGRATION_DATABASE_URL: postgresql+psycopg://postgres:postgres-ci-admin-password@127.0.0.1:5432/arima_ci
+          PGPASSWORD: postgres-ci-admin-password
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          python -m pip install --disable-pip-version-check -r requirements-dev.txt
+          alembic upgrade head
+          revision="$(psql --host 127.0.0.1 --username postgres --dbname arima_ci --no-psqlrc --tuples-only --no-align --command 'SELECT version_num FROM alembic_version')"
+          test "$revision" = "0018_financial_document_immutability"
+          echo "Alembic schema qualified at $revision"
+
       - name: Run Rust qualification
         shell: bash
         run: bash scripts/qualification/run-rust-qualification.sh
+
+      - name: Run tenant, finance, and inventory domain tests
+        env:
+          DATABASE_URL: postgresql+psycopg://postgres:postgres-ci-admin-password@127.0.0.1:5432/arima_ci
+          PGPASSWORD: postgres-ci-admin-password
+        shell: bash
+        run: pytest -q tests/test_tenant_rls.py tests/test_finance.py tests/test_inventory.py

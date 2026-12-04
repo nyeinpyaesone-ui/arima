@@ -1,7 +1,7 @@
 # ARIMA — Remaining Implementation and Qualification Plan
 
 **Repository:** `nyeinpyaesone-ui/arima`  
-**Execution branch:** `feat/arima-platform-core`  
+**Execution branch:** `default/arima`  
 **Tracking PR:** [#1](https://github.com/nyeinpyaesone-ui/arima/pull/1)  
 **Architecture:** Rust/Axum modular monolith; PostgreSQL is authoritative.  
 **Status:** execution checklist; not a release approval. Last reconciled with `main` on 2026-12-01.

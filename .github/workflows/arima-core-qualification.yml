@@ -36,7 +36,7 @@ jobs:
       CARGO_TERM_COLOR: always
       RUST_BACKTRACE: "1"
     services:
-      postgres:
+      db:
         image: postgres:18-alpine
         env:
           POSTGRES_DB: arima_ci

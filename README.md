@@ -45,6 +45,7 @@ Python references in the current repository are migration-only unless a specific
 
 The ERP scope covers Finance & Accounting, HCM, SCM, Manufacturing/MRP, and CRM as bounded contexts in one Rust modular monolith. This is a staged implementation scope, not a claim that every capability is already implemented.
 
+- [Target architecture blueprint, boundaries and cutover gates](docs/architecture/ARIMA-TARGET-ARCHITECTURE.md)
 - [Repository structure and module boundaries](docs/architecture/repository-structure.md)
 - [ADR-009: ERP bounded contexts](docs/architecture/adr/ADR-009-erp-domain-modules.md)
 - [ADR-010: API contracts, webhooks and MCP](docs/architecture/adr/ADR-010-api-contracts-and-integrations.md)

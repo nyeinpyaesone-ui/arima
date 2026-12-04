@@ -1,44 +1,35 @@
 {
-  "name": "ARIMA Operations Platform",
-  "dockerComposeFile": "compose.yaml",
+  "name": "ARIMA Rust + FastAPI Development",
+  "dockerComposeFile": "docker-compose.yml",
   "service": "app",
-  "workspaceFolder": "/workspaces/arima",
-  "shutdownAction": "stopCompose",
-  "initializeCommand": "bash \"${localWorkspaceFolder}/scripts/dev-env-setup.sh\" --generate-env-only",
+  "workspaceFolder": "/workspaces/${localWorkspaceFolderBasename}",
   "features": {
-    "ghcr.io/devcontainers/features/rust:1": {}
-  },
-  "forwardPorts": [
-    8000,
-    5432
-  ],
-  "portsAttributes": {
-    "5432": {
-      "label": "Development PostgreSQL",
-      "onAutoForward": "silent"
-    },
-    "8000": {
-      "label": "ARIMA API",
-      "onAutoForward": "notify"
+    "ghcr.io/devcontainers/features/rust:1": {
+      "version": "latest"
     }
   },
+  "forwardPorts": [8000, 5432],
+  "portsAttributes": {
+    "8000": {
+      "label": "FastAPI development API",
+      "onAutoForward": "notify"
+    },
+    "5432": {
+      "label": "Isolated development PostgreSQL",
+      "onAutoForward": "ignore"
+    }
+  },
+  "postCreateCommand": "python -m pip install --upgrade pip && if [ -f requirements-dev.txt ]; then python -m pip install -r requirements-dev.txt; fi && rustup component add rustfmt clippy",
   "customizations": {
     "vscode": {
       "extensions": [
-        "ms-python.python",
-        "ms-python.vscode-pylance",
-        "charliermarsh.ruff",
         "rust-lang.rust-analyzer",
-        "redhat.vscode-yaml"
+        "ms-python.python",
+        "charliermarsh.ruff"
       ],
       "settings": {
-        "python.defaultInterpreterPath": "${workspaceFolder}/.venv/bin/python",
-        "python.testing.pytestEnabled": true,
-        "python.testing.pytestArgs": [
-          "tests"
-        ]
+        "python.defaultInterpreterPath": "/usr/local/bin/python"
       }
     }
-  },
-  "postCreateCommand": "bash scripts/dev-env-setup.sh --in-container"
+  }
 }

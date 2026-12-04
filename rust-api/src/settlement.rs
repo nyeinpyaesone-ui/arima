@@ -1,18 +1,21 @@
 use std::collections::HashSet;
 
 use axum::{
+    Json, Router,
     extract::{Path, State},
     http::{HeaderMap, StatusCode},
     response::{IntoResponse, Response},
     routing::post,
-    Json, Router,
 };
 use serde::Deserialize;
 use serde_json::json;
 use sqlx::{PgPool, Row};
 use uuid::Uuid;
 
-use crate::{domain::{self, IdempotencyResult}, AppState};
+use crate::{
+    AppState,
+    domain::{self, IdempotencyResult},
+};
 
 #[derive(Debug, Deserialize)]
 struct Allocation {
@@ -33,23 +36,38 @@ fn error(status: StatusCode, detail: &'static str) -> Response {
 }
 
 fn key(headers: &HeaderMap) -> Result<&str, StatusCode> {
-    headers.get("idempotency-key")
+    headers
+        .get("idempotency-key")
         .and_then(|v| v.to_str().ok())
         .map(str::trim)
         .filter(|v| (8..=200).contains(&v.len()))
         .ok_or(StatusCode::BAD_REQUEST)
 }
 
-async fn begin(pool: &PgPool, tenant: Uuid) -> Result<sqlx::Transaction<'_, sqlx::Postgres>, StatusCode> {
-    let mut tx = pool.begin().await.map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
-    domain::set_tenant(&mut tx, tenant).await.map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+async fn begin(
+    pool: &PgPool,
+    tenant: Uuid,
+) -> Result<sqlx::Transaction<'_, sqlx::Postgres>, StatusCode> {
+    let mut tx = pool
+        .begin()
+        .await
+        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+    domain::set_tenant(&mut tx, tenant)
+        .await
+        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
     Ok(tx)
 }
 
 pub(crate) fn routes() -> Router<AppState> {
     Router::new()
-        .route("/finance/customer-receipts/{receipt_id}/post", post(post_customer_receipt))
-        .route("/finance/supplier-payments/{payment_id}/post", post(post_supplier_payment))
+        .route(
+            "/finance/customer-receipts/{receipt_id}/post",
+            post(post_customer_receipt),
+        )
+        .route(
+            "/finance/supplier-payments/{payment_id}/post",
+            post(post_supplier_payment),
+        )
 }
 
 async fn post_customer_receipt(
@@ -80,12 +98,41 @@ async fn post_settlement(
     let Some(pool) = state.database else {
         return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
     };
-    let (table, party_col, date_col, alloc_table, alloc_doc_col, invoice_table, invoice_party_col, permission, entity) =
-        if receipt {
-            ("customer_receipts", "customer_id", "received_on", "customer_receipt_allocations", "receipt_id", "sales_invoices", "customer_id", "finance.customer_receipts.post", "customer_receipt")
-        } else {
-            ("supplier_payments", "supplier_id", "paid_on", "supplier_payment_allocations", "payment_id", "supplier_invoices", "supplier_id", "finance.supplier_payments.post", "supplier_payment")
-        };
+    let (
+        table,
+        party_col,
+        date_col,
+        alloc_table,
+        alloc_doc_col,
+        invoice_table,
+        invoice_party_col,
+        permission,
+        entity,
+    ) = if receipt {
+        (
+            "customer_receipts",
+            "customer_id",
+            "received_on",
+            "customer_receipt_allocations",
+            "receipt_id",
+            "sales_invoices",
+            "customer_id",
+            "finance.customer_receipts.post",
+            "customer_receipt",
+        )
+    } else {
+        (
+            "supplier_payments",
+            "supplier_id",
+            "paid_on",
+            "supplier_payment_allocations",
+            "payment_id",
+            "supplier_invoices",
+            "supplier_id",
+            "finance.supplier_payments.post",
+            "supplier_payment",
+        )
+    };
     let principal = match domain::authorize(&headers, &pool, permission).await {
         Ok(p) => p,
         Err(status) => return error(status, "authorization failed"),
@@ -94,14 +141,27 @@ async fn post_settlement(
         Ok(v) => v,
         Err(status) => return error(status, "valid Idempotency-Key required"),
     };
-    if input.allocations.is_empty() || input.allocations.len() > 500
-        || input.allocations.iter().any(|a| a.amount.is_empty() || a.amount.starts_with('-') || a.amount.starts_with('+') || a.amount.contains('e') || a.amount.contains('E'))
+    if input.allocations.is_empty()
+        || input.allocations.len() > 500
+        || input.allocations.iter().any(|a| {
+            a.amount.is_empty()
+                || a.amount.starts_with('-')
+                || a.amount.starts_with('+')
+                || a.amount.contains('e')
+                || a.amount.contains('E')
+        })
     {
-        return error(StatusCode::BAD_REQUEST, "one to 500 positive decimal allocations are required");
+        return error(
+            StatusCode::BAD_REQUEST,
+            "one to 500 positive decimal allocations are required",
+        );
     }
     let mut seen = HashSet::new();
     if input.allocations.iter().any(|a| !seen.insert(a.invoice_id)) {
-        return error(StatusCode::BAD_REQUEST, "duplicate invoice allocations are not allowed");
+        return error(
+            StatusCode::BAD_REQUEST,
+            "duplicate invoice allocations are not allowed",
+        );
     }
     input.allocations.sort_by_key(|a| a.invoice_id);
 
@@ -122,35 +182,59 @@ async fn post_settlement(
         "period_id": input.period_id,
         "allocations": input.allocations.iter().map(|a| json!({"invoice_id":a.invoice_id,"amount":a.amount})).collect::<Vec<_>>()
     });
-    let claim = match domain::claim_idempotency(&mut tx, principal.tenant_id, idem, &request).await {
+    let claim = match domain::claim_idempotency(&mut tx, principal.tenant_id, idem, &request).await
+    {
         Ok(v) => v,
         Err(status) => return error(status, "idempotency conflict"),
     };
     if let IdempotencyResult::Replay(status, body) = claim {
-        return (StatusCode::from_u16(status).unwrap_or(StatusCode::OK), Json(body)).into_response();
+        return (
+            StatusCode::from_u16(status).unwrap_or(StatusCode::OK),
+            Json(body),
+        )
+            .into_response();
     }
-    let IdempotencyResult::New(idempotency_id) = claim else { unreachable!() };
+    let IdempotencyResult::New(idempotency_id) = claim else {
+        unreachable!()
+    };
 
     let header_sql = format!(
         "SELECT {party_col} AS party_id,currency,amount::text,status,{date_col}::text AS effective_date,posted_journal_id FROM {table} WHERE tenant_id=$1 AND id=$2 FOR UPDATE"
     );
-    let header = sqlx::query(&header_sql).bind(principal.tenant_id).bind(document_id).fetch_optional(&mut *tx).await;
+    let header = sqlx::query(&header_sql)
+        .bind(principal.tenant_id)
+        .bind(document_id)
+        .fetch_optional(&mut *tx)
+        .await;
     let header = match header {
         Ok(Some(row)) => row,
         Ok(None) => return error(StatusCode::NOT_FOUND, "settlement document not found"),
-        Err(_) => return error(StatusCode::SERVICE_UNAVAILABLE, "settlement document unavailable"),
+        Err(_) => {
+            return error(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "settlement document unavailable",
+            );
+        }
     };
     if header.get::<String, _>("status") != "DRAFT"
-        || header.try_get::<Option<Uuid>, _>("posted_journal_id").ok().flatten().is_some()
+        || header
+            .try_get::<Option<Uuid>, _>("posted_journal_id")
+            .ok()
+            .flatten()
+            .is_some()
     {
-        return error(StatusCode::CONFLICT, "only an unposted draft settlement can be posted");
+        return error(
+            StatusCode::CONFLICT,
+            "only an unposted draft settlement can be posted",
+        );
     }
     let party: Uuid = header.get("party_id");
     let currency: String = header.get("currency");
     let total: String = header.get("amount");
     let effective_date: String = header.get("effective_date");
 
-    let allocation_amounts: Vec<String> = input.allocations.iter().map(|a| a.amount.clone()).collect();
+    let allocation_amounts: Vec<String> =
+        input.allocations.iter().map(|a| a.amount.clone()).collect();
     let sum = sqlx::query_scalar::<_, bool>(
         "SELECT COALESCE(SUM(amount::numeric),0) = $1::numeric AND bool_and(amount::numeric > 0) FROM unnest($2::text[]) AS amounts(amount)"
     )
@@ -159,7 +243,10 @@ async fn post_settlement(
         .fetch_one(&mut *tx)
         .await;
     if !matches!(sum, Ok(true)) {
-        return error(StatusCode::UNPROCESSABLE_ENTITY, "allocations must be positive and total exactly the settlement amount");
+        return error(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "allocations must be positive and total exactly the settlement amount",
+        );
     }
 
     let bank = sqlx::query(
@@ -168,74 +255,137 @@ async fn post_settlement(
         .bind(principal.tenant_id).bind(input.bank_account_id).fetch_optional(&mut *tx).await;
     let bank = match bank {
         Ok(Some(row)) => row,
-        _ => return error(StatusCode::CONFLICT, "active bank account with a mapped ledger account is required"),
+        _ => {
+            return error(
+                StatusCode::CONFLICT,
+                "active bank account with a mapped ledger account is required",
+            );
+        }
     };
-    if bank.get::<String, _>("currency") != currency || bank.get::<String, _>("account_type") != "ASSET"
+    if bank.get::<String, _>("currency") != currency
+        || bank.get::<String, _>("account_type") != "ASSET"
         || !bank.get::<bool, _>("is_active")
     {
-        return error(StatusCode::UNPROCESSABLE_ENTITY, "bank account currency or ledger account type is incompatible");
+        return error(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "bank account currency or ledger account type is incompatible",
+        );
     }
     let bank_ledger: Uuid = bank.get("ledger_account_id");
 
-    let control = sqlx::query("SELECT account_type,is_active FROM accounts WHERE tenant_id=$1 AND id=$2 FOR UPDATE")
-        .bind(principal.tenant_id).bind(input.control_account_id).fetch_optional(&mut *tx).await;
+    let control = sqlx::query(
+        "SELECT account_type,is_active FROM accounts WHERE tenant_id=$1 AND id=$2 FOR UPDATE",
+    )
+    .bind(principal.tenant_id)
+    .bind(input.control_account_id)
+    .fetch_optional(&mut *tx)
+    .await;
     let expected_control_type = if receipt { "ASSET" } else { "LIABILITY" };
     if !matches!(control, Ok(Some(ref row)) if row.get::<String,_>("account_type")==expected_control_type && row.get::<bool,_>("is_active"))
         || input.control_account_id == bank_ledger
     {
-        return error(StatusCode::UNPROCESSABLE_ENTITY, "control account must be active, tenant-local and of the correct account type");
+        return error(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "control account must be active, tenant-local and of the correct account type",
+        );
     }
 
     let period = sqlx::query(
         "SELECT status,($3::date BETWEEN starts_on AND ends_on) AS date_valid FROM accounting_periods WHERE tenant_id=$1 AND id=$2 FOR UPDATE"
     )
         .bind(principal.tenant_id).bind(input.period_id).bind(&effective_date).fetch_optional(&mut *tx).await;
-    if !matches!(period, Ok(Some(ref row)) if row.get::<String,_>("status")=="OPEN" && row.get::<bool,_>("date_valid")) {
-        return error(StatusCode::UNPROCESSABLE_ENTITY, "accounting period is closed or does not contain the settlement date");
+    if !matches!(period, Ok(Some(ref row)) if row.get::<String,_>("status")=="OPEN" && row.get::<bool,_>("date_valid"))
+    {
+        return error(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "accounting period is closed or does not contain the settlement date",
+        );
     }
 
     for allocation in &input.allocations {
-        if !allocation.amount.bytes().all(|b| b.is_ascii_digit() || b == b'.')
+        if !allocation
+            .amount
+            .bytes()
+            .all(|b| b.is_ascii_digit() || b == b'.')
             || allocation.amount.matches('.').count() > 1
-            || allocation.amount.split('.').any(|part| part.is_empty() || part.len() > 16)
+            || allocation
+                .amount
+                .split('.')
+                .any(|part| part.is_empty() || part.len() > 16)
             || allocation.amount.ends_with('.')
         {
-            return error(StatusCode::BAD_REQUEST, "allocation amounts must be positive fixed-precision decimals");
+            return error(
+                StatusCode::BAD_REQUEST,
+                "allocation amounts must be positive fixed-precision decimals",
+            );
         }
         let invoice_sql = format!(
             "SELECT total_amount::text,currency,status,{invoice_party_col} AS party_id FROM {invoice_table} WHERE tenant_id=$1 AND id=$2 FOR UPDATE"
         );
-        let invoice = sqlx::query(&invoice_sql).bind(principal.tenant_id).bind(allocation.invoice_id).fetch_optional(&mut *tx).await;
+        let invoice = sqlx::query(&invoice_sql)
+            .bind(principal.tenant_id)
+            .bind(allocation.invoice_id)
+            .fetch_optional(&mut *tx)
+            .await;
         let invoice = match invoice {
             Ok(Some(row)) => row,
-            _ => return error(StatusCode::CONFLICT, "allocated invoice not found in this tenant"),
+            _ => {
+                return error(
+                    StatusCode::CONFLICT,
+                    "allocated invoice not found in this tenant",
+                );
+            }
         };
         if invoice.get::<String, _>("status") != "POSTED"
             || invoice.get::<Uuid, _>("party_id") != party
             || invoice.get::<String, _>("currency") != currency
         {
-            return error(StatusCode::CONFLICT, "allocation invoice must be posted and match party and currency");
+            return error(
+                StatusCode::CONFLICT,
+                "allocation invoice must be posted and match party and currency",
+            );
         }
         let allocated_sql = if receipt {
             "SELECT COALESCE(SUM(a.amount),0)::text FROM customer_receipt_allocations a JOIN customer_receipts d ON d.tenant_id=a.tenant_id AND d.id=a.receipt_id WHERE a.tenant_id=$1 AND a.invoice_id=$2 AND d.status='POSTED'"
         } else {
             "SELECT COALESCE(SUM(a.amount),0)::text FROM supplier_payment_allocations a JOIN supplier_payments d ON d.tenant_id=a.tenant_id AND d.id=a.payment_id WHERE a.tenant_id=$1 AND a.invoice_id=$2 AND d.status='POSTED'"
         };
-        let already: String = match sqlx::query_scalar(allocated_sql).bind(principal.tenant_id).bind(allocation.invoice_id).fetch_one(&mut *tx).await {
+        let already: String = match sqlx::query_scalar(allocated_sql)
+            .bind(principal.tenant_id)
+            .bind(allocation.invoice_id)
+            .fetch_one(&mut *tx)
+            .await
+        {
             Ok(v) => v,
-            Err(_) => return error(StatusCode::SERVICE_UNAVAILABLE, "prior allocations unavailable"),
+            Err(_) => {
+                return error(
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    "prior allocations unavailable",
+                );
+            }
         };
-        let within_balance = sqlx::query_scalar::<_, bool>("SELECT $1::numeric <= $2::numeric - $3::numeric")
-            .bind(&allocation.amount).bind(invoice.get::<String,_>("total_amount")).bind(already)
-            .fetch_one(&mut *tx).await;
+        let within_balance =
+            sqlx::query_scalar::<_, bool>("SELECT $1::numeric <= $2::numeric - $3::numeric")
+                .bind(&allocation.amount)
+                .bind(invoice.get::<String, _>("total_amount"))
+                .bind(already)
+                .fetch_one(&mut *tx)
+                .await;
         if !matches!(within_balance, Ok(true)) {
-            return error(StatusCode::CONFLICT, "allocation exceeds the invoice's remaining outstanding balance");
+            return error(
+                StatusCode::CONFLICT,
+                "allocation exceeds the invoice's remaining outstanding balance",
+            );
         }
     }
 
     let journal_id = Uuid::new_v4();
     let journal_number = format!("AUTO-{}", journal_id.simple());
-    let description = if receipt { "Customer receipt settlement" } else { "Supplier payment settlement" };
+    let description = if receipt {
+        "Customer receipt settlement"
+    } else {
+        "Supplier payment settlement"
+    };
     if sqlx::query(
         "INSERT INTO journal_entries(id,tenant_id,period_id,created_by,journal_number,effective_date,description,currency) VALUES($1,$2,$3,$4,$5,$6::date,$7,$8)"
     )
@@ -245,13 +395,28 @@ async fn post_settlement(
     {
         return error(StatusCode::CONFLICT, "settlement journal could not be created");
     }
-    let (debit_account, credit_account) = if receipt { (bank_ledger, input.control_account_id) } else { (input.control_account_id, bank_ledger) };
-    let (debit, credit) = if receipt { (&total, "0") } else { ("0", &total) };
-    let (debit2, credit2) = if receipt { ("0", &total) } else { (&total, "0") };
+    let (debit_account, credit_account) = if receipt {
+        (bank_ledger, input.control_account_id)
+    } else {
+        (input.control_account_id, bank_ledger)
+    };
+    let (debit, credit) = if receipt {
+        (&total, "0")
+    } else {
+        ("0", &total)
+    };
+    let (debit2, credit2) = if receipt {
+        ("0", &total)
+    } else {
+        (&total, "0")
+    };
     for (index, (account_id, debit_value, credit_value)) in [
         (debit_account, debit, credit),
         (credit_account, debit2, credit2),
-    ].iter().enumerate() {
+    ]
+    .iter()
+    .enumerate()
+    {
         if sqlx::query(
             "INSERT INTO journal_lines(id,tenant_id,journal_id,account_id,line_number,description,debit,credit) VALUES($1,$2,$3,$4,$5,$6,$7::numeric,$8::numeric)"
         )
@@ -272,8 +437,15 @@ async fn post_settlement(
         let insert = format!(
             "INSERT INTO {alloc_table}(id,tenant_id,{alloc_doc_col},invoice_id,amount) VALUES($1,$2,$3,$4,$5::numeric)"
         );
-        if sqlx::query(&insert).bind(Uuid::new_v4()).bind(principal.tenant_id).bind(document_id)
-            .bind(allocation.invoice_id).bind(&allocation.amount).execute(&mut *tx).await.is_err()
+        if sqlx::query(&insert)
+            .bind(Uuid::new_v4())
+            .bind(principal.tenant_id)
+            .bind(document_id)
+            .bind(allocation.invoice_id)
+            .bind(&allocation.amount)
+            .execute(&mut *tx)
+            .await
+            .is_err()
         {
             return error(StatusCode::CONFLICT, "invoice allocation rejected");
         }
@@ -281,8 +453,16 @@ async fn post_settlement(
     let update = format!(
         "UPDATE {table} SET status='POSTED',bank_account_id=$3,posted_journal_id=$4 WHERE tenant_id=$1 AND id=$2 AND status='DRAFT'"
     );
-    if sqlx::query(&update).bind(principal.tenant_id).bind(document_id).bind(input.bank_account_id).bind(journal_id)
-        .execute(&mut *tx).await.map(|r| r.rows_affected() == 1).unwrap_or(false) == false
+    if sqlx::query(&update)
+        .bind(principal.tenant_id)
+        .bind(document_id)
+        .bind(input.bank_account_id)
+        .bind(journal_id)
+        .execute(&mut *tx)
+        .await
+        .map(|r| r.rows_affected() == 1)
+        .unwrap_or(false)
+        == false
     {
         return error(StatusCode::CONFLICT, "settlement state transition failed");
     }
@@ -294,10 +474,25 @@ async fn post_settlement(
         "allocated_amount": total,
         "allocation_count": input.allocations.len()
     });
-    if domain::audit(&mut tx, principal.tenant_id, principal.user_id, "settlement.posted", entity, document_id, body.clone()).await.is_err()
-        || domain::complete_idempotency(&mut tx, idempotency_id, 200, body.clone()).await.is_err()
+    if domain::audit(
+        &mut tx,
+        principal.tenant_id,
+        principal.user_id,
+        "settlement.posted",
+        entity,
+        document_id,
+        body.clone(),
+    )
+    .await
+    .is_err()
+        || domain::complete_idempotency(&mut tx, idempotency_id, 200, body.clone())
+            .await
+            .is_err()
     {
-        return error(StatusCode::SERVICE_UNAVAILABLE, "audit/idempotency write failed");
+        return error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "audit/idempotency write failed",
+        );
     }
     if tx.commit().await.is_err() {
         return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");

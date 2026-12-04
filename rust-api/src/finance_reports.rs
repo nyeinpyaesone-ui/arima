@@ -21,12 +21,12 @@ fn error(status: StatusCode, detail: &'static str) -> Response {
     (status, Json(json!({ "detail": detail }))).into_response()
 }
 
-async fn begin_report(
-    pool: &PgPool,
+async fn begin_report<'a>(
+    pool: &'a PgPool,
     headers: &HeaderMap,
     tenant_id: Uuid,
     permission: &str,
-) -> Result<sqlx::Transaction<'_, sqlx::Postgres>, StatusCode> {
+) -> Result<sqlx::Transaction<'a, sqlx::Postgres>, StatusCode> {
     let mut tx = pool
         .begin()
         .await

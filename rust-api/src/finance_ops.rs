@@ -358,8 +358,8 @@ async fn create_sales_invoice(
         idem,
         "sales_invoices",
         "customer_id",
-        "sales_order_id",
         i.customer_id,
+        "sales_order_id",
         i.sales_order_id,
         &i.invoice_number,
         curr,
@@ -426,8 +426,8 @@ async fn create_supplier_invoice(
         idem,
         "supplier_invoices",
         "supplier_id",
-        "purchase_order_id",
         i.supplier_id,
+        "purchase_order_id",
         i.purchase_order_id,
         &i.invoice_number,
         curr,
@@ -555,7 +555,7 @@ async fn create_payment(
         .bind(p.tenant_id)
         .bind(party)
         .bind(number.trim())
-        .bind(curr)
+        .bind(&curr)
         .bind(amount)
         .bind(date)
         .bind(principal.user_id)

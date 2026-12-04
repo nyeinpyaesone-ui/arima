@@ -36,9 +36,8 @@ fn valid_amount(value: &str) -> bool {
         && !whole.is_empty()
         && whole.len() <= 16
         && whole.bytes().all(|b| b.is_ascii_digit())
-        && fraction.is_none_or(|v| {
-            !v.is_empty() && v.len() <= 4 && v.bytes().all(|b| b.is_ascii_digit())
-        })
+        && fraction
+            .is_none_or(|v| !v.is_empty() && v.len() <= 4 && v.bytes().all(|b| b.is_ascii_digit()))
 }
 
 fn positive_amount(value: &str) -> bool {

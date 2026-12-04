@@ -57,17 +57,15 @@ jobs:
         shell: bash
         run: |
           set -Eeuo pipefail
-          psql --host 127.0.0.1 --username postgres --dbname postgres \\
-            --set ON_ERROR_STOP=1 --set runtime_password="$RUNTIME_PASSWORD" <<'SQL'
+          psql --host 127.0.0.1 --username postgres --dbname postgres --set ON_ERROR_STOP=1 --set runtime_password="$RUNTIME_PASSWORD" <<'SQL'
           SELECT format(
             'CREATE ROLE arima_runtime LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS PASSWORD %L',
             :'runtime_password'
-          ) \\gexec
+          ) \gexec
           CREATE DATABASE arima_ci OWNER postgres;
           GRANT CONNECT ON DATABASE arima_ci TO arima_runtime;
           SQL
-          PGPASSWORD="$RUNTIME_PASSWORD" psql "$RUST_DATABASE_URL" \\
-            --set ON_ERROR_STOP=1 --command 'SELECT 1'
+          PGPASSWORD="$RUNTIME_PASSWORD" psql "$RUST_DATABASE_URL" --set ON_ERROR_STOP=1 --command 'SELECT 1'
 
       - name: Install Python domain-test dependencies
         uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
@@ -99,12 +97,7 @@ jobs:
         shell: bash
         run: |
           set -Eeuo pipefail
-          pytest -q \\
-            tests/test_tenant_rls.py \\
-            tests/test_finance.py \\
-            tests/test_inventory.py \\
-            tests/test_finance_api.py \\
-            tests/test_inventory_api.py
+          pytest -q tests/test_tenant_rls.py tests/test_finance.py tests/test_inventory.py tests/test_finance_api.py tests/test_inventory_api.py
 
       - name: Qualify isolated PostgreSQL backup and restore
         env:

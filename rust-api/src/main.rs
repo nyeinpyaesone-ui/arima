@@ -3,33 +3,33 @@ mod commerce;
 mod domain;
 mod erp_extensions;
 mod finance;
+mod finance_integrity;
 mod finance_ops;
 mod finance_reports;
 mod finance_statement_reports;
-mod finance_integrity;
 mod fulfillment;
 mod inventory;
 mod invoice_posting;
-mod settlement;
-mod procurement;
-mod stock_ops;
-mod treasury;
 mod operations;
 mod org_inventory_setup;
 mod pos;
 mod pos_close;
+mod procurement;
+mod settlement;
+mod stock_ops;
+mod treasury;
 
 use std::{env, net::SocketAddr};
 
 use axum::{
+    Json, Router,
     extract::State,
     http::{HeaderMap, StatusCode},
     response::IntoResponse,
     routing::get,
-    Json, Router,
 };
 use serde::Serialize;
-use sqlx::{postgres::PgPoolOptions, PgPool};
+use sqlx::{PgPool, postgres::PgPoolOptions};
 use tokio::net::TcpListener;
 use tracing_subscriber::EnvFilter;
 
@@ -68,7 +68,9 @@ async fn readiness(State(state): State<AppState>) -> impl IntoResponse {
     let Some(pool) = state.database.as_ref() else {
         return (
             StatusCode::SERVICE_UNAVAILABLE,
-            Json(Health { status: "not_ready" }),
+            Json(Health {
+                status: "not_ready",
+            }),
         );
     };
 
@@ -81,22 +83,22 @@ async fn readiness(State(state): State<AppState>) -> impl IntoResponse {
     } else {
         (
             StatusCode::SERVICE_UNAVAILABLE,
-            Json(Health { status: "not_ready" }),
+            Json(Health {
+                status: "not_ready",
+            }),
         )
     }
 }
 
-async fn current_user(
-    State(state): State<AppState>,
-    headers: HeaderMap,
-) -> impl IntoResponse {
+async fn current_user(State(state): State<AppState>, headers: HeaderMap) -> impl IntoResponse {
     let Some(pool) = state.database.as_ref() else {
         return (
             StatusCode::SERVICE_UNAVAILABLE,
             Json(serde_json::json!({"detail":"database is not configured"})),
         );
     };
-    let authorization = headers.get(axum::http::header::AUTHORIZATION)
+    let authorization = headers
+        .get(axum::http::header::AUTHORIZATION)
         .and_then(|value| value.to_str().ok());
     match auth::authenticate(authorization, pool).await {
         Ok(principal) => (
@@ -128,7 +130,28 @@ fn app(state: AppState) -> Router {
         .route("/health/live", get(liveness))
         .route("/health/ready", get(readiness))
         .route("/api/v1/me", get(current_user))
-        .nest("/api/v1", Router::new().merge(finance::routes()).merge(invoice_posting::routes()).merge(settlement::routes()).merge(inventory::routes()).merge(procurement::routes()).merge(operations::routes()).merge(commerce::routes()).merge(stock_ops::routes()).merge(treasury::routes()).merge(finance_ops::routes()).merge(finance_reports::routes()).merge(finance_statement_reports::routes()).merge(finance_integrity::routes()).merge(org_inventory_setup::routes()).merge(pos::routes()).merge(pos_close::routes()).merge(fulfillment::routes()).merge(erp_extensions::routes()))
+        .nest(
+            "/api/v1",
+            Router::new()
+                .merge(finance::routes())
+                .merge(invoice_posting::routes())
+                .merge(settlement::routes())
+                .merge(inventory::routes())
+                .merge(procurement::routes())
+                .merge(operations::routes())
+                .merge(commerce::routes())
+                .merge(stock_ops::routes())
+                .merge(treasury::routes())
+                .merge(finance_ops::routes())
+                .merge(finance_reports::routes())
+                .merge(finance_statement_reports::routes())
+                .merge(finance_integrity::routes())
+                .merge(org_inventory_setup::routes())
+                .merge(pos::routes())
+                .merge(pos_close::routes())
+                .merge(fulfillment::routes())
+                .merge(erp_extensions::routes()),
+        )
         .with_state(state)
 }
 
@@ -202,9 +225,11 @@ mod tests {
             .connect(&url)
             .await
             .expect("PostgreSQL test service must accept connections");
-        let response = readiness(State(AppState { database: Some(pool) }))
-            .await
-            .into_response();
+        let response = readiness(State(AppState {
+            database: Some(pool),
+        }))
+        .await
+        .into_response();
         assert_eq!(response.status(), StatusCode::OK);
     }
 

@@ -2,7 +2,7 @@
 
 from alembic import op
 
-revision = "0018_financial_document_immutability"
+revision = "0018_fin_doc_immutable"
 down_revision = "0017_bank_reconciliation"
 branch_labels = None
 depends_on = None

@@ -487,7 +487,7 @@ async fn create_return(
     let IdempotencyResult::New(iid) = claim else {
         unreachable!()
     };
-    let (source_col, source_table) = if is_sales {
+    let source_table = if is_sales {
         ("shipment_id", "sales_shipments")
     } else {
         ("goods_receipt_id", "goods_receipts")

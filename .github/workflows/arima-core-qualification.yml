@@ -90,6 +90,36 @@ jobs:
         shell: bash
         run: bash scripts/qualification/run-rust-qualification.sh
 
+      - name: Qualify Rust API startup, readiness, and fail-closed auth
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          cargo build --manifest-path rust-api/Cargo.toml --locked
+          env -u SUPABASE_URL -u ARIMA_OIDC_ISSUER -u ARIMA_OIDC_TENANT_CLAIM PORT=18080 RUST_DATABASE_URL="$RUST_DATABASE_URL" target/debug/arima-api >/tmp/arima-api.log 2>&1 &
+          api_pid=$!
+          cleanup() {
+            kill "$api_pid" 2>/dev/null || true
+            wait "$api_pid" 2>/dev/null || true
+          }
+          trap cleanup EXIT
+          ready=0
+          for attempt in $(seq 1 30); do
+            if curl --fail --silent http://127.0.0.1:18080/health/live >/dev/null; then
+              ready=1
+              break
+            fi
+            if ! kill -0 "$api_pid" 2>/dev/null; then
+              cat /tmp/arima-api.log
+              exit 1
+            fi
+            sleep 1
+          done
+          test "$ready" = "1"
+          curl --fail --silent http://127.0.0.1:18080/health/ready >/dev/null
+          auth_status="$(curl --silent --output /tmp/arima-current-user.json --write-out '%{http_code}' http://127.0.0.1:18080/api/v1/me)"
+          test "$auth_status" = "503"
+          grep -q "OIDC authentication is not configured" /tmp/arima-current-user.json
+
       - name: Run Python domain and API parity tests
         env:
           DATABASE_URL: postgresql+psycopg://postgres:postgres-ci-admin-password@127.0.0.1:5432/arima_ci

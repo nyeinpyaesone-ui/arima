@@ -95,7 +95,7 @@ jobs:
         run: |
           set -Eeuo pipefail
           cargo build --manifest-path rust-api/Cargo.toml --locked
-          env -u SUPABASE_URL -u ARIMA_OIDC_ISSUER -u ARIMA_OIDC_TENANT_CLAIM PORT=18080 RUST_DATABASE_URL="$RUST_DATABASE_URL" target/debug/arima-api >/tmp/arima-api.log 2>&1 &
+          env -u SUPABASE_URL -u ARIMA_OIDC_ISSUER -u ARIMA_OIDC_TENANT_CLAIM PORT=18080 RUST_DATABASE_URL="$RUST_DATABASE_URL" rust-api/target/debug/arima-api >/tmp/arima-api.log 2>&1 &
           api_pid=$!
           cleanup() {
             kill "$api_pid" 2>/dev/null || true

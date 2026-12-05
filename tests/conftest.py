@@ -27,3 +27,13 @@ def sync_engine() -> Iterator[Engine]:
         yield engine
     finally:
         engine.dispose()
+@pytest.fixture(scope="session")
+def runtime_engine() -> Iterator[Engine]:
+    database_url = os.getenv("RUST_DATABASE_URL")
+    if not database_url:
+        pytest.skip("RUST_DATABASE_URL is required for runtime-role integration tests")
+    engine = create_engine(normalize_database_url(database_url), pool_pre_ping=True)
+    try:
+        yield engine
+    finally:
+        engine.dispose()

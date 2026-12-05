@@ -6,7 +6,7 @@ use axum::{
     Json, Router,
 };
 use serde_json::{json, Value};
-use sqlx::{PgPool, Row};
+use sqlx::Row;
 use uuid::Uuid;
 
 use crate::{domain, AppState};

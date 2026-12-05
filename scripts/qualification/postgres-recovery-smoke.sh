@@ -67,7 +67,11 @@ docker run --rm --network host -e DB_URL="$ARIMA_DB_ADMIN_URL" -e ADMIN_URL="$ad
     pg_restore --exit-on-error --no-owner --no-acl --dbname "$RESTORE_URL" /backup/arima.dump
     version="$(psql "$RESTORE_URL" -v ON_ERROR_STOP=1 -Atc "SELECT version_num FROM alembic_version")"
     test "$version" = "0018_fin_doc_immutable"
-    tables="$(psql "$RESTORE_URL" -v ON_ERROR_STOP=1 -Atc "SELECT count(*) FROM pg_tables WHERE schemaname = current_schema()")"
-    test "$tables" -ge 18
+    outbox_rls="$(psql "$RESTORE_URL" -v ON_ERROR_STOP=1 -Atc "SELECT relrowsecurity::text || chr(124) || relforcerowsecurity::text FROM pg_class WHERE oid = to_regclass(\$\$integration_outbox\$\$)")"
+    test "$outbox_rls" = "true|true"
+    outbox_policy="$(psql "$RESTORE_URL" -v ON_ERROR_STOP=1 -Atc "SELECT count(*) FROM pg_policies WHERE schemaname = current_schema() AND tablename = \$\$integration_outbox\$\$ AND policyname = \$\$tenant_scope_integration_outbox\$\$")"
+    test "$outbox_policy" = "1"
+    pending_index="$(psql "$RESTORE_URL" -v ON_ERROR_STOP=1 -Atc "SELECT count(*) FROM pg_indexes WHERE schemaname = current_schema() AND indexname = \$\$ix_outbox_pending\$\$")"
+    test "$pending_index" = "1"
   '
-echo "Backup/restore smoke passed; restored schema at 0018_fin_doc_immutable."
+echo "Backup/restore and outbox RLS/index smoke passed; restored schema at 0018_fin_doc_immutable."

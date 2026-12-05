@@ -6,9 +6,31 @@ set -Eeuo pipefail
 : "${ARIMA_DB_NAME:?ARIMA_DB_NAME is required}"
 : "${ARIMA_DB_ADMIN_URL:?ARIMA_DB_ADMIN_URL is required}"
 
-case "$ARIMA_DB_ADMIN_URL" in
-  *\?*) echo "Recovery smoke does not accept URI query parameters in ARIMA_DB_ADMIN_URL." >&2; exit 2 ;;
-esac
+python3 - "$ARIMA_DB_ADMIN_URL" "$ARIMA_DB_NAME" <<'PY'
+import ipaddress
+import sys
+from urllib.parse import urlsplit
+
+raw_url, expected_database = sys.argv[1:]
+try:
+    parsed = urlsplit(raw_url)
+    hostname = parsed.hostname
+    port = parsed.port
+    address = ipaddress.ip_address(hostname) if hostname else None
+except ValueError:
+    raise SystemExit("Recovery smoke requires a valid PostgreSQL URL for a loopback database.")
+
+if parsed.scheme not in {"postgres", "postgresql"}:
+    raise SystemExit("Recovery smoke requires a postgres:// or postgresql:// URL.")
+if parsed.query or parsed.fragment:
+    raise SystemExit("Recovery smoke does not accept URI query parameters or fragments.")
+if parsed.path != f"/{expected_database}":
+    raise SystemExit("Recovery smoke URL database must exactly match ARIMA_DB_NAME.")
+if hostname != "localhost" and (address is None or not address.is_loopback):
+    raise SystemExit("Recovery smoke is restricted to localhost/loopback PostgreSQL URLs.")
+if port is not None and not 1 <= port <= 65535:
+    raise SystemExit("Recovery smoke URL contains an invalid PostgreSQL port.")
+PY
 
 case "$ARIMA_DB_NAME" in
   arima_rust_test|arima_dev) ;;

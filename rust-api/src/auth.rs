@@ -181,12 +181,11 @@ async fn fetch_jwks(issuer: &str) -> Result<JwkSet, AuthError> {
 async fn signing_key(issuer: &str, kid: &str) -> Result<jsonwebtoken::jwk::Jwk, AuthError> {
     {
         let guard = cache().read().await;
-        if let Some(entry) = guard.get(issuer) {
-            if entry.expires_at > tokio::time::Instant::now() {
-                if let Some(key) = entry.set.find(kid) {
-                    return Ok(key.clone());
-                }
-            }
+        if let Some(entry) = guard.get(issuer)
+            && entry.expires_at > tokio::time::Instant::now()
+            && let Some(key) = entry.set.find(kid)
+        {
+            return Ok(key.clone());
         }
     }
 

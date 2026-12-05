@@ -63,7 +63,17 @@ After canonical identity is confirmed:
 5. Verify missing, invalid, suspended, and revoked membership prevents token
    issuance. Verify clients cannot select or mutate memberships.
 
-The SQL migration is source-controlled only. The current repository workflows do **not** apply this tenant-hook migration or run its SQL tests. The core qualification applies the Alembic lineage; the separate ACL workflow tests only the `rls_auto_enable()` ACL/event-trigger migration against disposable PostgreSQL. Neither workflow is a Supabase Auth dashboard or runtime test. No remote application or Auth hook activation is asserted by this repository. Do not configure production until project identity, provisioning/synchronization, and staging end-to-end tests are complete.
+The dedicated `Supabase Tenant Hook Qualification` workflow applies this
+migration to an isolated PostgreSQL 17 database with a minimal mocked
+`auth.users` table and runs the SQL tests. It verifies active membership
+claim emission, subject binding, no fallback to `user_metadata`, missing,
+malformed, unknown, suspended and revoked membership rejection, function
+execution grants, membership RLS and read-only access for
+`supabase_auth_admin`. This is a database fixture test only: it does not run
+the Supabase Auth runtime, issue a real signed JWT, apply a remote migration,
+or verify the trusted provisioning/synchronization service. No remote
+application or Auth hook activation is asserted. Do not configure production
+until provisioning/synchronization and staging end-to-end tests are complete.
 
 ## Rollback
 

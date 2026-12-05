@@ -40,6 +40,7 @@ jobs:
       RUST_BACKTRACE: "1"
       RUST_DATABASE_URL: postgres://arima_runtime:arima-ci-runtime-password@127.0.0.1:5432/arima_ci
       ARIMA_DB_ADMIN_URL: postgres://postgres:postgres-ci-admin-password@127.0.0.1:5432/arima_ci
+      ARIMA_DB_RUNTIME_USER: arima_runtime
 
     steps:
       - name: Check out source
@@ -86,6 +87,15 @@ jobs:
           revision="$(psql --host 127.0.0.1 --username postgres --dbname arima_ci --no-psqlrc --tuples-only --no-align --command 'SELECT version_num FROM alembic_version')"
           test "$revision" = "0018_fin_doc_immutable"
           echo "Alembic schema qualified at $revision"
+
+      - name: Apply and verify least-privilege runtime grants
+        env:
+          PGPASSWORD: postgres-ci-admin-password
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          psql "$ARIMA_DB_ADMIN_URL" --set ON_ERROR_STOP=1 --file scripts/db/grant-runtime-privileges.sql
+          psql "$ARIMA_DB_ADMIN_URL" --set ON_ERROR_STOP=1 --file scripts/db/verify-runtime-security.sql
 
       - name: Run Rust qualification
         shell: bash

@@ -20,9 +20,15 @@ try:
     parsed = urlsplit(raw_url)
     hostname = parsed.hostname
     port = parsed.port
-    address = ipaddress.ip_address(hostname) if hostname else None
 except ValueError:
     fail("Recovery smoke requires a valid PostgreSQL URL for a loopback database.")
+
+address = None
+if hostname and hostname != "localhost":
+    try:
+        address = ipaddress.ip_address(hostname)
+    except ValueError:
+        pass
 
 if parsed.scheme not in {"postgres", "postgresql"}:
     fail("Recovery smoke requires a postgres:// or postgresql:// URL.")

@@ -56,7 +56,7 @@ roles_created=0
 cleanup() {
   psql "$admin_url" -v ON_ERROR_STOP=1 -c "DROP DATABASE IF EXISTS \"$fixture_db\" WITH (FORCE)" >/dev/null 2>&1 || true
   if [[ "$roles_created" == "1" ]]; then
-    psql "$admin_url" -v ON_ERROR_STOP=1 -c "DROP ROLE IF EXISTS service_role, authenticated, anon, arima_rls_test_owner" >/dev/null 2>&1 || true
+    psql "$admin_url" -v ON_ERROR_STOP=1 -c "DROP ROLE IF EXISTS service_role, authenticated, anon, postgres" >/dev/null 2>&1 || true
   fi
 }
 trap cleanup EXIT
@@ -69,13 +69,13 @@ BEGIN
     IF EXISTS (
         SELECT 1
         FROM pg_catalog.pg_roles
-        WHERE rolname IN ('arima_rls_test_owner', 'anon', 'authenticated', 'service_role')
+        WHERE rolname IN ('postgres', 'anon', 'authenticated', 'service_role')
     ) THEN
         RAISE EXCEPTION
             'ACL fixture requires a fresh disposable PostgreSQL cluster; refusing to alter existing roles';
     END IF;
 
-    CREATE ROLE arima_rls_test_owner SUPERUSER NOLOGIN;
+    CREATE ROLE postgres SUPERUSER NOLOGIN;
     CREATE ROLE anon NOLOGIN;
     CREATE ROLE authenticated NOLOGIN;
     CREATE ROLE service_role NOLOGIN;
@@ -105,14 +105,14 @@ BEGIN
 END
 $function$;
 
-ALTER FUNCTION public.rls_auto_enable() OWNER TO arima_rls_test_owner;
+ALTER FUNCTION public.rls_auto_enable() OWNER TO postgres;
 
 CREATE EVENT TRIGGER ensure_rls
 ON ddl_command_end
 WHEN TAG IN ('CREATE TABLE')
 EXECUTE FUNCTION public.rls_auto_enable();
 
-ALTER EVENT TRIGGER ensure_rls OWNER TO arima_rls_test_owner;
+ALTER EVENT TRIGGER ensure_rls OWNER TO postgres;
 
 GRANT EXECUTE ON FUNCTION public.rls_auto_enable()
 TO PUBLIC, anon, authenticated, service_role;

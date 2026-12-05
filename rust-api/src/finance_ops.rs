@@ -110,7 +110,7 @@ async fn create_sales_invoice(State(s):State<AppState>,h:HeaderMap,Json(i):Json<
     let curr=match currency(i.currency.as_deref()){Some(v)=>v,None=>return error(StatusCode::BAD_REQUEST,"invalid currency")};
     let tax=i.tax_amount.as_deref().unwrap_or("0");
     if i.invoice_number.trim().is_empty()||i.lines.is_empty()||i.lines.len()>500||!decimal(&i.subtotal,false)||!decimal(tax,false)||i.lines.iter().any(|l|!decimal(&l.quantity,true)||!decimal(&l.unit_price,false)){return error(StatusCode::BAD_REQUEST,"invalid invoice number, totals or lines");}
-    match create_invoice(&pool,&h,p.tenant_id,p.user_id,"sales.invoices.create",idem,"sales_invoices","customer_id","sales_order_id",i.customer_id,i.sales_order_id,&i.invoice_number,curr,&i.subtotal,tax,i.due_date.as_deref(),&i.lines).await{
+    match create_invoice(&pool,&h,p.tenant_id,p.user_id,"sales.invoices.create",idem,"sales_invoices","customer_id",i.customer_id,"sales_order_id",i.sales_order_id,&i.invoice_number,curr,&i.subtotal,tax,i.due_date.as_deref(),&i.lines).await{
         Ok((s,b))=>(StatusCode::from_u16(s).unwrap_or(StatusCode::CREATED),Json(b)).into_response(),Err(c)=>error(c,"invoice creation rejected; verify customer, source order, lines and totals"),
     }
 }
@@ -122,7 +122,7 @@ async fn create_supplier_invoice(State(s):State<AppState>,h:HeaderMap,Json(i):Js
     let curr=match currency(i.currency.as_deref()){Some(v)=>v,None=>return error(StatusCode::BAD_REQUEST,"invalid currency")};
     let tax=i.tax_amount.as_deref().unwrap_or("0");
     if i.invoice_number.trim().is_empty()||i.lines.is_empty()||i.lines.len()>500||!decimal(&i.subtotal,false)||!decimal(tax,false)||i.lines.iter().any(|l|!decimal(&l.quantity,true)||!decimal(&l.unit_price,false)){return error(StatusCode::BAD_REQUEST,"invalid supplier invoice number, totals or lines");}
-    match create_invoice(&pool,&h,p.tenant_id,p.user_id,"finance.supplier_invoices.create",idem,"supplier_invoices","supplier_id","purchase_order_id",i.supplier_id,i.purchase_order_id,&i.invoice_number,curr,&i.subtotal,tax,i.due_date.as_deref(),&i.lines).await{
+    match create_invoice(&pool,&h,p.tenant_id,p.user_id,"finance.supplier_invoices.create",idem,"supplier_invoices","supplier_id",i.supplier_id,"purchase_order_id",i.purchase_order_id,&i.invoice_number,curr,&i.subtotal,tax,i.due_date.as_deref(),&i.lines).await{
         Ok((s,b))=>(StatusCode::from_u16(s).unwrap_or(StatusCode::CREATED),Json(b)).into_response(),Err(c)=>error(c,"supplier invoice creation rejected; verify supplier, purchase order, lines and totals"),
     }
 }
@@ -141,13 +141,13 @@ async fn create_payment(s:AppState,h:HeaderMap,party:Uuid,number:&str,curr:Optio
     if number.trim().is_empty()||!decimal(amount,true){return error(StatusCode::BAD_REQUEST,"payment number and positive amount are required");}
     let mut tx=match begin(&pool,p.tenant_id).await{Ok(v)=>v,Err(c)=>return error(c,"database unavailable")};
     let principal=match domain::authorize_in_transaction(&h,&mut tx,permission).await{Ok(v)=>v,Err(c)=>return error(c,"authorization failed")};
-    let req=json!({"party":party,"number":number,"currency":curr,"amount":amount,"date":date,"table":table});
+    let req=json!({"party":party,"number":number,"currency":&curr,"amount":amount,"date":date,"table":table});
     let claim=match domain::claim_idempotency(&mut tx,p.tenant_id,idem,&req).await{Ok(v)=>v,Err(c)=>return error(c,"idempotency conflict")};
     if let IdempotencyResult::Replay(st,b)=claim{return (StatusCode::from_u16(st).unwrap_or(StatusCode::OK),Json(b)).into_response();}
     let IdempotencyResult::New(iid)=claim else{unreachable!()};
     let sql=format!("INSERT INTO {table}(id,tenant_id,{party_col},{number_col},currency,amount,{date_col},created_by) VALUES($1,$2,$3,$4,$5,$6::numeric,$7::date,$8)");
     let id=Uuid::new_v4();
-    if sqlx::query(&sql).bind(id).bind(p.tenant_id).bind(party).bind(number.trim()).bind(curr).bind(amount).bind(date).bind(principal.user_id).execute(&mut *tx).await.is_err(){return error(StatusCode::CONFLICT,"payment violates party, date, amount or unique-number constraints");}
+    if sqlx::query(&sql).bind(id).bind(p.tenant_id).bind(party).bind(number.trim()).bind(&curr).bind(amount.bind(date).bind(principal.user_id).execute(&mut *tx).await.is_err(){return error(StatusCode::CONFLICT,"payment violates party, date, amount or unique-number constraints");}
     let body=json!({"id":id,"number":number.trim(),"amount":amount,"currency":curr,"status":"DRAFT"});
     if domain::audit(&mut tx,p.tenant_id,principal.user_id,"payment.draft_created",table,id,body.clone()).await.is_err()||domain::complete_idempotency(&mut tx,iid,201,body.clone()).await.is_err(){return error(StatusCode::SERVICE_UNAVAILABLE,"audit/idempotency write failed");}
     if tx.commit().await.is_err(){return error(StatusCode::SERVICE_UNAVAILABLE,"database unavailable");}

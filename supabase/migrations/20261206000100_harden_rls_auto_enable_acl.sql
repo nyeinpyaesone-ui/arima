@@ -10,6 +10,9 @@ do $migration$
 declare
     v_function_oid oid;
     v_trigger_count integer;
+    v_function_owner name;
+    v_is_security_definer boolean;
+    v_function_config text[];
 begin
     v_function_oid := to_regprocedure('public.rls_auto_enable()');
 
@@ -17,15 +20,28 @@ begin
         raise exception 'Expected platform function public.rls_auto_enable() is missing';
     end if;
 
+    select pg_catalog.pg_get_userbyid(p.proowner), p.prosecdef, p.proconfig
+      into v_function_owner, v_is_security_definer, v_function_config
+      from pg_catalog.pg_proc p
+     where p.oid = v_function_oid;
+
+    if v_function_owner <> 'postgres'
+       or not v_is_security_definer
+       or not coalesce(v_function_config @> array['search_path=pg_catalog'], false)
+    then
+        raise exception 'public.rls_auto_enable() owner/security configuration differs from the reviewed baseline';
+    end if;
+
     select count(*)
       into v_trigger_count
-      from pg_catalog.pg_event_trigger
-     where evtname = 'ensure_rls'
-       and evtfoid = v_function_oid
-       and evtenabled = 'O';
+      from pg_catalog.pg_event_trigger e
+     where e.evtname = 'ensure_rls'
+       and e.evtfoid = v_function_oid
+       and e.evtenabled = 'O'
+       and pg_catalog.pg_get_userbyid(e.evtowner) = 'postgres';
 
     if v_trigger_count <> 1 then
-        raise exception 'Expected exactly one enabled ensure_rls event trigger bound to public.rls_auto_enable(); found %',
+        raise exception 'Expected exactly one enabled postgres-owned ensure_rls event trigger bound to public.rls_auto_enable(); found %',
             v_trigger_count;
     end if;
 

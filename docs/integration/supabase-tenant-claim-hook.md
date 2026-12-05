@@ -38,7 +38,9 @@ that the projection contains correct memberships.
 ## Installation and validation
 
 1. Confirm the intended project ref is `gjvzghqblfkvdcedyulv` and verify its
-   issuer and active signing key (RS256 or ES256). The repository's
+   issuer and active signing key (RS256 or ES256). The Rust API requires the
+   configured JWKS URI to share the issuer origin and rejects userinfo, query
+   strings, fragments, and cross-origin JWKS overrides. The repository's
    `.env.example` uses this connected project's public URL.
 2. Review and apply this migration only to an isolated Supabase development
    project using the normal reviewed migration workflow.

@@ -245,7 +245,7 @@ async fn post_invoice(
         "INSERT INTO journal_entries(id,tenant_id,period_id,created_by,journal_number,effective_date,description,currency) VALUES($1,$2,$3,$4,$5,$6::date,$7,$8)"
     )
         .bind(journal_id).bind(principal.tenant_id).bind(input.period_id).bind(principal.user_id)
-        .bind(journal_number).bind(&input.effective_date).bind(description).bind(&currency)
+        .bind(&journal_number).bind(&input.effective_date).bind(description).bind(&currency)
         .execute(&mut *tx).await.is_err()
     {
         return error(StatusCode::CONFLICT, "journal header could not be created");

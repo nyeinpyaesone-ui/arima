@@ -37,10 +37,9 @@ that the projection contains correct memberships.
 
 ## Installation and validation
 
-1. Confirm the Supabase project URL/issuer is the intended ARIMA development
-   project and that its active signing key is RS256 or ES256. The current
-   repository environment example references project
-   `cbfuumwdwcnkyrlvryvt`; do not substitute another connected project.
+1. Confirm the intended project ref is `gjvzghqblfkvdcedyulv` and verify its
+   issuer and active signing key (RS256 or ES256). The repository's
+   `.env.example` uses this connected project's public URL.
 2. Review and apply this migration only to an isolated Supabase development
    project using the normal reviewed migration workflow.
 3. In Supabase Dashboard, select **Authentication → Hooks → Custom Access
@@ -54,10 +53,12 @@ that the projection contains correct memberships.
 6. Verify missing, invalid, suspended, and revoked membership prevents token
    issuance. Verify clients cannot select or mutate memberships.
 
-The SQL migration is source-controlled only. CI runs its migration and fail-closed authorization tests against an isolated PostgreSQL instance with a minimal mocked Supabase Auth schema; this is not a full Supabase Auth runtime test. It has not been applied to any
-remote Supabase project, and the hook has not been enabled. Do not configure
-production until the provisioning/synchronization workflow and staging
-end-to-end tests are complete.
+The tenant-hook SQL migration is source-controlled only and has not been
+applied to the currently connected project. The default `arima` branch
+currently has no active GitHub Actions workflow, so do not claim that CI runs
+this migration or its test assets. The local SQL tests are not a full Supabase
+Auth runtime test. Do not configure production until the trusted
+provisioning/synchronization workflow and staging end-to-end tests are complete.
 
 ## Rollback
 

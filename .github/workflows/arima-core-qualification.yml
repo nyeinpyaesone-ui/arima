@@ -27,7 +27,7 @@ jobs:
         env:
           POSTGRES_DB: postgres
           POSTGRES_USER: postgres
-          POSTGRES_PASSWORD: postgres-ci-admin-password
+          POSTGRES_PASSWORD: ${{ github.run_id }}-${{ github.run_attempt }}-core-ci
         ports:
           - 5432:5432
         options: >-
@@ -38,13 +38,15 @@ jobs:
     env:
       CARGO_TERM_COLOR: always
       RUST_BACKTRACE: "1"
-      RUST_DATABASE_URL: postgres://arima_runtime:arima-ci-runtime-password@127.0.0.1:5432/arima_ci
-      ARIMA_DB_ADMIN_URL: postgres://postgres:postgres-ci-admin-password@127.0.0.1:5432/arima_ci
+      RUST_DATABASE_URL: postgres://arima_runtime:${{ github.run_id }}-${{ github.run_attempt }}-core-ci@127.0.0.1:5432/arima_ci
+      ARIMA_DB_ADMIN_URL: postgres://postgres:${{ github.run_id }}-${{ github.run_attempt }}-core-ci@127.0.0.1:5432/arima_ci
       ARIMA_DB_RUNTIME_USER: arima_runtime
 
     steps:
       - name: Check out source
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
 
       - name: Install pinned Rust toolchain
         uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # stable
@@ -54,8 +56,8 @@ jobs:
 
       - name: Provision isolated non-superuser database role
         env:
-          PGPASSWORD: postgres-ci-admin-password
-          RUNTIME_PASSWORD: arima-ci-runtime-password
+          PGPASSWORD: ${{ github.run_id }}-${{ github.run_attempt }}-core-ci
+          RUNTIME_PASSWORD: ${{ github.run_id }}-${{ github.run_attempt }}-core-ci
         shell: bash
         run: |
           set -Eeuo pipefail
@@ -103,21 +105,24 @@ jobs:
 
       - name: Apply complete Alembic migration lineage
         env:
-          DATABASE_URL: postgresql+psycopg://postgres:postgres-ci-admin-password@127.0.0.1:5432/arima_ci
-          MIGRATION_DATABASE_URL: postgresql+psycopg://postgres:postgres-ci-admin-password@127.0.0.1:5432/arima_ci
-          PGPASSWORD: postgres-ci-admin-password
+          DATABASE_URL: postgresql+psycopg://postgres:${{ github.run_id }}-${{ github.run_attempt }}-core-ci@127.0.0.1:5432/arima_ci
+          MIGRATION_DATABASE_URL: postgresql+psycopg://postgres:${{ github.run_id }}-${{ github.run_attempt }}-core-ci@127.0.0.1:5432/arima_ci
+          PGPASSWORD: ${{ github.run_id }}-${{ github.run_attempt }}-core-ci
         shell: bash
         run: |
           set -Eeuo pipefail
           python -m pip install --disable-pip-version-check -r requirements-dev.txt
           alembic upgrade head
           revision="$(psql --host 127.0.0.1 --username postgres --dbname arima_ci --no-psqlrc --tuples-only --no-align --command 'SELECT version_num FROM alembic_version')"
-          test "$revision" = "0018_fin_doc_immutable"
+          alembic downgrade 0018_fin_doc_immutable
+          alembic upgrade head
+          revision="$(psql --host 127.0.0.1 --username postgres --dbname arima_ci --no-psqlrc --tuples-only --no-align --command 'SELECT version_num FROM alembic_version')"
+          test "$revision" = "0019_fin_posting_guard"
           echo "Alembic schema qualified at $revision"
 
       - name: Apply and verify least-privilege runtime grants
         env:
-          PGPASSWORD: postgres-ci-admin-password
+          PGPASSWORD: ${{ github.run_id }}-${{ github.run_attempt }}-core-ci
         shell: bash
         run: |
           set -Eeuo pipefail
@@ -163,8 +168,8 @@ jobs:
 
       - name: Run Python domain and API parity tests
         env:
-          DATABASE_URL: postgresql+psycopg://postgres:postgres-ci-admin-password@127.0.0.1:5432/arima_ci
-          PGPASSWORD: postgres-ci-admin-password
+          DATABASE_URL: postgresql+psycopg://postgres:${{ github.run_id }}-${{ github.run_attempt }}-core-ci@127.0.0.1:5432/arima_ci
+          PGPASSWORD: ${{ github.run_id }}-${{ github.run_attempt }}-core-ci
         shell: bash
         run: |
           set -Eeuo pipefail
@@ -182,6 +187,6 @@ jobs:
         env:
           ARIMA_ENABLE_RECOVERY_SMOKE: "1"
           ARIMA_DB_NAME: arima_ci
-          ARIMA_DB_ADMIN_URL: postgres://postgres:postgres-ci-admin-password@127.0.0.1:5432/arima_ci
+          ARIMA_DB_ADMIN_URL: postgres://postgres:${{ github.run_id }}-${{ github.run_attempt }}-core-ci@127.0.0.1:5432/arima_ci
         shell: bash
         run: bash scripts/qualification/postgres-recovery-smoke.sh

@@ -91,6 +91,7 @@ jobs:
           # UID differs from the host UID. Match ownership for the smoke setup;
           # the always-run cleanup restores the runner's ownership before later jobs.
           "${compose[@]}" exec -T --user root app chown -R vscode:vscode /workspaces/arima
+          "${compose[@]}" exec -T --user root app chown "$(id -u):$(id -g)" /workspaces/arima/.devcontainer/.env
           "${compose[@]}" exec -T app bash scripts/dev-env-setup.sh --in-container --skip-rust-checks
           "${compose[@]}" exec -T app bash -lc 'psql "$RUST_DATABASE_URL" -v ON_ERROR_STOP=1 -c "SELECT 1"'
           "${compose[@]}" exec -T app bash -lc 'psql "$MIGRATION_DATABASE_URL" -v ON_ERROR_STOP=1 -c "SELECT 1"'

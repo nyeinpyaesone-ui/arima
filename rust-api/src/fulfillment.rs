@@ -117,7 +117,7 @@ async fn create_return(s:AppState,h:HeaderMap,i:ReturnInput,permission:&'static 
  let claim=match domain::claim_idempotency(&mut tx,p.tenant_id,idem,&req).await{Ok(v)=>v,Err(c)=>return error(c,"idempotency conflict")};
  if let IdempotencyResult::Replay(st,b)=claim{return (StatusCode::from_u16(st).unwrap_or(StatusCode::OK),Json(b)).into_response();}
  let IdempotencyResult::New(iid)=claim else{unreachable!()};
- let (source_col,source_table)=if is_sales{("shipment_id","sales_shipments")}else{("goods_receipt_id","goods_receipts")};
+ let source_table=if is_sales{"sales_shipments"}else{"goods_receipts"};
  let source=sqlx::query(&format!("SELECT id,status,{} FROM {} WHERE tenant_id=$1 AND id=$2 FOR UPDATE",if is_sales{"sales_order_id"}else{"purchase_order_id"},source_table))
    .bind(p.tenant_id).bind(i.source_id).fetch_optional(&mut *tx).await;
  let Ok(Some(src))=source else{return error(StatusCode::CONFLICT,"source shipment or goods receipt not found")};
@@ -131,7 +131,7 @@ async fn create_return(s:AppState,h:HeaderMap,i:ReturnInput,permission:&'static 
  };
  if sqlx::query(sql).bind(id).bind(p.tenant_id).bind(parent).bind(i.source_id).bind(i.return_number.trim()).bind(i.reason.trim()).bind(p.user_id).execute(&mut *tx).await.is_err(){return error(StatusCode::CONFLICT,"return number or header violates tenant constraints");}
  for line in &i.lines{
-  let (table,idcol,select)=if is_sales{("sales_shipment_lines","shipment_line_id","SELECT item_id FROM sales_shipment_lines WHERE tenant_id=$1 AND shipment_id=$2 AND id=$3")}else{("goods_receipt_lines","goods_receipt_line_id","SELECT item_id,warehouse_id FROM goods_receipt_lines WHERE tenant_id=$1 AND goods_receipt_id=$2 AND id=$3")};
+  let select=if is_sales{"SELECT item_id FROM sales_shipment_lines WHERE tenant_id=$1 AND shipment_id=$2 AND id=$3"}else{"SELECT item_id,warehouse_id FROM goods_receipt_lines WHERE tenant_id=$1 AND goods_receipt_id=$2 AND id=$3"};
   let source_line=sqlx::query(select).bind(p.tenant_id).bind(i.source_id).bind(line.source_line_id).fetch_optional(&mut *tx).await;
   let Ok(Some(source_line))=source_line else{return error(StatusCode::CONFLICT,"return line does not belong to the source document")};
   let item:Uuid=source_line.get("item_id");

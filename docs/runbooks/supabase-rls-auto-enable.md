@@ -20,10 +20,19 @@ binding is absent. It revokes EXECUTE from PUBLIC, anon, authenticated, and
 service_role. The function owner retains its owner privilege; the event trigger
 is not dropped or disabled.
 
+**Migration-history gate:** the connected project currently has no recorded
+Supabase migrations, while the repository contains the separate tenant-hook
+migration `20261201000100_arima_tenant_claim_hook.sql`. A normal `supabase db push`
+would attempt to apply that tenant-hook migration as well. Do not run
+`supabase db push` or apply this migration remotely until Linear ANY-15 has
+reconciled the migration history and the tenant-hook staging decision is
+explicitly approved. This PR is source-only.
+
 ## Qualification
 
 Apply the migration only to an isolated disposable Supabase-compatible database
-first. Then run:
+first, with the reviewed `rls_auto_enable()` function and `ensure_rls` event trigger
+present. Then run:
 
 ```sh
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 \

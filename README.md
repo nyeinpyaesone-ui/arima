@@ -17,7 +17,7 @@ Target backend stack:
 
 ## Migration status
 
-The Rust backend currently implements service metadata, liveness/readiness, and OIDC-backed `GET /api/v1/me`. The existing Python/FastAPI implementation remains temporarily in the repository as a compatibility and behavioral-parity reference. Alembic remains the authoritative migration runner during the port.
+The Rust backend now exposes route sets for accounting, finance reporting/integrity, invoice posting, settlement, inventory, stock operations, procurement, POS, treasury, operations, fulfillment, and ERP extensions, alongside liveness/readiness and OIDC-backed `GET /api/v1/me`. Route presence is not proof of complete domain lifecycle or production parity: the roadmap still marks important AP/AR, cash, procurement, sales fulfillment, HCM, MRP, CRM, and operational workflows incomplete. The existing Python/FastAPI implementation remains temporarily as the compatibility and behavioral-parity reference. Alembic remains the authoritative migration runner during the port.
 
 **The migration is not complete.** Do not remove the Python implementation, change the production Docker entrypoint, or cut over the live Render service until Rust parity is demonstrated for:
 
@@ -75,7 +75,7 @@ For environment configuration, see [environment and secret contract](docs/operat
 
 The API prefix is `/api/v1`. The existing Python accounting and inventory routes are the parity contract; the Rust implementation has not completed production qualification. See [API integration contract](docs/integration/API-CONTRACT.md) for exact paths, headers, error semantics, and frontend wiring guidance.
 
-The selected identity provider is the dedicated Supabase `arima` project. The Rust API derives the issuer from `SUPABASE_URL` (or accepts the exact `ARIMA_OIDC_ISSUER` override), verifies asymmetric JWT signatures from the Supabase JWKS endpoint, and expects audience `authenticated`. For tenant resolution, set `ARIMA_OIDC_TENANT_CLAIM=tenant_id`; this claim must be provisioned through a trusted Supabase Auth admin workflow and must match an active tenant plus issuer/subject identity mapping in the ARIMA application database. The API can start without OIDC configured, but protected requests fail closed. No Supabase users or tenant assignments are provisioned by this repository change.
+The selected identity provider is the dedicated Supabase `arima` project. The Rust API derives the issuer from `SUPABASE_URL` (or accepts the exact `ARIMA_OIDC_ISSUER` override), verifies asymmetric JWT signatures from a JWKS endpoint bound to the configured issuer's origin, and expects audience `authenticated`. An explicit `SUPABASE_JWKS_URL` override is rejected if it changes origin or includes URL userinfo, query parameters, or fragments. For tenant resolution, set `ARIMA_OIDC_TENANT_CLAIM=tenant_id`; this claim must be provisioned through a trusted Supabase Auth admin workflow and must match an active tenant plus issuer/subject identity mapping in the ARIMA application database. The API can start without OIDC configured, but protected requests fail closed. No Supabase users or tenant assignments are provisioned by this repository change.
 
 ## Validation
 

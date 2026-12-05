@@ -57,9 +57,11 @@ that the projection contains correct memberships.
 
 The tenant-hook SQL migration is source-controlled only and has not been
 applied to the currently connected project. The default `arima` branch
-currently has no active GitHub Actions workflow, so do not claim that CI runs
-this migration or its test assets. The local SQL tests are not a full Supabase
-Auth runtime test. Do not configure production until the trusted
+currently has no active GitHub Actions workflow. Draft PR #15 proposes restoring
+core PostgreSQL/Python/Rust qualification, but it does not execute this
+migration or its test assets. Do not claim Supabase SQL coverage until a
+dedicated exact-head SQL test job passes. Local SQL tests are not a full
+Supabase Auth runtime test. Do not configure production until the trusted
 provisioning/synchronization workflow and staging end-to-end tests are complete.
 
 ## Rollback

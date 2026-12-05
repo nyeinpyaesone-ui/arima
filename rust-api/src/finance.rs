@@ -269,8 +269,10 @@ async fn post_journal(Path(journal_id):Path<Uuid>,State(s):State<AppState>,h:Hea
     let IdempotencyResult::New(iid)=claim else{unreachable!()};
     let r=sqlx::query("UPDATE journal_entries SET status='POSTED',posted_at=now() WHERE tenant_id=$1 AND id=$2 AND status='DRAFT' RETURNING id,journal_number")
         .bind(p.tenant_id).bind(journal_id).fetch_optional(&mut *tx).await;
-    let row=match r{Ok(Some(v))=>v,Ok(None)=>return error(StatusCode::CONFLICT,"draft journal not found or already posted").into_response(),Err(_) => return error(StatusCode::CONFLICT, "journal posting validation failed")
-            .into_response()};
+    let row=match r{Ok(Some(v))=>v,Ok(None)=>return error(StatusCode::CONFLICT,"draft journal not found or already posted").into_response(),Err(_) => {
+            let response = error(StatusCode::CONFLICT, "journal posting validation failed").into_response();
+            return response;
+        }};
     let response=json!({"id":journal_id,"status":"POSTED"});
     if audit(&mut tx,p.tenant_id,p.user_id,"journal.posted","journal_entry",journal_id,json!({"journal_number":row.get::<String,_>("journal_number")})).await.is_err()||domain::complete_idempotency(&mut tx,iid,200,response.clone()).await.is_err(){return error(StatusCode::SERVICE_UNAVAILABLE,"audit/idempotency write failed").into_response();}
     if tx.commit().await.is_err(){return error(StatusCode::SERVICE_UNAVAILABLE,"database unavailable").into_response();}

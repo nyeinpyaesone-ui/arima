@@ -1,0 +1,52 @@
+name: Supabase Tenant Hook Qualification
+
+on:
+  push:
+    branches: [arima]
+  pull_request:
+    branches: [arima]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.head.repo.full_name || github.repository }}-${{ github.event.pull_request.head.ref || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tenant-hook:
+    name: Isolated tenant-claim migration and fail-closed tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: arima_admin
+          POSTGRES_PASSWORD: ${{ github.run_id }}-${{ github.run_attempt }}-tenant-hook-ci
+          POSTGRES_DB: arima_dev
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U arima_admin -d arima_dev"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      ARIMA_DB_NAME: arima_dev
+      ARIMA_DB_ADMIN_URL: postgresql://arima_admin:${{ github.run_id }}-${{ github.run_attempt }}-tenant-hook-ci@127.0.0.1:5432/arima_dev
+      ARIMA_SUPABASE_HOOK_ALLOW_DISPOSABLE: "1"
+    steps:
+      - name: Check out source
+        uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          persist-credentials: false
+
+      - name: Install PostgreSQL client
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes postgresql-client
+
+      - name: Apply tenant-hook migration and run fail-closed tests
+        run: bash scripts/qualification/test-supabase-tenant-claim-hook.sh

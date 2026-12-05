@@ -2,7 +2,7 @@ name: ARIMA Core Qualification
 
 on:
   push:
-    branches: [arima]
+    branches: [arima, ci/restore-devcontainer-core-ci]
   pull_request:
     branches: [arima]
   workflow_dispatch:
@@ -44,6 +44,7 @@ jobs:
           bash -n scripts/dev-env-setup.sh
           bash -n scripts/qualification/postgres-recovery-smoke.sh
           bash -n scripts/qualification/test-postgres-recovery-smoke-url-guard.sh
+          bash -n scripts/qualification/test-supabase-rls-auto-enable-acl.sh
           cargo metadata --manifest-path rust-api/Cargo.toml --locked --format-version 1 >/dev/null
 
       - name: Generate unique job-local database credentials
@@ -70,6 +71,13 @@ jobs:
           set +a
           bash scripts/qualification/test-postgres-recovery-smoke-url-guard.sh
           ARIMA_ENABLE_RECOVERY_SMOKE=1 bash scripts/qualification/postgres-recovery-smoke.sh
+
+      - name: Run Supabase RLS ACL migration fixture when present
+        run: |
+          set -a
+          source .env
+          set +a
+          bash scripts/qualification/test-supabase-rls-auto-enable-acl.sh
 
       - name: Stop disposable Compose services
         if: always() && hashFiles('.env') != ''

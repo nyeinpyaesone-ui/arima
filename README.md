@@ -75,11 +75,11 @@ For environment configuration, see [environment and secret contract](docs/operat
 
 The API prefix is `/api/v1`. The existing Python accounting and inventory routes are the parity contract; the Rust implementation has not completed production qualification. See [API integration contract](docs/integration/API-CONTRACT.md) for exact paths, headers, error semantics, and frontend wiring guidance.
 
-The selected identity provider is the dedicated Supabase `arima` project. The Rust API derives the issuer from `SUPABASE_URL` (or accepts the exact `ARIMA_OIDC_ISSUER` override), verifies asymmetric JWT signatures from the Supabase JWKS endpoint, and expects audience `authenticated`. For tenant resolution, set `ARIMA_OIDC_TENANT_CLAIM=app_metadata.tenant_id`; this claim must be provisioned through a trusted Supabase Auth admin workflow and must match an active tenant plus issuer/subject identity mapping in the ARIMA application database. The API can start without OIDC configured, but protected requests fail closed. No Supabase users or tenant assignments are provisioned by this repository change.
+The selected identity provider is the dedicated Supabase `arima` project. The Rust API derives the issuer from `SUPABASE_URL` (or accepts the exact `ARIMA_OIDC_ISSUER` override), verifies asymmetric JWT signatures from the Supabase JWKS endpoint, and expects audience `authenticated`. For tenant resolution, set `ARIMA_OIDC_TENANT_CLAIM=tenant_id`; this claim must be provisioned through a trusted Supabase Auth admin workflow and must match an active tenant plus issuer/subject identity mapping in the ARIMA application database. The API can start without OIDC configured, but protected requests fail closed. No Supabase users or tenant assignments are provisioned by this repository change.
 
 ## Validation
 
-The bootstrap runs both Rust checks and the Python parity suite. CI separately exercises PostgreSQL-backed readiness and the Dev Container Compose smoke test. A successful Rust health/auth slice test alone is not evidence of full backend parity.
+The bootstrap runs both Rust checks and the Python parity suite against a disposable local PostgreSQL database. The current default branch does not contain an active GitHub Actions workflow, so automated CI qualification must not be assumed until the workflow is restored and exact-head checks complete. A successful Rust health/auth slice test alone is not evidence of full backend parity.
 
 ## Deployment and cutover
 

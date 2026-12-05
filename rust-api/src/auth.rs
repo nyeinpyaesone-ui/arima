@@ -22,6 +22,25 @@ fn trusted_issuer_url(value: &str) -> bool {
         && value.starts_with("http://127.0.0.1:"))
 }
 
+fn jwks_url_matches_issuer(issuer: &str, jwks_url: &str) -> bool {
+    let Ok(issuer_url) = reqwest::Url::parse(issuer) else {
+        return false;
+    };
+    let Ok(jwks_url) = reqwest::Url::parse(jwks_url) else {
+        return false;
+    };
+
+    issuer_url.origin() == jwks_url.origin()
+        && issuer_url.username().is_empty()
+        && issuer_url.password().is_none()
+        && issuer_url.query().is_none()
+        && issuer_url.fragment().is_none()
+        && jwks_url.username().is_empty()
+        && jwks_url.password().is_none()
+        && jwks_url.query().is_none()
+        && jwks_url.fragment().is_none()
+}
+
 #[derive(Clone)]
 struct CachedJwks {
     expires_at: tokio::time::Instant,
@@ -111,7 +130,7 @@ async fn fetch_jwks(issuer: &str) -> Result<JwkSet, AuthError> {
         .ok()
         .filter(|value| !value.trim().is_empty())
     {
-        if !trusted_issuer_url(&jwks_url) {
+        if !trusted_issuer_url(&jwks_url) || !jwks_url_matches_issuer(issuer, &jwks_url) {
             return Err(AuthError::Configuration);
         }
         return client
@@ -140,7 +159,10 @@ async fn fetch_jwks(issuer: &str) -> Result<JwkSet, AuthError> {
         .json::<Discovery>()
         .await
         .map_err(|_| AuthError::Configuration)?;
-    if discovery.issuer != issuer || !trusted_issuer_url(&discovery.jwks_uri) {
+    if discovery.issuer != issuer
+        || !trusted_issuer_url(&discovery.jwks_uri)
+        || !jwks_url_matches_issuer(issuer, &discovery.jwks_uri)
+    {
         return Err(AuthError::Configuration);
     }
     client
@@ -457,6 +479,36 @@ OTPUfvmZQwEhVNSWVgcQxQ==
             env::remove_var("SUPABASE_JWKS_URL");
         }
         cache().write().await.remove(&issuer);
+    }
+
+    #[test]
+    fn jwks_endpoint_must_share_issuer_origin_and_reject_unsafe_url_parts() {
+        let issuer = "https://tenant.supabase.co/auth/v1";
+
+        assert!(jwks_url_matches_issuer(
+            issuer,
+            "https://tenant.supabase.co/auth/v1/.well-known/jwks.json"
+        ));
+        assert!(!jwks_url_matches_issuer(
+            issuer,
+            "https://attacker.example/.well-known/jwks.json"
+        ));
+        assert!(!jwks_url_matches_issuer(
+            issuer,
+            "https://tenant.supabase.co.attacker.example/.well-known/jwks.json"
+        ));
+        assert!(!jwks_url_matches_issuer(
+            issuer,
+            "https://tenant.supabase.co/auth/v1/.well-known/jwks.json?host=attacker.example"
+        ));
+        assert!(!jwks_url_matches_issuer(
+            issuer,
+            "https://user@tenant.supabase.co/auth/v1/.well-known/jwks.json"
+        ));
+        assert!(!jwks_url_matches_issuer(
+            issuer,
+            "http://tenant.supabase.co/auth/v1/.well-known/jwks.json"
+        ));
     }
 
     #[test]

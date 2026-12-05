@@ -20,7 +20,7 @@ def upgrade():
         LANGUAGE plpgsql
         SECURITY INVOKER
         SET search_path = pg_catalog
-        AS $
+        AS $$
         DECLARE v_status text;
         BEGIN
             IF TG_TABLE_NAME IN ('sales_invoices','supplier_invoices','customer_receipts','supplier_payments') THEN
@@ -62,7 +62,7 @@ def upgrade():
             IF TG_OP = 'DELETE' THEN RETURN OLD; END IF;
             RETURN NEW;
         END;
-        $
+        $$
     """)
     for table in (
         "sales_invoices", "supplier_invoices", "customer_receipts", "supplier_payments",
@@ -71,7 +71,7 @@ def upgrade():
     ):
         op.execute(f"""
             CREATE TRIGGER {table}_posted_immutable
-            BEFORE INSERT OR UPDATE OR DELETE ON {table}
+            BEFORE INSERT OR UPDATE OR DELETE ON public.{table}
             FOR EACH ROW EXECUTE FUNCTION public.arima_guard_posted_financial_document()
         """)
 
@@ -82,5 +82,5 @@ def downgrade():
         "supplier_invoice_lines", "sales_invoice_lines",
         "supplier_payments", "customer_receipts", "supplier_invoices", "sales_invoices",
     ):
-        op.execute(f"DROP TRIGGER IF EXISTS {table}_posted_immutable ON {table}")
+        op.execute(f"DROP TRIGGER IF EXISTS {table}_posted_immutable ON public.{table}")
     op.execute("DROP FUNCTION IF EXISTS public.arima_guard_posted_financial_document()")

@@ -35,11 +35,11 @@ def upgrade():
     )
     op.execute(
         """
-        CREATE FUNCTION public.arima_prevent_accounting_period_overlap()
+        CREATE FUNCTION arima_prevent_accounting_period_overlap()
         RETURNS trigger
         LANGUAGE plpgsql
-        SECURITY INVOKER
-        SET search_path = pg_catalog
+        SECURITY DEFINER
+        SET search_path = pg_catalog, public, pg_temp
         AS $$
         BEGIN
             -- Serialize period writes per tenant, including concurrent inserts.
@@ -67,17 +67,17 @@ def upgrade():
         """
         CREATE TRIGGER accounting_periods_no_overlap
         BEFORE INSERT OR UPDATE OF tenant_id, starts_on, ends_on
-        ON public.accounting_periods
+        ON accounting_periods
         FOR EACH ROW
-        EXECUTE FUNCTION public.arima_prevent_accounting_period_overlap()
+        EXECUTE FUNCTION arima_prevent_accounting_period_overlap()
         """
     )
 
 
 def downgrade():
     op.execute(
-        "DROP TRIGGER IF EXISTS accounting_periods_no_overlap ON public.accounting_periods"
+        "DROP TRIGGER IF EXISTS accounting_periods_no_overlap ON accounting_periods"
     )
     op.execute(
-        "DROP FUNCTION IF EXISTS public.arima_prevent_accounting_period_overlap()"
+        "DROP FUNCTION IF EXISTS arima_prevent_accounting_period_overlap()"
     )

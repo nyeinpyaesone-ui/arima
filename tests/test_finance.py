@@ -98,6 +98,50 @@ def _seed_journal(connection, *, balanced: bool = True, period_status: str = "OP
     return tenant_id, journal_id, debit_account_id
 
 
+def _seed_sales_invoice(
+    connection,
+    tenant_id,
+    created_by,
+    *,
+    status: str = "DRAFT",
+    posted_journal_id=None,
+):
+    customer_id = uuid4()
+    invoice_id = uuid4()
+    connection.execute(
+        text(
+            """
+            INSERT INTO customers (id, tenant_id, code, name)
+            VALUES (:id, :tenant_id, :code, 'Finance customer')
+            """
+        ),
+        {"id": customer_id, "tenant_id": tenant_id, "code": f"C-{customer_id.hex}"},
+    )
+    connection.execute(
+        text(
+            """
+            INSERT INTO sales_invoices
+                (id, tenant_id, customer_id, invoice_number, currency,
+                 subtotal, tax_amount, total_amount, status, created_by,
+                 posted_journal_id)
+            VALUES
+                (:id, :tenant_id, :customer_id, :invoice_number, 'MMK',
+                 100, 0, 100, :status, :created_by, :posted_journal_id)
+            """
+        ),
+        {
+            "id": invoice_id,
+            "tenant_id": tenant_id,
+            "customer_id": customer_id,
+            "invoice_number": f"SI-{invoice_id.hex}",
+            "status": status,
+            "created_by": created_by,
+            "posted_journal_id": posted_journal_id,
+        },
+    )
+    return invoice_id
+
+
 def test_balanced_journal_posts(sync_engine) -> None:
     with sync_engine.begin() as connection:
         tenant_id, journal_id, _ = _seed_journal(connection)
@@ -213,6 +257,120 @@ def test_cannot_add_lines_to_posted_journal(sync_engine) -> None:
                 "journal_id": journal_id,
                 "account_id": debit_account_id,
             },
+        )
+
+
+def test_posted_financial_document_requires_posted_journal(sync_engine) -> None:
+    with pytest.raises(DBAPIError), sync_engine.begin() as connection:
+        tenant_id, _, _ = _seed_journal(connection)
+        created_by = connection.execute(
+            text("SELECT id FROM users WHERE tenant_id = :tenant_id"),
+            {"tenant_id": tenant_id},
+        ).scalar_one()
+        _seed_sales_invoice(
+            connection, tenant_id, created_by, status="POSTED"
+        )
+
+
+def test_financial_document_cannot_link_to_unposted_journal(sync_engine) -> None:
+    with pytest.raises(DBAPIError), sync_engine.begin() as connection:
+        tenant_id, journal_id, _ = _seed_journal(connection)
+        created_by = connection.execute(
+            text("SELECT id FROM users WHERE tenant_id = :tenant_id"),
+            {"tenant_id": tenant_id},
+        ).scalar_one()
+        invoice_id = _seed_sales_invoice(connection, tenant_id, created_by)
+        connection.execute(
+            text(
+                """
+                UPDATE sales_invoices
+                SET status = 'POSTED', posted_journal_id = :journal_id
+                WHERE tenant_id = :tenant_id AND id = :invoice_id
+                """
+            ),
+            {
+                "tenant_id": tenant_id,
+                "invoice_id": invoice_id,
+                "journal_id": journal_id,
+            },
+        )
+
+
+def test_posted_invoice_lines_are_immutable_for_tenant_runtime_role(
+    sync_engine, runtime_engine
+) -> None:
+    with sync_engine.begin() as admin:
+        tenant_id, journal_id, _ = _seed_journal(admin)
+        created_by = admin.execute(
+            text("SELECT id FROM users WHERE tenant_id = :tenant_id"),
+            {"tenant_id": tenant_id},
+        ).scalar_one()
+        invoice_id = _seed_sales_invoice(admin, tenant_id, created_by)
+        item_id = uuid4()
+        admin.execute(
+            text(
+                """
+                INSERT INTO inventory_items (id, tenant_id, sku, name, base_uom)
+                VALUES (:id, :tenant_id, :sku, 'Finance item', 'EA')
+                """
+            ),
+            {"id": item_id, "tenant_id": tenant_id, "sku": f"SKU-{item_id.hex}"},
+        )
+        admin.execute(
+            text(
+                """
+                INSERT INTO sales_invoice_lines
+                    (id, tenant_id, invoice_id, line_number, item_id,
+                     quantity, unit_price, line_total)
+                VALUES (:id, :tenant_id, :invoice_id, 1, :item_id, 1, 100, 100)
+                """
+            ),
+            {
+                "id": uuid4(),
+                "tenant_id": tenant_id,
+                "invoice_id": invoice_id,
+                "item_id": item_id,
+            },
+        )
+        admin.execute(
+            text(
+                """
+                UPDATE journal_entries
+                SET status = 'POSTED', posted_at = now()
+                WHERE tenant_id = :tenant_id AND id = :journal_id
+                """
+            ),
+            {"tenant_id": tenant_id, "journal_id": journal_id},
+        )
+        admin.execute(
+            text(
+                """
+                UPDATE sales_invoices
+                SET status = 'POSTED', posted_journal_id = :journal_id
+                WHERE tenant_id = :tenant_id AND id = :invoice_id
+                """
+            ),
+            {
+                "tenant_id": tenant_id,
+                "invoice_id": invoice_id,
+                "journal_id": journal_id,
+            },
+        )
+
+    with pytest.raises(DBAPIError), runtime_engine.begin() as runtime:
+        runtime.execute(
+            text("SELECT set_config('app.tenant_id', :tenant_id, true)"),
+            {"tenant_id": str(tenant_id)},
+        )
+        runtime.execute(
+            text(
+                """
+                UPDATE sales_invoice_lines
+                SET quantity = 2, line_total = 200
+                WHERE tenant_id = :tenant_id AND invoice_id = :invoice_id
+                """
+            ),
+            {"tenant_id": tenant_id, "invoice_id": invoice_id},
         )
 
 

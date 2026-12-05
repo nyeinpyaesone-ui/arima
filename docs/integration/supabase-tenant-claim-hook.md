@@ -4,8 +4,8 @@
 
 ARIMA's Rust API requires a top-level, signed UUID claim named `tenant_id`.
 Supabase Auth does not issue this claim by default. The migration
-`supabase/migrations/20261201000100_arima_tenant_claim_hook.sql` installs a
-Custom Access Token Hook and a Supabase-side membership projection.
+`supabase/migrations/20261201181859_arima_tenant_claim_hook.sql` installs a
+Custom Access Token Hook function and a Supabase-side membership projection.
 
 The projection is **not** an independently editable client profile. Only a
 trusted administrative provisioning service may write
@@ -35,29 +35,37 @@ migration**. Until it exists and is reconciled, do not enable the hook for
 users who need ARIMA access. A successful SQL migration alone is not proof
 that the projection contains correct memberships.
 
-## Installation and validation
+## Project identity and installation
 
-1. Confirm the Supabase project URL/issuer is the intended ARIMA development
-   project and that its active signing key is RS256 or ES256. The current
-   repository environment example references project
-   `cbfuumwdwcnkyrlvryvt`; do not substitute another connected project.
-2. Review and apply this migration only to an isolated Supabase development
-   project using the normal reviewed migration workflow.
-3. In Supabase Dashboard, select **Authentication → Hooks → Custom Access
+The repository currently has conflicting Supabase project references:
+`.env.example` references `gjvzghqblfkvdcedyulv`, while older operational
+documentation references `cbfuumwdwcnkyrlvryvt`. The canonical deployment
+project has not been established from approved deployment configuration.
+Resolve the project ref, URL/issuer, and JWKS endpoint together before any
+remote migration or Auth configuration. Do not substitute a connected
+project merely because it is accessible.
+
+After canonical identity is confirmed:
+
+1. Apply this migration only to an isolated Supabase development/staging
+   project through the reviewed migration workflow.
+2. In Supabase Dashboard, select **Authentication → Hooks → Custom Access
    Token** and choose `public.custom_access_token_hook`.
-4. Provision a test user and active membership through the trusted admin
+3. Provision a test user and active membership through the trusted admin
    workflow. Set that user's `app_metadata.active_tenant_id` to the same
    tenant UUID.
-5. Issue a fresh access token and verify its signature, issuer, audience,
+4. Issue a fresh access token and verify its signature, issuer, audience,
    subject, expiry, and top-level `tenant_id`. Verify that the tenant and
    issuer/subject identity exist in ARIMA's database.
-6. Verify missing, invalid, suspended, and revoked membership prevents token
+5. Verify missing, invalid, suspended, and revoked membership prevents token
    issuance. Verify clients cannot select or mutate memberships.
 
-The SQL migration is source-controlled only. CI runs its migration and fail-closed authorization tests against an isolated PostgreSQL instance with a minimal mocked Supabase Auth schema; this is not a full Supabase Auth runtime test. It has not been applied to any
-remote Supabase project, and the hook has not been enabled. Do not configure
-production until the provisioning/synchronization workflow and staging
-end-to-end tests are complete.
+The SQL migration is source-controlled only. CI runs its migration and
+fail-closed authorization tests against an isolated PostgreSQL instance with
+a minimal mocked Supabase Auth schema; this is not a full Supabase Auth
+runtime test. No remote application or Auth hook activation is asserted by
+this repository. Do not configure production until project identity,
+provisioning/synchronization, and staging end-to-end tests are complete.
 
 ## Rollback
 

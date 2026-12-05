@@ -214,3 +214,31 @@ def test_cannot_add_lines_to_posted_journal(sync_engine) -> None:
                 "account_id": debit_account_id,
             },
         )
+
+
+def test_financial_trigger_functions_are_invoker_scoped(sync_engine) -> None:
+    with sync_engine.connect() as connection:
+        rows = connection.execute(
+            text(
+                """
+                SELECT p.proname, p.prosecdef,
+                       coalesce(array_to_string(p.proconfig, ','), '') AS function_config
+                FROM pg_proc p
+                JOIN pg_namespace n ON n.oid = p.pronamespace
+                WHERE n.nspname = 'public'
+                  AND p.proname IN (
+                      'arima_prevent_accounting_period_overlap',
+                      'arima_guard_posted_financial_document'
+                  )
+                ORDER BY p.proname
+                """
+            )
+        ).all()
+
+    assert {row.proname for row in rows} == {
+        "arima_prevent_accounting_period_overlap",
+        "arima_guard_posted_financial_document",
+    }
+    for row in rows:
+        assert row.prosecdef is False
+        assert "search_path=pg_catalog" in row.function_config

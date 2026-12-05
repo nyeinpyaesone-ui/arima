@@ -19,7 +19,7 @@ PATH="$tmp_dir:$PATH" \
 DOCKER_INVOKED_MARKER="$tmp_dir/docker-invoked" \
 ARIMA_ENABLE_RECOVERY_SMOKE=1 \
 ARIMA_DB_NAME=arima_dev \
-ARIMA_DB_ADMIN_URL='postgresql://admin:password@localhost:5432/arima_dev?host=remote.example' \
+ARIMA_DB_ADMIN_URL='postgres://admin:password@localhost:5432/arima_dev?host=remote.example' \
   bash "$SCRIPT" >"$tmp_dir/query-output" 2>&1
 query_status=$?
 set -e
@@ -44,7 +44,7 @@ PATH="$tmp_dir:$PATH" \
 DOCKER_INVOKED_MARKER="$tmp_dir/docker-invoked" \
 ARIMA_ENABLE_RECOVERY_SMOKE=1 \
 ARIMA_DB_NAME=arima_dev \
-ARIMA_DB_ADMIN_URL='postgresql://admin:password@localhost:5432/arima_dev' \
+ARIMA_DB_ADMIN_URL='postgres://admin:password@localhost:5432/arima_dev' \
   bash "$SCRIPT" >"$tmp_dir/local-output" 2>&1
 local_status=$?
 set -e

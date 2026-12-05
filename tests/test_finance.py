@@ -242,3 +242,34 @@ def test_financial_trigger_functions_are_invoker_scoped(sync_engine) -> None:
     for row in rows:
         assert row.prosecdef is False
         assert "search_path=pg_catalog" in row.function_config
+
+def test_accounting_period_trigger_runs_under_tenant_scoped_runtime_role(
+    sync_engine, runtime_engine
+) -> None:
+    tenant_id = uuid4()
+    with sync_engine.begin() as admin:
+        admin.execute(
+            text("INSERT INTO tenants (id, name, slug) VALUES (:id, :name, :slug)"),
+            {
+                "id": tenant_id,
+                "name": "Runtime tenant",
+                "slug": f"runtime-{tenant_id.hex}",
+            },
+        )
+
+    with runtime_engine.begin() as runtime:
+        runtime.execute(
+            text("SELECT set_config('app.tenant_id', :tenant_id, true)"),
+            {"tenant_id": str(tenant_id)},
+        )
+        runtime.execute(
+            text(
+                """
+                INSERT INTO accounting_periods
+                    (id, tenant_id, name, starts_on, ends_on, status)
+                VALUES
+                    (:id, :tenant_id, 'FY-2026', '2026-01-01', '2026-12-31', 'OPEN')
+                """
+            ),
+            {"id": uuid4(), "tenant_id": tenant_id},
+        )

@@ -54,7 +54,7 @@ services:
       retries: 20
       start_period: 10s
     volumes:
-      - arima-postgres-data:/var/lib/postgresql
+      - arima-postgres-data:/var/lib/postgresql/data
 
 volumes:
   arima-postgres-data:

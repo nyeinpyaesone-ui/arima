@@ -3,6 +3,8 @@ set -Eeuo pipefail
 
 ROOT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT_DIR"
+ENV_FILE="$ROOT_DIR/.devcontainer/.env"
+mkdir -p "$ROOT_DIR/.devcontainer"
 
 SKIP_RUST_CHECKS=0
 GENERATE_ENV_ONLY=0
@@ -21,7 +23,7 @@ if [[ "$GENERATE_ENV_ONLY" -eq 1 && "${ARIMA_DEVCONTAINER:-0}" == "1" ]]; then
 fi
 
 if [[ "${ARIMA_DEVCONTAINER:-0}" != "1" ]]; then
-  if [[ ! -f .env ]]; then
+  if [[ ! -f "$ENV_FILE" ]]; then
     command -v python3 >/dev/null || { echo "python3 is required to generate local credentials." >&2; exit 1; }
     umask 077
     python3 - <<'PY'
@@ -48,18 +50,18 @@ ARIMA_OIDC_TENANT_CLAIM=tenant_id
 PORT=8000
 RUST_LOG=info
 """
-Path(".env").write_text(content, encoding="utf-8")
-Path(".env").chmod(0o600)
+Path(".devcontainer/.env").write_text(content, encoding="utf-8")
+Path(".devcontainer/.env").chmod(0o600)
 PY
     echo "Created .env with unique local-only database passwords."
   fi
 
-  chmod 600 .env
+  chmod 600 "$ENV_FILE"
   # Parse only simple KEY=value entries; do not execute the .env file as shell code.
   while IFS='=' read -r key value; do
     [[ "$key" =~ ^[A-Z][A-Z0-9_]*$ ]] || continue
     export "$key=$value"
-  done < .env
+  done < "$ENV_FILE"
 else
   : "${ARIMA_DB_ADMIN_URL:?Dev Container must provide ARIMA_DB_ADMIN_URL}"
   : "${ARIMA_DB_ADMIN_PASSWORD:?ARIMA_DB_ADMIN_PASSWORD is required}"
@@ -91,7 +93,7 @@ fi
 if [[ "${ARIMA_DEVCONTAINER:-0}" != "1" ]]; then
   command -v docker >/dev/null || { echo "Docker Engine is required. Start Docker/Podman with Compose v2." >&2; exit 1; }
   docker compose version >/dev/null
-  docker compose --env-file "$ROOT_DIR/.env" --file .devcontainer/compose.yaml up -d db
+  docker compose --env-file "$ENV_FILE" --file .devcontainer/compose.yaml up -d db
 fi
 
 if [[ "${ARIMA_DEVCONTAINER:-0}" == "1" ]]; then
@@ -107,14 +109,14 @@ if [[ "${ARIMA_DEVCONTAINER:-0}" == "1" ]]; then
   }
 else
   for attempt in $(seq 1 40); do
-    if docker compose --env-file "$ROOT_DIR/.env" --file .devcontainer/compose.yaml exec -T db pg_isready -U "$ARIMA_DB_ADMIN_USER" -d "$ARIMA_DB_NAME" >/dev/null 2>&1; then
+    if docker compose --env-file "$ENV_FILE" --file .devcontainer/compose.yaml exec -T db pg_isready -U "$ARIMA_DB_ADMIN_USER" -d "$ARIMA_DB_NAME" >/dev/null 2>&1; then
       break
     fi
     [[ "$attempt" -lt 40 ]] || { echo "PostgreSQL did not become ready." >&2; exit 1; }
     sleep 2
   done
   run_admin_sql() {
-    docker compose --env-file "$ROOT_DIR/.env" --file .devcontainer/compose.yaml exec -T db sh -lc \
+    docker compose --env-file "$ENV_FILE" --file .devcontainer/compose.yaml exec -T db sh -lc \
       'PGPASSWORD="$POSTGRES_PASSWORD" psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1 -f -' < "$1"
   }
 fi

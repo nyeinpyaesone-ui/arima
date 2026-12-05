@@ -141,7 +141,7 @@ async fn create_return(s:AppState,h:HeaderMap,i:ReturnInput,permission:&'static 
    let warehouse:Uuid=source_line.get("warehouse_id");
    sqlx::query("INSERT INTO purchase_return_lines(id,tenant_id,return_id,goods_receipt_line_id,item_id,warehouse_id,quantity) VALUES($1,$2,$3,$4,$5,$6,$7::numeric)").bind(Uuid::new_v4()).bind(p.tenant_id).bind(id).bind(line.source_line_id).bind(item).bind(warehouse).bind(&line.quantity).execute(&mut *tx).await
   };
-  if ins.is_err(){let _=table;let _=idcol;return error(StatusCode::CONFLICT,"duplicate or invalid return line");}
+  if ins.is_err(){return error(StatusCode::CONFLICT,"duplicate or invalid return line");}
  }
  let b=json!({"id":id,"return_number":i.return_number.trim(),"status":"DRAFT","line_count":i.lines.len()});
  if domain::audit(&mut tx,p.tenant_id,p.user_id,if is_sales{"sales_return.created"}else{"purchase_return.created"},if is_sales{"sales_return"}else{"purchase_return"},id,b.clone()).await.is_err()||domain::complete_idempotency(&mut tx,iid,201,b.clone()).await.is_err(){return error(StatusCode::SERVICE_UNAVAILABLE,"audit/idempotency write failed");}

@@ -22,6 +22,18 @@ def upgrade():
                 IF TG_OP <> 'INSERT' AND OLD.status = 'POSTED' THEN
                     RAISE EXCEPTION 'posted financial documents are immutable';
                 END IF;
+                IF TG_OP <> 'DELETE'
+                   AND NEW.status = 'POSTED'
+                   AND NOT EXISTS (
+                       SELECT 1
+                       FROM public.journal_entries
+                       WHERE tenant_id = NEW.tenant_id
+                         AND id = NEW.posted_journal_id
+                         AND status = 'POSTED'
+                         AND currency = NEW.currency
+                   ) THEN
+                    RAISE EXCEPTION 'posted financial documents must reference a posted journal in the same currency';
+                END IF;
                 IF TG_OP = 'DELETE' THEN RETURN OLD; END IF;
                 RETURN NEW;
             END IF;

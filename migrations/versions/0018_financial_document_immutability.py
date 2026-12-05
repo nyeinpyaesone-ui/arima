@@ -9,6 +9,11 @@ depends_on = None
 
 
 def upgrade():
+    # Alembic defaults version_num to VARCHAR(32); this revision id exceeds 32 chars.
+    # Widen before Alembic writes the new revision id after this upgrade returns.
+    op.execute(
+        "ALTER TABLE alembic_version ALTER COLUMN version_num TYPE VARCHAR(128)"
+    )
     op.execute("""
         CREATE FUNCTION arima_guard_posted_financial_document()
         RETURNS trigger AS $$

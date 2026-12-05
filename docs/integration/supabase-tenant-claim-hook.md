@@ -37,13 +37,16 @@ that the projection contains correct memberships.
 
 ## Project identity and installation
 
-The repository currently has conflicting Supabase project references:
-`.env.example` references `gjvzghqblfkvdcedyulv`, while older operational
-documentation references `cbfuumwdwcnkyrlvryvt`. The canonical deployment
-project has not been established from approved deployment configuration.
-Resolve the project ref, URL/issuer, and JWKS endpoint together before any
-remote migration or Auth configuration. Do not substitute a connected
-project merely because it is accessible.
+The connected ARIMA Supabase project is `gjvzghqblfkvdcedyulv` (project
+name `arima`, PostgreSQL 17.12, region `ap-southeast-1`). The older
+`cbfuumwdwcnkyrlvryvt` reference is historical and is not the currently
+connected ARIMA project. This confirms the current integration target; it
+does not constitute production approval. The connected project currently has
+no public application tables or migration records, and
+`public.arima_tenant_memberships` plus
+`public.custom_access_token_hook(jsonb)` are absent. Keep the hook disabled
+until the source migration, trusted provisioning workflow and staging
+end-to-end checks are approved.
 
 After canonical identity is confirmed:
 

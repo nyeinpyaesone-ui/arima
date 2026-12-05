@@ -44,6 +44,10 @@ fn positive_amount(value: &str) -> bool {
     valid_amount(value) && value.bytes().any(|b| b.is_ascii_digit() && b != b'0')
 }
 
+fn manual_acceptance_allowed(tender_type: &str) -> bool {
+    tender_type == "CASH"
+}
+
 fn idempotency_key(headers: &HeaderMap) -> Result<&str, StatusCode> {
     headers
         .get("idempotency-key")
@@ -274,7 +278,7 @@ async fn accept_tender(
     };
 
     let row = sqlx::query(
-        "SELECT t.status AS tender_status, t.amount::text AS tender_amount, t.sale_id,          s.status AS sale_status, s.session_id, s.total_amount::text AS total_amount,          ps.status AS session_status, r.warehouse_id          FROM pos_tenders t          JOIN pos_sales s ON s.tenant_id=t.tenant_id AND s.id=t.sale_id          JOIN pos_sessions ps ON ps.tenant_id=s.tenant_id AND ps.id=s.session_id          JOIN pos_registers r ON r.tenant_id=ps.tenant_id AND r.id=ps.register_id          WHERE t.tenant_id=$1 AND t.id=$2 FOR UPDATE OF t,s,ps",
+        "SELECT t.status AS tender_status, t.tender_type, t.amount::text AS tender_amount, t.sale_id,          s.status AS sale_status, s.session_id, s.total_amount::text AS total_amount,          ps.status AS session_status, r.warehouse_id          FROM pos_tenders t          JOIN pos_sales s ON s.tenant_id=t.tenant_id AND s.id=t.sale_id          JOIN pos_sessions ps ON ps.tenant_id=s.tenant_id AND ps.id=s.session_id          JOIN pos_registers r ON r.tenant_id=ps.tenant_id AND r.id=ps.register_id          WHERE t.tenant_id=$1 AND t.id=$2 FOR UPDATE OF t,s,ps",
     )
     .bind(actor.tenant_id)
     .bind(tender_id)
@@ -283,6 +287,12 @@ async fn accept_tender(
     let Ok(Some(row)) = row else {
         return error(StatusCode::NOT_FOUND, "POS tender not found");
     };
+    if !manual_acceptance_allowed(&row.get::<String, _>("tender_type")) {
+        return error(
+            StatusCode::CONFLICT,
+            "non-cash tenders require a verified provider settlement event",
+        );
+    }
     if row.get::<String, _>("tender_status") != "PENDING"
         || row.get::<String, _>("sale_status") != "DRAFT"
         || row.get::<String, _>("session_status") != "OPEN"
@@ -562,6 +572,15 @@ async fn create_cash_movement(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn manual_tender_acceptance_requires_verified_non_cash_settlement() {
+        assert!(manual_acceptance_allowed("CASH"));
+        assert!(!manual_acceptance_allowed("CARD"));
+        assert!(!manual_acceptance_allowed("BANK_TRANSFER"));
+        assert!(!manual_acceptance_allowed("MOBILE_PAYMENT"));
+        assert!(!manual_acceptance_allowed("OTHER"));
+    }
 
     #[test]
     fn cash_count_parser_rejects_negative_and_excess_precision() {

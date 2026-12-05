@@ -50,6 +50,6 @@ Do not enable the Custom Access Token Hook until all of the following are comple
 
 ## Current qualification status
 
-The default `arima` branch currently has no active GitHub Actions workflow under `.github/workflows/`. PR #15 has restored and passed core Compose/PostgreSQL/Python/Rust qualification, including migration, runtime-role and backup/restore checks. It does not execute the Supabase tenant-hook or RLS ACL SQL tests. PR #13 is stacked on PR #15; its RLS ACL SQL remains source-only and unapplied. Do not describe those SQL assets as CI-executed or Supabase Auth-runtime-qualified until a dedicated exact-head Supabase SQL test job proves that coverage.
+The default `arima` branch currently has no active GitHub Actions workflow under `.github/workflows/`. PR #15 has restored and passed core Compose/PostgreSQL/Python/Rust qualification, including migration, runtime-role and backup/restore checks. It does not execute the Supabase tenant-hook or RLS ACL SQL tests. PR #13 should be merged only after PR #15; its RLS ACL SQL remains source-only and unapplied. Do not describe those SQL assets as CI-executed or Supabase Auth-runtime-qualified until a dedicated exact-head Supabase SQL test job proves that coverage.
 
 The separate `public.rls_auto_enable()` SECURITY DEFINER ACL findings on the connected project are tracked in Linear ANY-24 and the source-only remediation PR #13. No live ACL, schema, event-trigger, Auth, user, tenant, secret, or deployment changes have been performed.

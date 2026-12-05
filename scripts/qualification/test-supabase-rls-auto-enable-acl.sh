@@ -12,6 +12,8 @@ fi
 
 : "${ARIMA_DB_NAME:?ARIMA_DB_NAME is required}"
 : "${ARIMA_DB_ADMIN_URL:?ARIMA_DB_ADMIN_URL is required}"
+: "${ARIMA_RLS_ACL_ALLOW_DISPOSABLE:?Set ARIMA_RLS_ACL_ALLOW_DISPOSABLE=1 only for a disposable PostgreSQL cluster}"
+[[ "$ARIMA_RLS_ACL_ALLOW_DISPOSABLE" == "1" ]] || { echo "Refusing ACL fixture without explicit disposable-cluster opt-in." >&2; exit 2; }
 
 case "$ARIMA_DB_NAME" in
   arima_dev|arima_rust_test) ;;
@@ -49,9 +51,13 @@ PY
 fixture_db="arima_rls_acl_${RANDOM}"
 admin_url="${ARIMA_DB_ADMIN_URL%/*}/postgres"
 fixture_url="${ARIMA_DB_ADMIN_URL%/*}/$fixture_db"
+roles_created=0
 
 cleanup() {
   psql "$admin_url" -v ON_ERROR_STOP=1 -c "DROP DATABASE IF EXISTS \"$fixture_db\" WITH (FORCE)" >/dev/null 2>&1 || true
+  if [[ "$roles_created" == "1" ]]; then
+    psql "$admin_url" -v ON_ERROR_STOP=1 -c "DROP ROLE IF EXISTS service_role, authenticated, anon, arima_rls_test_owner" >/dev/null 2>&1 || true
+  fi
 }
 trap cleanup EXIT
 
@@ -60,23 +66,19 @@ psql "$admin_url" -v ON_ERROR_STOP=1 -c "CREATE DATABASE \"$fixture_db\""
 psql "$fixture_url" -v ON_ERROR_STOP=1 <<'SQL'
 DO $roles$
 BEGIN
-    IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = 'postgres') THEN
-        CREATE ROLE postgres SUPERUSER NOLOGIN;
-    ELSE
-        ALTER ROLE postgres WITH SUPERUSER NOLOGIN;
+    IF EXISTS (
+        SELECT 1
+        FROM pg_catalog.pg_roles
+        WHERE rolname IN ('arima_rls_test_owner', 'anon', 'authenticated', 'service_role')
+    ) THEN
+        RAISE EXCEPTION
+            'ACL fixture requires a fresh disposable PostgreSQL cluster; refusing to alter existing roles';
     END IF;
-    IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = 'anon') THEN
-        CREATE ROLE anon NOLOGIN;
-    END IF;
-    IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = 'authenticated') THEN
-        CREATE ROLE authenticated NOLOGIN;
-    END IF;
-    IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = 'service_role') THEN
-        CREATE ROLE service_role NOLOGIN;
-    END IF;
-    ALTER ROLE anon WITH NOSUPERUSER NOCREATEDB NOCREATEROLE NOLOGIN;
-    ALTER ROLE authenticated WITH NOSUPERUSER NOCREATEDB NOCREATEROLE NOLOGIN;
-    ALTER ROLE service_role WITH NOSUPERUSER NOCREATEDB NOCREATEROLE NOLOGIN;
+
+    CREATE ROLE arima_rls_test_owner SUPERUSER NOLOGIN;
+    CREATE ROLE anon NOLOGIN;
+    CREATE ROLE authenticated NOLOGIN;
+    CREATE ROLE service_role NOLOGIN;
 END
 $roles$;
 
@@ -103,18 +105,19 @@ BEGIN
 END
 $function$;
 
-ALTER FUNCTION public.rls_auto_enable() OWNER TO postgres;
+ALTER FUNCTION public.rls_auto_enable() OWNER TO arima_rls_test_owner;
 
 CREATE EVENT TRIGGER ensure_rls
 ON ddl_command_end
 WHEN TAG IN ('CREATE TABLE')
 EXECUTE FUNCTION public.rls_auto_enable();
 
-ALTER EVENT TRIGGER ensure_rls OWNER TO postgres;
+ALTER EVENT TRIGGER ensure_rls OWNER TO arima_rls_test_owner;
 
 GRANT EXECUTE ON FUNCTION public.rls_auto_enable()
 TO PUBLIC, anon, authenticated, service_role;
 SQL
+roles_created=1
 
 psql "$fixture_url" -v ON_ERROR_STOP=1 -f "$MIGRATION"
 psql "$fixture_url" -v ON_ERROR_STOP=1 -f "$SQL_TEST"

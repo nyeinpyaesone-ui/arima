@@ -94,8 +94,8 @@ jobs:
           host_gid="$(id -g)"
           "${compose[@]}" exec -T --user root -e HOST_UID="$host_uid" -e HOST_GID="$host_gid" app bash -lc 'chown -R vscode:vscode /workspaces/arima && chown "$HOST_UID:$HOST_GID" /workspaces/arima/.devcontainer/.env'
           "${compose[@]}" exec -T app bash scripts/dev-env-setup.sh --in-container --skip-rust-checks
-          "${compose[@]}" exec -T app bash -lc 'psql "$RUST_DATABASE_URL" -v ON_ERROR_STOP=1 -c "SELECT 1"'
-          "${compose[@]}" exec -T app bash -lc 'psql "$MIGRATION_DATABASE_URL" -v ON_ERROR_STOP=1 -c "SELECT 1"'
+          "${compose[@]}" exec -T app bash -c 'PGPASSWORD="$ARIMA_DB_RUNTIME_PASSWORD" psql --host db --port 5432 --username "$ARIMA_DB_RUNTIME_USER" --dbname "$ARIMA_DB_NAME" -v ON_ERROR_STOP=1 -c "SELECT 1"'
+          "${compose[@]}" exec -T app bash -c 'PGPASSWORD="$ARIMA_DB_MIGRATOR_PASSWORD" psql --host db --port 5432 --username "$ARIMA_DB_MIGRATOR_USER" --dbname "$ARIMA_DB_NAME" -v ON_ERROR_STOP=1 -c "SELECT 1"'
 
       - name: Stop Dev Container smoke services
         if: always()

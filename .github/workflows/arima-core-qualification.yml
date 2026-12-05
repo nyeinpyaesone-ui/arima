@@ -74,6 +74,18 @@ jobs:
         with:
           python-version: "3.12.16"
 
+      - name: Validate Dev Container definition and Compose services
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          bash scripts/dev-env-setup.sh --generate-env-only
+          python3 -m json.tool .devcontainer/devcontainer.json >/dev/null
+          docker compose --env-file .env --file .devcontainer/compose.yaml config --quiet
+
+      - name: Remove generated Dev Container credentials
+        if: always()
+        run: rm -f .env
+
       - name: Apply complete Alembic migration lineage
         env:
           DATABASE_URL: postgresql+psycopg://postgres:postgres-ci-admin-password@127.0.0.1:5432/arima_ci

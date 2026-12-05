@@ -145,8 +145,8 @@ if [[ "$SKIP_RUST_CHECKS" -eq 0 ]]; then
   command -v cargo >/dev/null || { echo "Rust stable toolchain is required. Use the Dev Container Rust feature or install rustup." >&2; exit 1; }
   echo "Running Rust formatting, Clippy, and PostgreSQL readiness tests as $ARIMA_DB_RUNTIME_USER..."
   cargo fmt --manifest-path rust-api/Cargo.toml -- --check
-  RUST_DATABASE_URL="$RUST_DATABASE_URL" cargo clippy --manifest-path rust-api/Cargo.toml --all-targets -- -D warnings
-  RUST_DATABASE_URL="$RUST_DATABASE_URL" cargo test --manifest-path rust-api/Cargo.toml
+  RUST_DATABASE_URL="$RUST_DATABASE_URL" cargo clippy --locked --manifest-path rust-api/Cargo.toml --all-targets -- -D warnings
+  RUST_DATABASE_URL="$RUST_DATABASE_URL" cargo test --locked --manifest-path rust-api/Cargo.toml
 fi
 
 echo "ARIMA development bootstrap and configured checks completed."

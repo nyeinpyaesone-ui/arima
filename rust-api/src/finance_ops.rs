@@ -147,7 +147,7 @@ async fn create_payment(s:AppState,h:HeaderMap,party:Uuid,number:&str,curr:Optio
     let IdempotencyResult::New(iid)=claim else{unreachable!()};
     let sql=format!("INSERT INTO {table}(id,tenant_id,{party_col},{number_col},currency,amount,{date_col},created_by) VALUES($1,$2,$3,$4,$5,$6::numeric,$7::date,$8)");
     let id=Uuid::new_v4();
-    if sqlx::query(&sql).bind(id).bind(p.tenant_id).bind(party).bind(number.trim()).bind(&curr).bind(amount.bind(date).bind(principal.user_id).execute(&mut *tx).await.is_err(){return error(StatusCode::CONFLICT,"payment violates party, date, amount or unique-number constraints");}
+    if sqlx::query(&sql).bind(id).bind(p.tenant_id).bind(party).bind(number.trim()).bind(&curr).bind(amount).bind(date).bind(principal.user_id).execute(&mut *tx).await.is_err(){return error(StatusCode::CONFLICT,"payment violates party, date, amount or unique-number constraints");}
     let body=json!({"id":id,"number":number.trim(),"amount":amount,"currency":curr,"status":"DRAFT"});
     if domain::audit(&mut tx,p.tenant_id,principal.user_id,"payment.draft_created",table,id,body.clone()).await.is_err()||domain::complete_idempotency(&mut tx,iid,201,body.clone()).await.is_err(){return error(StatusCode::SERVICE_UNAVAILABLE,"audit/idempotency write failed");}
     if tx.commit().await.is_err(){return error(StatusCode::SERVICE_UNAVAILABLE,"database unavailable");}

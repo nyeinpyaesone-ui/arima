@@ -16,6 +16,36 @@ struct ReceiptInput{customer_id:Uuid,receipt_number:String,currency:Option<Strin
 #[derive(Debug,Deserialize,Serialize)]
 struct SupplierPaymentInput{supplier_id:Uuid,payment_number:String,currency:Option<String>,amount:String,paid_on:String}
 
+struct InvoiceCreate<'a> {
+    tenant: Uuid,
+    permission: &'a str,
+    idem: &'a str,
+    table: &'static str,
+    party_column: &'static str,
+    party: Uuid,
+    source_column: &'static str,
+    source: Option<Uuid>,
+    number: &'a str,
+    curr: String,
+    subtotal: &'a str,
+    tax: &'a str,
+    due: Option<&'a str>,
+    lines: &'a [InvoiceLine],
+}
+
+struct PaymentCreate<'a> {
+    party: Uuid,
+    number: &'a str,
+    currency: Option<&'a str>,
+    amount: &'a str,
+    date: &'a str,
+    table: &'static str,
+    party_col: &'static str,
+    number_col: &'static str,
+    date_col: &'static str,
+    permission: &'static str,
+}
+
 fn error(s:StatusCode,d:&'static str)->Response{(s,Json(json!({"detail":d}))).into_response()}
 fn key(h:&HeaderMap)->Result<&str,StatusCode>{h.get("idempotency-key").and_then(|v|v.to_str().ok()).filter(|v|(8..=200).contains(&v.trim().len())).ok_or(StatusCode::BAD_REQUEST)}
 fn decimal(v:&str,positive:bool)->bool{
@@ -41,7 +71,15 @@ pub(crate) fn routes()->Router<AppState>{
         .route("/finance/supplier-payments",get(list_supplier_payments).post(create_supplier_payment))
 }
 
-async fn create_invoice(pool:&PgPool,h:&HeaderMap,tenant:Uuid,actor:Uuid,permission:&str,idem:&str,table:&'static str,party_column:&'static str,party:Uuid,source_column:&'static str,source:Option<Uuid>,number:&str,curr:String,subtotal:&str,tax:&str,due:Option<&str>,lines:&[InvoiceLine])->Result<(u16,Value),StatusCode>{
+async fn create_invoice(
+    pool: &PgPool,
+    h: &HeaderMap,
+    input: InvoiceCreate<'_>,
+) -> Result<(u16, Value), StatusCode> {
+    let InvoiceCreate {
+        tenant, permission, idem, table, party_column, party, source_column,
+        source, number, curr, subtotal, tax, due, lines,
+    } = input;
     let mut tx=begin(pool,tenant).await?;
     let p=domain::authorize_in_transaction(h,&mut tx,permission).await?;
     let req=json!({"table":table,"party":party,"source":source,"number":number,"currency":curr,"subtotal":subtotal,"tax":tax,"due":due,"lines":lines});
@@ -99,7 +137,6 @@ async fn create_invoice(pool:&PgPool,h:&HeaderMap,tenant:Uuid,actor:Uuid,permiss
     domain::audit(&mut tx,tenant,p.user_id,"invoice.draft_created",table,id,body.clone()).await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
     domain::complete_idempotency(&mut tx,iid,201,body.clone()).await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
     tx.commit().await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
-    let _=actor;
     Ok((201,body))
 }
 
@@ -110,7 +147,22 @@ async fn create_sales_invoice(State(s):State<AppState>,h:HeaderMap,Json(i):Json<
     let curr=match currency(i.currency.as_deref()){Some(v)=>v,None=>return error(StatusCode::BAD_REQUEST,"invalid currency")};
     let tax=i.tax_amount.as_deref().unwrap_or("0");
     if i.invoice_number.trim().is_empty()||i.lines.is_empty()||i.lines.len()>500||!decimal(&i.subtotal,false)||!decimal(tax,false)||i.lines.iter().any(|l|!decimal(&l.quantity,true)||!decimal(&l.unit_price,false)){return error(StatusCode::BAD_REQUEST,"invalid invoice number, totals or lines");}
-    match create_invoice(&pool,&h,p.tenant_id,p.user_id,"sales.invoices.create",idem,"sales_invoices","customer_id",i.customer_id,"sales_order_id",i.sales_order_id,&i.invoice_number,curr,&i.subtotal,tax,i.due_date.as_deref(),&i.lines).await{
+    match create_invoice(&pool, &h, InvoiceCreate {
+        tenant: p.tenant_id,
+        permission: "sales.invoices.create",
+        idem,
+        table: "sales_invoices",
+        party_column: "customer_id",
+        party: i.customer_id,
+        source_column: "sales_order_id",
+        source: i.sales_order_id,
+        number: &i.invoice_number,
+        curr,
+        subtotal: &i.subtotal,
+        tax,
+        due: i.due_date.as_deref(),
+        lines: &i.lines,
+    }).await {
         Ok((s,b))=>(StatusCode::from_u16(s).unwrap_or(StatusCode::CREATED),Json(b)).into_response(),Err(c)=>error(c,"invoice creation rejected; verify customer, source order, lines and totals"),
     }
 }
@@ -122,22 +174,63 @@ async fn create_supplier_invoice(State(s):State<AppState>,h:HeaderMap,Json(i):Js
     let curr=match currency(i.currency.as_deref()){Some(v)=>v,None=>return error(StatusCode::BAD_REQUEST,"invalid currency")};
     let tax=i.tax_amount.as_deref().unwrap_or("0");
     if i.invoice_number.trim().is_empty()||i.lines.is_empty()||i.lines.len()>500||!decimal(&i.subtotal,false)||!decimal(tax,false)||i.lines.iter().any(|l|!decimal(&l.quantity,true)||!decimal(&l.unit_price,false)){return error(StatusCode::BAD_REQUEST,"invalid supplier invoice number, totals or lines");}
-    match create_invoice(&pool,&h,p.tenant_id,p.user_id,"finance.supplier_invoices.create",idem,"supplier_invoices","supplier_id",i.supplier_id,"purchase_order_id",i.purchase_order_id,&i.invoice_number,curr,&i.subtotal,tax,i.due_date.as_deref(),&i.lines).await{
+    match create_invoice(&pool, &h, InvoiceCreate {
+        tenant: p.tenant_id,
+        permission: "finance.supplier_invoices.create",
+        idem,
+        table: "supplier_invoices",
+        party_column: "supplier_id",
+        party: i.supplier_id,
+        source_column: "purchase_order_id",
+        source: i.purchase_order_id,
+        number: &i.invoice_number,
+        curr,
+        subtotal: &i.subtotal,
+        tax,
+        due: i.due_date.as_deref(),
+        lines: &i.lines,
+    }).await {
         Ok((s,b))=>(StatusCode::from_u16(s).unwrap_or(StatusCode::CREATED),Json(b)).into_response(),Err(c)=>error(c,"supplier invoice creation rejected; verify supplier, purchase order, lines and totals"),
     }
 }
 
-async fn create_customer_receipt(State(s):State<AppState>,h:HeaderMap,Json(i):Json<ReceiptInput>)->Response{
-    create_payment(s,h,i.customer_id,&i.receipt_number,i.currency.as_deref(),&i.amount,&i.received_on,"customer_receipts","customer_id","receipt_number","received_on","finance.customer_receipts.create").await
+async fn create_customer_receipt(State(s): State<AppState>, h: HeaderMap, Json(i): Json<ReceiptInput>) -> Response {
+    create_payment(s, h, PaymentCreate {
+        party: i.customer_id,
+        number: &i.receipt_number,
+        currency: i.currency.as_deref(),
+        amount: &i.amount,
+        date: &i.received_on,
+        table: "customer_receipts",
+        party_col: "customer_id",
+        number_col: "receipt_number",
+        date_col: "received_on",
+        permission: "finance.customer_receipts.create",
+    }).await
 }
-async fn create_supplier_payment(State(s):State<AppState>,h:HeaderMap,Json(i):Json<SupplierPaymentInput>)->Response{
-    create_payment(s,h,i.supplier_id,&i.payment_number,i.currency.as_deref(),&i.amount,&i.paid_on,"supplier_payments","supplier_id","payment_number","paid_on","finance.supplier_payments.create").await
+async fn create_supplier_payment(State(s): State<AppState>, h: HeaderMap, Json(i): Json<SupplierPaymentInput>) -> Response {
+    create_payment(s, h, PaymentCreate {
+        party: i.supplier_id,
+        number: &i.payment_number,
+        currency: i.currency.as_deref(),
+        amount: &i.amount,
+        date: &i.paid_on,
+        table: "supplier_payments",
+        party_col: "supplier_id",
+        number_col: "payment_number",
+        date_col: "paid_on",
+        permission: "finance.supplier_payments.create",
+    }).await
 }
-async fn create_payment(s:AppState,h:HeaderMap,party:Uuid,number:&str,curr:Option<&str>,amount:&str,date:&str,table:&'static str,party_col:&'static str,number_col:&'static str,date_col:&'static str,permission:&'static str)->Response{
+async fn create_payment(s: AppState, h: HeaderMap, input: PaymentCreate<'_>) -> Response {
+    let PaymentCreate {
+        party, number, currency: input_currency, amount, date, table,
+        party_col, number_col, date_col, permission,
+    } = input;
     let Some(pool)=s.database else{return error(StatusCode::SERVICE_UNAVAILABLE,"database unavailable")};
     let p=match domain::authorize(&h,&pool,permission).await{Ok(v)=>v,Err(c)=>return error(c,"authorization failed")};
     let idem=match key(&h){Ok(v)=>v,Err(c)=>return error(c,"Idempotency-Key required")};
-    let curr=match currency(curr){Some(v)=>v,None=>return error(StatusCode::BAD_REQUEST,"invalid currency")};
+    let curr=match currency(input_currency){Some(v)=>v,None=>return error(StatusCode::BAD_REQUEST,"invalid currency")};
     if number.trim().is_empty()||!decimal(amount,true){return error(StatusCode::BAD_REQUEST,"payment number and positive amount are required");}
     let mut tx=match begin(&pool,p.tenant_id).await{Ok(v)=>v,Err(c)=>return error(c,"database unavailable")};
     let principal=match domain::authorize_in_transaction(&h,&mut tx,permission).await{Ok(v)=>v,Err(c)=>return error(c,"authorization failed")};

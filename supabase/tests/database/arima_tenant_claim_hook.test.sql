@@ -171,14 +171,27 @@ BEGIN
 END;
 $test$;
 
+UPDATE public.arima_tenant_memberships
+   SET status = 'active'
+ WHERE auth_user_id = 'a1000000-0000-4000-8000-000000000001'
+   AND tenant_id = 'b2000000-0000-4000-8000-000000000002';
+
 SET LOCAL ROLE supabase_auth_admin;
 DO $auth_role_test$
 DECLARE
     v_count bigint;
+    v_result jsonb;
 BEGIN
     SELECT count(*) INTO v_count FROM public.arima_tenant_memberships;
     IF v_count <> 1 THEN
         RAISE EXCEPTION 'supabase_auth_admin cannot read membership through its RLS policy';
+    END IF;
+
+    v_result := public.custom_access_token_hook(
+        '{"user_id":"a1000000-0000-4000-8000-000000000001","claims":{"sub":"a1000000-0000-4000-8000-000000000001","app_metadata":{"active_tenant_id":"b2000000-0000-4000-8000-000000000002"}}}'::jsonb
+    );
+    IF v_result #>> '{claims,tenant_id}' <> 'b2000000-0000-4000-8000-000000000002' THEN
+        RAISE EXCEPTION 'supabase_auth_admin cannot invoke the tenant claim hook';
     END IF;
 END;
 $auth_role_test$;

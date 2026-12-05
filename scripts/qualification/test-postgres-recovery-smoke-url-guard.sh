@@ -40,6 +40,9 @@ expect_rejected query-override 'postgres://admin:password@localhost:5432/arima_d
 expect_rejected remote-host 'postgres://admin:password@db.example.com:5432/arima_dev'
 expect_rejected mismatched-database 'postgres://admin:password@localhost:5432/postgres'
 expect_rejected fragment 'postgres://admin:password@localhost:5432/arima_dev#remote'
+expect_rejected unsupported-scheme 'mysql://admin:password@localhost:5432/arima_dev'
+expect_rejected invalid-port 'postgres://admin:password@localhost:70000/arima_dev'
+expect_rejected userinfo-host-spoof 'postgres://localhost@db.example.com:5432/arima_dev'
 
 expect_loopback_accepted() {
   local label="$1" url="$2"

@@ -246,12 +246,13 @@ async fn post_settlement(
         return error(StatusCode::CONFLICT, "settlement journal could not be created");
     }
     let (debit_account, credit_account) = if receipt { (bank_ledger, input.control_account_id) } else { (input.control_account_id, bank_ledger) };
-    let (debit, credit) = if receipt { (&total, "0") } else { ("0", &total) };
-    let (debit2, credit2) = if receipt { ("0", &total) } else { (&total, "0") };
+    let total_amount = total.as_str();
+    let (debit, credit) = if receipt { (total_amount, "0") } else { ("0", total_amount) };
+    let (debit2, credit2) = if receipt { ("0", total_amount) } else { (total_amount, "0") };
     for (index, (account_id, debit_value, credit_value)) in [
         (debit_account, debit, credit),
         (credit_account, debit2, credit2),
-    ].iter().enumerate() {
+    ].into_iter().enumerate() {
         if sqlx::query(
             "INSERT INTO journal_lines(id,tenant_id,journal_id,account_id,line_number,description,debit,credit) VALUES($1,$2,$3,$4,$5,$6,$7::numeric,$8::numeric)"
         )

@@ -87,6 +87,10 @@ jobs:
           "${compose[@]}" config --quiet
           "${compose[@]}" up --detach --build app db
           "${compose[@]}" exec -T app bash -lc 'command -v pg_isready && command -v psql && pg_isready -h db -p 5432 -U "$ARIMA_DB_ADMIN_USER" -d "$ARIMA_DB_NAME"'
+          # The GitHub runner checkout is mounted into a container whose vscode
+          # UID differs from the host UID. Match ownership for the smoke setup;
+          # the always-run cleanup restores the runner's ownership before later jobs.
+          "${compose[@]}" exec -T --user root app chown -R vscode:vscode /workspaces/arima
           "${compose[@]}" exec -T app bash scripts/dev-env-setup.sh --in-container --skip-rust-checks
           "${compose[@]}" exec -T app bash -lc 'psql "$RUST_DATABASE_URL" -v ON_ERROR_STOP=1 -c "SELECT 1"'
           "${compose[@]}" exec -T app bash -lc 'psql "$MIGRATION_DATABASE_URL" -v ON_ERROR_STOP=1 -c "SELECT 1"'
@@ -96,7 +100,9 @@ jobs:
         shell: bash
         run: |
           if [[ -f .devcontainer/.env ]]; then
-            ARIMA_DB_HOST_PORT=5433 docker compose --project-name arima-devcontainer-smoke --env-file .devcontainer/.env --file .devcontainer/compose.yaml down --volumes --remove-orphans || true
+            compose=(docker compose --project-name arima-devcontainer-smoke --env-file .devcontainer/.env --file .devcontainer/compose.yaml)
+            "${compose[@]}" exec -T --user root app chown -R "$(id -u):$(id -g)" /workspaces/arima || true
+            ARIMA_DB_HOST_PORT=5433 "${compose[@]}" down --volumes --remove-orphans || true
           fi
 
       - name: Remove generated Dev Container credentials

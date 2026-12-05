@@ -105,6 +105,7 @@ def _seed_sales_invoice(
     *,
     status: str = "DRAFT",
     posted_journal_id=None,
+    currency: str = "MMK",
 ):
     customer_id = uuid4()
     invoice_id = uuid4()
@@ -125,7 +126,7 @@ def _seed_sales_invoice(
                  subtotal, tax_amount, total_amount, status, created_by,
                  posted_journal_id)
             VALUES
-                (:id, :tenant_id, :customer_id, :invoice_number, 'MMK',
+                (:id, :tenant_id, :customer_id, :invoice_number, :currency,
                  100, 0, 100, :status, :created_by, :posted_journal_id)
             """
         ),
@@ -134,6 +135,7 @@ def _seed_sales_invoice(
             "tenant_id": tenant_id,
             "customer_id": customer_id,
             "invoice_number": f"SI-{invoice_id.hex}",
+            "currency": currency,
             "status": status,
             "created_by": created_by,
             "posted_journal_id": posted_journal_id,
@@ -270,6 +272,32 @@ def test_posted_financial_document_requires_posted_journal(sync_engine) -> None:
         ).scalar_one()
         _seed_sales_invoice(
             connection, tenant_id, created_by, status="POSTED"
+        )
+
+
+def test_financial_document_requires_journal_currency_match(sync_engine) -> None:
+    with pytest.raises(DBAPIError), sync_engine.begin() as connection:
+        tenant_id, journal_id, _ = _seed_journal(connection)
+        created_by = connection.execute(
+            text("SELECT id FROM users WHERE tenant_id = :tenant_id"),
+            {"tenant_id": tenant_id},
+        ).scalar_one()
+        invoice_id = _seed_sales_invoice(
+            connection, tenant_id, created_by, currency="USD"
+        )
+        connection.execute(
+            text(
+                """
+                UPDATE sales_invoices
+                SET status = 'POSTED', posted_journal_id = :journal_id
+                WHERE tenant_id = :tenant_id AND id = :invoice_id
+                """
+            ),
+            {
+                "tenant_id": tenant_id,
+                "invoice_id": invoice_id,
+                "journal_id": journal_id,
+            },
         )
 
 

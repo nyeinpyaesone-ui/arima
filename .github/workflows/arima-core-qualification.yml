@@ -56,6 +56,17 @@ jobs:
           docker compose --env-file .env --file .devcontainer/compose.yaml exec -T app python --version
           docker compose --env-file .env --file .devcontainer/compose.yaml exec -T db sh -lc 'pg_isready -U "$POSTGRES_USER" -d "$POSTGRES_DB"'
 
+      - name: Generate canonical Rust formatting snapshot
+        run: cargo fmt --manifest-path rust-api/Cargo.toml
+
+      - name: Upload temporary Rust formatting snapshot
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: rustfmt-source-snapshot
+          path: rust-api/src/
+          if-no-files-found: error
+          retention-days: 1
+
       - name: Run full PostgreSQL, Python parity, Rust fmt, Clippy and test bootstrap
         run: bash scripts/dev-env-setup.sh
 

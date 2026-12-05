@@ -16,7 +16,7 @@ begin
         select 1
           from pg_catalog.pg_proc p
          where p.oid = v_function_oid
-           and pg_catalog.pg_get_userbyid(p.proowner) = 'arima_rls_test_owner'
+           and pg_catalog.pg_get_userbyid(p.proowner) = 'postgres'
            and p.prosecdef
            and p.proconfig @> array['search_path=pg_catalog']
     ) then
@@ -41,9 +41,9 @@ begin
          where e.evtname = 'ensure_rls'
            and e.evtfoid = v_function_oid
            and e.evtenabled = 'O'
-           and pg_catalog.pg_get_userbyid(e.evtowner) = 'arima_rls_test_owner'
+           and pg_catalog.pg_get_userbyid(e.evtowner) = 'postgres'
     ) then
-        raise exception 'ensure_rls must remain enabled, arima_rls_test_owner-owned, and bound to public.rls_auto_enable()';
+        raise exception 'ensure_rls must remain enabled, postgres-owned, and bound to public.rls_auto_enable()';
     end if;
 end;
 $test$;

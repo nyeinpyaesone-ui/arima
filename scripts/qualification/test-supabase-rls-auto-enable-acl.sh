@@ -3,7 +3,7 @@ set -Eeuo pipefail
 
 ROOT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)"
 MIGRATION="$ROOT_DIR/supabase/migrations/20261206000100_harden_rls_auto_enable_acl.sql"
-SQL_TEST="$ROOT_DIR/supabase/tests/rls_auto_enable_acl_test.sql"
+SQL_TEST="$ROOT_DIR/supabase/tests/rls_auto_enable_acl.test.sql"
 
 if [[ ! -f "$MIGRATION" || ! -f "$SQL_TEST" ]]; then
   echo "Supabase RLS ACL migration is not part of this checkout; skipping fixture."

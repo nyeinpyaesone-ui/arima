@@ -38,7 +38,7 @@ def upgrade():
         CREATE FUNCTION public.arima_prevent_accounting_period_overlap()
         RETURNS trigger
         LANGUAGE plpgsql
-        SECURITY DEFINER
+        SECURITY INVOKER
         SET search_path = pg_catalog
         AS $$
         BEGIN

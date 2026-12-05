@@ -36,12 +36,12 @@ expect_rejected() {
   }
 }
 
-expect_rejected query-override 'postgres://admin:password@localhost:5432/arima_dev?host=remote.example'
-expect_rejected remote-host 'postgres://admin:password@db.example.com:5432/arima_dev'
-expect_rejected mismatched-database 'postgres://admin:password@localhost:5432/postgres'
-expect_rejected fragment 'postgres://admin:password@localhost:5432/arima_dev#remote'
-expect_rejected unsupported-scheme 'mysql://admin:password@localhost:5432/arima_dev'
-expect_rejected invalid-port 'postgres://admin:password@localhost:70000/arima_dev'
+expect_rejected query-override 'postgres://admin@localhost:5432/arima_dev?host=remote.example'
+expect_rejected remote-host 'postgres://admin@db.example.com:5432/arima_dev'
+expect_rejected mismatched-database 'postgres://admin@localhost:5432/postgres'
+expect_rejected fragment 'postgres://admin@localhost:5432/arima_dev#remote'
+expect_rejected unsupported-scheme 'mysql://admin@localhost:5432/arima_dev'
+expect_rejected invalid-port 'postgres://admin@localhost:70000/arima_dev'
 expect_rejected userinfo-host-spoof 'postgres://localhost@db.example.com:5432/arima_dev'
 
 expect_loopback_accepted() {
@@ -66,8 +66,8 @@ expect_loopback_accepted() {
   }
 }
 
-expect_loopback_accepted localhost 'postgres://admin:password@localhost:5432/arima_dev'
-expect_loopback_accepted ipv4-loopback 'postgres://admin:password@127.0.0.1:5432/arima_dev'
-expect_loopback_accepted ipv6-loopback 'postgres://admin:password@[::1]:5432/arima_dev'
+expect_loopback_accepted localhost 'postgres://admin@localhost:5432/arima_dev'
+expect_loopback_accepted ipv4-loopback 'postgres://admin@127.0.0.1:5432/arima_dev'
+expect_loopback_accepted ipv6-loopback 'postgres://admin@[::1]:5432/arima_dev'
 
 echo "Recovery smoke URL guard tests passed."

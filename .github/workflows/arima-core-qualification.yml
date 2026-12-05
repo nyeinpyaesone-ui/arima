@@ -40,7 +40,8 @@ jobs:
 
       - name: Validate shell and locked Rust dependency graph
         run: |
-          bash -n scripts/dev-env-setup.sh scripts/qualification/postgres-recovery-smoke.sh
+          bash -n scripts/dev-env-setup.sh
+          bash -n scripts/qualification/postgres-recovery-smoke.sh
           cargo metadata --manifest-path rust-api/Cargo.toml --locked --format-version 1 >/dev/null
 
       - name: Generate unique job-local database credentials

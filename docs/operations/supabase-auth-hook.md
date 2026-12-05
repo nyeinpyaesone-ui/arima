@@ -12,7 +12,7 @@ The repository currently contains conflicting project references:
 
 **Canonical project identity is unresolved.** Resolve it against the approved deployment environment and its issuer/JWKS configuration before applying migrations, configuring Auth Hooks, changing function ACLs, or provisioning users. Do not silently substitute one project reference for the other.
 
-The migration `supabase/migrations/20261201181859_arima_tenant_claim_hook.sql` is source-controlled. Repository CI exercises it against an isolated PostgreSQL test database with a minimal mocked Supabase Auth schema. That is not evidence that it has been applied to a remote Supabase project or tested against the Supabase Auth runtime. No remote application or dashboard hook activation is asserted here.
+The migration `supabase/migrations/20261201181859_arima_tenant_claim_hook.sql` is source-controlled only. The current repository workflows do **not** apply this tenant-hook migration or run its SQL tests. The core qualification applies the Alembic lineage; the separate ACL workflow tests only the `rls_auto_enable()` ACL/event-trigger migration against disposable PostgreSQL. Neither workflow proves this tenant-hook migration was applied remotely or tested against the Supabase Auth runtime. No remote application or dashboard hook activation is asserted here.
 
 ## Tenant claim contract
 

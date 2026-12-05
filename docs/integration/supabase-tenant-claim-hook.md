@@ -60,12 +60,7 @@ After canonical identity is confirmed:
 5. Verify missing, invalid, suspended, and revoked membership prevents token
    issuance. Verify clients cannot select or mutate memberships.
 
-The SQL migration is source-controlled only. CI runs its migration and
-fail-closed authorization tests against an isolated PostgreSQL instance with
-a minimal mocked Supabase Auth schema; this is not a full Supabase Auth
-runtime test. No remote application or Auth hook activation is asserted by
-this repository. Do not configure production until project identity,
-provisioning/synchronization, and staging end-to-end tests are complete.
+The SQL migration is source-controlled only. The current repository workflows do **not** apply this tenant-hook migration or run its SQL tests. The core qualification applies the Alembic lineage; the separate ACL workflow tests only the `rls_auto_enable()` ACL/event-trigger migration against disposable PostgreSQL. Neither workflow is a Supabase Auth dashboard or runtime test. No remote application or Auth hook activation is asserted by this repository. Do not configure production until project identity, provisioning/synchronization, and staging end-to-end tests are complete.
 
 ## Rollback
 

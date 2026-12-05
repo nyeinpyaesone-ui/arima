@@ -159,7 +159,6 @@ async fn post_return(s:AppState,h:HeaderMap,id:Uuid,table:&'static str,line_tabl
  let claim=match domain::claim_idempotency(&mut tx,p.tenant_id,idem,&req).await{Ok(v)=>v,Err(c)=>return error(c,"idempotency conflict")};
  if let IdempotencyResult::Replay(st,b)=claim{return (StatusCode::from_u16(st).unwrap_or(StatusCode::OK),Json(b)).into_response();}
  let IdempotencyResult::New(iid)=claim else{unreachable!()};
- let source_col=if is_sales{"shipment_id"}else{"goods_receipt_id"};
  let source_table=if is_sales{"sales_shipments"}else{"goods_receipts"};
  let header=sqlx::query(&format!("SELECT {},status FROM {} WHERE tenant_id=$1 AND id=$2 FOR UPDATE",source_col,table)).bind(p.tenant_id).bind(id).fetch_optional(&mut *tx).await;
  let Ok(Some(hdr))=header else{return error(StatusCode::NOT_FOUND,"return document not found")};

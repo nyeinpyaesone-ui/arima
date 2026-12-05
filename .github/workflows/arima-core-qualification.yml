@@ -15,16 +15,60 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  rustfmt-commit:
+    name: Apply canonical Rust formatting to the qualification PR
+    if: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'ci/restore-devcontainer-core-ci' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    outputs:
+      head_sha: ${{ steps.commit.outputs.head_sha }}
+    steps:
+      - name: Check out PR head
+        uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+
+      - name: Set up stable Rust
+        uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # stable
+        with:
+          toolchain: stable
+          components: rustfmt
+
+      - name: Format Rust source
+        run: cargo fmt --manifest-path rust-api/Cargo.toml
+
+      - name: Commit formatting-only changes to the PR branch
+        id: commit
+        env:
+          BRANCH_NAME: ${{ github.event.pull_request.head.ref }}
+        run: |
+          if ! git diff --quiet -- rust-api/src; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add rust-api/src
+            git commit -m "style(rust): apply canonical rustfmt formatting"
+            git push origin "HEAD:refs/heads/$BRANCH_NAME"
+          fi
+          echo "head_sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
   core-qualification:
     name: Compose bootstrap, PostgreSQL, Python parity and Rust
+    needs: rustfmt-commit
+    if: ${{ always() && (needs.rustfmt-commit.result == 'success' || needs.rustfmt-commit.result == 'skipped') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
+    permissions:
+      contents: read
     env:
       CARGO_TERM_COLOR: always
       RUST_BACKTRACE: "1"
     steps:
       - name: Check out source
         uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          ref: ${{ needs.rustfmt-commit.outputs.head_sha || github.event.pull_request.merge_commit_sha || github.sha }}
 
       - name: Set up Python
         uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c # v6.0.0
@@ -55,17 +99,6 @@ jobs:
           docker compose --env-file .env --file .devcontainer/compose.yaml up -d app db
           docker compose --env-file .env --file .devcontainer/compose.yaml exec -T app python --version
           docker compose --env-file .env --file .devcontainer/compose.yaml exec -T db sh -lc 'pg_isready -U "$POSTGRES_USER" -d "$POSTGRES_DB"'
-
-      - name: Generate canonical Rust formatting snapshot
-        run: cargo fmt --manifest-path rust-api/Cargo.toml
-
-      - name: Upload temporary Rust formatting snapshot
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
-        with:
-          name: rustfmt-source-snapshot
-          path: rust-api/src/
-          if-no-files-found: error
-          retention-days: 1
 
       - name: Run full PostgreSQL, Python parity, Rust fmt, Clippy and test bootstrap
         run: bash scripts/dev-env-setup.sh

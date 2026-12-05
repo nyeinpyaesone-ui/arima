@@ -1,6 +1,6 @@
 -- Run with psql against a disposable Supabase-compatible PostgreSQL database
 -- after applying the RLS auto-enable ACL migration. This test creates and drops
--- one temporary-purpose table inside a transaction; no persistent test data remains.
+-- one smoke-test table inside a transaction; no persistent test data remains.
 
 begin;
 
@@ -10,6 +10,17 @@ declare
 begin
     if v_function_oid is null then
         raise exception 'public.rls_auto_enable() is missing';
+    end if;
+
+    if not exists (
+        select 1
+          from pg_catalog.pg_proc p
+         where p.oid = v_function_oid
+           and pg_catalog.pg_get_userbyid(p.proowner) = 'postgres'
+           and p.prosecdef
+           and p.proconfig @> array['search_path=pg_catalog']
+    ) then
+        raise exception 'RLS function owner or SECURITY DEFINER configuration changed';
     end if;
 
     if has_function_privilege('anon', v_function_oid, 'EXECUTE') then
@@ -26,12 +37,13 @@ begin
 
     if not exists (
         select 1
-          from pg_catalog.pg_event_trigger
-         where evtname = 'ensure_rls'
-           and evtfoid = v_function_oid
-           and evtenabled = 'O'
+          from pg_catalog.pg_event_trigger e
+         where e.evtname = 'ensure_rls'
+           and e.evtfoid = v_function_oid
+           and e.evtenabled = 'O'
+           and pg_catalog.pg_get_userbyid(e.evtowner) = 'postgres'
     ) then
-        raise exception 'ensure_rls must remain enabled and bound to public.rls_auto_enable()';
+        raise exception 'ensure_rls must remain enabled, postgres-owned, and bound to public.rls_auto_enable()';
     end if;
 end;
 $test$;

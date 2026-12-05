@@ -2,6 +2,8 @@
 
 Independent implementation of the ARIMA Enterprise Operations Platform.
 
+Repository documentation index: [docs/README.md](docs/README.md).
+
 ## Architecture decision
 
 **Rust is the canonical backend language and final runtime target.** The accepted decision is recorded in [ADR-008](docs/architecture/adr/ADR-008-rust-backend-migration.md), which supersedes the earlier Python/FastAPI target-language decision.
@@ -45,6 +47,7 @@ Python references in the current repository are migration-only unless a specific
 
 The ERP scope covers Finance & Accounting, HCM, SCM, Manufacturing/MRP, and CRM as bounded contexts in one Rust modular monolith. This is a staged implementation scope, not a claim that every capability is already implemented.
 
+- [Target architecture blueprint, boundaries and cutover gates](docs/architecture/ARIMA-TARGET-ARCHITECTURE.md)
 - [Repository structure and module boundaries](docs/architecture/repository-structure.md)
 - [ADR-009: ERP bounded contexts](docs/architecture/adr/ADR-009-erp-domain-modules.md)
 - [ADR-010: API contracts, webhooks and MCP](docs/architecture/adr/ADR-010-api-contracts-and-integrations.md)
@@ -75,7 +78,7 @@ For environment configuration, see [environment and secret contract](docs/operat
 
 The API prefix is `/api/v1`. The existing Python accounting and inventory routes are the parity contract; the Rust implementation has not completed production qualification. See [API integration contract](docs/integration/API-CONTRACT.md) for exact paths, headers, error semantics, and frontend wiring guidance.
 
-The selected identity provider is the dedicated Supabase `arima` project. The Rust API derives the issuer from `SUPABASE_URL` (or accepts the exact `ARIMA_OIDC_ISSUER` override), verifies asymmetric JWT signatures from the Supabase JWKS endpoint, and expects audience `authenticated`. For tenant resolution, set `ARIMA_OIDC_TENANT_CLAIM=app_metadata.tenant_id`; this claim must be provisioned through a trusted Supabase Auth admin workflow and must match an active tenant plus issuer/subject identity mapping in the ARIMA application database. The API can start without OIDC configured, but protected requests fail closed. No Supabase users or tenant assignments are provisioned by this repository change.
+The selected identity provider is the dedicated Supabase `arima` project. The Rust API derives the issuer from `SUPABASE_URL` (or accepts the exact `ARIMA_OIDC_ISSUER` override), verifies asymmetric JWT signatures from the Supabase JWKS endpoint, and expects audience `authenticated`. For tenant resolution, set `ARIMA_OIDC_TENANT_CLAIM=tenant_id`. The Supabase hook accepts trusted `app_metadata.active_tenant_id` as input, validates active membership, and emits the validated UUID as a top-level `tenant_id` claim. That claim must match an active tenant plus issuer/subject identity mapping in the ARIMA application database. The API can start without OIDC configured, but protected requests fail closed. No Supabase users or tenant assignments are provisioned by this repository change.
 
 ## Validation
 

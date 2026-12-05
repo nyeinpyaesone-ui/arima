@@ -107,4 +107,4 @@ Exit evidence: end-to-end lead-to-cash trace, consent controls, SLA tests and te
 
 ## Change safety
 
-All work stays on the existing PR #1 feature branch. Preserve existing policy gates. No production service, secret, live database, migration target, branch protection, or deployment setting is changed by this roadmap.
+Architecture alignment for this delivery stays on the existing PR #11 branch, `ci/fix-core-qualification-runner`, targeting `arima`. Preserve existing policy gates. Do not create a parallel branch. No production service, secret, live database, remote migration target, branch protection, or deployment setting is changed by this roadmap.

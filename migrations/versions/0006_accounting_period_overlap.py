@@ -40,7 +40,7 @@ def upgrade():
         LANGUAGE plpgsql
         SECURITY DEFINER
         SET search_path = pg_catalog, public, pg_temp
-        AS $
+        AS $$
         BEGIN
             -- Serialize period writes per tenant, including concurrent inserts.
             PERFORM 1 FROM public.tenants WHERE id = NEW.tenant_id FOR UPDATE;

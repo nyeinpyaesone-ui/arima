@@ -6,6 +6,10 @@ set -Eeuo pipefail
 : "${ARIMA_DB_NAME:?ARIMA_DB_NAME is required}"
 : "${ARIMA_DB_ADMIN_URL:?ARIMA_DB_ADMIN_URL is required}"
 
+case "$ARIMA_DB_ADMIN_URL" in
+  *\?*) echo "Recovery smoke does not accept URI query parameters in ARIMA_DB_ADMIN_URL." >&2; exit 2 ;;
+esac
+
 case "$ARIMA_DB_NAME" in
   arima_rust_test|arima_dev) ;;
   *) echo "Refusing recovery smoke against unrecognized database: $ARIMA_DB_NAME" >&2; exit 2 ;;

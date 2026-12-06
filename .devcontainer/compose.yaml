@@ -36,7 +36,10 @@ services:
       PORT: "8000"
       RUST_LOG: ${RUST_LOG:-info}
     depends_on:
-      outbox-worker:
+      db:
+        condition: service_healthy
+
+  outbox-worker:
     profiles: ["outbox"]
     build:
       context: ..

@@ -28,17 +28,38 @@ def _prepare_runtime_role(sync_engine) -> None:
             text("ALTER ROLE arima_runtime NOCREATEDB NOCREATEROLE NOINHERIT NOSUPERUSER NOBYPASSRLS")
         )
         connection.execute(text("GRANT USAGE ON SCHEMA public TO arima_runtime"))
+        # Grant the fixture role access to tenant-scoped tables without ever
+        # granting it the private cross-tenant outbox registry.
+        connection.execute(
+            text("REVOKE ALL ON integration_outbox_tenants FROM arima_runtime")
+        )
         connection.execute(
             text(
-                "GRANT SELECT, INSERT, UPDATE, DELETE "
-                "ON ALL TABLES IN SCHEMA public TO arima_runtime"
+                """
+                DO $grant$
+                DECLARE
+                    table_record record;
+                BEGIN
+                    FOR table_record IN
+                        SELECT schemaname, tablename
+                        FROM pg_tables
+                        WHERE schemaname = 'public'
+                          AND tablename <> 'integration_outbox_tenants'
+                    LOOP
+                        EXECUTE format(
+                            'GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE %I.%I TO arima_runtime',
+                            table_record.schemaname,
+                            table_record.tablename
+                        );
+                    END LOOP;
+                END
+                $grant$
+                """
             )
         )
         connection.execute(text("REVOKE UPDATE, DELETE ON audit_events FROM arima_runtime"))
         connection.execute(text("REVOKE INSERT, UPDATE, DELETE ON stock_balances FROM arima_runtime"))
         connection.execute(text("REVOKE UPDATE, DELETE ON stock_movements FROM arima_runtime"))
-        # The broad fixture grant above must not expose the private outbox tenant registry.
-        connection.execute(text("REVOKE ALL ON integration_outbox_tenants FROM arima_runtime"))
 
 
 def _seed_two_tenants(session: Session) -> tuple[UUID, UUID]:

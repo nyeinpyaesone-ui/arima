@@ -60,14 +60,14 @@ async fn fail(
     max_attempts: i32,
 ) -> bool {
     sqlx::query_scalar("SELECT public.arima_outbox_fail($1, $2, $3, $4, $5, 1, 2)")
-    .bind(tenant_id)
-    .bind(event_id)
-    .bind(token)
-    .bind("integration-test delivery failure")
-    .bind(max_attempts)
-    .fetch_one(worker)
-    .await
-    .expect("worker retry function must execute")
+        .bind(tenant_id)
+        .bind(event_id)
+        .bind(token)
+        .bind("integration-test delivery failure")
+        .bind(max_attempts)
+        .fetch_one(worker)
+        .await
+        .expect("worker retry function must execute")
 }
 
 #[tokio::test]

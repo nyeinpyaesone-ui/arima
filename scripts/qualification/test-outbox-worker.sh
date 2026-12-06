@@ -20,11 +20,11 @@ INSERT INTO tenants (id, name, slug)
 VALUES (:'tenant_id'::uuid, 'Outbox worker qualification', 'outbox-' || replace(:'tenant_id', '-', ''));
 
 INSERT INTO integration_outbox
-    (id, tenant_id, event_type, aggregate_type, aggregate_id, payload)
+    (id, tenant_id, event_type, aggregate_type, aggregate_id, payload, occurred_at)
 VALUES
-    (:'lease_event_id'::uuid, :'tenant_id'::uuid, 'qualification.lease', 'qualification', :'lease_event_id'::uuid, '{"case":"lease-expiry"}'),
-    (:'retry_event_id'::uuid, :'tenant_id'::uuid, 'qualification.retry', 'qualification', :'retry_event_id'::uuid, '{"case":"retry-and-ack"}'),
-    (:'concurrent_event_id'::uuid, :'tenant_id'::uuid, 'qualification.concurrent', 'qualification', :'concurrent_event_id'::uuid, '{"case":"multi-worker-claim"}');
+    (:'lease_event_id'::uuid, :'tenant_id'::uuid, 'qualification.lease', 'qualification', :'lease_event_id'::uuid, '{"case":"lease-expiry"}', now() - interval '3 seconds'),
+    (:'retry_event_id'::uuid, :'tenant_id'::uuid, 'qualification.retry', 'qualification', :'retry_event_id'::uuid, '{"case":"retry-and-ack"}', now() - interval '2 seconds'),
+    (:'concurrent_event_id'::uuid, :'tenant_id'::uuid, 'qualification.concurrent', 'qualification', :'concurrent_event_id'::uuid, '{"case":"multi-worker-claim"}', now() - interval '1 second');
 SQL
 
 # The worker can enumerate opaque tenant IDs and invoke only the guarded functions.
@@ -84,7 +84,7 @@ retry_scheduled="$(psql "$ARIMA_OUTBOX_DATABASE_URL" --no-psqlrc --quiet --tuple
 [[ "$retry_scheduled" == "t" ]]
 
 psql "$ARIMA_DB_ADMIN_URL" --set ON_ERROR_STOP=1 --set event_id="$retry_event_id" \
-  --command "UPDATE integration_outbox SET available_at = now() WHERE id = :'event_id'::uuid" >/dev/null
+  --command "UPDATE integration_outbox SET available_at = now() - interval '1 minute' WHERE id = :'event_id'::uuid" >/dev/null
 
 retry_claimed="$(psql "$ARIMA_OUTBOX_DATABASE_URL" --no-psqlrc --quiet --tuples-only --no-align \
   --set tenant_id="$tenant_id" \

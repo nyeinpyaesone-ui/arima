@@ -68,6 +68,11 @@ fn config() -> Result<Config, Box<dyn std::error::Error>> {
     if webhook_secret.len() < 32 {
         return Err("ARIMA_OUTBOX_WEBHOOK_SECRET must contain at least 32 characters".into());
     }
+    let base_delay_seconds = integer("ARIMA_OUTBOX_BASE_DELAY_SECONDS", 2, 1, 300)?;
+    let max_delay_seconds = integer("ARIMA_OUTBOX_MAX_DELAY_SECONDS", 900, 2, 86400)?;
+    if max_delay_seconds < base_delay_seconds {
+        return Err("ARIMA_OUTBOX_MAX_DELAY_SECONDS must be greater than or equal to ARIMA_OUTBOX_BASE_DELAY_SECONDS".into());
+    }
     Ok(Config {
         database_url,
         webhook_url,
@@ -76,8 +81,8 @@ fn config() -> Result<Config, Box<dyn std::error::Error>> {
         batch_size: integer("ARIMA_OUTBOX_BATCH_SIZE", 20, 1, 100)?,
         lease_seconds: integer("ARIMA_OUTBOX_LEASE_SECONDS", 60, 15, 900)?,
         max_attempts: integer("ARIMA_OUTBOX_MAX_ATTEMPTS", 10, 1, 20)?,
-        base_delay_seconds: integer("ARIMA_OUTBOX_BASE_DELAY_SECONDS", 2, 1, 300)?,
-        max_delay_seconds: integer("ARIMA_OUTBOX_MAX_DELAY_SECONDS", 900, 2, 86400)?,
+        base_delay_seconds,
+        max_delay_seconds,
     })
 }
 
@@ -172,7 +177,12 @@ async fn deliver(
     let token = match delivery_token(&event, &config.webhook_secret) {
         Ok(value) => value,
         Err(err) => {
-            error!(event_id = %event.id, error = %err, "could not sign outbox delivery");
+            let reason = format!("could not sign outbox delivery: {err}");
+            match record_failure(pool, &event, config, &reason).await {
+                Ok(true) => error!(event_id = %event.id, "could not sign outbox delivery; failure persisted"),
+                Ok(false) => warn!(event_id = %event.id, "outbox lease expired before signing failure could be recorded"),
+                Err(db_err) => error!(event_id = %event.id, error = %db_err, "could not persist signing failure"),
+            }
             return;
         }
     };

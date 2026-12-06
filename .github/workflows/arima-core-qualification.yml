@@ -144,7 +144,7 @@ jobs:
           alembic downgrade 0018_fin_doc_immutable
           alembic upgrade head
           revision="$(psql --host 127.0.0.1 --username postgres --dbname arima_ci --no-psqlrc --tuples-only --no-align --command 'SELECT version_num FROM alembic_version')"
-          test "$revision" = "0019_fin_posting_guard"
+          test "$revision" = "0020_outbox_worker"
           echo "Alembic schema qualified at $revision"
 
       - name: Apply and verify least-privilege runtime grants

@@ -60,10 +60,11 @@ jobs:
           PGPASSWORD: ${{ github.run_id }}-${{ github.run_attempt }}-core-ci
           RUNTIME_PASSWORD: ${{ github.run_id }}-${{ github.run_attempt }}-core-ci
           OUTBOX_PASSWORD: ${{ github.run_id }}-${{ github.run_attempt }}-outbox-ci
+          MIGRATOR_PASSWORD: ${{ github.run_id }}-${{ github.run_attempt }}-migrator-ci
         shell: bash
         run: |
           set -Eeuo pipefail
-          psql --host 127.0.0.1 --username postgres --dbname postgres --set ON_ERROR_STOP=1 --set runtime_password="$RUNTIME_PASSWORD" --set outbox_password="$OUTBOX_PASSWORD" <<'SQL'
+          psql --host 127.0.0.1 --username postgres --dbname postgres --set ON_ERROR_STOP=1 --set runtime_password="$RUNTIME_PASSWORD" --set outbox_password="$OUTBOX_PASSWORD" --set migrator_password="$MIGRATOR_PASSWORD" <<'SQL'
           SELECT format(
             'CREATE ROLE arima_runtime LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS PASSWORD %L',
             :'runtime_password'
@@ -72,7 +73,15 @@ jobs:
             'CREATE ROLE arima_outbox_worker LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS PASSWORD %L',
             :'outbox_password'
           ) \gexec
-          CREATE DATABASE arima_ci OWNER postgres;
+          SELECT format(
+            'CREATE ROLE arima_migrator LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS PASSWORD %L',
+            :'migrator_password'
+          ) \gexec
+          CREATE DATABASE arima_ci OWNER arima_migrator;
+          GRANT CONNECT ON DATABASE arima_ci TO arima_runtime, arima_outbox_worker;
+          \connect arima_ci
+          GRANT USAGE, CREATE ON SCHEMA public TO arima_migrator;
+          GRANT USAGE ON SCHEMA public TO arima_runtime, arima_outbox_worker;
           GRANT CONNECT ON DATABASE arima_ci TO arima_runtime, arima_outbox_worker;
           \connect arima_ci
           GRANT USAGE ON SCHEMA public TO arima_runtime, arima_outbox_worker;
@@ -135,7 +144,7 @@ jobs:
       - name: Apply complete Alembic migration lineage
         env:
           DATABASE_URL: postgresql+psycopg://postgres:${{ github.run_id }}-${{ github.run_attempt }}-core-ci@127.0.0.1:5432/arima_ci
-          MIGRATION_DATABASE_URL: postgresql+psycopg://postgres:${{ github.run_id }}-${{ github.run_attempt }}-core-ci@127.0.0.1:5432/arima_ci
+          MIGRATION_DATABASE_URL: postgresql+psycopg://arima_migrator:${{ github.run_id }}-${{ github.run_attempt }}-migrator-ci@127.0.0.1:5432/arima_ci
           PGPASSWORD: ${{ github.run_id }}-${{ github.run_attempt }}-core-ci
         shell: bash
         run: |

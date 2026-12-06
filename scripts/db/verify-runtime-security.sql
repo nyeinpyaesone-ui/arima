@@ -50,6 +50,7 @@ SELECT 1 / CASE WHEN
     AND NOT has_table_privilege('arima_outbox_worker','public.integration_outbox','SELECT')
     AND NOT has_table_privilege('arima_outbox_worker','public.integration_outbox','UPDATE')
     AND NOT has_table_privilege('arima_outbox_worker','public.integration_outbox_tenants','SELECT')
+    AND NOT has_table_privilege('arima_runtime','public.integration_outbox_tenants','SELECT')
     AND has_function_privilege('arima_outbox_worker','public.arima_outbox_tenant_ids()','EXECUTE')
     AND has_function_privilege('arima_outbox_worker','public.arima_outbox_claim(uuid,integer,integer,integer)','EXECUTE')
     AND has_function_privilege('arima_outbox_worker','public.arima_outbox_ack(uuid,uuid,uuid)','EXECUTE')

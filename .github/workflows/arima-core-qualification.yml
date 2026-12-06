@@ -166,6 +166,9 @@ jobs:
           bash scripts/qualification/test-outbox-worker.sh
           PGPASSWORD="${{ github.run_id }}-${{ github.run_attempt }}-outbox-ci" psql "$ARIMA_OUTBOX_DATABASE_URL" --set ON_ERROR_STOP=1 --command 'SELECT public.arima_outbox_tenant_ids() LIMIT 0' >/dev/null
 
+      - name: Build non-root Rust API image
+        run: docker build --file rust-api/Dockerfile --tag arima-rust-api:qualification .
+
       - name: Build non-root outbox worker image
         run: docker build --file Dockerfile.outbox-worker --tag arima-outbox-worker:qualification .
 

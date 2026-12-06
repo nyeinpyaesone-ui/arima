@@ -43,6 +43,24 @@ WHERE proname IN ('arima_apply_stock_movement','arima_apply_stock_reservation')
 
 -- The outbox worker is a dedicated NOBYPASSRLS principal. It has no direct
 -- table access; its only cross-tenant surface is the narrowly granted worker API.
+-- Emit each outbox ACL predicate separately so a failed qualification identifies
+-- the exact privilege drift instead of reporting only a division-by-zero error.
+SELECT
+    (SELECT rolsuper = false AND rolbypassrls = false AND rolcanlogin = true
+        AND rolcreatedb = false AND rolcreaterole = false AND rolinherit = false
+     FROM pg_roles WHERE rolname = 'arima_outbox_worker') AS worker_role_is_least_privilege,
+    NOT has_table_privilege('arima_outbox_worker','public.integration_outbox','SELECT') AS worker_cannot_read_outbox,
+    NOT has_table_privilege('arima_outbox_worker','public.integration_outbox','UPDATE') AS worker_cannot_update_outbox,
+    NOT has_table_privilege('arima_outbox_worker','public.integration_outbox_tenants','SELECT') AS worker_cannot_read_tenant_registry,
+    NOT has_table_privilege('arima_runtime','public.integration_outbox_tenants','SELECT') AS runtime_cannot_read_tenant_registry,
+    has_function_privilege('arima_outbox_worker','public.arima_outbox_tenant_ids()','EXECUTE') AS worker_can_list_tenants,
+    has_function_privilege('arima_outbox_worker','public.arima_outbox_claim(uuid,integer,integer,integer)','EXECUTE') AS worker_can_claim,
+    has_function_privilege('arima_outbox_worker','public.arima_outbox_ack(uuid,uuid,uuid)','EXECUTE') AS worker_can_ack,
+    has_function_privilege('arima_outbox_worker','public.arima_outbox_fail(uuid,uuid,uuid,text,integer,integer,integer)','EXECUTE') AS worker_can_fail,
+    has_function_privilege('arima_outbox_worker','public.arima_outbox_metrics()','EXECUTE') AS worker_can_read_metrics,
+    NOT has_function_privilege('arima_runtime','public.arima_outbox_metrics()','EXECUTE') AS runtime_cannot_read_metrics,
+    NOT has_function_privilege('arima_runtime','public.arima_outbox_claim(uuid,integer,integer,integer)','EXECUTE') AS runtime_cannot_claim;
+
 SELECT 1 / CASE WHEN
     (SELECT rolsuper = false AND rolbypassrls = false AND rolcanlogin = true
         AND rolcreatedb = false AND rolcreaterole = false AND rolinherit = false

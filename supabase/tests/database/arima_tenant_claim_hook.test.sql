@@ -19,7 +19,7 @@ BEGIN
     v_result := public.custom_access_token_hook(
         '{"user_id":"a1000000-0000-4000-8000-000000000001","claims":{"sub":"a1000000-0000-4000-8000-000000000001","app_metadata":{"active_tenant_id":"b2000000-0000-4000-8000-000000000002"}}}'::jsonb
     );
-    IF v_result #>> '{claims,tenant_id}' <> 'b2000000-0000-4000-8000-000000000002' THEN
+    IF v_result #>> '{claims,tenant_id}' IS DISTINCT FROM 'b2000000-0000-4000-8000-000000000002' THEN
         RAISE EXCEPTION 'active membership was not emitted as tenant_id';
     END IF;
     IF v_result #>> '{claims,sub}' <> 'a1000000-0000-4000-8000-000000000001' THEN
@@ -190,7 +190,7 @@ BEGIN
     v_result := public.custom_access_token_hook(
         '{"user_id":"a1000000-0000-4000-8000-000000000001","claims":{"sub":"a1000000-0000-4000-8000-000000000001","app_metadata":{"active_tenant_id":"b2000000-0000-4000-8000-000000000002"}}}'::jsonb
     );
-    IF v_result #>> '{claims,tenant_id}' <> 'b2000000-0000-4000-8000-000000000002' THEN
+    IF v_result #>> '{claims,tenant_id}' IS DISTINCT FROM 'b2000000-0000-4000-8000-000000000002' THEN
         RAISE EXCEPTION 'supabase_auth_admin cannot invoke the tenant claim hook';
     END IF;
 END;

@@ -94,6 +94,22 @@ async fn outbox_worker_enforces_claim_fencing_retry_and_dead_letter() {
         .await
         .expect("dedicated NOBYPASSRLS outbox worker database role must connect");
 
+    // The worker must use the SECURITY DEFINER API, never direct table access.
+    assert!(
+        sqlx::query("SELECT id FROM public.integration_outbox LIMIT 1")
+            .fetch_all(&worker)
+            .await
+            .is_err(),
+        "worker must not read the outbox table directly"
+    );
+    assert!(
+        sqlx::query("SELECT tenant_id FROM public.integration_outbox_tenants LIMIT 1")
+            .fetch_all(&worker)
+            .await
+            .is_err(),
+        "worker must not read the cross-tenant registry directly"
+    );
+
     let tenant_id = Uuid::new_v4();
     sqlx::query("INSERT INTO public.tenants (id, name, slug) VALUES ($1, $2, $3)")
         .bind(tenant_id)

@@ -224,7 +224,7 @@ def upgrade():
         LANGUAGE plpgsql
         SECURITY DEFINER
         SET search_path = pg_catalog, public
-        AS $
+        AS $$
         DECLARE
             v_tenant_id uuid;
             v_pending bigint;
@@ -271,7 +271,7 @@ def upgrade():
             END LOOP;
             RETURN NEXT;
         END;
-        $;
+        $$;
         REVOKE ALL ON FUNCTION arima_outbox_metrics() FROM PUBLIC;
         GRANT EXECUTE ON FUNCTION arima_outbox_metrics() TO arima_outbox_worker;
     """)

@@ -47,23 +47,55 @@ The lease must exceed the HTTP request timeout (10 seconds) with operational mar
 - Expired leases can be reclaimed after worker crashes. A stale worker cannot acknowledge a newer lease.
 - Dead-letter requeue is an operator-controlled action. Before requeueing, inspect the destination failure, confirm the downstream idempotency behavior, record the operator/reason in the incident or audit record, then reset only the selected event for its tenant.
 
-Example operator requeue (run as an authorized database operator after recording the incident; replace all IDs and verify the row count):
+Dead-letter visibility (run as an authorized operator; replace the tenant ID):
 
 ```sql
 BEGIN;
 SELECT set_config('app.tenant_id', '<tenant-uuid>', true);
-UPDATE integration_outbox
-SET dead_lettered_at = NULL,
-    attempts = 0,
-    available_at = now(),
-    lease_token = NULL,
-    lease_expires_at = NULL,
-    last_error = NULL
-WHERE tenant_id = '<tenant-uuid>'
-  AND id = '<event-uuid>'
-  AND published_at IS NULL
-  AND dead_lettered_at IS NOT NULL;
--- Require exactly one affected row; otherwise ROLLBACK.
+SELECT id, event_type, aggregate_type, aggregate_id, attempts,
+       last_error, occurred_at, dead_lettered_at
+FROM integration_outbox
+WHERE tenant_id = '<tenant-uuid>' AND dead_lettered_at IS NOT NULL
+ORDER BY dead_lettered_at;
+COMMIT;
+```
+
+Example operator requeue (run as an authorized database operator; replace all IDs and the reason. The transaction writes an immutable audit event and aborts unless exactly one dead-letter is requeued):
+
+```sql
+BEGIN;
+SELECT set_config('app.tenant_id', '<tenant-uuid>', true);
+DO $
+DECLARE
+    v_tenant_id uuid := '<tenant-uuid>';
+    v_event_id uuid := '<event-uuid>';
+    v_actor_id uuid := '<actor-user-uuid>';
+    v_rows integer;
+BEGIN
+    UPDATE public.integration_outbox
+    SET dead_lettered_at = NULL,
+        attempts = 0,
+        available_at = now(),
+        lease_token = NULL,
+        lease_expires_at = NULL,
+        last_error = NULL
+    WHERE tenant_id = v_tenant_id
+      AND id = v_event_id
+      AND published_at IS NULL
+      AND dead_lettered_at IS NOT NULL;
+    GET DIAGNOSTICS v_rows = ROW_COUNT;
+    IF v_rows <> 1 THEN
+        RAISE EXCEPTION 'expected exactly one dead-lettered event, updated %', v_rows;
+    END IF;
+
+    INSERT INTO public.audit_events
+        (id, tenant_id, actor_user_id, action, entity_type, entity_id, event_data)
+    VALUES
+        (gen_random_uuid(), v_tenant_id, v_actor_id,
+         'integration_outbox.requeued', 'integration_outbox', v_event_id::text,
+         jsonb_build_object('reason', '<operator-reason>'));
+END;
+$;
 COMMIT;
 ```
 

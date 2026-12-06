@@ -58,19 +58,19 @@ The ERP scope covers Finance & Accounting, HCM, SCM, Manufacturing/MRP, and CRM 
 
 ## Development bootstrap
 
-From the repository root, run:
+From the repository root, prepare local-only credentials:
 
 ```bash
-./scripts/dev-env-setup.sh
+bash scripts/dev-env-setup.sh --generate-env-only
 ```
 
-For VS Code/GitHub Codespaces, reopen in the Dev Container and run:
+Then open/reopen the repository in the Dev Container. Its configured `postCreateCommand` runs:
 
 ```bash
 bash scripts/dev-env-setup.sh --in-container
 ```
 
-The script generates a local-only ignored `.env` with random database passwords, starts the isolated PostgreSQL 18 Compose service, provisions separate administrator/migration/runtime roles, applies the existing Alembic migrations and least-privilege grants, then runs Python parity and Rust checks.
+For a host-based Docker/Podman Compose workflow, run `bash scripts/dev-env-setup.sh` from the repository root. The setup stores ignored local credentials in `.devcontainer/.env`, preserves an existing credential file/database volume, and uses the PostgreSQL 17 Compose service. It provisions separate administrator, runtime, migrator and outbox-worker roles; applies the existing Alembic migration lineage and least-privilege grants; then runs Python parity and Rust qualification. The outbox worker is an optional Compose profile and is not started by the default workspace.
 
 For environment configuration, see [environment and secret contract](docs/operations/environment-variables.md).
 
@@ -78,7 +78,7 @@ For environment configuration, see [environment and secret contract](docs/operat
 
 The API prefix is `/api/v1`. The existing Python accounting and inventory routes are the parity contract; the Rust implementation has not completed production qualification. See [API integration contract](docs/integration/API-CONTRACT.md) for exact paths, headers, error semantics, and frontend wiring guidance.
 
-The selected identity provider is the dedicated Supabase `arima` project. The Rust API derives the issuer from `SUPABASE_URL` (or accepts the exact `ARIMA_OIDC_ISSUER` override), verifies asymmetric JWT signatures from the Supabase JWKS endpoint, and expects audience `authenticated`. For tenant resolution, set `ARIMA_OIDC_TENANT_CLAIM=tenant_id`. The Supabase hook accepts trusted `app_metadata.active_tenant_id` as input, validates active membership, and emits the validated UUID as a top-level `tenant_id` claim. That claim must match an active tenant plus issuer/subject identity mapping in the ARIMA application database. The API can start without OIDC configured, but protected requests fail closed. No Supabase users or tenant assignments are provisioned by this repository change.
+Supabase OIDC is the intended external identity integration, but the approved deployment project/issuer configuration must be confirmed before remote changes. The Rust API derives the issuer from `SUPABASE_URL` (or accepts the exact `ARIMA_OIDC_ISSUER` override), verifies asymmetric JWT signatures from the configured JWKS endpoint, and expects audience `authenticated`. For tenant resolution, set `ARIMA_OIDC_TENANT_CLAIM=tenant_id`. The source-controlled custom access-token hook validates trusted `app_metadata.active_tenant_id` against active membership and emits a top-level `tenant_id` claim. **The local Supabase hook is disabled** until the trusted tenant-membership provisioning/synchronization workflow and reconciliation checks exist. The API can start without OIDC configured, but protected requests fail closed. CI validates SQL against disposable PostgreSQL fixtures; it does not activate the remote hook or provision Supabase users/tenant assignments.
 
 ## Validation
 

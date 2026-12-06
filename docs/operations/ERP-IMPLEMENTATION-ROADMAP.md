@@ -59,6 +59,7 @@ This is the maintained v0.1.0 execution sequence. Deliver complete, auditable bu
 
 - [ ] Complete POS session opening, sales, tender lifecycle, cash movements and shift close.
 - [ ] Keep manual cashier acceptance restricted to cash; non-cash tenders require verified provider settlement.
+- [ ] Define an auditable cancellation/expiry/retry transition for pending non-cash tenders and their linked DRAFT sales. Until this policy and Rust path exist, keep session close fail-closed; do not bypass or delete pending payment evidence.
 - [ ] Implement signed, replay-protected, idempotent provider webhook processing and auditable refund/reversal flows.
 - [ ] Reconcile expected versus counted cash and tender totals per session; define variance approval.
 - [ ] Complete customer receipts, supplier payments, allocations, AP/AR aging, credit notes and approval controls.

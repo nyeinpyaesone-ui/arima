@@ -40,6 +40,7 @@ struct Event {
     aggregate_type: String,
     aggregate_id: Uuid,
     payload: Value,
+    occurred_at: String,
     attempts: i32,
     lease_token: Uuid,
 }
@@ -70,7 +71,7 @@ fn config() -> Result<Config, Box<dyn std::error::Error>> {
         webhook_secret,
         poll_interval: Duration::from_millis(integer("ARIMA_OUTBOX_POLL_INTERVAL_MS", 1000, 100, 60000)? as u64),
         batch_size: integer("ARIMA_OUTBOX_BATCH_SIZE", 20, 1, 100)?,
-        lease_seconds: integer("ARIMA_OUTBOX_LEASE_SECONDS", 60, 5, 900)?,
+        lease_seconds: integer("ARIMA_OUTBOX_LEASE_SECONDS", 60, 15, 900)?,
         max_attempts: integer("ARIMA_OUTBOX_MAX_ATTEMPTS", 10, 1, 20)?,
         base_delay_seconds: integer("ARIMA_OUTBOX_BASE_DELAY_SECONDS", 2, 1, 300)?,
         max_delay_seconds: integer("ARIMA_OUTBOX_MAX_DELAY_SECONDS", 900, 2, 86400)?,
@@ -101,6 +102,7 @@ async fn claim(pool: &PgPool, tenant_id: Uuid, config: &Config) -> Result<Vec<Ev
         aggregate_type: row.get("aggregate_type"),
         aggregate_id: row.get("aggregate_id"),
         payload: row.get("payload"),
+        occurred_at: row.get("occurred_at"),
         attempts: row.get("attempts"),
         lease_token: row.get("lease_token"),
     }).collect();
@@ -182,7 +184,8 @@ async fn deliver(
             "event_type": event.event_type,
             "aggregate_type": event.aggregate_type,
             "aggregate_id": event.aggregate_id,
-            "occurred_at_attempt": event.attempts,
+            "occurred_at": event.occurred_at,
+            "attempt": event.attempts,
             "payload": event.payload
         }))
         .send()

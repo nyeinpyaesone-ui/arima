@@ -212,6 +212,68 @@ def upgrade():
             FROM PUBLIC;
         GRANT EXECUTE ON FUNCTION arima_outbox_fail(uuid, uuid, uuid, text, integer, integer, integer)
             TO arima_outbox_worker;
+
+        CREATE FUNCTION arima_outbox_metrics()
+        RETURNS TABLE (
+            pending_count bigint,
+            dead_letter_count bigint,
+            expired_lease_count bigint,
+            oldest_pending_seconds double precision,
+            attempts_total bigint
+        )
+        LANGUAGE plpgsql
+        SECURITY DEFINER
+        SET search_path = pg_catalog, public
+        AS $
+        DECLARE
+            v_tenant_id uuid;
+            v_pending bigint;
+            v_dead bigint;
+            v_expired bigint;
+            v_oldest double precision;
+            v_attempts bigint;
+        BEGIN
+            pending_count := 0;
+            dead_letter_count := 0;
+            expired_lease_count := 0;
+            oldest_pending_seconds := 0;
+            attempts_total := 0;
+
+            FOR v_tenant_id IN
+                SELECT t.tenant_id FROM public.integration_outbox_tenants AS t
+            LOOP
+                PERFORM set_config('app.tenant_id', v_tenant_id::text, true);
+                SELECT
+                    count(*) FILTER (
+                        WHERE o.published_at IS NULL AND o.dead_lettered_at IS NULL
+                    ),
+                    count(*) FILTER (WHERE o.dead_lettered_at IS NOT NULL),
+                    count(*) FILTER (
+                        WHERE o.published_at IS NULL AND o.dead_lettered_at IS NULL
+                          AND o.lease_expires_at IS NOT NULL AND o.lease_expires_at <= now()
+                    ),
+                    COALESCE(
+                        EXTRACT(EPOCH FROM now() - min(o.occurred_at)) FILTER (
+                            WHERE o.published_at IS NULL AND o.dead_lettered_at IS NULL
+                        ),
+                        0
+                    )::double precision,
+                    COALESCE(sum(o.attempts), 0)::bigint
+                INTO v_pending, v_dead, v_expired, v_oldest, v_attempts
+                FROM public.integration_outbox AS o
+                WHERE o.tenant_id = v_tenant_id;
+
+                pending_count := pending_count + v_pending;
+                dead_letter_count := dead_letter_count + v_dead;
+                expired_lease_count := expired_lease_count + v_expired;
+                oldest_pending_seconds := GREATEST(oldest_pending_seconds, v_oldest);
+                attempts_total := attempts_total + v_attempts;
+            END LOOP;
+            RETURN NEXT;
+        END;
+        $;
+        REVOKE ALL ON FUNCTION arima_outbox_metrics() FROM PUBLIC;
+        GRANT EXECUTE ON FUNCTION arima_outbox_metrics() TO arima_outbox_worker;
     """)
     op.execute("""
         INSERT INTO integration_outbox_tenants (tenant_id)
@@ -234,6 +296,7 @@ def downgrade():
     op.execute("DROP FUNCTION IF EXISTS arima_outbox_fail(uuid, uuid, uuid, text, integer, integer, integer)")
     op.execute("DROP FUNCTION IF EXISTS arima_outbox_ack(uuid, uuid, uuid)")
     op.execute("DROP FUNCTION IF EXISTS arima_outbox_claim(uuid, integer, integer, integer)")
+    op.execute("DROP FUNCTION IF EXISTS arima_outbox_metrics()")
     op.execute("DROP FUNCTION IF EXISTS arima_outbox_tenant_ids()")
     op.execute("DROP TABLE IF EXISTS integration_outbox_tenants")
     op.drop_index("ix_outbox_leaseable", table_name="integration_outbox")

@@ -4,7 +4,7 @@ use jsonwebtoken::{Algorithm, EncodingKey, Header, encode};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sqlx::{PgPool, Row, postgres::PgPoolOptions};
-use tokio::time::sleep;
+use tokio::time::{Instant, sleep};
 use tracing::{error, info, warn};
 use uuid::Uuid;
 
@@ -84,6 +84,23 @@ fn config() -> Result<Config, Box<dyn std::error::Error>> {
         base_delay_seconds,
         max_delay_seconds,
     })
+}
+
+async fn log_metrics(pool: &PgPool) -> Result<(), sqlx::Error> {
+    let row = sqlx::query(
+        "SELECT pending_count,dead_letter_count,expired_lease_count,oldest_pending_seconds,attempts_total FROM public.arima_outbox_metrics()"
+    )
+    .fetch_one(pool)
+    .await?;
+    info!(
+        pending_count = row.get::<i64, _>("pending_count"),
+        dead_letter_count = row.get::<i64, _>("dead_letter_count"),
+        expired_lease_count = row.get::<i64, _>("expired_lease_count"),
+        oldest_pending_seconds = row.get::<f64, _>("oldest_pending_seconds"),
+        attempts_total = row.get::<i64, _>("attempts_total"),
+        "outbox delivery metrics"
+    );
+    Ok(())
 }
 
 async fn tenant_ids(pool: &PgPool) -> Result<Vec<Uuid>, sqlx::Error> {
@@ -251,7 +268,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .build()?;
 
     info!("ARIMA PostgreSQL outbox worker started");
+    let mut next_metrics = Instant::now();
     loop {
+        if Instant::now() >= next_metrics {
+            if let Err(err) = log_metrics(&pool).await {
+                error!(error = %err, "could not read outbox delivery metrics");
+            }
+            next_metrics = Instant::now() + Duration::from_secs(60);
+        }
         match tenant_ids(&pool).await {
             Ok(tenants) => {
                 let mut processed = 0usize;

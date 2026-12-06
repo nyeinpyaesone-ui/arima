@@ -242,7 +242,7 @@ async fn deliver(
             }
         }
         Ok(response) => format!("webhook returned HTTP {}", response.status()),
-        Err(err) => format!("webhook transport error: {err}"),
+        Err(err) => format!("webhook transport failure (timeout={}, connect={})", err.is_timeout(), err.is_connect()),
     };
 
     match record_failure(pool, &event, config, &failure).await {
@@ -267,6 +267,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .await?;
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(10))
+        .redirect(reqwest::redirect::Policy::none())
         .user_agent(concat!("arima-outbox-worker/", env!("CARGO_PKG_VERSION")))
         .build()?;
 

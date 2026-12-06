@@ -63,7 +63,7 @@ require_uuid "$first_token"
 [[ "$first_id" == "$lease_event_id" && "$first_attempt" == "1" ]]
 
 psql "$ARIMA_DB_ADMIN_URL" --set ON_ERROR_STOP=1 --set event_id="$lease_event_id" \
-  --command "UPDATE integration_outbox SET lease_expires_at = now() - interval '1 second' WHERE id = '${event_id}'::uuid" >/dev/null
+  --command "UPDATE integration_outbox SET lease_expires_at = now() - interval '1 second' WHERE id = '${lease_event_id}'::uuid" >/dev/null
 
 second_claim="$(psql "$ARIMA_OUTBOX_DATABASE_URL" --no-psqlrc --quiet --tuples-only --no-align \
   --set tenant_id="$tenant_id" \
@@ -74,17 +74,17 @@ require_uuid "$second_token"
 
 stale_ack="$(psql "$ARIMA_OUTBOX_DATABASE_URL" --no-psqlrc --quiet --tuples-only --no-align \
   --set tenant_id="$tenant_id" --set event_id="$lease_event_id" --set token="$first_token" \
-  --command "BEGIN; SELECT public.arima_outbox_ack('${tenant_id}'::uuid, '${event_id}'::uuid, '${token}'::uuid); COMMIT;")"
+  --command "BEGIN; SELECT public.arima_outbox_ack('${tenant_id}'::uuid, '${lease_event_id}'::uuid, '${first_token}'::uuid); COMMIT;")"
 [[ "$stale_ack" == "f" ]]
 
 dead_lettered="$(psql "$ARIMA_OUTBOX_DATABASE_URL" --no-psqlrc --quiet --tuples-only --no-align \
   --set tenant_id="$tenant_id" --set event_id="$lease_event_id" --set token="$second_token" \
-  --command "BEGIN; SELECT public.arima_outbox_fail('${tenant_id}'::uuid, '${event_id}'::uuid, '${token}'::uuid, 'simulated poison event', 2, 1, 1); COMMIT;")"
+  --command "BEGIN; SELECT public.arima_outbox_fail('${tenant_id}'::uuid, '${lease_event_id}'::uuid, '${second_token}'::uuid, 'simulated poison event', 2, 1, 1); COMMIT;")"
 [[ "$dead_lettered" == "t" ]]
 
 dead_letter_count="$(psql "$ARIMA_DB_ADMIN_URL" --no-psqlrc --quiet --tuples-only --no-align \
   --set event_id="$lease_event_id" \
-  --command "SELECT count(*) FROM integration_outbox WHERE id = '${event_id}'::uuid AND dead_lettered_at IS NOT NULL")"
+  --command "SELECT count(*) FROM integration_outbox WHERE id = '${lease_event_id}'::uuid AND dead_lettered_at IS NOT NULL")"
 [[ "$dead_letter_count" == "1" ]]
 
 # Transient failure schedules a bounded retry; the same event is then acked.
@@ -97,11 +97,11 @@ require_uuid "$retry_token"
 
 retry_scheduled="$(psql "$ARIMA_OUTBOX_DATABASE_URL" --no-psqlrc --quiet --tuples-only --no-align \
   --set tenant_id="$tenant_id" --set event_id="$retry_event_id" --set token="$retry_token" \
-  --command "BEGIN; SELECT public.arima_outbox_fail('${tenant_id}'::uuid, '${event_id}'::uuid, '${token}'::uuid, 'simulated transient failure', 3, 1, 1); COMMIT;")"
+  --command "BEGIN; SELECT public.arima_outbox_fail('${tenant_id}'::uuid, '${retry_event_id}'::uuid, '${retry_token}'::uuid, 'simulated transient failure', 3, 1, 1); COMMIT;")"
 [[ "$retry_scheduled" == "t" ]]
 
 psql "$ARIMA_DB_ADMIN_URL" --set ON_ERROR_STOP=1 --set event_id="$retry_event_id" \
-  --command "UPDATE integration_outbox SET available_at = now() - interval '1 minute' WHERE id = '${event_id}'::uuid" >/dev/null
+  --command "UPDATE integration_outbox SET available_at = now() - interval '1 minute' WHERE id = '${retry_event_id}'::uuid" >/dev/null
 
 retry_claimed="$(psql "$ARIMA_OUTBOX_DATABASE_URL" --no-psqlrc --quiet --tuples-only --no-align \
   --set tenant_id="$tenant_id" \
@@ -112,12 +112,12 @@ require_uuid "$retry_token"
 
 acked="$(psql "$ARIMA_OUTBOX_DATABASE_URL" --no-psqlrc --quiet --tuples-only --no-align \
   --set tenant_id="$tenant_id" --set event_id="$retry_event_id" --set token="$retry_token" \
-  --command "BEGIN; SELECT public.arima_outbox_ack('${tenant_id}'::uuid, '${event_id}'::uuid, '${token}'::uuid); COMMIT;")"
+  --command "BEGIN; SELECT public.arima_outbox_ack('${tenant_id}'::uuid, '${retry_event_id}'::uuid, '${retry_token}'::uuid); COMMIT;")"
 [[ "$acked" == "t" ]]
 
 published_count="$(psql "$ARIMA_DB_ADMIN_URL" --no-psqlrc --quiet --tuples-only --no-align \
   --set event_id="$retry_event_id" \
-  --command "SELECT count(*) FROM integration_outbox WHERE id = '${event_id}'::uuid AND published_at IS NOT NULL AND lease_token IS NULL")"
+  --command "SELECT count(*) FROM integration_outbox WHERE id = '${retry_event_id}'::uuid AND published_at IS NOT NULL AND lease_token IS NULL")"
 [[ "$published_count" == "1" ]]
 
 # Concurrent workers may each claim different events, but never the same event.

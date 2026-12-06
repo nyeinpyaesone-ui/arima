@@ -52,9 +52,12 @@ fixture_db="arima_rls_acl_${RANDOM}"
 admin_url="${ARIMA_DB_ADMIN_URL%/*}/postgres"
 fixture_url="${ARIMA_DB_ADMIN_URL%/*}/$fixture_db"
 roles_created=0
+database_created=0
 
 cleanup() {
-  psql "$admin_url" -v ON_ERROR_STOP=1 -c "DROP DATABASE IF EXISTS \"$fixture_db\" WITH (FORCE)" >/dev/null 2>&1 || true
+  if [[ "$database_created" == "1" ]]; then
+    psql "$admin_url" -v ON_ERROR_STOP=1 -c "DROP DATABASE IF EXISTS \"$fixture_db\" WITH (FORCE)" >/dev/null 2>&1 || true
+  fi
   if [[ "$roles_created" == "1" ]]; then
     psql "$admin_url" -v ON_ERROR_STOP=1 -c "DROP ROLE IF EXISTS service_role, authenticated, anon, postgres" >/dev/null 2>&1 || true
   fi
@@ -62,6 +65,7 @@ cleanup() {
 trap cleanup EXIT
 
 psql "$admin_url" -v ON_ERROR_STOP=1 -c "CREATE DATABASE \"$fixture_db\""
+database_created=1
 
 psql "$fixture_url" -v ON_ERROR_STOP=1 <<'SQL'
 DO $roles$

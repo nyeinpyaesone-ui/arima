@@ -31,12 +31,12 @@ Optional tuning variables:
 
 - `ARIMA_OUTBOX_POLL_INTERVAL_MS` (default 1000; 100–60000)
 - `ARIMA_OUTBOX_BATCH_SIZE` (default 20; 1–100)
-- `ARIMA_OUTBOX_LEASE_SECONDS` (default 60; 15–900)
+- `ARIMA_OUTBOX_LEASE_SECONDS` (default 60; 30–900)
 - `ARIMA_OUTBOX_MAX_ATTEMPTS` (default 10; 1–20)
 - `ARIMA_OUTBOX_BASE_DELAY_SECONDS` (default 2; 1–300)
 - `ARIMA_OUTBOX_MAX_DELAY_SECONDS` (default 900; 2–86400)
 
-The lease must exceed the HTTP request timeout (10 seconds) with operational margin. The default 60-second lease provides 50 seconds of margin. Keep webhook credentials in the deployment secret manager; never commit them or put them in the Dev Container environment file.
+The lease must exceed the HTTP request timeout (10 seconds) with operational margin. The worker delivers at most eight events concurrently; the default 60-second lease provides margin over the 10-second HTTP timeout and bounded database acknowledgement wait. Keep webhook credentials in the deployment secret manager; never commit them or put them in the Dev Container environment file.
 
 ## Retry and recovery
 

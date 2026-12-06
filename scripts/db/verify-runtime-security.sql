@@ -55,5 +55,7 @@ SELECT 1 / CASE WHEN
     AND has_function_privilege('arima_outbox_worker','public.arima_outbox_claim(uuid,integer,integer,integer)','EXECUTE')
     AND has_function_privilege('arima_outbox_worker','public.arima_outbox_ack(uuid,uuid,uuid)','EXECUTE')
     AND has_function_privilege('arima_outbox_worker','public.arima_outbox_fail(uuid,uuid,uuid,text,integer,integer,integer)','EXECUTE')
+    AND has_function_privilege('arima_outbox_worker','public.arima_outbox_metrics()','EXECUTE')
+    AND NOT has_function_privilege('arima_runtime','public.arima_outbox_metrics()','EXECUTE')
     AND NOT has_function_privilege('arima_runtime','public.arima_outbox_claim(uuid,integer,integer,integer)','EXECUTE')
 THEN 1 ELSE 0 END;

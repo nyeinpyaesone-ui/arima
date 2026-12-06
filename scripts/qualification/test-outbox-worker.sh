@@ -33,6 +33,10 @@ tenant_seen="$(psql "$ARIMA_OUTBOX_DATABASE_URL" --no-psqlrc --quiet --tuples-on
   --command "SELECT count(*) FROM public.arima_outbox_tenant_ids() WHERE tenant_id = :'tenant_id'::uuid")"
 [[ "$tenant_seen" == "1" ]]
 
+initial_metrics="$(psql "$ARIMA_OUTBOX_DATABASE_URL" --no-psqlrc --quiet --tuples-only --no-align \
+  --command "SELECT pending_count::text || '|' || dead_letter_count::text FROM public.arima_outbox_metrics()")"
+[[ "$initial_metrics" == "3|0" ]]
+
 claim_event() {
   psql "$ARIMA_OUTBOX_DATABASE_URL" --no-psqlrc --quiet --tuples-only --no-align \
     --set tenant_id="$tenant_id" \

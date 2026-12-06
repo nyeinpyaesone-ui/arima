@@ -1,7 +1,7 @@
 use std::{env, time::Duration};
 
 use jsonwebtoken::{Algorithm, EncodingKey, Header, encode};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sqlx::{PgPool, Row, postgres::PgPoolOptions};
 use tokio::time::sleep;
@@ -21,7 +21,7 @@ struct Config {
     max_delay_seconds: i32,
 }
 
-#[derive(Serialize)]
+#[derive(Deserialize, Serialize)]
 struct DeliveryClaims {
     sub: &'static str,
     tenant_id: String,
@@ -262,5 +262,38 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 sleep(config.poll_interval).await;
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use jsonwebtoken::{Validation, decode};
+
+    #[test]
+    fn delivery_token_is_signed_and_contains_stable_event_identity() {
+        let event = Event {
+            id: Uuid::new_v4(),
+            tenant_id: Uuid::new_v4(),
+            event_type: "inventory.stock.received".to_owned(),
+            aggregate_type: "goods_receipt".to_owned(),
+            aggregate_id: Uuid::new_v4(),
+            payload: json!({"receipt_number":"GR-1001"}),
+            occurred_at: "2026-12-06T00:00:00Z".to_owned(),
+            attempts: 1,
+            lease_token: Uuid::new_v4(),
+        };
+        let secret = "qualification-webhook-secret-with-more-than-32-bytes";
+        let token = delivery_token(&event, secret).expect("token must be signed");
+        let claims = decode::<DeliveryClaims>(
+            &token,
+            &EncodingKey::from_secret(secret.as_bytes()).into_decoding_key(),
+            &Validation::new(Algorithm::HS256),
+        );
+        assert!(claims.is_ok());
+        let claims = claims.unwrap().claims;
+        assert_eq!(claims.event_id, event.id.to_string());
+        assert_eq!(claims.tenant_id, event.tenant_id.to_string());
+        assert_eq!(claims.event_type, event.event_type);
     }
 }

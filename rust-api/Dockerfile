@@ -6,6 +6,7 @@ WORKDIR /workspace
 COPY rust-api/Cargo.toml rust-api/Cargo.toml
 COPY rust-api/Cargo.lock rust-api/Cargo.lock
 COPY rust-api/src rust-api/src
+COPY web ./web
 RUN cargo build --manifest-path rust-api/Cargo.toml --locked --release --bin arima-api
 
 FROM debian:bookworm-slim AS runtime

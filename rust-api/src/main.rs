@@ -218,6 +218,39 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 mod tests {
     use super::*;
 
+    #[test]
+    fn browser_preview_assets_are_embedded_and_linked() {
+        let html = include_str!("../../web/index.html");
+        let css = include_str!("../../web/styles.css");
+        let javascript = include_str!("../../web/app.js");
+
+        assert!(html.contains("./styles.css"));
+        assert!(html.contains("./app.js"));
+        assert!(html.contains("id=\"api-state\""));
+        assert!(css.contains(".app-shell"));
+        assert!(javascript.contains("/health/ready"));
+    }
+
+    #[tokio::test]
+    async fn browser_preview_routes_render_expected_content_types() {
+        let response = preview().await.into_response();
+        assert_eq!(response.status(), StatusCode::OK);
+
+        let css = preview_styles().await.into_response();
+        assert_eq!(css.status(), StatusCode::OK);
+        assert_eq!(
+            css.headers().get(header::CONTENT_TYPE).unwrap(),
+            "text/css; charset=utf-8"
+        );
+
+        let javascript = preview_script().await.into_response();
+        assert_eq!(javascript.status(), StatusCode::OK);
+        assert_eq!(
+            javascript.headers().get(header::CONTENT_TYPE).unwrap(),
+            "text/javascript; charset=utf-8"
+        );
+    }
+
     #[tokio::test]
     async fn liveness_is_independent_of_database_availability() {
         let live = liveness().await;

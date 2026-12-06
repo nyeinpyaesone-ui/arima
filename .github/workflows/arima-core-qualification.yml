@@ -80,9 +80,22 @@ jobs:
         shell: bash
         run: |
           set -Eeuo pipefail
+          export ARIMA_DB_HOST_PORT=5433
           bash scripts/dev-env-setup.sh --generate-env-only
           python3 -m json.tool .devcontainer/devcontainer.json >/dev/null
-          export ARIMA_DB_HOST_PORT=5433
+          python3 - <<'PY'
+          from pathlib import Path
+          from urllib.parse import urlsplit
+
+          values = dict(
+              line.split("=", 1)
+              for line in Path(".devcontainer/.env").read_text().splitlines()
+              if "=" in line
+          )
+          for key in ("ARIMA_DB_ADMIN_URL", "DATABASE_URL", "RUST_DATABASE_URL", "MIGRATION_DATABASE_URL"):
+              if urlsplit(values[key]).port != 5433:
+                  raise SystemExit(f"{key} does not use configured host port 5433")
+          PY
           compose=(docker compose --project-name arima-devcontainer-smoke --env-file .devcontainer/.env --file .devcontainer/compose.yaml)
           "${compose[@]}" config --quiet
           "${compose[@]}" up --detach --build app db

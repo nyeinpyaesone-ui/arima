@@ -157,6 +157,7 @@ jobs:
           set -Eeuo pipefail
           psql "$ARIMA_DB_ADMIN_URL" --set ON_ERROR_STOP=1 --file scripts/db/grant-runtime-privileges.sql
           psql "$ARIMA_DB_ADMIN_URL" --set ON_ERROR_STOP=1 --file scripts/db/verify-runtime-security.sql
+          bash scripts/qualification/test-outbox-worker.sh
           PGPASSWORD="${{ github.run_id }}-${{ github.run_attempt }}-outbox-ci" psql "$ARIMA_OUTBOX_DATABASE_URL" --set ON_ERROR_STOP=1 --command 'SELECT public.arima_outbox_tenant_ids() LIMIT 0' >/dev/null
 
       - name: Run Rust qualification

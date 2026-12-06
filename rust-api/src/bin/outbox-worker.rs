@@ -3,6 +3,7 @@ use std::{env, time::Duration};
 use jsonwebtoken::{Algorithm, EncodingKey, Header, encode};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 use sqlx::{PgPool, Row, postgres::PgPoolOptions};
 use tokio::time::{Instant, sleep};
 use tracing::{error, info, warn};
@@ -29,6 +30,7 @@ struct DeliveryClaims {
     event_type: String,
     aggregate_type: String,
     aggregate_id: String,
+    payload_sha256: String,
     iat: usize,
     exp: usize,
 }
@@ -147,6 +149,7 @@ fn delivery_token(event: &Event, secret: &str) -> Result<String, jsonwebtoken::e
         event_type: event.event_type.clone(),
         aggregate_type: event.aggregate_type.clone(),
         aggregate_id: event.aggregate_id.to_string(),
+        payload_sha256: format!("{:x}", Sha256::digest(serde_json::to_vec(&event.payload).expect("JSON values serialize"))),
         iat: now,
         exp: now + 300,
     };
@@ -332,5 +335,6 @@ mod tests {
         assert_eq!(claims.event_id, event.id.to_string());
         assert_eq!(claims.tenant_id, event.tenant_id.to_string());
         assert_eq!(claims.event_type, event.event_type);
+        assert_eq!(claims.payload_sha256, format!("{:x}", Sha256::digest(serde_json::to_vec(&event.payload).unwrap())));
     }
 }

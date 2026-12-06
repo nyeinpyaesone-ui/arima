@@ -69,6 +69,7 @@ def upgrade():
             aggregate_type text,
             aggregate_id uuid,
             payload jsonb,
+            occurred_at text,
             attempts integer,
             lease_token uuid
         )
@@ -78,7 +79,7 @@ def upgrade():
         AS $$
         BEGIN
             IF p_tenant_id IS NULL OR p_limit < 1 OR p_limit > 100
-               OR p_lease_seconds < 5 OR p_lease_seconds > 900
+               OR p_lease_seconds < 15 OR p_lease_seconds > 900
                OR p_max_attempts < 1 OR p_max_attempts > 20 THEN
                 RAISE EXCEPTION 'invalid outbox claim parameters';
             END IF;
@@ -118,7 +119,7 @@ def upgrade():
             FROM candidates AS c
             WHERE o.id = c.id AND o.tenant_id = p_tenant_id
             RETURNING o.id, o.tenant_id, o.event_type, o.aggregate_type,
-                      o.aggregate_id, o.payload, o.attempts, o.lease_token;
+                      o.aggregate_id, o.payload, o.occurred_at::text, o.attempts, o.lease_token;
         END;
         $$;
         REVOKE ALL ON FUNCTION arima_outbox_claim(uuid, integer, integer, integer) FROM PUBLIC;

@@ -36,11 +36,14 @@ The @supabase/server package is a JavaScript server/Edge runtime library, not a 
 
 ## GitHub Actions
 
-The tracked .github/workflows/arima-core-qualification.yml workflow runs on pushes to arima and its qualification branch, pull requests targeting arima, and manual dispatch. It provisions an isolated PostgreSQL service directly on the GitHub-hosted runner, creates a dedicated non-superuser NOBYPASSRLS runtime role, and invokes scripts/qualification/run-rust-qualification.sh. The repository commits rust-api/Cargo.lock and the qualification run uses locked dependency resolution; the exact PR #11 head qualification completed successfully. CI uses an isolated PostgreSQL instance and does not prove that the migration has been applied to a remote Supabase Auth project or that the real Auth hook runtime has been exercised.
+The tracked `.github/workflows/arima-core-qualification.yml` runs on pushes to `arima` and the qualification branch, pull requests targeting `arima`, and manual dispatch. It has two distinct PostgreSQL qualification paths:
 
-The workflow uses the automatically issued GITHUB_TOKEN with contents: read. Keep PR validation read-only. Grant packages: write only to a separate trusted image-publishing job. The PostgreSQL service is ephemeral and is discarded with the hosted runner after the job.
+1. A disposable Dev Container Compose smoke test creates local-only credentials, validates the Compose model, builds and starts the `app` and PostgreSQL services, runs the in-container bootstrap, and verifies the runtime and migration database roles can connect.
+2. A separate ephemeral GitHub Actions PostgreSQL service runs the Alembic upgrade/downgrade/upgrade lineage, least-privilege grants, outbox worker ACL/recovery tests, Rust formatting/Clippy/tests, non-root API and worker image builds, API readiness/fail-closed auth, Python parity tests and backup/restore smoke.
 
-Do not create repository Actions secrets or variables merely because a name appears in this inventory. Add a value only after a tracked workflow or approved deployment environment has a verified consumer. Core CI must not depend on production database URLs, Supabase service-role keys, Render/Vercel tokens, or personal access tokens. No manually copied PAT or custom GitHub token is required for standard workflow token operations.
+The tenant-hook and RLS ACL workflows use separate disposable PostgreSQL fixtures. Their success proves only the checked-in SQL/ACL behavior against those fixtures; it does not prove a remote Supabase migration, live project ACL remediation or real Supabase Auth hook activation. A skipped Preview check is not a deployment.
+
+Check every result against the current PR head SHA. A push run and a pull-request run are separate events; queued, skipped, startup-failed, stale-head or incomplete runs are not passing qualification. Keep PR validation read-only with `contents: read`. Grant `packages: write` only to a separate trusted image-publishing job after release policy is approved. Core CI must not depend on production database URLs, Supabase service-role keys, Render/Vercel tokens or personal access tokens. The PostgreSQL service is ephemeral and discarded with the hosted runner after the job.
 
 ## Render production configuration — not applied
 

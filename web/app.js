@@ -40,7 +40,7 @@
     const state = $("#api-state");
     state.className = "api-state";
     state.innerHTML = "<i></i> Checking API…";
-    const base = (new URLSearchParams(location.search).get("api") || "http://localhost:10000").replace(/\/$/, "");
+    const base = (new URLSearchParams(location.search).get("api") || location.origin).replace(/\/$/, "");
     try {
       const response = await fetch(base + "/health/ready", { headers: { Accept: "application/json" }, signal: AbortSignal.timeout(3500) });
       if (!response.ok) throw new Error("HTTP " + response.status);

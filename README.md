@@ -19,7 +19,7 @@ Target backend stack:
 
 ## Migration status
 
-The Rust backend currently implements service metadata, liveness/readiness, and OIDC-backed `GET /api/v1/me`. The existing Python/FastAPI implementation remains temporarily in the repository as a compatibility and behavioral-parity reference. Alembic remains the authoritative migration runner during the port.
+The Rust backend includes service metadata, liveness/readiness, OIDC-backed identity, and initial ERP workflows for procurement/goods receiving, inventory movements and reservations, sales orders/fulfillment/returns, invoice and cash settlement posting, treasury reconciliation, finance reporting, POS checkout/session close, and the PostgreSQL outbox worker. These are implementation slices, not a declaration of complete domain parity or production qualification. POS non-cash provider settlement/recovery, accounting policy edges, branch/UOM enforcement in core transactions, and end-to-end cross-domain qualification remain gaps. The existing Python/FastAPI implementation remains temporarily in the repository as a compatibility and behavioral-parity reference. Alembic remains the authoritative migration runner during the port.
 
 **The migration is not complete.** Do not remove the Python implementation, change the production Docker entrypoint, or cut over the live Render service until Rust parity is demonstrated for:
 
@@ -45,7 +45,7 @@ Python references in the current repository are migration-only unless a specific
 
 ## ERP domain scope and architecture
 
-The ERP scope covers Finance & Accounting, HCM, SCM, Manufacturing/MRP, and CRM as bounded contexts in one Rust modular monolith. This is a staged implementation scope, not a claim that every capability is already implemented.
+The long-term ERP domain model covers Finance & Accounting, HCM, SCM, Manufacturing/MRP, and CRM as bounded contexts in one Rust modular monolith. For v0.1.0, delivery prioritizes procurement/receiving, inventory controls, sales/fulfillment/returns, POS/payment/closing, and core finance reconciliation. HCM/payroll, manufacturing/MRP, full CRM, advanced forecasting and broad AI automation are deferred beyond v0.1.0 unless a separately approved requirement changes the scope.
 
 - [Target architecture blueprint, boundaries and cutover gates](docs/architecture/ARIMA-TARGET-ARCHITECTURE.md)
 - [Repository structure and module boundaries](docs/architecture/repository-structure.md)

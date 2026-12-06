@@ -4,7 +4,7 @@ This file is the repository's configuration inventory. Keep secret values out of
 
 ## Local development
 
-Run ./scripts/dev-env-setup.sh. It creates an ignored root .env with independently generated random local-only passwords. The checked-in .env.example documents the names and URL formats; its placeholder values are not credentials.
+Run ./scripts/dev-env-setup.sh. It creates the ignored `.devcontainer/.env` with independently generated random local-only passwords. If the legacy root `.env` exists, the setup script migrates it without changing credentials. If a persisted ARIMA database volume exists but neither credential file is available, setup fails closed rather than generating a password that cannot authenticate to the existing database. `ARIMA_DB_HOST_PORT` defaults to 5432 and controls only the host-published port; container-to-container URLs always use `db:5432`. Passwords must use URI-unreserved characters because they are embedded in local connection URLs. The checked-in .env.example documents the names and URL formats; its placeholder values are not credentials.
 
 | Variable | Consumer | Purpose / source |
 |---|---|---|

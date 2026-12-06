@@ -78,9 +78,9 @@ def upgrade():
         SET search_path = pg_catalog, public
         AS $$
         BEGIN
-            IF p_tenant_id IS NULL OR p_limit < 1 OR p_limit > 100
-               OR p_lease_seconds < 15 OR p_lease_seconds > 900
-               OR p_max_attempts < 1 OR p_max_attempts > 20 THEN
+            IF p_tenant_id IS NULL OR p_limit IS NULL OR p_limit < 1 OR p_limit > 100
+               OR p_lease_seconds IS NULL OR p_lease_seconds < 15 OR p_lease_seconds > 900
+               OR p_max_attempts IS NULL OR p_max_attempts < 1 OR p_max_attempts > 20 THEN
                 RAISE EXCEPTION 'invalid outbox claim parameters';
             END IF;
 
@@ -171,7 +171,9 @@ def upgrade():
         AS $$
         DECLARE changed integer;
         BEGIN
-            IF p_max_attempts < 1 OR p_max_attempts > 20
+            IF p_tenant_id IS NULL OR p_event_id IS NULL OR p_lease_token IS NULL
+               OR p_max_attempts IS NULL OR p_base_delay_seconds IS NULL OR p_max_delay_seconds IS NULL
+               OR p_max_attempts < 1 OR p_max_attempts > 20
                OR p_base_delay_seconds < 1 OR p_base_delay_seconds > 300
                OR p_max_delay_seconds < p_base_delay_seconds
                OR p_max_delay_seconds > 86400 THEN

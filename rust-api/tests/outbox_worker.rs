@@ -1,4 +1,4 @@
-use sqlx::{postgres::PgPoolOptions, PgPool, Row};
+use sqlx::{PgPool, Row, postgres::PgPoolOptions};
 use uuid::Uuid;
 
 async fn seed_event(admin: &PgPool, tenant_id: Uuid) -> Uuid {
@@ -59,9 +59,7 @@ async fn fail(
     token: Uuid,
     max_attempts: i32,
 ) -> bool {
-    sqlx::query_scalar(
-        "SELECT public.arima_outbox_fail($1, $2, $3, $4, $5, 1, 2)",
-    )
+    sqlx::query_scalar("SELECT public.arima_outbox_fail($1, $2, $3, $4, $5, 1, 2)")
     .bind(tenant_id)
     .bind(event_id)
     .bind(token)

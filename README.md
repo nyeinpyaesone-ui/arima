@@ -15,7 +15,7 @@ Target backend stack:
 - Serde for serialization and tracing for structured observability.
 - Modular monolith; do not introduce microservices without measured need.
 - PostgreSQL remains the authoritative source of business and financial truth.
-- The frontend stack is unchanged; this repository currently has no frontend source tree.
+- A dependency-free browser preview lives in `web/` and is served by the Rust API at `/app/`. It uses demo fixtures until versioned read APIs and authenticated browser sessions are qualified.
 
 ## Migration status
 
@@ -73,6 +73,10 @@ bash scripts/dev-env-setup.sh --in-container
 For a host-based Docker/Podman Compose workflow, run `bash scripts/dev-env-setup.sh` from the repository root. The setup stores ignored local credentials in `.devcontainer/.env`, preserves an existing credential file/database volume, and uses the PostgreSQL 17 Compose service. It provisions separate administrator, runtime, migrator and outbox-worker roles; applies the existing Alembic migration lineage and least-privilege grants; then runs Python parity and Rust qualification. The outbox worker is an optional Compose profile and is not started by the default workspace.
 
 For environment configuration, see [environment and secret contract](docs/operations/environment-variables.md).
+
+## Browser preview
+
+Start the Rust API against a qualified local PostgreSQL database, then open `http://localhost:10000/app/`. The static preview is served by Axum on the same origin, so its readiness probe does not require permissive CORS. Dashboard figures are illustrative fixtures; no ERP writes are enabled. See [browser preview guide](web/README.md).
 
 ## API integration
 

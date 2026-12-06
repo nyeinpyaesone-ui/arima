@@ -79,7 +79,9 @@ async fn outbox_worker_enforces_claim_fencing_retry_and_dead_letter() {
         return;
     };
     let Ok(worker_url) = std::env::var("ARIMA_OUTBOX_DATABASE_URL") else {
-        eprintln!("skipping PostgreSQL outbox integration test: ARIMA_OUTBOX_DATABASE_URL is unset");
+        eprintln!(
+            "skipping PostgreSQL outbox integration test: ARIMA_OUTBOX_DATABASE_URL is unset"
+        );
         return;
     };
 

@@ -87,7 +87,7 @@ async fn tenant_ids(pool: &PgPool) -> Result<Vec<Uuid>, sqlx::Error> {
 async fn claim(pool: &PgPool, tenant_id: Uuid, config: &Config) -> Result<Vec<Event>, sqlx::Error> {
     let mut tx = pool.begin().await?;
     let rows = sqlx::query(
-        "SELECT id,tenant_id,event_type,aggregate_type,aggregate_id,payload,attempts,lease_token FROM public.arima_outbox_claim($1,$2,$3,$4)"
+        "SELECT id,tenant_id,event_type,aggregate_type,aggregate_id,payload,occurred_at,attempts,lease_token FROM public.arima_outbox_claim($1,$2,$3,$4)"
     )
     .bind(tenant_id)
     .bind(config.batch_size)

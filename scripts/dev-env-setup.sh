@@ -72,6 +72,11 @@ PY
     fi
   fi
 
+  if ! grep -q '^ARIMA_DB_OUTBOX_PASSWORD=' "$ENV_FILE"; then
+    command -v python3 >/dev/null || { echo "python3 is required to add the outbox worker credential." >&2; exit 1; }
+    printf '\\nARIMA_DB_OUTBOX_PASSWORD=%s\\n' "$(python3 -c 'import secrets; print(secrets.token_hex(24))')" >> "$ENV_FILE"
+    echo "Added a dedicated local outbox worker credential without changing existing database passwords."
+  fi
   chmod 600 "$ENV_FILE"
   # Parse only simple KEY=value entries; do not execute the .env file as shell code.
   while IFS='=' read -r key value; do
@@ -111,6 +116,7 @@ if [[ "${ARIMA_DEVCONTAINER:-0}" != "1" ]]; then
   ARIMA_OUTBOX_DATABASE_URL="postgres://${ARIMA_DB_OUTBOX_USER:-arima_outbox_worker}:${ARIMA_DB_OUTBOX_PASSWORD}@127.0.0.1:${ARIMA_DB_HOST_PORT}/${ARIMA_DB_NAME}"
   export ARIMA_DB_HOST_PORT ARIMA_DB_ADMIN_URL DATABASE_URL RUST_DATABASE_URL MIGRATION_DATABASE_URL ARIMA_OUTBOX_DATABASE_URL
 fi
+: "${ARIMA_OUTBOX_DATABASE_URL:?ARIMA_OUTBOX_DATABASE_URL is required}"
 
 for credential in ARIMA_DB_ADMIN_PASSWORD ARIMA_DB_RUNTIME_PASSWORD ARIMA_DB_MIGRATOR_PASSWORD ARIMA_DB_OUTBOX_PASSWORD; do
   value="${!credential:-}"

@@ -24,8 +24,8 @@ use std::{env, net::SocketAddr};
 use axum::{
     Json, Router,
     extract::State,
-    http::{HeaderMap, StatusCode},
-    response::IntoResponse,
+    http::{HeaderMap, StatusCode, header},
+    response::{Html, IntoResponse},
     routing::get,
 };
 use serde::Serialize;
@@ -58,6 +58,18 @@ async fn root() -> Json<ServiceInfo> {
         version: APP_VERSION,
         status: "foundation",
     })
+}
+
+async fn preview() -> Html<&'static str> {
+    Html(include_str!("../../web/index.html"))
+}
+
+async fn preview_styles() -> impl IntoResponse {
+    ([(header::CONTENT_TYPE, "text/css; charset=utf-8")], include_str!("../../web/styles.css"))
+}
+
+async fn preview_script() -> impl IntoResponse {
+    ([(header::CONTENT_TYPE, "text/javascript; charset=utf-8")], include_str!("../../web/app.js"))
 }
 
 async fn liveness() -> Json<Health> {
@@ -127,6 +139,9 @@ async fn current_user(State(state): State<AppState>, headers: HeaderMap) -> impl
 fn app(state: AppState) -> Router {
     Router::new()
         .route("/", get(root))
+        .route("/app/", get(preview))
+        .route("/app/styles.css", get(preview_styles))
+        .route("/app/app.js", get(preview_script))
         .route("/health/live", get(liveness))
         .route("/health/ready", get(readiness))
         .route("/api/v1/me", get(current_user))

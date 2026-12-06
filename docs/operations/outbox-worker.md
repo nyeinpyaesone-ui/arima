@@ -2,7 +2,7 @@
 
 ## Delivery contract
 
-Domain handlers insert `integration_outbox` rows in the same PostgreSQL transaction as the business mutation, audit record and idempotency response. The worker is an independent Rust process and reads only through the narrowly granted `arima_outbox_*` database functions.
+Domain handlers insert `integration_outbox` rows in the same PostgreSQL transaction as the business mutation, audit record and idempotency response. The worker is an independent Rust process and reads only through the narrowly granted `arima_outbox_*` database functions. It emits structured aggregate metrics every minute: pending count, dead-letter count, expired-lease count, oldest pending age and cumulative attempts. No event payload or tenant-specific business data is included in those metrics.
 
 Delivery is **at least once**, not exactly once. A destination must deduplicate on the stable `Idempotency-Key` / `X-Arima-Event-Id` value. If the destination accepts an event and the worker crashes before acknowledging it, PostgreSQL will lease and deliver it again. The worker signs a short-lived HS256 JWT in `X-Arima-Delivery-Token`; receivers validate the signature and claims with the configured shared secret.
 
@@ -36,7 +36,7 @@ Optional tuning variables:
 - `ARIMA_OUTBOX_BASE_DELAY_SECONDS` (default 2; 1–300)
 - `ARIMA_OUTBOX_MAX_DELAY_SECONDS` (default 900; 2–86400)
 
-The lease must exceed the HTTP request timeout (10 seconds) with operational margin. Keep webhook credentials in the deployment secret manager; never commit them or put them in the Dev Container environment file.
+The lease must exceed the HTTP request timeout (10 seconds) with operational margin. The default 60-second lease provides 50 seconds of margin. Keep webhook credentials in the deployment secret manager; never commit them or put them in the Dev Container environment file.
 
 ## Retry and recovery
 

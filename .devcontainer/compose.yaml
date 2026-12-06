@@ -58,9 +58,6 @@ services:
         condition: service_healthy
 
   db:
-        condition: service_healthy
-
-  db:
     image: postgres:17-alpine
     restart: unless-stopped
     ports:

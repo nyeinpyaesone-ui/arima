@@ -5,7 +5,11 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use sqlx::{PgPool, Row, postgres::PgPoolOptions};
-use tokio::{sync::Semaphore, task::JoinSet, time::{Instant, sleep}};
+use tokio::{
+    sync::Semaphore,
+    task::JoinSet,
+    time::{Instant, sleep},
+};
 use tracing::{error, info, warn};
 use uuid::Uuid;
 
@@ -47,8 +51,15 @@ struct Event {
     lease_token: Uuid,
 }
 
-fn integer(name: &str, default: i32, min: i32, max: i32) -> Result<i32, Box<dyn std::error::Error>> {
-    let value = env::var(name).unwrap_or_else(|_| default.to_string()).parse::<i32>()?;
+fn integer(
+    name: &str,
+    default: i32,
+    min: i32,
+    max: i32,
+) -> Result<i32, Box<dyn std::error::Error>> {
+    let value = env::var(name)
+        .unwrap_or_else(|_| default.to_string())
+        .parse::<i32>()?;
     if !(min..=max).contains(&value) {
         return Err(format!("{name} must be between {min} and {max}").into());
     }
@@ -60,8 +71,15 @@ fn config() -> Result<Config, Box<dyn std::error::Error>> {
     let webhook_url = env::var("ARIMA_OUTBOX_WEBHOOK_URL")?;
     let parsed = reqwest::Url::parse(&webhook_url)?;
     let local_http = matches!(parsed.host_str(), Some("localhost" | "127.0.0.1" | "::1"));
-    if parsed.username() != "" || parsed.password().is_some() || parsed.query().is_some() || parsed.fragment().is_some() {
-        return Err("ARIMA_OUTBOX_WEBHOOK_URL must not embed credentials, query parameters or fragments".into());
+    if parsed.username() != ""
+        || parsed.password().is_some()
+        || parsed.query().is_some()
+        || parsed.fragment().is_some()
+    {
+        return Err(
+            "ARIMA_OUTBOX_WEBHOOK_URL must not embed credentials, query parameters or fragments"
+                .into(),
+        );
     }
     if parsed.scheme() != "https" && !(parsed.scheme() == "http" && local_http) {
         return Err("ARIMA_OUTBOX_WEBHOOK_URL must use HTTPS (HTTP is allowed only for loopback development)".into());
@@ -79,7 +97,12 @@ fn config() -> Result<Config, Box<dyn std::error::Error>> {
         database_url,
         webhook_url,
         webhook_secret,
-        poll_interval: Duration::from_millis(integer("ARIMA_OUTBOX_POLL_INTERVAL_MS", 1000, 100, 60000)? as u64),
+        poll_interval: Duration::from_millis(integer(
+            "ARIMA_OUTBOX_POLL_INTERVAL_MS",
+            1000,
+            100,
+            60000,
+        )? as u64),
         batch_size: integer("ARIMA_OUTBOX_BATCH_SIZE", 20, 1, 100)?,
         lease_seconds: integer("ARIMA_OUTBOX_LEASE_SECONDS", 60, 30, 900)?,
         max_attempts: integer("ARIMA_OUTBOX_MAX_ATTEMPTS", 10, 1, 20)?,
@@ -122,17 +145,20 @@ async fn claim(pool: &PgPool, tenant_id: Uuid, config: &Config) -> Result<Vec<Ev
     .bind(config.max_attempts)
     .fetch_all(&mut *tx)
     .await?;
-    let events = rows.into_iter().map(|row| Event {
-        id: row.get("id"),
-        tenant_id: row.get("tenant_id"),
-        event_type: row.get("event_type"),
-        aggregate_type: row.get("aggregate_type"),
-        aggregate_id: row.get("aggregate_id"),
-        payload: row.get("payload"),
-        occurred_at: row.get("occurred_at"),
-        attempts: row.get("attempts"),
-        lease_token: row.get("lease_token"),
-    }).collect();
+    let events = rows
+        .into_iter()
+        .map(|row| Event {
+            id: row.get("id"),
+            tenant_id: row.get("tenant_id"),
+            event_type: row.get("event_type"),
+            aggregate_type: row.get("aggregate_type"),
+            aggregate_id: row.get("aggregate_id"),
+            payload: row.get("payload"),
+            occurred_at: row.get("occurred_at"),
+            attempts: row.get("attempts"),
+            lease_token: row.get("lease_token"),
+        })
+        .collect();
     tx.commit().await?;
     Ok(events)
 }
@@ -149,59 +175,69 @@ fn delivery_token(event: &Event, secret: &str) -> Result<String, jsonwebtoken::e
         event_type: event.event_type.clone(),
         aggregate_type: event.aggregate_type.clone(),
         aggregate_id: event.aggregate_id.to_string(),
-        payload_sha256: format!("{:x}", Sha256::digest(serde_json::to_vec(&event.payload).expect("JSON values serialize"))),
+        payload_sha256: format!(
+            "{:x}",
+            Sha256::digest(serde_json::to_vec(&event.payload).expect("JSON values serialize"))
+        ),
         iat: now,
         exp: now + 300,
     };
-    encode(&Header::new(Algorithm::HS256), &claims, &EncodingKey::from_secret(secret.as_bytes()))
+    encode(
+        &Header::new(Algorithm::HS256),
+        &claims,
+        &EncodingKey::from_secret(secret.as_bytes()),
+    )
 }
 
 async fn acknowledge(pool: &PgPool, event: &Event) -> Result<bool, sqlx::Error> {
     let mut tx = pool.begin().await?;
-    let acknowledged = sqlx::query_scalar::<_, bool>(
-        "SELECT public.arima_outbox_ack($1,$2,$3)"
-    )
-    .bind(event.tenant_id)
-    .bind(event.id)
-    .bind(event.lease_token)
-    .fetch_one(&mut *tx)
-    .await?;
+    let acknowledged = sqlx::query_scalar::<_, bool>("SELECT public.arima_outbox_ack($1,$2,$3)")
+        .bind(event.tenant_id)
+        .bind(event.id)
+        .bind(event.lease_token)
+        .fetch_one(&mut *tx)
+        .await?;
     tx.commit().await?;
     Ok(acknowledged)
 }
 
-async fn record_failure(pool: &PgPool, event: &Event, config: &Config, reason: &str) -> Result<bool, sqlx::Error> {
+async fn record_failure(
+    pool: &PgPool,
+    event: &Event,
+    config: &Config,
+    reason: &str,
+) -> Result<bool, sqlx::Error> {
     let mut tx = pool.begin().await?;
-    let recorded = sqlx::query_scalar::<_, bool>(
-        "SELECT public.arima_outbox_fail($1,$2,$3,$4,$5,$6,$7)"
-    )
-    .bind(event.tenant_id)
-    .bind(event.id)
-    .bind(event.lease_token)
-    .bind(reason)
-    .bind(config.max_attempts)
-    .bind(config.base_delay_seconds)
-    .bind(config.max_delay_seconds)
-    .fetch_one(&mut *tx)
-    .await?;
+    let recorded =
+        sqlx::query_scalar::<_, bool>("SELECT public.arima_outbox_fail($1,$2,$3,$4,$5,$6,$7)")
+            .bind(event.tenant_id)
+            .bind(event.id)
+            .bind(event.lease_token)
+            .bind(reason)
+            .bind(config.max_attempts)
+            .bind(config.base_delay_seconds)
+            .bind(config.max_delay_seconds)
+            .fetch_one(&mut *tx)
+            .await?;
     tx.commit().await?;
     Ok(recorded)
 }
 
-async fn deliver(
-    client: &reqwest::Client,
-    pool: &PgPool,
-    event: Event,
-    config: &Config,
-) {
+async fn deliver(client: &reqwest::Client, pool: &PgPool, event: Event, config: &Config) {
     let token = match delivery_token(&event, &config.webhook_secret) {
         Ok(value) => value,
         Err(err) => {
             let reason = format!("could not sign outbox delivery: {err}");
             match record_failure(pool, &event, config, &reason).await {
-                Ok(true) => error!(event_id = %event.id, "could not sign outbox delivery; failure persisted"),
-                Ok(false) => warn!(event_id = %event.id, "outbox lease expired before signing failure could be recorded"),
-                Err(db_err) => error!(event_id = %event.id, error = %db_err, "could not persist signing failure"),
+                Ok(true) => {
+                    error!(event_id = %event.id, "could not sign outbox delivery; failure persisted")
+                }
+                Ok(false) => {
+                    warn!(event_id = %event.id, "outbox lease expired before signing failure could be recorded")
+                }
+                Err(db_err) => {
+                    error!(event_id = %event.id, error = %db_err, "could not persist signing failure")
+                }
             }
             return;
         }
@@ -225,38 +261,48 @@ async fn deliver(
         .await;
 
     let failure = match result {
-        Ok(response) if response.status().is_success() => {
-            match acknowledge(pool, &event).await {
-                Ok(true) => {
-                    info!(event_id = %event.id, attempt = event.attempts, "outbox event delivered");
-                    return;
-                }
-                Ok(false) => {
-                    warn!(event_id = %event.id, "outbox lease expired before acknowledgement; delivery may be retried");
-                    return;
-                }
-                Err(err) => {
-                    error!(event_id = %event.id, error = %err, "delivery succeeded but acknowledgement failed; receiver must deduplicate event id");
-                    return;
-                }
+        Ok(response) if response.status().is_success() => match acknowledge(pool, &event).await {
+            Ok(true) => {
+                info!(event_id = %event.id, attempt = event.attempts, "outbox event delivered");
+                return;
             }
-        }
+            Ok(false) => {
+                warn!(event_id = %event.id, "outbox lease expired before acknowledgement; delivery may be retried");
+                return;
+            }
+            Err(err) => {
+                error!(event_id = %event.id, error = %err, "delivery succeeded but acknowledgement failed; receiver must deduplicate event id");
+                return;
+            }
+        },
         Ok(response) => format!("webhook returned HTTP {}", response.status()),
-        Err(err) => format!("webhook transport failure (timeout={}, connect={})", err.is_timeout(), err.is_connect()),
+        Err(err) => format!(
+            "webhook transport failure (timeout={}, connect={})",
+            err.is_timeout(),
+            err.is_connect()
+        ),
     };
 
     match record_failure(pool, &event, config, &failure).await {
-        Ok(true) => warn!(event_id = %event.id, attempt = event.attempts, reason = %failure, "outbox delivery failed; retry scheduled or event dead-lettered"),
-        Ok(false) => warn!(event_id = %event.id, "outbox lease expired before failure could be recorded"),
-        Err(err) => error!(event_id = %event.id, error = %err, "could not persist outbox delivery failure"),
+        Ok(true) => {
+            warn!(event_id = %event.id, attempt = event.attempts, reason = %failure, "outbox delivery failed; retry scheduled or event dead-lettered")
+        }
+        Ok(false) => {
+            warn!(event_id = %event.id, "outbox lease expired before failure could be recorded")
+        }
+        Err(err) => {
+            error!(event_id = %event.id, error = %err, "could not persist outbox delivery failure")
+        }
     }
 }
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     tracing_subscriber::fmt()
-        .with_env_filter(tracing_subscriber::EnvFilter::try_from_default_env()
-            .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info")))
+        .with_env_filter(
+            tracing_subscriber::EnvFilter::try_from_default_env()
+                .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info")),
+        )
         .init();
 
     let config = config()?;
@@ -309,7 +355,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                                 }
                             }
                         }
-                        Err(err) => error!(tenant_id = %tenant_id, error = %err, "outbox claim failed"),
+                        Err(err) => {
+                            error!(tenant_id = %tenant_id, error = %err, "outbox claim failed")
+                        }
                     }
                 }
                 if processed == 0 {
@@ -354,6 +402,12 @@ mod tests {
         assert_eq!(claims.event_id, event.id.to_string());
         assert_eq!(claims.tenant_id, event.tenant_id.to_string());
         assert_eq!(claims.event_type, event.event_type);
-        assert_eq!(claims.payload_sha256, format!("{:x}", Sha256::digest(serde_json::to_vec(&event.payload).unwrap())));
+        assert_eq!(
+            claims.payload_sha256,
+            format!(
+                "{:x}",
+                Sha256::digest(serde_json::to_vec(&event.payload).unwrap())
+            )
+        );
     }
 }

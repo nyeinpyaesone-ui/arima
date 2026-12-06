@@ -118,7 +118,7 @@ def upgrade():
                 attempts = o.attempts + 1
             FROM candidates AS c
             WHERE o.id = c.id AND o.tenant_id = p_tenant_id
-            RETURNING o.id, o.tenant_id, o.event_type, o.aggregate_type,
+            RETURNING o.id, o.tenant_id, o.event_type::text, o.aggregate_type::text,
                       o.aggregate_id, o.payload, o.occurred_at::text, o.attempts, o.lease_token;
         END;
         $$;

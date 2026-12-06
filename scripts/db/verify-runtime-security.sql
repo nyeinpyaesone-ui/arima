@@ -39,3 +39,20 @@ FROM pg_proc
 WHERE proname IN ('arima_apply_stock_movement','arima_apply_stock_reservation')
   AND prosecdef
   AND proconfig @> ARRAY['search_path=pg_catalog, pg_temp'];
+
+
+-- The outbox worker is a dedicated NOBYPASSRLS principal. It has no direct
+-- table access; its only cross-tenant surface is the narrowly granted worker API.
+SELECT 1 / CASE WHEN
+    (SELECT rolsuper = false AND rolbypassrls = false AND rolcanlogin = true
+        AND rolcreatedb = false AND rolcreaterole = false AND rolinherit = false
+     FROM pg_roles WHERE rolname = 'arima_outbox_worker')
+    AND NOT has_table_privilege('arima_outbox_worker','public.integration_outbox','SELECT')
+    AND NOT has_table_privilege('arima_outbox_worker','public.integration_outbox','UPDATE')
+    AND NOT has_table_privilege('arima_outbox_worker','public.integration_outbox_tenants','SELECT')
+    AND has_function_privilege('arima_outbox_worker','public.arima_outbox_tenant_ids()','EXECUTE')
+    AND has_function_privilege('arima_outbox_worker','public.arima_outbox_claim(uuid,integer,integer,integer)','EXECUTE')
+    AND has_function_privilege('arima_outbox_worker','public.arima_outbox_ack(uuid,uuid,uuid)','EXECUTE')
+    AND has_function_privilege('arima_outbox_worker','public.arima_outbox_fail(uuid,uuid,uuid,text,integer,integer,integer)','EXECUTE')
+    AND NOT has_function_privilege('arima_runtime','public.arima_outbox_claim(uuid,integer,integer,integer)','EXECUTE')
+THEN 1 ELSE 0 END;

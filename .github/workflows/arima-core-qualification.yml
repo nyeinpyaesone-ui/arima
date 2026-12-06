@@ -41,6 +41,7 @@ jobs:
       RUST_DATABASE_URL: postgres://arima_runtime:${{ github.run_id }}-${{ github.run_attempt }}-core-ci@127.0.0.1:5432/arima_ci
       ARIMA_DB_ADMIN_URL: postgres://postgres:${{ github.run_id }}-${{ github.run_attempt }}-core-ci@127.0.0.1:5432/arima_ci
       ARIMA_DB_RUNTIME_USER: arima_runtime
+      ARIMA_OUTBOX_DATABASE_URL: postgres://arima_outbox_worker:${{ github.run_id }}-${{ github.run_attempt }}-outbox-ci@127.0.0.1:5432/arima_ci
 
     steps:
       - name: Check out source
@@ -58,6 +59,7 @@ jobs:
         env:
           PGPASSWORD: ${{ github.run_id }}-${{ github.run_attempt }}-core-ci
           RUNTIME_PASSWORD: ${{ github.run_id }}-${{ github.run_attempt }}-core-ci
+          OUTBOX_PASSWORD: ${{ github.run_id }}-${{ github.run_attempt }}-outbox-ci
         shell: bash
         run: |
           set -Eeuo pipefail
@@ -66,8 +68,12 @@ jobs:
             'CREATE ROLE arima_runtime LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS PASSWORD %L',
             :'runtime_password'
           ) \gexec
+          SELECT format(
+            'CREATE ROLE arima_outbox_worker LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS PASSWORD %L',
+            :'outbox_password'
+          ) \\gexec
           CREATE DATABASE arima_ci OWNER postgres;
-          GRANT CONNECT ON DATABASE arima_ci TO arima_runtime;
+          GRANT CONNECT ON DATABASE arima_ci TO arima_runtime, arima_outbox_worker;
           SQL
           PGPASSWORD="$RUNTIME_PASSWORD" psql "$RUST_DATABASE_URL" --set ON_ERROR_STOP=1 --command 'SELECT 1'
 
@@ -92,7 +98,7 @@ jobs:
               for line in Path(".devcontainer/.env").read_text().splitlines()
               if "=" in line
           )
-          for key in ("ARIMA_DB_ADMIN_URL", "DATABASE_URL", "RUST_DATABASE_URL", "MIGRATION_DATABASE_URL"):
+          for key in ("ARIMA_DB_ADMIN_URL", "DATABASE_URL", "RUST_DATABASE_URL", "MIGRATION_DATABASE_URL", "ARIMA_OUTBOX_DATABASE_URL"):
               if urlsplit(values[key]).port != 5433:
                   raise SystemExit(f"{key} does not use configured host port 5433")
           PY
@@ -149,6 +155,7 @@ jobs:
           set -Eeuo pipefail
           psql "$ARIMA_DB_ADMIN_URL" --set ON_ERROR_STOP=1 --file scripts/db/grant-runtime-privileges.sql
           psql "$ARIMA_DB_ADMIN_URL" --set ON_ERROR_STOP=1 --file scripts/db/verify-runtime-security.sql
+          PGPASSWORD="${{ github.run_id }}-${{ github.run_attempt }}-outbox-ci" psql "$ARIMA_OUTBOX_DATABASE_URL" --set ON_ERROR_STOP=1 --command 'SELECT public.arima_outbox_tenant_ids() LIMIT 0' >/dev/null
 
       - name: Run Rust qualification
         shell: bash

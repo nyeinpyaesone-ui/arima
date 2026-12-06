@@ -59,3 +59,14 @@ SELECT 1 / CASE WHEN
     AND NOT has_function_privilege('arima_runtime','public.arima_outbox_metrics()','EXECUTE')
     AND NOT has_function_privilege('arima_runtime','public.arima_outbox_claim(uuid,integer,integer,integer)','EXECUTE')
 THEN 1 ELSE 0 END;
+
+-- Alembic ownership must not confer an RLS bypass to the migration principal.
+SELECT 1 / CASE WHEN EXISTS (
+    SELECT 1 FROM pg_roles
+    WHERE rolname = 'arima_migrator'
+      AND rolsuper = false
+      AND rolbypassrls = false
+      AND rolcreatedb = false
+      AND rolcreaterole = false
+      AND rolinherit = false
+) THEN 1 ELSE 0 END;

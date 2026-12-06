@@ -58,6 +58,9 @@ fn config() -> Result<Config, Box<dyn std::error::Error>> {
     let webhook_url = env::var("ARIMA_OUTBOX_WEBHOOK_URL")?;
     let parsed = reqwest::Url::parse(&webhook_url)?;
     let local_http = matches!(parsed.host_str(), Some("localhost" | "127.0.0.1" | "::1"));
+    if parsed.username() != "" || parsed.password().is_some() || parsed.query().is_some() || parsed.fragment().is_some() {
+        return Err("ARIMA_OUTBOX_WEBHOOK_URL must not embed credentials, query parameters or fragments".into());
+    }
     if parsed.scheme() != "https" && !(parsed.scheme() == "http" && local_http) {
         return Err("ARIMA_OUTBOX_WEBHOOK_URL must use HTTPS (HTTP is allowed only for loopback development)".into());
     }

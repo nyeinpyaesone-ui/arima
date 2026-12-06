@@ -82,9 +82,6 @@ jobs:
           \connect arima_ci
           GRANT USAGE, CREATE ON SCHEMA public TO arima_migrator;
           GRANT USAGE ON SCHEMA public TO arima_runtime, arima_outbox_worker;
-          GRANT CONNECT ON DATABASE arima_ci TO arima_runtime, arima_outbox_worker;
-          \connect arima_ci
-          GRANT USAGE ON SCHEMA public TO arima_runtime, arima_outbox_worker;
           SQL
           PGPASSWORD="$RUNTIME_PASSWORD" psql "$RUST_DATABASE_URL" --set ON_ERROR_STOP=1 --command 'SELECT 1'
 

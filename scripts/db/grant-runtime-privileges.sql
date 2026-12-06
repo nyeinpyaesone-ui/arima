@@ -9,3 +9,6 @@ REVOKE ALL ON TABLE alembic_version FROM :"runtime_user";
 REVOKE UPDATE, DELETE ON TABLE audit_events FROM :"runtime_user";
 REVOKE INSERT, UPDATE, DELETE ON TABLE stock_balances FROM :"runtime_user";
 REVOKE UPDATE, DELETE ON TABLE stock_movements FROM :"runtime_user";
+
+-- The worker tenant registry is intentionally private; only its SECURITY DEFINER API may read it.
+REVOKE ALL ON TABLE integration_outbox_tenants FROM :"runtime_user";

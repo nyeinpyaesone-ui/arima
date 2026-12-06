@@ -1,0 +1,413 @@
+use std::{env, sync::Arc, time::Duration};
+
+use jsonwebtoken::{Algorithm, EncodingKey, Header, encode};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use sqlx::{PgPool, Row, postgres::PgPoolOptions};
+use tokio::{
+    sync::Semaphore,
+    task::JoinSet,
+    time::{Instant, sleep},
+};
+use tracing::{error, info, warn};
+use uuid::Uuid;
+
+#[derive(Clone)]
+struct Config {
+    database_url: String,
+    webhook_url: String,
+    webhook_secret: String,
+    poll_interval: Duration,
+    batch_size: i32,
+    lease_seconds: i32,
+    max_attempts: i32,
+    base_delay_seconds: i32,
+    max_delay_seconds: i32,
+}
+
+#[derive(Deserialize, Serialize)]
+struct DeliveryClaims {
+    sub: String,
+    tenant_id: String,
+    event_id: String,
+    event_type: String,
+    aggregate_type: String,
+    aggregate_id: String,
+    payload_sha256: String,
+    iat: usize,
+    exp: usize,
+}
+
+struct Event {
+    id: Uuid,
+    tenant_id: Uuid,
+    event_type: String,
+    aggregate_type: String,
+    aggregate_id: Uuid,
+    payload: Value,
+    occurred_at: String,
+    attempts: i32,
+    lease_token: Uuid,
+}
+
+fn integer(
+    name: &str,
+    default: i32,
+    min: i32,
+    max: i32,
+) -> Result<i32, Box<dyn std::error::Error>> {
+    let value = env::var(name)
+        .unwrap_or_else(|_| default.to_string())
+        .parse::<i32>()?;
+    if !(min..=max).contains(&value) {
+        return Err(format!("{name} must be between {min} and {max}").into());
+    }
+    Ok(value)
+}
+
+fn config() -> Result<Config, Box<dyn std::error::Error>> {
+    let database_url = env::var("ARIMA_OUTBOX_DATABASE_URL")?;
+    let webhook_url = env::var("ARIMA_OUTBOX_WEBHOOK_URL")?;
+    let parsed = reqwest::Url::parse(&webhook_url)?;
+    let local_http = matches!(parsed.host_str(), Some("localhost" | "127.0.0.1" | "::1"));
+    if parsed.username() != ""
+        || parsed.password().is_some()
+        || parsed.query().is_some()
+        || parsed.fragment().is_some()
+    {
+        return Err(
+            "ARIMA_OUTBOX_WEBHOOK_URL must not embed credentials, query parameters or fragments"
+                .into(),
+        );
+    }
+    if parsed.scheme() != "https" && !(parsed.scheme() == "http" && local_http) {
+        return Err("ARIMA_OUTBOX_WEBHOOK_URL must use HTTPS (HTTP is allowed only for loopback development)".into());
+    }
+    let webhook_secret = env::var("ARIMA_OUTBOX_WEBHOOK_SECRET")?;
+    if webhook_secret.len() < 32 {
+        return Err("ARIMA_OUTBOX_WEBHOOK_SECRET must contain at least 32 characters".into());
+    }
+    let base_delay_seconds = integer("ARIMA_OUTBOX_BASE_DELAY_SECONDS", 2, 1, 300)?;
+    let max_delay_seconds = integer("ARIMA_OUTBOX_MAX_DELAY_SECONDS", 900, 2, 86400)?;
+    if max_delay_seconds < base_delay_seconds {
+        return Err("ARIMA_OUTBOX_MAX_DELAY_SECONDS must be greater than or equal to ARIMA_OUTBOX_BASE_DELAY_SECONDS".into());
+    }
+    Ok(Config {
+        database_url,
+        webhook_url,
+        webhook_secret,
+        poll_interval: Duration::from_millis(integer(
+            "ARIMA_OUTBOX_POLL_INTERVAL_MS",
+            1000,
+            100,
+            60000,
+        )? as u64),
+        batch_size: integer("ARIMA_OUTBOX_BATCH_SIZE", 20, 1, 100)?,
+        lease_seconds: integer("ARIMA_OUTBOX_LEASE_SECONDS", 60, 30, 900)?,
+        max_attempts: integer("ARIMA_OUTBOX_MAX_ATTEMPTS", 10, 1, 20)?,
+        base_delay_seconds,
+        max_delay_seconds,
+    })
+}
+
+async fn log_metrics(pool: &PgPool) -> Result<(), sqlx::Error> {
+    let row = sqlx::query(
+        "SELECT pending_count,dead_letter_count,expired_lease_count,oldest_pending_seconds,attempts_total FROM public.arima_outbox_metrics()"
+    )
+    .fetch_one(pool)
+    .await?;
+    info!(
+        pending_count = row.get::<i64, _>("pending_count"),
+        dead_letter_count = row.get::<i64, _>("dead_letter_count"),
+        expired_lease_count = row.get::<i64, _>("expired_lease_count"),
+        oldest_pending_seconds = row.get::<f64, _>("oldest_pending_seconds"),
+        attempts_total = row.get::<i64, _>("attempts_total"),
+        "outbox delivery metrics"
+    );
+    Ok(())
+}
+
+async fn tenant_ids(pool: &PgPool) -> Result<Vec<Uuid>, sqlx::Error> {
+    sqlx::query_scalar("SELECT tenant_id FROM public.arima_outbox_tenant_ids()")
+        .fetch_all(pool)
+        .await
+}
+
+async fn claim(pool: &PgPool, tenant_id: Uuid, config: &Config) -> Result<Vec<Event>, sqlx::Error> {
+    let mut tx = pool.begin().await?;
+    let rows = sqlx::query(
+        "SELECT id,tenant_id,event_type,aggregate_type,aggregate_id,payload,occurred_at,attempts,lease_token FROM public.arima_outbox_claim($1,$2,$3,$4)"
+    )
+    .bind(tenant_id)
+    .bind(config.batch_size)
+    .bind(config.lease_seconds)
+    .bind(config.max_attempts)
+    .fetch_all(&mut *tx)
+    .await?;
+    let events = rows
+        .into_iter()
+        .map(|row| Event {
+            id: row.get("id"),
+            tenant_id: row.get("tenant_id"),
+            event_type: row.get("event_type"),
+            aggregate_type: row.get("aggregate_type"),
+            aggregate_id: row.get("aggregate_id"),
+            payload: row.get("payload"),
+            occurred_at: row.get("occurred_at"),
+            attempts: row.get("attempts"),
+            lease_token: row.get("lease_token"),
+        })
+        .collect();
+    tx.commit().await?;
+    Ok(events)
+}
+
+fn delivery_token(event: &Event, secret: &str) -> Result<String, jsonwebtoken::errors::Error> {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs() as usize;
+    let claims = DeliveryClaims {
+        sub: "arima-outbox-worker".to_owned(),
+        tenant_id: event.tenant_id.to_string(),
+        event_id: event.id.to_string(),
+        event_type: event.event_type.clone(),
+        aggregate_type: event.aggregate_type.clone(),
+        aggregate_id: event.aggregate_id.to_string(),
+        payload_sha256: format!(
+            "{:x}",
+            Sha256::digest(serde_json::to_vec(&event.payload).expect("JSON values serialize"))
+        ),
+        iat: now,
+        exp: now + 300,
+    };
+    encode(
+        &Header::new(Algorithm::HS256),
+        &claims,
+        &EncodingKey::from_secret(secret.as_bytes()),
+    )
+}
+
+async fn acknowledge(pool: &PgPool, event: &Event) -> Result<bool, sqlx::Error> {
+    let mut tx = pool.begin().await?;
+    let acknowledged = sqlx::query_scalar::<_, bool>("SELECT public.arima_outbox_ack($1,$2,$3)")
+        .bind(event.tenant_id)
+        .bind(event.id)
+        .bind(event.lease_token)
+        .fetch_one(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    Ok(acknowledged)
+}
+
+async fn record_failure(
+    pool: &PgPool,
+    event: &Event,
+    config: &Config,
+    reason: &str,
+) -> Result<bool, sqlx::Error> {
+    let mut tx = pool.begin().await?;
+    let recorded =
+        sqlx::query_scalar::<_, bool>("SELECT public.arima_outbox_fail($1,$2,$3,$4,$5,$6,$7)")
+            .bind(event.tenant_id)
+            .bind(event.id)
+            .bind(event.lease_token)
+            .bind(reason)
+            .bind(config.max_attempts)
+            .bind(config.base_delay_seconds)
+            .bind(config.max_delay_seconds)
+            .fetch_one(&mut *tx)
+            .await?;
+    tx.commit().await?;
+    Ok(recorded)
+}
+
+async fn deliver(client: &reqwest::Client, pool: &PgPool, event: Event, config: &Config) {
+    let token = match delivery_token(&event, &config.webhook_secret) {
+        Ok(value) => value,
+        Err(err) => {
+            let reason = format!("could not sign outbox delivery: {err}");
+            match record_failure(pool, &event, config, &reason).await {
+                Ok(true) => {
+                    error!(event_id = %event.id, "could not sign outbox delivery; failure persisted")
+                }
+                Ok(false) => {
+                    warn!(event_id = %event.id, "outbox lease expired before signing failure could be recorded")
+                }
+                Err(db_err) => {
+                    error!(event_id = %event.id, error = %db_err, "could not persist signing failure")
+                }
+            }
+            return;
+        }
+    };
+    let result = client
+        .post(&config.webhook_url)
+        .header("X-Arima-Event-Id", event.id.to_string())
+        .header("X-Arima-Delivery-Token", token)
+        .header("Idempotency-Key", event.id.to_string())
+        .json(&json!({
+            "id": event.id,
+            "tenant_id": event.tenant_id,
+            "event_type": event.event_type,
+            "aggregate_type": event.aggregate_type,
+            "aggregate_id": event.aggregate_id,
+            "occurred_at": event.occurred_at,
+            "attempt": event.attempts,
+            "payload": event.payload
+        }))
+        .send()
+        .await;
+
+    let failure = match result {
+        Ok(response) if response.status().is_success() => match acknowledge(pool, &event).await {
+            Ok(true) => {
+                info!(event_id = %event.id, attempt = event.attempts, "outbox event delivered");
+                return;
+            }
+            Ok(false) => {
+                warn!(event_id = %event.id, "outbox lease expired before acknowledgement; delivery may be retried");
+                return;
+            }
+            Err(err) => {
+                error!(event_id = %event.id, error = %err, "delivery succeeded but acknowledgement failed; receiver must deduplicate event id");
+                return;
+            }
+        },
+        Ok(response) => format!("webhook returned HTTP {}", response.status()),
+        Err(err) => format!(
+            "webhook transport failure (timeout={}, connect={})",
+            err.is_timeout(),
+            err.is_connect()
+        ),
+    };
+
+    match record_failure(pool, &event, config, &failure).await {
+        Ok(true) => {
+            warn!(event_id = %event.id, attempt = event.attempts, reason = %failure, "outbox delivery failed; retry scheduled or event dead-lettered")
+        }
+        Ok(false) => {
+            warn!(event_id = %event.id, "outbox lease expired before failure could be recorded")
+        }
+        Err(err) => {
+            error!(event_id = %event.id, error = %err, "could not persist outbox delivery failure")
+        }
+    }
+}
+
+#[tokio::main]
+async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    tracing_subscriber::fmt()
+        .with_env_filter(
+            tracing_subscriber::EnvFilter::try_from_default_env()
+                .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info")),
+        )
+        .init();
+
+    let config = config()?;
+    let pool = PgPoolOptions::new()
+        .max_connections(4)
+        .acquire_timeout(Duration::from_secs(5))
+        .connect(&config.database_url)
+        .await?;
+    let client = reqwest::Client::builder()
+        .timeout(Duration::from_secs(10))
+        .redirect(reqwest::redirect::Policy::none())
+        .user_agent(concat!("arima-outbox-worker/", env!("CARGO_PKG_VERSION")))
+        .build()?;
+
+    info!("ARIMA PostgreSQL outbox worker started");
+    let mut next_metrics = Instant::now();
+    loop {
+        if Instant::now() >= next_metrics {
+            if let Err(err) = log_metrics(&pool).await {
+                error!(error = %err, "could not read outbox delivery metrics");
+            }
+            next_metrics = Instant::now() + Duration::from_secs(60);
+        }
+        match tenant_ids(&pool).await {
+            Ok(tenants) => {
+                let mut processed = 0usize;
+                for tenant_id in tenants {
+                    match claim(&pool, tenant_id, &config).await {
+                        Ok(events) => {
+                            processed += events.len();
+                            let permits = Arc::new(Semaphore::new(8));
+                            let mut deliveries = JoinSet::new();
+                            for event in events {
+                                let permit = permits.clone().acquire_owned().await;
+                                let Ok(permit) = permit else {
+                                    error!("outbox delivery semaphore closed");
+                                    break;
+                                };
+                                let client = client.clone();
+                                let pool = pool.clone();
+                                let config = config.clone();
+                                deliveries.spawn(async move {
+                                    let _permit = permit;
+                                    deliver(&client, &pool, event, &config).await;
+                                });
+                            }
+                            while let Some(result) = deliveries.join_next().await {
+                                if let Err(err) = result {
+                                    error!(error = %err, "outbox delivery task failed");
+                                }
+                            }
+                        }
+                        Err(err) => {
+                            error!(tenant_id = %tenant_id, error = %err, "outbox claim failed")
+                        }
+                    }
+                }
+                if processed == 0 {
+                    sleep(config.poll_interval).await;
+                }
+            }
+            Err(err) => {
+                error!(error = %err, "could not enumerate outbox tenants");
+                sleep(config.poll_interval).await;
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use jsonwebtoken::{DecodingKey, Validation, decode};
+
+    #[test]
+    fn delivery_token_is_signed_and_contains_stable_event_identity() {
+        let event = Event {
+            id: Uuid::new_v4(),
+            tenant_id: Uuid::new_v4(),
+            event_type: "inventory.stock.received".to_owned(),
+            aggregate_type: "goods_receipt".to_owned(),
+            aggregate_id: Uuid::new_v4(),
+            payload: json!({"receipt_number":"GR-1001"}),
+            occurred_at: "2026-12-06T00:00:00Z".to_owned(),
+            attempts: 1,
+            lease_token: Uuid::new_v4(),
+        };
+        let secret = "qualification-webhook-secret-with-more-than-32-bytes";
+        let token = delivery_token(&event, secret).expect("token must be signed");
+        let claims = decode::<DeliveryClaims>(
+            &token,
+            &DecodingKey::from_secret(secret.as_bytes()),
+            &Validation::new(Algorithm::HS256),
+        );
+        assert!(claims.is_ok());
+        let claims = claims.unwrap().claims;
+        assert_eq!(claims.event_id, event.id.to_string());
+        assert_eq!(claims.tenant_id, event.tenant_id.to_string());
+        assert_eq!(claims.event_type, event.event_type);
+        assert_eq!(
+            claims.payload_sha256,
+            format!(
+                "{:x}",
+                Sha256::digest(serde_json::to_vec(&event.payload).unwrap())
+            )
+        );
+    }
+}

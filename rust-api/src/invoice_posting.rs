@@ -1,16 +1,19 @@
 use axum::{
+    Json, Router,
     extract::{Path, State},
     http::{HeaderMap, StatusCode},
     response::{IntoResponse, Response},
     routing::post,
-    Json, Router,
 };
 use serde::Deserialize;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use sqlx::{PgPool, Row};
 use uuid::Uuid;
 
-use crate::{domain::{self, IdempotencyResult}, AppState};
+use crate::{
+    AppState,
+    domain::{self, IdempotencyResult},
+};
 
 #[derive(Debug, Deserialize)]
 struct InvoicePostingInput {
@@ -26,23 +29,38 @@ fn error(status: StatusCode, detail: &'static str) -> Response {
 }
 
 fn idempotency_key(headers: &HeaderMap) -> Result<&str, StatusCode> {
-    headers.get("idempotency-key")
+    headers
+        .get("idempotency-key")
         .and_then(|v| v.to_str().ok())
         .map(str::trim)
         .filter(|v| (8..=200).contains(&v.len()))
         .ok_or(StatusCode::BAD_REQUEST)
 }
 
-async fn begin(pool: &PgPool, tenant: Uuid) -> Result<sqlx::Transaction<'_, sqlx::Postgres>, StatusCode> {
-    let mut tx = pool.begin().await.map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
-    domain::set_tenant(&mut tx, tenant).await.map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+async fn begin(
+    pool: &PgPool,
+    tenant: Uuid,
+) -> Result<sqlx::Transaction<'_, sqlx::Postgres>, StatusCode> {
+    let mut tx = pool
+        .begin()
+        .await
+        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+    domain::set_tenant(&mut tx, tenant)
+        .await
+        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
     Ok(tx)
 }
 
 pub(crate) fn routes() -> Router<AppState> {
     Router::new()
-        .route("/sales/invoices/{invoice_id}/post", post(post_sales_invoice))
-        .route("/finance/supplier-invoices/{invoice_id}/post", post(post_supplier_invoice))
+        .route(
+            "/sales/invoices/{invoice_id}/post",
+            post(post_sales_invoice),
+        )
+        .route(
+            "/finance/supplier-invoices/{invoice_id}/post",
+            post(post_supplier_invoice),
+        )
 }
 
 async fn post_sales_invoice(
@@ -73,11 +91,27 @@ async fn post_invoice(
     let Some(pool) = state.database else {
         return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
     };
-    let table = if sales { "sales_invoices" } else { "supplier_invoices" };
-    let permission = if sales { "sales.invoices.post" } else { "finance.supplier_invoices.post" };
-    let entity = if sales { "sales_invoice" } else { "supplier_invoice" };
+    let table = if sales {
+        "sales_invoices"
+    } else {
+        "supplier_invoices"
+    };
+    let permission = if sales {
+        "sales.invoices.post"
+    } else {
+        "finance.supplier_invoices.post"
+    };
+    let entity = if sales {
+        "sales_invoice"
+    } else {
+        "supplier_invoice"
+    };
     let credit_type = if sales { "REVENUE" } else { "LIABILITY" };
-    let debit_types: &[&str] = if sales { &["ASSET"] } else { &["EXPENSE", "ASSET"] };
+    let debit_types: &[&str] = if sales {
+        &["ASSET"]
+    } else {
+        &["EXPENSE", "ASSET"]
+    };
 
     let principal = match domain::authorize(&headers, &pool, permission).await {
         Ok(p) => p,
@@ -88,7 +122,10 @@ async fn post_invoice(
         Err(status) => return error(status, "valid Idempotency-Key required"),
     };
     if input.effective_date.len() != 10 {
-        return error(StatusCode::BAD_REQUEST, "effective_date must use YYYY-MM-DD");
+        return error(
+            StatusCode::BAD_REQUEST,
+            "effective_date must use YYYY-MM-DD",
+        );
     }
 
     let mut tx = match begin(&pool, principal.tenant_id).await {
@@ -109,14 +146,21 @@ async fn post_invoice(
         "credit_account_id": input.credit_account_id,
         "tax_account_id": input.tax_account_id
     });
-    let claim = match domain::claim_idempotency(&mut tx, principal.tenant_id, idem, &request).await {
+    let claim = match domain::claim_idempotency(&mut tx, principal.tenant_id, idem, &request).await
+    {
         Ok(v) => v,
         Err(status) => return error(status, "idempotency conflict"),
     };
     if let IdempotencyResult::Replay(status, body) = claim {
-        return (StatusCode::from_u16(status).unwrap_or(StatusCode::OK), Json(body)).into_response();
+        return (
+            StatusCode::from_u16(status).unwrap_or(StatusCode::OK),
+            Json(body),
+        )
+            .into_response();
     }
-    let IdempotencyResult::New(idempotency_id) = claim else { unreachable!() };
+    let IdempotencyResult::New(idempotency_id) = claim else {
+        unreachable!()
+    };
 
     let invoice_sql = format!(
         "SELECT currency,subtotal::text,tax_amount::text,total_amount::text,status,posted_journal_id FROM {table} WHERE tenant_id=$1 AND id=$2 FOR UPDATE"
@@ -132,19 +176,34 @@ async fn post_invoice(
         Err(_) => return error(StatusCode::SERVICE_UNAVAILABLE, "invoice unavailable"),
     };
     if invoice.get::<String, _>("status") != "DRAFT"
-        || invoice.try_get::<Option<Uuid>, _>("posted_journal_id").ok().flatten().is_some()
+        || invoice
+            .try_get::<Option<Uuid>, _>("posted_journal_id")
+            .ok()
+            .flatten()
+            .is_some()
     {
-        return error(StatusCode::CONFLICT, "only an unposted draft invoice can be posted");
+        return error(
+            StatusCode::CONFLICT,
+            "only an unposted draft invoice can be posted",
+        );
     }
     let currency: String = invoice.get("currency");
     let subtotal: String = invoice.get("subtotal");
     let tax_amount: String = invoice.get("tax_amount");
     let total_amount: String = invoice.get("total_amount");
     let tax_is_positive = match sqlx::query_scalar::<_, bool>("SELECT $1::numeric > 0")
-        .bind(&tax_amount).fetch_one(&mut *tx).await {
-            Ok(v) => v,
-            Err(_) => return error(StatusCode::SERVICE_UNAVAILABLE, "invoice amount unavailable"),
-        };
+        .bind(&tax_amount)
+        .fetch_one(&mut *tx)
+        .await
+    {
+        Ok(v) => v,
+        Err(_) => {
+            return error(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "invoice amount unavailable",
+            );
+        }
+    };
     // The journal line constraint requires every line to carry a positive amount.
     // Validate the invoice equation here as well: otherwise negative tax or a stale/
     // inconsistent header can create an unbalanced journal or a permanently unpostable invoice.
@@ -157,13 +216,20 @@ async fn post_invoice(
         .fetch_one(&mut *tx)
         .await;
     if !matches!(amounts_valid, Ok(true)) {
-        return error(StatusCode::UNPROCESSABLE_ENTITY, "invoice subtotal and tax must be non-negative and sum exactly to a positive total");
+        return error(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "invoice subtotal and tax must be non-negative and sum exactly to a positive total",
+        );
     }
 
     // Re-read persisted invoice lines under the invoice row lock. Draft line rows can
     // otherwise drift from the header after creation and produce a valid-looking but
     // financially incorrect journal.
-    let line_table = if sales { "sales_invoice_lines" } else { "supplier_invoice_lines" };
+    let line_table = if sales {
+        "sales_invoice_lines"
+    } else {
+        "supplier_invoice_lines"
+    };
     let line_totals_sql = format!(
         "SELECT COUNT(*)::bigint AS line_count, COALESCE(SUM(line_total), 0)::text AS line_total FROM {line_table} WHERE tenant_id=$1 AND invoice_id=$2"
     );
@@ -178,19 +244,24 @@ async fn post_invoice(
     };
     let line_count: i64 = line_totals.get("line_count");
     let line_total: String = line_totals.get("line_total");
-    let lines_match = sqlx::query_scalar::<_, bool>(
-        "SELECT $1::bigint > 0 AND $2::numeric = $3::numeric"
-    )
-        .bind(line_count)
-        .bind(&line_total)
-        .bind(&subtotal)
-        .fetch_one(&mut *tx)
-        .await;
+    let lines_match =
+        sqlx::query_scalar::<_, bool>("SELECT $1::bigint > 0 AND $2::numeric = $3::numeric")
+            .bind(line_count)
+            .bind(&line_total)
+            .bind(&subtotal)
+            .fetch_one(&mut *tx)
+            .await;
     if !matches!(lines_match, Ok(true)) {
-        return error(StatusCode::UNPROCESSABLE_ENTITY, "invoice lines must exist and sum exactly to the invoice subtotal");
+        return error(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "invoice lines must exist and sum exactly to the invoice subtotal",
+        );
     }
     if tax_is_positive && input.tax_account_id.is_none() {
-        return error(StatusCode::UNPROCESSABLE_ENTITY, "tax account is required when tax amount is positive");
+        return error(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "tax account is required when tax amount is positive",
+        );
     }
 
     let period = sqlx::query(
@@ -204,10 +275,18 @@ async fn post_invoice(
     let period = match period {
         Ok(Some(row)) => row,
         Ok(None) => return error(StatusCode::NOT_FOUND, "accounting period not found"),
-        Err(_) => return error(StatusCode::SERVICE_UNAVAILABLE, "accounting period unavailable"),
+        Err(_) => {
+            return error(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "accounting period unavailable",
+            );
+        }
     };
     if period.get::<String, _>("status") != "OPEN" || !period.get::<bool, _>("date_valid") {
-        return error(StatusCode::UNPROCESSABLE_ENTITY, "accounting period is closed or date is outside period");
+        return error(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "accounting period is closed or date is outside period",
+        );
     }
 
     let accounts = sqlx::query(
@@ -223,29 +302,48 @@ async fn post_invoice(
         .await;
     let accounts = match accounts {
         Ok(rows) => rows,
-        Err(_) => return error(StatusCode::SERVICE_UNAVAILABLE, "ledger accounts unavailable"),
+        Err(_) => {
+            return error(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "ledger accounts unavailable",
+            );
+        }
     };
-    let account_type = |id: Uuid| accounts.iter().find(|r| r.get::<Uuid, _>("id") == id)
-        .map(|r| r.get::<String, _>("account_type"));
-    if !debit_types.iter().any(|t| account_type(input.debit_account_id).as_deref() == Some(*t))
+    let account_type = |id: Uuid| {
+        accounts
+            .iter()
+            .find(|r| r.get::<Uuid, _>("id") == id)
+            .map(|r| r.get::<String, _>("account_type"))
+    };
+    if !debit_types
+        .iter()
+        .any(|t| account_type(input.debit_account_id).as_deref() == Some(*t))
         || account_type(input.credit_account_id).as_deref() != Some(credit_type)
-        || (tax_is_positive && account_type(input.tax_account_id.unwrap()).as_deref()
-            != Some(if sales { "LIABILITY" } else { "ASSET" }))
+        || (tax_is_positive
+            && account_type(input.tax_account_id.unwrap()).as_deref()
+                != Some(if sales { "LIABILITY" } else { "ASSET" }))
         || input.debit_account_id == input.credit_account_id
         || input.tax_account_id == Some(input.debit_account_id)
         || input.tax_account_id == Some(input.credit_account_id)
     {
-        return error(StatusCode::UNPROCESSABLE_ENTITY, "ledger accounts are inactive, duplicated, or have incompatible account types");
+        return error(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "ledger accounts are inactive, duplicated, or have incompatible account types",
+        );
     }
 
     let journal_id = Uuid::new_v4();
     let journal_number = format!("AUTO-{}", journal_id.simple());
-    let description = if sales { "Sales invoice posting" } else { "Supplier invoice posting" };
+    let description = if sales {
+        "Sales invoice posting"
+    } else {
+        "Supplier invoice posting"
+    };
     if sqlx::query(
         "INSERT INTO journal_entries(id,tenant_id,period_id,created_by,journal_number,effective_date,description,currency) VALUES($1,$2,$3,$4,$5,$6::date,$7,$8)"
     )
         .bind(journal_id).bind(principal.tenant_id).bind(input.period_id).bind(principal.user_id)
-        .bind(journal_number).bind(&input.effective_date).bind(description).bind(&currency)
+        .bind(&journal_number).bind(&input.effective_date).bind(description).bind(&currency)
         .execute(&mut *tx).await.is_err()
     {
         return error(StatusCode::CONFLICT, "journal header could not be created");
@@ -284,8 +382,14 @@ async fn post_invoice(
     let update_sql = format!(
         "UPDATE {table} SET status='POSTED',posted_journal_id=$3 WHERE tenant_id=$1 AND id=$2 AND status='DRAFT'"
     );
-    if sqlx::query(&update_sql).bind(principal.tenant_id).bind(invoice_id).bind(journal_id)
-        .execute(&mut *tx).await.map(|r| r.rows_affected() == 1).unwrap_or(false) == false
+    if !sqlx::query(&update_sql)
+        .bind(principal.tenant_id)
+        .bind(invoice_id)
+        .bind(journal_id)
+        .execute(&mut *tx)
+        .await
+        .map(|r| r.rows_affected() == 1)
+        .unwrap_or(false)
     {
         return error(StatusCode::CONFLICT, "invoice state transition failed");
     }
@@ -297,10 +401,25 @@ async fn post_invoice(
         "currency": currency,
         "total_amount": total_amount
     });
-    if domain::audit(&mut tx, principal.tenant_id, principal.user_id, "invoice.posted", entity, invoice_id, body.clone()).await.is_err()
-        || domain::complete_idempotency(&mut tx, idempotency_id, 200, body.clone()).await.is_err()
+    if domain::audit(
+        &mut tx,
+        principal.tenant_id,
+        principal.user_id,
+        "invoice.posted",
+        entity,
+        invoice_id,
+        body.clone(),
+    )
+    .await
+    .is_err()
+        || domain::complete_idempotency(&mut tx, idempotency_id, 200, body.clone())
+            .await
+            .is_err()
     {
-        return error(StatusCode::SERVICE_UNAVAILABLE, "audit/idempotency write failed");
+        return error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "audit/idempotency write failed",
+        );
     }
     if tx.commit().await.is_err() {
         return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");

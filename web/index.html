@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#101b2d">
+  <title>ARIMA — Enterprise Operations</title>
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar" id="sidebar">
+      <a class="brand" href="#" aria-label="ARIMA home"><span class="brand-mark">A</span><span><b>ARIMA</b><small>OPERATIONS PLATFORM</small></span></a>
+      <div class="workspace"><span class="workspace-dot"></span><span><b>Demo workspace</b><small>Myanmar · MMK</small></span><span class="chevron">⌄</span></div>
+      <p class="nav-label">WORKSPACE</p>
+      <nav class="nav" aria-label="Main navigation">
+        <button class="nav-item active" data-view="overview"><span>▦</span> Overview</button>
+        <button class="nav-item" data-view="sales"><span>↗</span> Sales & POS <i>3</i></button>
+        <button class="nav-item" data-view="inventory"><span>▤</span> Inventory</button>
+        <button class="nav-item" data-view="procurement"><span>⇣</span> Procurement</button>
+        <button class="nav-item" data-view="finance"><span>◫</span> Finance</button>
+        <button class="nav-item" data-view="customers"><span>♙</span> Customers</button>
+      </nav>
+      <p class="nav-label">MANAGEMENT</p>
+      <nav class="nav" aria-label="Management navigation">
+        <button class="nav-item" data-view="reports"><span>▥</span> Reports</button>
+        <button class="nav-item" data-view="settings"><span>⚙</span> Settings</button>
+      </nav>
+      <div class="sidebar-bottom"><div class="avatar">AD</div><span><b>Preview Admin</b><small>Demo account · no sign-in</small></span><span class="more">•••</span></div>
+    </aside>
+    <main class="main">
+      <header class="topbar">
+        <button class="mobile-menu" id="menu" aria-label="Toggle navigation">☰</button>
+        <div class="breadcrumbs">Workspace <span>/</span> <b id="crumb">Overview</b></div>
+        <div class="top-actions">
+          <label class="search"><span>⌕</span><input id="search" type="search" placeholder="Search anything…" aria-label="Search preview data"><kbd>⌘ K</kbd></label>
+          <button class="icon-button" title="Notifications" aria-label="Notifications">♧<em></em></button>
+          <div class="top-avatar">AD</div>
+        </div>
+      </header>
+      <section class="content">
+        <div class="page-heading">
+          <div><div class="eyebrow">SUNDAY, 06 DECEMBER 2026 <span class="live-dot"></span> PREVIEW</div><h1 id="page-title">Good evening, Admin</h1><p id="page-subtitle">Here’s what’s happening across your business today.</p></div>
+          <div class="heading-actions"><button class="button secondary" id="refresh">↻ Refresh</button><button class="button primary" id="quick-action">＋ New transaction</button></div>
+        </div>
+        <div class="preview-notice"><span>ⓘ</span><span><b>Preview environment</b> — figures below are illustrative demo data, not live ERP records. API connectivity is checked separately.</span><span class="api-state" id="api-state"><i></i> API not checked</span></div>
+        <section class="metrics" aria-label="Business summary">
+          <article class="metric"><div class="metric-top"><span>Net sales</span><span class="metric-icon purple">↗</span></div><strong>MMK 8.42M</strong><div class="metric-foot"><span class="positive">↑ 12.8%</span><span>vs. last month</span></div><div class="sparkline purple-line"><svg viewBox="0 0 180 38" preserveAspectRatio="none"><path d="M0 30 C18 28 20 15 38 21 S62 29 78 16 S105 20 119 9 S145 19 160 5 S173 9 180 2" /></svg></div></article>
+          <article class="metric"><div class="metric-top"><span>Orders</span><span class="metric-icon blue">▤</span></div><strong>1,284</strong><div class="metric-foot"><span class="positive">↑ 8.2%</span><span>vs. last month</span></div><div class="sparkline blue-line"><svg viewBox="0 0 180 38" preserveAspectRatio="none"><path d="M0 32 C18 25 27 30 42 18 S67 22 80 14 S105 20 119 11 S146 14 160 5 S173 8 180 2"/></svg></div></article>
+          <article class="metric"><div class="metric-top"><span>Inventory value</span><span class="metric-icon green">▣</span></div><strong>MMK 42.6M</strong><div class="metric-foot"><span class="positive">↑ 3.4%</span><span>vs. last month</span></div><div class="sparkline green-line"><svg viewBox="0 0 180 38" preserveAspectRatio="none"><path d="M0 25 C18 28 25 18 40 21 S65 13 80 17 S105 8 119 12 S145 7 160 10 S172 3 180 5"/></svg></div></article>
+          <article class="metric"><div class="metric-top"><span>Outstanding receivables</span><span class="metric-icon orange">◷</span></div><strong>MMK 6.18M</strong><div class="metric-foot"><span class="negative">↓ 4.1%</span><span>vs. last month</span></div><div class="sparkline orange-line"><svg viewBox="0 0 180 38" preserveAspectRatio="none"><path d="M0 5 C18 9 24 4 40 14 S66 10 80 19 S105 14 120 25 S146 18 160 28 S174 27 180 34"/></svg></div></article>
+        </section>
+        <section class="dashboard-grid">
+          <article class="panel sales-panel"><div class="panel-head"><div><h2>Sales performance</h2><p>Revenue overview · MMK</p></div><select id="period" aria-label="Sales period"><option>Last 7 days</option><option>Last 30 days</option><option>This year</option></select></div><div class="chart-summary"><strong>MMK 8,420,000</strong><span class="positive">↑ 12.8%</span></div><div class="chart" role="img" aria-label="Illustrative sales chart"><div class="y-labels"><span>10M</span><span>7.5M</span><span>5M</span><span>2.5M</span><span>0</span></div><div class="chart-area"><div class="grid-lines"><i></i><i></i><i></i><i></i><i></i></div><svg viewBox="0 0 640 190" preserveAspectRatio="none"><defs><linearGradient id="fill" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#6c63e8" stop-opacity=".23"/><stop offset="1" stop-color="#6c63e8" stop-opacity="0"/></linearGradient></defs><path class="area" d="M0 150 C35 135 45 142 78 115 S120 130 155 98 S200 118 235 83 S275 100 315 68 S355 85 395 52 S440 72 475 43 S520 58 555 25 S605 40 640 10 L640 190 L0 190Z"/><path class="line" d="M0 150 C35 135 45 142 78 115 S120 130 155 98 S200 118 235 83 S275 100 315 68 S355 85 395 52 S440 72 475 43 S520 58 555 25 S605 40 640 10"/></svg><div class="x-labels"><span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span><span>Sun</span></div></div></div></article>
+          <article class="panel"><div class="panel-head"><div><h2>Order channels</h2><p>Sales distribution</p></div><button class="more-button" aria-label="More options">•••</button></div><div class="donut-wrap"><div class="donut"><div><strong>1,284</strong><small>Total orders</small></div></div><div class="legend"><div><i class="dot violet"></i><span>Retail POS</span><b>52%</b></div><div><i class="dot blue-dot"></i><span>Wholesale</span><b>28%</b></div><div><i class="dot green-dot"></i><span>Online</span><b>20%</b></div></div></div></article>
+        </section>
+        <section class="panel table-panel"><div class="panel-head"><div><h2>Recent transactions</h2><p>Latest activity across your workspace</p></div><button class="text-button" data-view-link="sales">View all transactions →</button></div><div class="table-scroll"><table><thead><tr><th>REFERENCE</th><th>CUSTOMER</th><th>DATE</th><th>AMOUNT</th><th>STATUS</th><th></th></tr></thead><tbody id="transactions"><tr><td><b>INV-2026-0128</b></td><td>Golden Land Trading</td><td>06 Dec 2026</td><td class="amount">MMK 1,250,000</td><td><span class="status paid">Paid</span></td><td>•••</td></tr><tr><td><b>POS-2026-0842</b></td><td>Walk-in customer</td><td>06 Dec 2026</td><td class="amount">MMK 485,000</td><td><span class="status paid">Paid</span></td><td>•••</td></tr><tr><td><b>SO-2026-0316</b></td><td>Shwe Pyi Supplies</td><td>05 Dec 2026</td><td class="amount">MMK 3,800,000</td><td><span class="status pending">Pending</span></td><td>•••</td></tr><tr><td><b>PO-2026-0204</b></td><td>Ayeyar Distribution</td><td>05 Dec 2026</td><td class="amount">MMK 2,140,000</td><td><span class="status review">In review</span></td><td>•••</td></tr></tbody></table></div></section>
+        <section class="bottom-grid"><article class="panel"><div class="panel-head"><div><h2>Inventory alerts</h2><p>Items requiring attention</p></div><button class="text-button" data-view-link="inventory">View inventory →</button></div><div class="alert-row"><span class="product-icon">📦</span><div><b>Premium Jasmine Rice · 50kg</b><small>SKU-INV-0042 · Yangon warehouse</small></div><span class="stock low">12 left</span></div><div class="alert-row"><span class="product-icon">🧴</span><div><b>Cooking Oil · 5L</b><small>SKU-INV-0018 · Mandalay warehouse</small></div><span class="stock low">8 left</span></div><div class="alert-row"><span class="product-icon">🧃</span><div><b>Drinking Water · 20L</b><small>SKU-INV-0091 · Yangon warehouse</small></div><span class="stock healthy">In stock</span></div></article><article class="panel"><div class="panel-head"><div><h2>Quick actions</h2><p>Common business operations</p></div></div><div class="quick-grid"><button data-action="Create sales order"><span>＋</span><b>New sale</b><small>Record an order</small></button><button data-action="Receive goods"><span>⇣</span><b>Receive goods</b><small>Record procurement</small></button><button data-action="Stock adjustment"><span>▤</span><b>Adjust stock</b><small>Manage inventory</small></button><button data-action="Record payment"><span>◫</span><b>Record payment</b><small>Update finance</small></button></div></article></section>
+        <footer><span>ARIMA v0.1.0 · Browser preview</span><span>Demo data only · PostgreSQL-backed API not yet connected to dashboard records</span></footer>
+      </section>
+    </main>
+  </div>
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  <script src="./app.js" defer></script>
+</body>
+</html>

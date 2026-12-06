@@ -1,18 +1,21 @@
 use std::collections::HashSet;
 
 use axum::{
+    Json, Router,
     extract::{Path, State},
     http::{HeaderMap, StatusCode},
     response::IntoResponse,
     routing::{get, post},
-    Json, Router,
 };
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use sqlx::{PgPool, Row};
 use uuid::Uuid;
 
-use crate::{domain::{self, IdempotencyResult}, AppState};
+use crate::{
+    AppState,
+    domain::{self, IdempotencyResult},
+};
 
 #[derive(Debug, Deserialize, Serialize)]
 struct SupplierInput {
@@ -57,17 +60,24 @@ fn error(status: StatusCode, detail: &'static str) -> (StatusCode, Json<Value>) 
 }
 
 fn idempotency_key(headers: &HeaderMap) -> Result<&str, StatusCode> {
-    headers.get("idempotency-key")
+    headers
+        .get("idempotency-key")
         .and_then(|value| value.to_str().ok())
         .filter(|value| !value.trim().is_empty())
         .ok_or(StatusCode::BAD_REQUEST)
 }
 
-async fn begin_tenant(pool: &PgPool, tenant: Uuid)
-    -> Result<sqlx::Transaction<'_, sqlx::Postgres>, StatusCode>
-{
-    let mut tx = pool.begin().await.map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
-    domain::set_tenant(&mut tx, tenant).await.map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+async fn begin_tenant(
+    pool: &PgPool,
+    tenant: Uuid,
+) -> Result<sqlx::Transaction<'_, sqlx::Postgres>, StatusCode> {
+    let mut tx = pool
+        .begin()
+        .await
+        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+    domain::set_tenant(&mut tx, tenant)
+        .await
+        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
     Ok(tx)
 }
 
@@ -81,22 +91,39 @@ async fn authorized(
 
 pub(crate) fn routes() -> Router<AppState> {
     Router::new()
-        .route("/procurement/suppliers", get(list_suppliers).post(create_supplier))
-        .route("/procurement/purchase-orders", get(list_purchase_orders).post(create_purchase_order))
-        .route("/procurement/purchase-orders/{id}/approve", post(approve_purchase_order))
-        .route("/procurement/goods-receipts", get(list_goods_receipts).post(post_goods_receipt))
+        .route(
+            "/procurement/suppliers",
+            get(list_suppliers).post(create_supplier),
+        )
+        .route(
+            "/procurement/purchase-orders",
+            get(list_purchase_orders).post(create_purchase_order),
+        )
+        .route(
+            "/procurement/purchase-orders/{id}/approve",
+            post(approve_purchase_order),
+        )
+        .route(
+            "/procurement/goods-receipts",
+            get(list_goods_receipts).post(post_goods_receipt),
+        )
 }
 
 async fn list_suppliers(State(state): State<AppState>, headers: HeaderMap) -> impl IntoResponse {
-    let Some(pool) = state.database else { return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable").into_response(); };
+    let Some(pool) = state.database else {
+        return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable").into_response();
+    };
     let principal = match domain::authorize(&headers, &pool, "procurement.suppliers.read").await {
-        Ok(value) => value, Err(status) => return error(status, "authorization failed").into_response(),
+        Ok(value) => value,
+        Err(status) => return error(status, "authorization failed").into_response(),
     };
     let mut tx = match begin_tenant(&pool, principal.tenant_id).await {
-        Ok(value) => value, Err(status) => return error(status, "database unavailable").into_response(),
+        Ok(value) => value,
+        Err(status) => return error(status, "database unavailable").into_response(),
     };
     let principal = match authorized(&headers, &mut tx, "procurement.suppliers.read").await {
-        Ok(value) => value, Err(status) => return error(status, "authorization failed").into_response(),
+        Ok(value) => value,
+        Err(status) => return error(status, "authorization failed").into_response(),
     };
     let rows = sqlx::query("SELECT id,code,name,email,tax_identifier,is_active FROM suppliers WHERE tenant_id=$1 ORDER BY code LIMIT 500")
         .bind(principal.tenant_id).fetch_all(&mut *tx).await;
@@ -112,86 +139,167 @@ async fn list_suppliers(State(state): State<AppState>, headers: HeaderMap) -> im
 }
 
 async fn create_supplier(
-    State(state): State<AppState>, headers: HeaderMap, Json(input): Json<SupplierInput>,
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(input): Json<SupplierInput>,
 ) -> impl IntoResponse {
-    let Some(pool) = state.database else { return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable").into_response(); };
+    let Some(pool) = state.database else {
+        return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable").into_response();
+    };
     let principal = match domain::authorize(&headers, &pool, "procurement.suppliers.create").await {
-        Ok(value) => value, Err(status) => return error(status, "authorization failed").into_response(),
+        Ok(value) => value,
+        Err(status) => return error(status, "authorization failed").into_response(),
     };
     let key = match idempotency_key(&headers) {
-        Ok(value) => value, Err(status) => return error(status, "Idempotency-Key required").into_response(),
+        Ok(value) => value,
+        Err(status) => return error(status, "Idempotency-Key required").into_response(),
     };
     if input.code.trim().is_empty() || input.name.trim().is_empty() {
-        return error(StatusCode::BAD_REQUEST, "supplier code and name are required").into_response();
+        return error(
+            StatusCode::BAD_REQUEST,
+            "supplier code and name are required",
+        )
+        .into_response();
     }
     let request = json!({"code":input.code,"name":input.name,"email":input.email,"tax_identifier":input.tax_identifier});
     let mut tx = match begin_tenant(&pool, principal.tenant_id).await {
-        Ok(value) => value, Err(status) => return error(status, "database unavailable").into_response(),
+        Ok(value) => value,
+        Err(status) => return error(status, "database unavailable").into_response(),
     };
     let principal = match authorized(&headers, &mut tx, "procurement.suppliers.create").await {
-        Ok(value) => value, Err(status) => return error(status, "authorization failed").into_response(),
+        Ok(value) => value,
+        Err(status) => return error(status, "authorization failed").into_response(),
     };
     let claim = match domain::claim_idempotency(&mut tx, principal.tenant_id, key, &request).await {
-        Ok(value) => value, Err(status) => return error(status, "idempotency conflict").into_response(),
+        Ok(value) => value,
+        Err(status) => return error(status, "idempotency conflict").into_response(),
     };
     if let IdempotencyResult::Replay(status, body) = claim {
-        return (StatusCode::from_u16(status).unwrap_or(StatusCode::OK), Json(body)).into_response();
+        return (
+            StatusCode::from_u16(status).unwrap_or(StatusCode::OK),
+            Json(body),
+        )
+            .into_response();
     }
-    let IdempotencyResult::New(idem_id) = claim else { unreachable!() };
+    let IdempotencyResult::New(idem_id) = claim else {
+        unreachable!()
+    };
     let id = Uuid::new_v4();
     let result = sqlx::query("INSERT INTO suppliers(id,tenant_id,code,name,email,tax_identifier) VALUES($1,$2,$3,$4,$5,$6)")
         .bind(id).bind(principal.tenant_id).bind(input.code.trim()).bind(input.name.trim())
         .bind(input.email.as_deref()).bind(input.tax_identifier.as_deref()).execute(&mut *tx).await;
-    if result.is_err() { return error(StatusCode::CONFLICT, "supplier code already exists or data is invalid").into_response(); }
-    let response = json!({"id":id,"code":input.code,"name":input.name,"is_active":true});
-    if domain::audit(&mut tx, principal.tenant_id, principal.user_id, "supplier.created", "supplier", id, response.clone()).await.is_err()
-        || domain::complete_idempotency(&mut tx, idem_id, 201, response.clone()).await.is_err() {
-        return error(StatusCode::SERVICE_UNAVAILABLE, "audit/idempotency write failed").into_response();
+    if result.is_err() {
+        return error(
+            StatusCode::CONFLICT,
+            "supplier code already exists or data is invalid",
+        )
+        .into_response();
     }
-    if tx.commit().await.is_err() { return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable").into_response(); }
+    let response = json!({"id":id,"code":input.code,"name":input.name,"is_active":true});
+    if domain::audit(
+        &mut tx,
+        principal.tenant_id,
+        principal.user_id,
+        "supplier.created",
+        "supplier",
+        id,
+        response.clone(),
+    )
+    .await
+    .is_err()
+        || domain::complete_idempotency(&mut tx, idem_id, 201, response.clone())
+            .await
+            .is_err()
+    {
+        return error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "audit/idempotency write failed",
+        )
+        .into_response();
+    }
+    if tx.commit().await.is_err() {
+        return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable").into_response();
+    }
     (StatusCode::CREATED, Json(response)).into_response()
 }
 
 async fn create_purchase_order(
-    State(state): State<AppState>, headers: HeaderMap, Json(input): Json<PurchaseOrderInput>,
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(input): Json<PurchaseOrderInput>,
 ) -> impl IntoResponse {
-    let Some(pool) = state.database else { return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable").into_response(); };
-    let principal = match domain::authorize(&headers, &pool, "procurement.purchase_orders.create").await {
-        Ok(value) => value, Err(status) => return error(status, "authorization failed").into_response(),
+    let Some(pool) = state.database else {
+        return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable").into_response();
     };
+    let principal =
+        match domain::authorize(&headers, &pool, "procurement.purchase_orders.create").await {
+            Ok(value) => value,
+            Err(status) => return error(status, "authorization failed").into_response(),
+        };
     let key = match idempotency_key(&headers) {
-        Ok(value) => value, Err(status) => return error(status, "Idempotency-Key required").into_response(),
+        Ok(value) => value,
+        Err(status) => return error(status, "Idempotency-Key required").into_response(),
     };
     if input.order_number.trim().is_empty() || input.lines.is_empty() || input.lines.len() > 500 {
-        return error(StatusCode::BAD_REQUEST, "order number and 1..=500 lines are required").into_response();
+        return error(
+            StatusCode::BAD_REQUEST,
+            "order number and 1..=500 lines are required",
+        )
+        .into_response();
     }
     let request = match serde_json::to_value(&input) {
-        Ok(value) => value, Err(_) => return error(StatusCode::BAD_REQUEST, "invalid request").into_response(),
+        Ok(value) => value,
+        Err(_) => return error(StatusCode::BAD_REQUEST, "invalid request").into_response(),
     };
     let mut tx = match begin_tenant(&pool, principal.tenant_id).await {
-        Ok(value) => value, Err(status) => return error(status, "database unavailable").into_response(),
+        Ok(value) => value,
+        Err(status) => return error(status, "database unavailable").into_response(),
     };
-    let principal = match authorized(&headers, &mut tx, "procurement.purchase_orders.create").await {
-        Ok(value) => value, Err(status) => return error(status, "authorization failed").into_response(),
+    let principal = match authorized(&headers, &mut tx, "procurement.purchase_orders.create").await
+    {
+        Ok(value) => value,
+        Err(status) => return error(status, "authorization failed").into_response(),
     };
     let claim = match domain::claim_idempotency(&mut tx, principal.tenant_id, key, &request).await {
-        Ok(value) => value, Err(status) => return error(status, "idempotency conflict").into_response(),
+        Ok(value) => value,
+        Err(status) => return error(status, "idempotency conflict").into_response(),
     };
     if let IdempotencyResult::Replay(status, body) = claim {
-        return (StatusCode::from_u16(status).unwrap_or(StatusCode::OK), Json(body)).into_response();
+        return (
+            StatusCode::from_u16(status).unwrap_or(StatusCode::OK),
+            Json(body),
+        )
+            .into_response();
     }
-    let IdempotencyResult::New(idem_id) = claim else { unreachable!() };
-    let supplier_active = sqlx::query_scalar::<_, bool>("SELECT is_active FROM suppliers WHERE tenant_id=$1 AND id=$2 FOR UPDATE")
-        .bind(principal.tenant_id).bind(input.supplier_id).fetch_optional(&mut *tx).await;
+    let IdempotencyResult::New(idem_id) = claim else {
+        unreachable!()
+    };
+    let supplier_active = sqlx::query_scalar::<_, bool>(
+        "SELECT is_active FROM suppliers WHERE tenant_id=$1 AND id=$2 FOR UPDATE",
+    )
+    .bind(principal.tenant_id)
+    .bind(input.supplier_id)
+    .fetch_optional(&mut *tx)
+    .await;
     if !matches!(supplier_active, Ok(Some(true))) {
-        return error(StatusCode::CONFLICT, "active supplier not found in this tenant").into_response();
+        return error(
+            StatusCode::CONFLICT,
+            "active supplier not found in this tenant",
+        )
+        .into_response();
     }
     let order_id = Uuid::new_v4();
     let currency = input.currency.as_deref().unwrap_or("MMK").to_uppercase();
     let inserted = sqlx::query("INSERT INTO purchase_orders(id,tenant_id,supplier_id,order_number,currency,created_by) VALUES($1,$2,$3,$4,$5,$6)")
         .bind(order_id).bind(principal.tenant_id).bind(input.supplier_id)
         .bind(input.order_number.trim()).bind(&currency).bind(principal.user_id).execute(&mut *tx).await;
-    if inserted.is_err() { return error(StatusCode::CONFLICT, "purchase order number or header is invalid").into_response(); }
+    if inserted.is_err() {
+        return error(
+            StatusCode::CONFLICT,
+            "purchase order number or header is invalid",
+        )
+        .into_response();
+    }
     let mut line_ids = Vec::with_capacity(input.lines.len());
     for (index, line) in input.lines.iter().enumerate() {
         let line_id = Uuid::new_v4();
@@ -199,28 +307,62 @@ async fn create_purchase_order(
             .bind(line_id).bind(principal.tenant_id).bind(order_id).bind((index + 1) as i32)
             .bind(line.item_id).bind(line.description.as_deref().unwrap_or(""))
             .bind(&line.quantity).bind(&line.unit_price).execute(&mut *tx).await;
-        if !matches!(result, Ok(ref query_result) if query_result.rows_affected() == 1) { return error(StatusCode::CONFLICT, "purchase order line has invalid item, quantity or unit price").into_response(); }
+        if !matches!(result, Ok(ref query_result) if query_result.rows_affected() == 1) {
+            return error(
+                StatusCode::CONFLICT,
+                "purchase order line has invalid item, quantity or unit price",
+            )
+            .into_response();
+        }
         line_ids.push(line_id);
     }
     let response = json!({"id":order_id,"order_number":input.order_number,"supplier_id":input.supplier_id,"currency":currency,"status":"DRAFT","line_ids":line_ids});
-    if domain::audit(&mut tx, principal.tenant_id, principal.user_id, "purchase_order.created", "purchase_order", order_id, response.clone()).await.is_err()
-        || domain::complete_idempotency(&mut tx, idem_id, 201, response.clone()).await.is_err() {
-        return error(StatusCode::SERVICE_UNAVAILABLE, "audit/idempotency write failed").into_response();
+    if domain::audit(
+        &mut tx,
+        principal.tenant_id,
+        principal.user_id,
+        "purchase_order.created",
+        "purchase_order",
+        order_id,
+        response.clone(),
+    )
+    .await
+    .is_err()
+        || domain::complete_idempotency(&mut tx, idem_id, 201, response.clone())
+            .await
+            .is_err()
+    {
+        return error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "audit/idempotency write failed",
+        )
+        .into_response();
     }
-    if tx.commit().await.is_err() { return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable").into_response(); }
+    if tx.commit().await.is_err() {
+        return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable").into_response();
+    }
     (StatusCode::CREATED, Json(response)).into_response()
 }
 
-async fn list_purchase_orders(State(state): State<AppState>, headers: HeaderMap) -> impl IntoResponse {
-    let Some(pool) = state.database else { return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable").into_response(); };
-    let principal = match domain::authorize(&headers, &pool, "procurement.purchase_orders.read").await {
-        Ok(value) => value, Err(status) => return error(status, "authorization failed").into_response(),
+async fn list_purchase_orders(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> impl IntoResponse {
+    let Some(pool) = state.database else {
+        return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable").into_response();
     };
+    let principal =
+        match domain::authorize(&headers, &pool, "procurement.purchase_orders.read").await {
+            Ok(value) => value,
+            Err(status) => return error(status, "authorization failed").into_response(),
+        };
     let mut tx = match begin_tenant(&pool, principal.tenant_id).await {
-        Ok(value) => value, Err(status) => return error(status, "database unavailable").into_response(),
+        Ok(value) => value,
+        Err(status) => return error(status, "database unavailable").into_response(),
     };
     let principal = match authorized(&headers, &mut tx, "procurement.purchase_orders.read").await {
-        Ok(value) => value, Err(status) => return error(status, "authorization failed").into_response(),
+        Ok(value) => value,
+        Err(status) => return error(status, "authorization failed").into_response(),
     };
     let rows = sqlx::query("SELECT id,order_number,supplier_id,currency,status,created_at::text FROM purchase_orders WHERE tenant_id=$1 ORDER BY created_at DESC LIMIT 500")
         .bind(principal.tenant_id).fetch_all(&mut *tx).await;
@@ -235,87 +377,172 @@ async fn list_purchase_orders(State(state): State<AppState>, headers: HeaderMap)
 }
 
 async fn approve_purchase_order(
-    Path(order_id): Path<Uuid>, State(state): State<AppState>, headers: HeaderMap,
+    Path(order_id): Path<Uuid>,
+    State(state): State<AppState>,
+    headers: HeaderMap,
 ) -> impl IntoResponse {
-    let Some(pool) = state.database else { return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable").into_response(); };
-    let principal = match domain::authorize(&headers, &pool, "procurement.purchase_orders.approve").await {
-        Ok(value) => value, Err(status) => return error(status, "authorization failed").into_response(),
+    let Some(pool) = state.database else {
+        return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable").into_response();
     };
+    let principal =
+        match domain::authorize(&headers, &pool, "procurement.purchase_orders.approve").await {
+            Ok(value) => value,
+            Err(status) => return error(status, "authorization failed").into_response(),
+        };
     let key = match idempotency_key(&headers) {
-        Ok(value) => value, Err(status) => return error(status, "Idempotency-Key required").into_response(),
+        Ok(value) => value,
+        Err(status) => return error(status, "Idempotency-Key required").into_response(),
     };
     let request = json!({"purchase_order_id":order_id,"action":"approve"});
     let mut tx = match begin_tenant(&pool, principal.tenant_id).await {
-        Ok(value) => value, Err(status) => return error(status, "database unavailable").into_response(),
+        Ok(value) => value,
+        Err(status) => return error(status, "database unavailable").into_response(),
     };
-    let principal = match authorized(&headers, &mut tx, "procurement.purchase_orders.approve").await {
-        Ok(value) => value, Err(status) => return error(status, "authorization failed").into_response(),
+    let principal = match authorized(&headers, &mut tx, "procurement.purchase_orders.approve").await
+    {
+        Ok(value) => value,
+        Err(status) => return error(status, "authorization failed").into_response(),
     };
     let claim = match domain::claim_idempotency(&mut tx, principal.tenant_id, key, &request).await {
-        Ok(value) => value, Err(status) => return error(status, "idempotency conflict").into_response(),
+        Ok(value) => value,
+        Err(status) => return error(status, "idempotency conflict").into_response(),
     };
     if let IdempotencyResult::Replay(status, body) = claim {
-        return (StatusCode::from_u16(status).unwrap_or(StatusCode::OK), Json(body)).into_response();
+        return (
+            StatusCode::from_u16(status).unwrap_or(StatusCode::OK),
+            Json(body),
+        )
+            .into_response();
     }
-    let IdempotencyResult::New(idem_id) = claim else { unreachable!() };
+    let IdempotencyResult::New(idem_id) = claim else {
+        unreachable!()
+    };
     let row = sqlx::query("UPDATE purchase_orders SET status='APPROVED',approved_by=$3,approved_at=now() WHERE tenant_id=$1 AND id=$2 AND status='DRAFT' AND EXISTS (SELECT 1 FROM purchase_order_lines WHERE tenant_id=$1 AND purchase_order_id=$2) RETURNING id,order_number")
         .bind(principal.tenant_id).bind(order_id).bind(principal.user_id).fetch_optional(&mut *tx).await;
     let row = match row {
         Ok(Some(value)) => value,
-        Ok(None) => return error(StatusCode::CONFLICT, "draft purchase order with lines not found").into_response(),
-        Err(_) => return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable").into_response(),
+        Ok(None) => {
+            return error(
+                StatusCode::CONFLICT,
+                "draft purchase order with lines not found",
+            )
+            .into_response();
+        }
+        Err(_) => {
+            return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable").into_response();
+        }
     };
     let response = json!({"id":row.get::<Uuid,_>("id"),"order_number":row.get::<String,_>("order_number"),"status":"APPROVED"});
-    if domain::audit(&mut tx, principal.tenant_id, principal.user_id, "purchase_order.approved", "purchase_order", order_id, response.clone()).await.is_err()
-        || domain::complete_idempotency(&mut tx, idem_id, 200, response.clone()).await.is_err() {
-        return error(StatusCode::SERVICE_UNAVAILABLE, "audit/idempotency write failed").into_response();
+    if domain::audit(
+        &mut tx,
+        principal.tenant_id,
+        principal.user_id,
+        "purchase_order.approved",
+        "purchase_order",
+        order_id,
+        response.clone(),
+    )
+    .await
+    .is_err()
+        || domain::complete_idempotency(&mut tx, idem_id, 200, response.clone())
+            .await
+            .is_err()
+    {
+        return error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "audit/idempotency write failed",
+        )
+        .into_response();
     }
-    if tx.commit().await.is_err() { return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable").into_response(); }
+    if tx.commit().await.is_err() {
+        return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable").into_response();
+    }
     Json(response).into_response()
 }
 
 async fn post_goods_receipt(
-    State(state): State<AppState>, headers: HeaderMap, Json(input): Json<GoodsReceiptInput>,
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(input): Json<GoodsReceiptInput>,
 ) -> impl IntoResponse {
-    let Some(pool) = state.database else { return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable").into_response(); };
-    let principal = match domain::authorize(&headers, &pool, "procurement.goods_receipts.post").await {
-        Ok(value) => value, Err(status) => return error(status, "authorization failed").into_response(),
+    let Some(pool) = state.database else {
+        return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable").into_response();
     };
+    let principal =
+        match domain::authorize(&headers, &pool, "procurement.goods_receipts.post").await {
+            Ok(value) => value,
+            Err(status) => return error(status, "authorization failed").into_response(),
+        };
     let key = match idempotency_key(&headers) {
-        Ok(value) => value, Err(status) => return error(status, "Idempotency-Key required").into_response(),
+        Ok(value) => value,
+        Err(status) => return error(status, "Idempotency-Key required").into_response(),
     };
     if input.receipt_number.trim().is_empty() || input.lines.is_empty() || input.lines.len() > 500 {
-        return error(StatusCode::BAD_REQUEST, "receipt number and 1..=500 lines are required").into_response();
+        return error(
+            StatusCode::BAD_REQUEST,
+            "receipt number and 1..=500 lines are required",
+        )
+        .into_response();
     }
     let mut unique_lines = HashSet::new();
-    if input.lines.iter().any(|line| !unique_lines.insert(line.purchase_order_line_id)) {
-        return error(StatusCode::BAD_REQUEST, "a purchase order line may appear only once per receipt").into_response();
+    if input
+        .lines
+        .iter()
+        .any(|line| !unique_lines.insert(line.purchase_order_line_id))
+    {
+        return error(
+            StatusCode::BAD_REQUEST,
+            "a purchase order line may appear only once per receipt",
+        )
+        .into_response();
     }
     let request = match serde_json::to_value(&input) {
-        Ok(value) => value, Err(_) => return error(StatusCode::BAD_REQUEST, "invalid request").into_response(),
+        Ok(value) => value,
+        Err(_) => return error(StatusCode::BAD_REQUEST, "invalid request").into_response(),
     };
     let mut tx = match begin_tenant(&pool, principal.tenant_id).await {
-        Ok(value) => value, Err(status) => return error(status, "database unavailable").into_response(),
+        Ok(value) => value,
+        Err(status) => return error(status, "database unavailable").into_response(),
     };
     let principal = match authorized(&headers, &mut tx, "procurement.goods_receipts.post").await {
-        Ok(value) => value, Err(status) => return error(status, "authorization failed").into_response(),
+        Ok(value) => value,
+        Err(status) => return error(status, "authorization failed").into_response(),
     };
     let claim = match domain::claim_idempotency(&mut tx, principal.tenant_id, key, &request).await {
-        Ok(value) => value, Err(status) => return error(status, "idempotency conflict").into_response(),
+        Ok(value) => value,
+        Err(status) => return error(status, "idempotency conflict").into_response(),
     };
     if let IdempotencyResult::Replay(status, body) = claim {
-        return (StatusCode::from_u16(status).unwrap_or(StatusCode::OK), Json(body)).into_response();
+        return (
+            StatusCode::from_u16(status).unwrap_or(StatusCode::OK),
+            Json(body),
+        )
+            .into_response();
     }
-    let IdempotencyResult::New(idem_id) = claim else { unreachable!() };
-    let order = sqlx::query("SELECT status FROM purchase_orders WHERE tenant_id=$1 AND id=$2 FOR UPDATE")
-        .bind(principal.tenant_id).bind(input.purchase_order_id).fetch_optional(&mut *tx).await;
+    let IdempotencyResult::New(idem_id) = claim else {
+        unreachable!()
+    };
+    let order =
+        sqlx::query("SELECT status FROM purchase_orders WHERE tenant_id=$1 AND id=$2 FOR UPDATE")
+            .bind(principal.tenant_id)
+            .bind(input.purchase_order_id)
+            .fetch_optional(&mut *tx)
+            .await;
     let order_status = match order {
-        Ok(Some(row)) => row.get::<String,_>("status"),
-        Ok(None) => return error(StatusCode::NOT_FOUND, "purchase order not found").into_response(),
-        Err(_) => return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable").into_response(),
+        Ok(Some(row)) => row.get::<String, _>("status"),
+        Ok(None) => {
+            return error(StatusCode::NOT_FOUND, "purchase order not found").into_response();
+        }
+        Err(_) => {
+            return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable").into_response();
+        }
     };
     if order_status != "APPROVED" && order_status != "PARTIALLY_RECEIVED" {
-        return error(StatusCode::CONFLICT, "only approved purchase orders can receive goods").into_response();
+        return error(
+            StatusCode::CONFLICT,
+            "only approved purchase orders can receive goods",
+        )
+        .into_response();
     }
     let receipt_id = Uuid::new_v4();
     if sqlx::query("INSERT INTO goods_receipts(id,tenant_id,purchase_order_id,receipt_number,received_by) VALUES($1,$2,$3,$4,$5)")
@@ -329,14 +556,25 @@ async fn post_goods_receipt(
             .fetch_optional(&mut *tx).await;
         let po_line = match po_line {
             Ok(Some(row)) => row,
-            Ok(None) => return error(StatusCode::NOT_FOUND, "purchase order line not found").into_response(),
-            Err(_) => return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable").into_response(),
+            Ok(None) => {
+                return error(StatusCode::NOT_FOUND, "purchase order line not found")
+                    .into_response();
+            }
+            Err(_) => {
+                return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable")
+                    .into_response();
+            }
         };
         let item_id: Uuid = po_line.get("item_id");
         let received: String = po_line.get("quantity_received");
-        let remaining = sqlx::query_scalar::<_, bool>("SELECT $1::numeric > 0 AND $1::numeric <= $2::numeric - $3::numeric")
-            .bind(&line.quantity).bind(po_line.get::<String,_>("quantity_ordered")).bind(&received)
-            .fetch_one(&mut *tx).await;
+        let remaining = sqlx::query_scalar::<_, bool>(
+            "SELECT $1::numeric > 0 AND $1::numeric <= $2::numeric - $3::numeric",
+        )
+        .bind(&line.quantity)
+        .bind(po_line.get::<String, _>("quantity_ordered"))
+        .bind(&received)
+        .fetch_one(&mut *tx)
+        .await;
         if !matches!(remaining, Ok(true)) {
             return error(StatusCode::CONFLICT, "receipt quantity must be positive and cannot exceed the remaining ordered quantity").into_response();
         }
@@ -362,27 +600,62 @@ async fn post_goods_receipt(
     let updated = sqlx::query("UPDATE purchase_orders po SET status=CASE WHEN EXISTS (SELECT 1 FROM purchase_order_lines pol WHERE pol.tenant_id=po.tenant_id AND pol.purchase_order_id=po.id AND pol.quantity_received < pol.quantity_ordered) THEN 'PARTIALLY_RECEIVED' ELSE 'RECEIVED' END WHERE po.tenant_id=$1 AND po.id=$2 RETURNING status")
         .bind(principal.tenant_id).bind(input.purchase_order_id).fetch_one(&mut *tx).await;
     let status: String = match updated {
-        Ok(row) => row.get("status"), Err(_) => return error(StatusCode::SERVICE_UNAVAILABLE, "purchase order status update failed").into_response(),
+        Ok(row) => row.get("status"),
+        Err(_) => {
+            return error(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "purchase order status update failed",
+            )
+            .into_response();
+        }
     };
     let response = json!({"id":receipt_id,"receipt_number":input.receipt_number,"purchase_order_id":input.purchase_order_id,"status":"POSTED","purchase_order_status":status});
-    if domain::audit(&mut tx, principal.tenant_id, principal.user_id, "goods_receipt.posted", "goods_receipt", receipt_id, response.clone()).await.is_err()
-        || domain::complete_idempotency(&mut tx, idem_id, 201, response.clone()).await.is_err() {
-        return error(StatusCode::SERVICE_UNAVAILABLE, "audit/idempotency write failed").into_response();
+    if domain::audit(
+        &mut tx,
+        principal.tenant_id,
+        principal.user_id,
+        "goods_receipt.posted",
+        "goods_receipt",
+        receipt_id,
+        response.clone(),
+    )
+    .await
+    .is_err()
+        || domain::complete_idempotency(&mut tx, idem_id, 201, response.clone())
+            .await
+            .is_err()
+    {
+        return error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "audit/idempotency write failed",
+        )
+        .into_response();
     }
-    if tx.commit().await.is_err() { return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable").into_response(); }
+    if tx.commit().await.is_err() {
+        return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable").into_response();
+    }
     (StatusCode::CREATED, Json(response)).into_response()
 }
 
-async fn list_goods_receipts(State(state): State<AppState>, headers: HeaderMap) -> impl IntoResponse {
-    let Some(pool) = state.database else { return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable").into_response(); };
-    let principal = match domain::authorize(&headers, &pool, "procurement.goods_receipts.read").await {
-        Ok(value) => value, Err(status) => return error(status, "authorization failed").into_response(),
+async fn list_goods_receipts(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> impl IntoResponse {
+    let Some(pool) = state.database else {
+        return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable").into_response();
     };
+    let principal =
+        match domain::authorize(&headers, &pool, "procurement.goods_receipts.read").await {
+            Ok(value) => value,
+            Err(status) => return error(status, "authorization failed").into_response(),
+        };
     let mut tx = match begin_tenant(&pool, principal.tenant_id).await {
-        Ok(value) => value, Err(status) => return error(status, "database unavailable").into_response(),
+        Ok(value) => value,
+        Err(status) => return error(status, "database unavailable").into_response(),
     };
     let principal = match authorized(&headers, &mut tx, "procurement.goods_receipts.read").await {
-        Ok(value) => value, Err(status) => return error(status, "authorization failed").into_response(),
+        Ok(value) => value,
+        Err(status) => return error(status, "authorization failed").into_response(),
     };
     let rows = sqlx::query("SELECT id,receipt_number,purchase_order_id,status,received_at::text FROM goods_receipts WHERE tenant_id=$1 ORDER BY received_at DESC LIMIT 500")
         .bind(principal.tenant_id).fetch_all(&mut *tx).await;

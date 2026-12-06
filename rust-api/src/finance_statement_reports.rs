@@ -1,16 +1,16 @@
 use axum::{
+    Json, Router,
     extract::{Path, Query, State},
     http::{HeaderMap, StatusCode},
     response::{IntoResponse, Response},
     routing::get,
-    Json, Router,
 };
 use serde::Deserialize;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use sqlx::{PgPool, Row};
 use uuid::Uuid;
 
-use crate::{domain, AppState};
+use crate::{AppState, domain};
 
 #[derive(Debug, Deserialize)]
 struct StatementQuery {
@@ -27,24 +27,29 @@ async fn authorized<'a>(
     headers: &HeaderMap,
 ) -> Result<(Uuid, Uuid, sqlx::Transaction<'a, sqlx::Postgres>), StatusCode> {
     let principal = domain::authorize(headers, pool, "accounting.journals.read").await?;
-    let mut tx = pool.begin().await.map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+    let mut tx = pool
+        .begin()
+        .await
+        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
     domain::set_tenant(&mut tx, principal.tenant_id)
         .await
         .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
-    let checked = domain::authorize_in_transaction(
-        headers,
-        &mut tx,
-        "accounting.journals.read",
-    )
-    .await?;
+    let checked =
+        domain::authorize_in_transaction(headers, &mut tx, "accounting.journals.read").await?;
     Ok((checked.tenant_id, checked.user_id, tx))
 }
 
 pub(crate) fn routes() -> Router<AppState> {
     Router::new()
-        .route("/accounting/reports/income-statement", get(income_statement))
+        .route(
+            "/accounting/reports/income-statement",
+            get(income_statement),
+        )
         .route("/accounting/reports/balance-sheet", get(balance_sheet))
-        .route("/accounting/accounts/{account_id}/activity", get(account_activity))
+        .route(
+            "/accounting/accounts/{account_id}/activity",
+            get(account_activity),
+        )
 }
 
 async fn income_statement(
@@ -64,7 +69,10 @@ async fn income_statement(
     ).bind(query.from_date.as_deref()).bind(query.as_of.as_deref())
     .fetch_one(&pool).await;
     if !matches!(range_valid, Ok(true)) {
-        return error(StatusCode::BAD_REQUEST, "date range is invalid or from_date is after as_of");
+        return error(
+            StatusCode::BAD_REQUEST,
+            "date range is invalid or from_date is after as_of",
+        );
     }
     let rows = sqlx::query(
         "SELECT a.account_type,a.code,a.name,a.normal_balance,j.currency, \
@@ -85,15 +93,25 @@ async fn income_statement(
         Err(sqlx::Error::Database(db)) if db.code().as_deref() == Some("22007") => {
             return error(StatusCode::BAD_REQUEST, "date filters must use YYYY-MM-DD");
         }
-        Err(_) => return error(StatusCode::SERVICE_UNAVAILABLE, "income statement query failed"),
+        Err(_) => {
+            return error(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "income statement query failed",
+            );
+        }
     };
-    let details: Vec<Value> = rows.iter().map(|row| json!({
-        "account_type": row.get::<String,_>("account_type"),
-        "code": row.get::<String,_>("code"),
-        "name": row.get::<String,_>("name"),
-        "currency": row.get::<String,_>("currency"),
-        "net_activity": row.get::<String,_>("net_activity")
-    })).collect();
+    let details: Vec<Value> = rows
+        .iter()
+        .map(|row| {
+            json!({
+                "account_type": row.get::<String,_>("account_type"),
+                "code": row.get::<String,_>("code"),
+                "name": row.get::<String,_>("name"),
+                "currency": row.get::<String,_>("currency"),
+                "net_activity": row.get::<String,_>("net_activity")
+            })
+        })
+        .collect();
     let summaries = match sqlx::query(
         "SELECT j.currency, \
          COALESCE(SUM(l.credit-l.debit) FILTER (WHERE a.account_type='REVENUE'),0)::text AS revenue, \
@@ -123,24 +141,32 @@ async fn income_statement(
         Err(_) => return error(StatusCode::SERVICE_UNAVAILABLE, "income statement totals failed"),
     };
     let from_date = match sqlx::query_scalar::<_, String>(
-        "SELECT COALESCE($1::date,date_trunc('year',CURRENT_DATE)::date)::text"
-    ).bind(query.from_date.as_deref()).fetch_one(&mut *tx).await {
+        "SELECT COALESCE($1::date,date_trunc('year',CURRENT_DATE)::date)::text",
+    )
+    .bind(query.from_date.as_deref())
+    .fetch_one(&mut *tx)
+    .await
+    {
         Ok(value) => value,
         Err(_) => return error(StatusCode::BAD_REQUEST, "from_date must use YYYY-MM-DD"),
     };
-    let as_of = match sqlx::query_scalar::<_, String>(
-        "SELECT COALESCE($1::date,CURRENT_DATE)::text"
-    ).bind(query.as_of.as_deref()).fetch_one(&mut *tx).await {
-        Ok(value) => value,
-        Err(_) => return error(StatusCode::BAD_REQUEST, "as_of must use YYYY-MM-DD"),
-    };
+    let as_of =
+        match sqlx::query_scalar::<_, String>("SELECT COALESCE($1::date,CURRENT_DATE)::text")
+            .bind(query.as_of.as_deref())
+            .fetch_one(&mut *tx)
+            .await
+        {
+            Ok(value) => value,
+            Err(_) => return error(StatusCode::BAD_REQUEST, "as_of must use YYYY-MM-DD"),
+        };
     Json(json!({
         "from_date": from_date,
         "as_of": as_of,
         "basis": "POSTED_GENERAL_LEDGER_ACTIVITY",
         "accounts": details,
         "totals_by_currency": summaries
-    })).into_response()
+    }))
+    .into_response()
 }
 
 async fn balance_sheet(
@@ -170,15 +196,25 @@ async fn balance_sheet(
         Err(sqlx::Error::Database(db)) if db.code().as_deref() == Some("22007") => {
             return error(StatusCode::BAD_REQUEST, "as_of must use YYYY-MM-DD");
         }
-        Err(_) => return error(StatusCode::SERVICE_UNAVAILABLE, "balance sheet query failed"),
+        Err(_) => {
+            return error(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "balance sheet query failed",
+            );
+        }
     };
-    let accounts: Vec<Value> = rows.iter().map(|row| json!({
-        "account_type": row.get::<String,_>("account_type"),
-        "code": row.get::<String,_>("code"),
-        "name": row.get::<String,_>("name"),
-        "currency": row.get::<String,_>("currency"),
-        "balance": row.get::<String,_>("balance")
-    })).collect();
+    let accounts: Vec<Value> = rows
+        .iter()
+        .map(|row| {
+            json!({
+                "account_type": row.get::<String,_>("account_type"),
+                "code": row.get::<String,_>("code"),
+                "name": row.get::<String,_>("name"),
+                "currency": row.get::<String,_>("currency"),
+                "balance": row.get::<String,_>("balance")
+            })
+        })
+        .collect();
     let totals = sqlx::query(
         "SELECT j.currency, \
          COALESCE(SUM(CASE WHEN a.account_type='ASSET' THEN CASE WHEN a.normal_balance='DEBIT' THEN l.debit-l.credit ELSE l.credit-l.debit END END),0)::text AS assets, \
@@ -192,27 +228,41 @@ async fn balance_sheet(
     .bind(tenant_id).bind(query.as_of.as_deref()).fetch_all(&mut *tx).await;
     let totals = match totals {
         Ok(value) => value,
-        Err(_) => return error(StatusCode::SERVICE_UNAVAILABLE, "balance sheet totals failed"),
+        Err(_) => {
+            return error(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "balance sheet totals failed",
+            );
+        }
     };
-    let summary: Vec<Value> = totals.iter().map(|row| json!({
-        "currency": row.get::<String,_>("currency"),
-        "assets": row.get::<String,_>("assets"),
-        "liabilities": row.get::<String,_>("liabilities"),
-        "equity": row.get::<String,_>("equity")
-    })).collect();
-    let as_of = match sqlx::query_scalar::<_, String>(
-        "SELECT COALESCE($1::date,CURRENT_DATE)::text"
-    ).bind(query.as_of.as_deref()).fetch_one(&mut *tx).await {
-        Ok(value) => value,
-        Err(_) => return error(StatusCode::BAD_REQUEST, "as_of must use YYYY-MM-DD"),
-    };
+    let summary: Vec<Value> = totals
+        .iter()
+        .map(|row| {
+            json!({
+                "currency": row.get::<String,_>("currency"),
+                "assets": row.get::<String,_>("assets"),
+                "liabilities": row.get::<String,_>("liabilities"),
+                "equity": row.get::<String,_>("equity")
+            })
+        })
+        .collect();
+    let as_of =
+        match sqlx::query_scalar::<_, String>("SELECT COALESCE($1::date,CURRENT_DATE)::text")
+            .bind(query.as_of.as_deref())
+            .fetch_one(&mut *tx)
+            .await
+        {
+            Ok(value) => value,
+            Err(_) => return error(StatusCode::BAD_REQUEST, "as_of must use YYYY-MM-DD"),
+        };
     Json(json!({
         "as_of": as_of,
         "basis": "POSTED_GENERAL_LEDGER_BALANCES_PRE_CLOSING",
         "accounts": accounts,
         "totals_by_currency": summary,
         "note": "Revenue and expense accounts are not closed into retained earnings by this report."
-    })).into_response()
+    }))
+    .into_response()
 }
 
 async fn account_activity(
@@ -250,18 +300,28 @@ async fn account_activity(
         Err(sqlx::Error::Database(db)) if db.code().as_deref() == Some("22007") => {
             return error(StatusCode::BAD_REQUEST, "date filters must use YYYY-MM-DD");
         }
-        Err(_) => return error(StatusCode::SERVICE_UNAVAILABLE, "account activity query failed"),
+        Err(_) => {
+            return error(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "account activity query failed",
+            );
+        }
     };
-    let entries: Vec<Value> = rows.iter().map(|row| json!({
-        "journal_id": row.get::<Uuid,_>("journal_id"),
-        "journal_number": row.get::<String,_>("journal_number"),
-        "effective_date": row.get::<String,_>("effective_date"),
-        "currency": row.get::<String,_>("currency"),
-        "line_number": row.get::<i32,_>("line_number"),
-        "description": row.get::<String,_>("description"),
-        "debit": row.get::<String,_>("debit"),
-        "credit": row.get::<String,_>("credit")
-    })).collect();
+    let entries: Vec<Value> = rows
+        .iter()
+        .map(|row| {
+            json!({
+                "journal_id": row.get::<Uuid,_>("journal_id"),
+                "journal_number": row.get::<String,_>("journal_number"),
+                "effective_date": row.get::<String,_>("effective_date"),
+                "currency": row.get::<String,_>("currency"),
+                "line_number": row.get::<i32,_>("line_number"),
+                "description": row.get::<String,_>("description"),
+                "debit": row.get::<String,_>("debit"),
+                "credit": row.get::<String,_>("credit")
+            })
+        })
+        .collect();
     Json(json!({
         "account": {
             "id": account.get::<Uuid,_>("id"),
@@ -274,5 +334,6 @@ async fn account_activity(
         "as_of": query.as_of,
         "entries": entries,
         "entry_count": entries.len()
-    })).into_response()
+    }))
+    .into_response()
 }

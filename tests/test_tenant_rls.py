@@ -28,10 +28,33 @@ def _prepare_runtime_role(sync_engine) -> None:
             text("ALTER ROLE arima_runtime NOCREATEDB NOCREATEROLE NOINHERIT NOSUPERUSER NOBYPASSRLS")
         )
         connection.execute(text("GRANT USAGE ON SCHEMA public TO arima_runtime"))
+        # Grant the fixture role access to tenant-scoped tables without ever
+        # granting it the private cross-tenant outbox registry.
+        connection.execute(
+            text("REVOKE ALL ON integration_outbox_tenants FROM arima_runtime")
+        )
         connection.execute(
             text(
-                "GRANT SELECT, INSERT, UPDATE, DELETE "
-                "ON ALL TABLES IN SCHEMA public TO arima_runtime"
+                """
+                DO $grant$
+                DECLARE
+                    table_record record;
+                BEGIN
+                    FOR table_record IN
+                        SELECT schemaname, tablename
+                        FROM pg_tables
+                        WHERE schemaname = 'public'
+                          AND tablename <> 'integration_outbox_tenants'
+                    LOOP
+                        EXECUTE format(
+                            'GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE %I.%I TO arima_runtime',
+                            table_record.schemaname,
+                            table_record.tablename
+                        );
+                    END LOOP;
+                END
+                $grant$
+                """
             )
         )
         connection.execute(text("REVOKE UPDATE, DELETE ON audit_events FROM arima_runtime"))
@@ -194,6 +217,14 @@ def _seed_two_tenants(session: Session) -> tuple[UUID, UUID]:
         },
     )
     return tenant_a, tenant_b
+
+
+def test_runtime_role_cannot_read_private_outbox_tenant_registry(sync_engine) -> None:
+    _prepare_runtime_role(sync_engine)
+
+    with pytest.raises(DBAPIError), sync_engine.begin() as connection:
+        connection.execute(text("SET LOCAL ROLE arima_runtime"))
+        connection.execute(text("SELECT tenant_id FROM integration_outbox_tenants LIMIT 1"))
 
 
 def test_rls_filters_tenant_rows_and_requires_context(sync_engine) -> None:

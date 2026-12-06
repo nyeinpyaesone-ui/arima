@@ -198,6 +198,14 @@ def _seed_two_tenants(session: Session) -> tuple[UUID, UUID]:
     return tenant_a, tenant_b
 
 
+def test_runtime_role_cannot_read_private_outbox_tenant_registry(sync_engine) -> None:
+    _prepare_runtime_role(sync_engine)
+
+    with pytest.raises(DBAPIError), sync_engine.begin() as connection:
+        connection.execute(text("SET LOCAL ROLE arima_runtime"))
+        connection.execute(text("SELECT tenant_id FROM integration_outbox_tenants LIMIT 1"))
+
+
 def test_rls_filters_tenant_rows_and_requires_context(sync_engine) -> None:
     _prepare_runtime_role(sync_engine)
 

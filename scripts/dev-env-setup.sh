@@ -54,11 +54,13 @@ ARIMA_DB_ADMIN_PASSWORD={admin}
 ARIMA_DB_RUNTIME_USER=arima_runtime
 ARIMA_DB_RUNTIME_PASSWORD={runtime}
 ARIMA_DB_MIGRATOR_USER=arima_migrator
-ARIMA_DB_MIGRATOR_PASSWORD={migrator}\nARIMA_DB_OUTBOX_PASSWORD={outbox}
+ARIMA_DB_MIGRATOR_PASSWORD={migrator}
+ARIMA_DB_OUTBOX_PASSWORD={outbox}
 ARIMA_DB_ADMIN_URL=postgresql://arima_admin:{admin}@127.0.0.1:{host_port}/arima_dev
 DATABASE_URL=postgresql+asyncpg://arima_runtime:{runtime}@127.0.0.1:{host_port}/arima_dev
 RUST_DATABASE_URL=postgres://arima_runtime:{runtime}@127.0.0.1:{host_port}/arima_dev
-MIGRATION_DATABASE_URL=postgresql+psycopg://arima_migrator:{migrator}@127.0.0.1:{host_port}/arima_dev\nARIMA_OUTBOX_DATABASE_URL=postgres://arima_outbox_worker:{outbox}@127.0.0.1:{host_port}/arima_dev
+MIGRATION_DATABASE_URL=postgresql+psycopg://arima_migrator:{migrator}@127.0.0.1:{host_port}/arima_dev
+ARIMA_OUTBOX_DATABASE_URL=postgres://arima_outbox_worker:{outbox}@127.0.0.1:{host_port}/arima_dev
 ARIMA_OIDC_ISSUER=
 ARIMA_OIDC_AUDIENCE=
 ARIMA_OIDC_TENANT_CLAIM=tenant_id

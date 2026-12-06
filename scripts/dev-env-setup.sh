@@ -4,6 +4,8 @@ set -Eeuo pipefail
 ROOT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT_DIR"
 ENV_FILE="$ROOT_DIR/.devcontainer/.env"
+LEGACY_ENV_FILE="$ROOT_DIR/.env"
+REQUESTED_DB_HOST_PORT="${ARIMA_DB_HOST_PORT:-}"
 mkdir -p "$ROOT_DIR/.devcontainer"
 
 SKIP_RUST_CHECKS=0
@@ -24,6 +26,14 @@ fi
 
 if [[ "${ARIMA_DEVCONTAINER:-0}" != "1" ]]; then
   if [[ ! -f "$ENV_FILE" ]]; then
+    if [[ -f "$LEGACY_ENV_FILE" ]]; then
+      cp -- "$LEGACY_ENV_FILE" "$ENV_FILE"
+      chmod 600 "$ENV_FILE"
+      echo "Migrated existing local credentials from .env to .devcontainer/.env."
+    elif command -v docker >/dev/null && docker volume ls --quiet --filter label=com.docker.compose.volume=arima-postgres-data | grep -q .; then
+      echo "An existing ARIMA PostgreSQL volume was found but its credentials file is missing. Restore the original .env or .devcontainer/.env; refusing to generate credentials that cannot authenticate to the existing database." >&2
+      exit 1
+    else
     command -v python3 >/dev/null || { echo "python3 is required to generate local credentials." >&2; exit 1; }
     umask 077
     python3 - <<'PY'
@@ -33,14 +43,18 @@ import secrets
 admin = secrets.token_hex(24)
 runtime = secrets.token_hex(24)
 migrator = secrets.token_hex(24)
+host_port = __import__("os").environ.get("ARIMA_DB_HOST_PORT", "5432")
+if not host_port.isascii() or not host_port.isdigit() or not 1 <= int(host_port) <= 65535:
+    raise SystemExit("ARIMA_DB_HOST_PORT must be an integer between 1 and 65535.")
 content = f"""ARIMA_DB_NAME=arima_dev
+ARIMA_DB_HOST_PORT={host_port}
 ARIMA_DB_ADMIN_USER=arima_admin
 ARIMA_DB_ADMIN_PASSWORD={admin}
 ARIMA_DB_RUNTIME_USER=arima_runtime
 ARIMA_DB_RUNTIME_PASSWORD={runtime}
 ARIMA_DB_MIGRATOR_USER=arima_migrator
 ARIMA_DB_MIGRATOR_PASSWORD={migrator}
-ARIMA_DB_ADMIN_URL=postgresql://arima_admin:{admin}@127.0.0.1:5432/arima_dev
+ARIMA_DB_ADMIN_URL=postgresql://arima_admin:{admin}@127.0.0.1:{host_port}/arima_dev
 DATABASE_URL=postgresql+asyncpg://arima_runtime:{runtime}@127.0.0.1:5432/arima_dev
 RUST_DATABASE_URL=postgres://arima_runtime:{runtime}@127.0.0.1:5432/arima_dev
 MIGRATION_DATABASE_URL=postgresql+psycopg://arima_migrator:{migrator}@127.0.0.1:5432/arima_dev
@@ -53,7 +67,8 @@ RUST_LOG=info
 Path(".devcontainer/.env").write_text(content, encoding="utf-8")
 Path(".devcontainer/.env").chmod(0o600)
 PY
-    echo "Created .env with unique local-only database passwords."
+    echo "Created .devcontainer/.env with unique local-only database passwords."
+    fi
   fi
 
   chmod 600 "$ENV_FILE"
@@ -62,6 +77,9 @@ PY
     [[ "$key" =~ ^[A-Z][A-Z0-9_]*$ ]] || continue
     export "$key=$value"
   done < "$ENV_FILE"
+  if [[ -n "$REQUESTED_DB_HOST_PORT" ]]; then
+    ARIMA_DB_HOST_PORT="$REQUESTED_DB_HOST_PORT"
+  fi
 else
   : "${ARIMA_DB_ADMIN_URL:?Dev Container must provide ARIMA_DB_ADMIN_URL}"
   : "${ARIMA_DB_ADMIN_PASSWORD:?ARIMA_DB_ADMIN_PASSWORD is required}"
@@ -75,12 +93,25 @@ fi
 : "${ARIMA_DB_RUNTIME_USER:?ARIMA_DB_RUNTIME_USER is required}"
 : "${ARIMA_DB_RUNTIME_PASSWORD:?ARIMA_DB_RUNTIME_PASSWORD is required}"
 : "${ARIMA_DB_MIGRATOR_USER:?ARIMA_DB_MIGRATOR_USER is required}"
-: "${ARIMA_DB_MIGRATOR_PASSWORD:?ARIMA_DB_MIGRATOR_PASSWORD is required}"
+ : "${ARIMA_DB_MIGRATOR_PASSWORD:?ARIMA_DB_MIGRATOR_PASSWORD is required}"
+: "${ARIMA_DB_HOST_PORT:=5432}"
+if [[ ! "$ARIMA_DB_HOST_PORT" =~ ^[0-9]+$ ]] || (( ARIMA_DB_HOST_PORT < 1 || ARIMA_DB_HOST_PORT > 65535 )); then
+  echo "ARIMA_DB_HOST_PORT must be an integer between 1 and 65535." >&2
+  exit 2
+fi
+
+if [[ "${ARIMA_DEVCONTAINER:-0}" != "1" ]]; then
+  ARIMA_DB_ADMIN_URL="postgresql://${ARIMA_DB_ADMIN_USER}:${ARIMA_DB_ADMIN_PASSWORD}@127.0.0.1:${ARIMA_DB_HOST_PORT}/${ARIMA_DB_NAME}"
+  DATABASE_URL="postgresql+asyncpg://${ARIMA_DB_RUNTIME_USER}:${ARIMA_DB_RUNTIME_PASSWORD}@127.0.0.1:${ARIMA_DB_HOST_PORT}/${ARIMA_DB_NAME}"
+  RUST_DATABASE_URL="postgres://${ARIMA_DB_RUNTIME_USER}:${ARIMA_DB_RUNTIME_PASSWORD}@127.0.0.1:${ARIMA_DB_HOST_PORT}/${ARIMA_DB_NAME}"
+  MIGRATION_DATABASE_URL="postgresql+psycopg://${ARIMA_DB_MIGRATOR_USER}:${ARIMA_DB_MIGRATOR_PASSWORD}@127.0.0.1:${ARIMA_DB_HOST_PORT}/${ARIMA_DB_NAME}"
+  export ARIMA_DB_HOST_PORT ARIMA_DB_ADMIN_URL DATABASE_URL RUST_DATABASE_URL MIGRATION_DATABASE_URL
+fi
 
 for credential in ARIMA_DB_ADMIN_PASSWORD ARIMA_DB_RUNTIME_PASSWORD ARIMA_DB_MIGRATOR_PASSWORD; do
   value="${!credential:-}"
-  if [[ "${#value}" -lt 32 || "$value" == "GENERATED_BY_SETUP_SCRIPT" || "$value" == "local_admin_only" || "$value" == "local_runtime_only" || "$value" == "local_migrator_only" ]]; then
-    echo "$credential must be a unique credential of at least 32 characters; regenerate the local .env and reopen the container." >&2
+  if [[ "${#value}" -lt 32 || ! "$value" =~ ^[A-Za-z0-9._~-]+$ || "$value" == "GENERATED_BY_SETUP_SCRIPT" || "$value" == "local_admin_only" || "$value" == "local_runtime_only" || "$value" == "local_migrator_only" ]]; then
+    echo "$credential must be at least 32 URI-safe characters; update .devcontainer/.env and reopen the container." >&2
     exit 1
   fi
 done

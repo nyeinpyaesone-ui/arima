@@ -1,11 +1,11 @@
-use std::{env, time::Duration};
+use std::{env, sync::Arc, time::Duration};
 
 use jsonwebtoken::{Algorithm, EncodingKey, Header, encode};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use sqlx::{PgPool, Row, postgres::PgPoolOptions};
-use tokio::time::{Instant, sleep};
+use tokio::{sync::Semaphore, task::JoinSet, time::{Instant, sleep}};
 use tracing::{error, info, warn};
 use uuid::Uuid;
 
@@ -81,7 +81,7 @@ fn config() -> Result<Config, Box<dyn std::error::Error>> {
         webhook_secret,
         poll_interval: Duration::from_millis(integer("ARIMA_OUTBOX_POLL_INTERVAL_MS", 1000, 100, 60000)? as u64),
         batch_size: integer("ARIMA_OUTBOX_BATCH_SIZE", 20, 1, 100)?,
-        lease_seconds: integer("ARIMA_OUTBOX_LEASE_SECONDS", 60, 15, 900)?,
+        lease_seconds: integer("ARIMA_OUTBOX_LEASE_SECONDS", 60, 30, 900)?,
         max_attempts: integer("ARIMA_OUTBOX_MAX_ATTEMPTS", 10, 1, 20)?,
         base_delay_seconds,
         max_delay_seconds,
@@ -286,8 +286,26 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                     match claim(&pool, tenant_id, &config).await {
                         Ok(events) => {
                             processed += events.len();
+                            let permits = Arc::new(Semaphore::new(8));
+                            let mut deliveries = JoinSet::new();
                             for event in events {
-                                deliver(&client, &pool, event, &config).await;
+                                let permit = permits.clone().acquire_owned().await;
+                                let Ok(permit) = permit else {
+                                    error!("outbox delivery semaphore closed");
+                                    break;
+                                };
+                                let client = client.clone();
+                                let pool = pool.clone();
+                                let config = config.clone();
+                                deliveries.spawn(async move {
+                                    let _permit = permit;
+                                    deliver(&client, &pool, event, &config).await;
+                                });
+                            }
+                            while let Some(result) = deliveries.join_next().await {
+                                if let Err(err) = result {
+                                    error!(error = %err, "outbox delivery task failed");
+                                }
                             }
                         }
                         Err(err) => error!(tenant_id = %tenant_id, error = %err, "outbox claim failed"),

@@ -42,7 +42,7 @@ ALTER ROLE :"migrator_user"
     PASSWORD :'migrator_password';
 
 GRANT CONNECT ON DATABASE :"database_name" TO :"runtime_user", :"migrator_user", arima_outbox_worker;
-GRANT USAGE ON SCHEMA public TO :"runtime_user";
+GRANT USAGE ON SCHEMA public TO :"runtime_user", arima_outbox_worker;
 GRANT USAGE, CREATE ON SCHEMA public TO :"migrator_user";
 
 -- Default grants apply only to objects created by the migration owner.

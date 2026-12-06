@@ -36,7 +36,28 @@ services:
       PORT: "8000"
       RUST_LOG: ${RUST_LOG:-info}
     depends_on:
+      outbox-worker:
+    profiles: ["outbox"]
+    build:
+      context: ..
+      dockerfile: Dockerfile.outbox-worker
+    restart: unless-stopped
+    environment:
+      ARIMA_OUTBOX_DATABASE_URL: "postgres://arima_outbox_worker:${ARIMA_DB_OUTBOX_PASSWORD}@db:5432/${ARIMA_DB_NAME}"
+      ARIMA_OUTBOX_WEBHOOK_URL: ${ARIMA_OUTBOX_WEBHOOK_URL:-}
+      ARIMA_OUTBOX_WEBHOOK_SECRET: ${ARIMA_OUTBOX_WEBHOOK_SECRET:-}
+      ARIMA_OUTBOX_POLL_INTERVAL_MS: ${ARIMA_OUTBOX_POLL_INTERVAL_MS:-1000}
+      ARIMA_OUTBOX_BATCH_SIZE: ${ARIMA_OUTBOX_BATCH_SIZE:-20}
+      ARIMA_OUTBOX_LEASE_SECONDS: ${ARIMA_OUTBOX_LEASE_SECONDS:-60}
+      ARIMA_OUTBOX_MAX_ATTEMPTS: ${ARIMA_OUTBOX_MAX_ATTEMPTS:-10}
+      ARIMA_OUTBOX_BASE_DELAY_SECONDS: ${ARIMA_OUTBOX_BASE_DELAY_SECONDS:-2}
+      ARIMA_OUTBOX_MAX_DELAY_SECONDS: ${ARIMA_OUTBOX_MAX_DELAY_SECONDS:-900}
+      RUST_LOG: ${RUST_LOG:-info}
+    depends_on:
       db:
+        condition: service_healthy
+
+  db:
         condition: service_healthy
 
   db:

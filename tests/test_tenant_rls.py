@@ -37,6 +37,8 @@ def _prepare_runtime_role(sync_engine) -> None:
         connection.execute(text("REVOKE UPDATE, DELETE ON audit_events FROM arima_runtime"))
         connection.execute(text("REVOKE INSERT, UPDATE, DELETE ON stock_balances FROM arima_runtime"))
         connection.execute(text("REVOKE UPDATE, DELETE ON stock_movements FROM arima_runtime"))
+        # The broad fixture grant above must not expose the private outbox tenant registry.
+        connection.execute(text("REVOKE ALL ON integration_outbox_tenants FROM arima_runtime"))
 
 
 def _seed_two_tenants(session: Session) -> tuple[UUID, UUID]:

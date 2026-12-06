@@ -23,7 +23,7 @@ struct Config {
 
 #[derive(Deserialize, Serialize)]
 struct DeliveryClaims {
-    sub: &'static str,
+    sub: String,
     tenant_id: String,
     event_id: String,
     event_type: String,
@@ -116,7 +116,7 @@ fn delivery_token(event: &Event, secret: &str) -> Result<String, jsonwebtoken::e
         .unwrap_or_default()
         .as_secs() as usize;
     let claims = DeliveryClaims {
-        sub: "arima-outbox-worker",
+        sub: "arima-outbox-worker".to_owned(),
         tenant_id: event.tenant_id.to_string(),
         event_id: event.id.to_string(),
         event_type: event.event_type.clone(),

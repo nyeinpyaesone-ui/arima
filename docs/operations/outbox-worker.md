@@ -21,7 +21,16 @@ The local `scripts/db/bootstrap-roles.sql` provisions this role from `ARIMA_DB_O
 
 ## Runtime configuration
 
-Run `Dockerfile.outbox-worker` as a separate worker process. Required environment variables:
+Run `Dockerfile.outbox-worker` as a separate worker process. In the Dev Container Compose environment, the worker is opt-in under the `outbox` profile and starts only after database bootstrap/migrations:
+
+```bash
+ARIMA_OUTBOX_WEBHOOK_URL='https://receiver.example/events' \\
+ARIMA_OUTBOX_WEBHOOK_SECRET="$ARIMA_OUTBOX_WEBHOOK_SECRET" \\
+docker compose --env-file .devcontainer/.env --file .devcontainer/compose.yaml \\
+  --profile outbox up -d --build outbox-worker
+```
+
+Supply the webhook secret from the shell's secret manager; do not write it to `.devcontainer/.env`. Required environment variables:
 
 - `ARIMA_OUTBOX_DATABASE_URL`: connection string for `arima_outbox_worker`
 - `ARIMA_OUTBOX_WEBHOOK_URL`: destination URL; HTTPS is required except loopback development

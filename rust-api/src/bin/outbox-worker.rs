@@ -268,7 +268,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use jsonwebtoken::{Validation, decode};
+    use jsonwebtoken::{DecodingKey, Validation, decode};
 
     #[test]
     fn delivery_token_is_signed_and_contains_stable_event_identity() {
@@ -287,7 +287,7 @@ mod tests {
         let token = delivery_token(&event, secret).expect("token must be signed");
         let claims = decode::<DeliveryClaims>(
             &token,
-            &EncodingKey::from_secret(secret.as_bytes()).into_decoding_key(),
+            &DecodingKey::from_secret(secret.as_bytes()),
             &Validation::new(Algorithm::HS256),
         );
         assert!(claims.is_ok());

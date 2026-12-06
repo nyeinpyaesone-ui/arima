@@ -253,9 +253,9 @@ def upgrade():
                           AND o.lease_expires_at IS NOT NULL AND o.lease_expires_at <= now()
                     ),
                     COALESCE(
-                        EXTRACT(EPOCH FROM now() - min(o.occurred_at)) FILTER (
+                        EXTRACT(EPOCH FROM now() - (min(o.occurred_at) FILTER (
                             WHERE o.published_at IS NULL AND o.dead_lettered_at IS NULL
-                        ),
+                        ))),
                         0
                     )::double precision,
                     COALESCE(sum(o.attempts), 0)::bigint

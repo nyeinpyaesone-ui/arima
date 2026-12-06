@@ -1,25 +1,17 @@
 # ARIMA v0.1.0 browser preview
 
-This is a dependency-free, static browser UI preview. It is intentionally isolated from authoritative business writes.
+The dependency-free HTML/CSS/JavaScript preview is embedded and served by the Rust/Axum API at `/app/`. This keeps the readiness probe same-origin and avoids opening permissive CORS access.
 
 ## Run
 
-From the repository root:
-
-```bash
-python3 -m http.server 4173 --directory web
-```
-
-Open `http://localhost:4173`.
-
-Start the Rust API separately with a qualified local PostgreSQL database:
+From the repository root, start the Rust API against a qualified local PostgreSQL database:
 
 ```bash
 PORT=10000 RUST_DATABASE_URL="$RUST_DATABASE_URL" \
   cargo run --manifest-path rust-api/Cargo.toml --locked --bin arima-api
 ```
 
-The page probes `GET http://localhost:10000/health/ready`. Override the API base URL using a query parameter, for example `http://localhost:4173/?api=http://localhost:10000`.
+Open `http://localhost:10000/app/`. The page probes the same API's `GET /health/ready` endpoint.
 
 ## Boundaries
 
@@ -27,11 +19,11 @@ The page probes `GET http://localhost:10000/health/ready`. Override the API base
 - The UI does not create, edit, post, settle or delete ERP records.
 - The readiness badge checks the Rust API and its PostgreSQL connection only; it does not imply tenant authentication or business workflow qualification.
 - No authentication token is stored by this preview. Do not expose it to real users or production data.
-- The frontend is vanilla HTML/CSS/JavaScript to avoid adding a Node toolchain or frontend dependency before the API contract and user workflows are finalized.
+- The frontend uses vanilla HTML/CSS/JavaScript; no Node build toolchain or third-party frontend runtime is required.
 
 ## Next integration gates
 
-1. Publish versioned OpenAPI contracts for the approved read endpoints.
+1. Publish versioned OpenAPI contracts for approved read endpoints.
 2. Add OIDC login and secure session/token handling; never embed service-role credentials in browser code.
 3. Implement tenant-scoped read APIs for dashboard metrics, orders, inventory and receivables.
 4. Replace demo fixtures with typed API clients and explicit loading/empty/error states.

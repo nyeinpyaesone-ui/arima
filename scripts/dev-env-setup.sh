@@ -54,11 +54,11 @@ ARIMA_DB_ADMIN_PASSWORD={admin}
 ARIMA_DB_RUNTIME_USER=arima_runtime
 ARIMA_DB_RUNTIME_PASSWORD={runtime}
 ARIMA_DB_MIGRATOR_USER=arima_migrator
-ARIMA_DB_MIGRATOR_PASSWORD={migrator}
+ARIMA_DB_MIGRATOR_PASSWORD={migrator}\nARIMA_DB_OUTBOX_PASSWORD={outbox}
 ARIMA_DB_ADMIN_URL=postgresql://arima_admin:{admin}@127.0.0.1:{host_port}/arima_dev
 DATABASE_URL=postgresql+asyncpg://arima_runtime:{runtime}@127.0.0.1:{host_port}/arima_dev
 RUST_DATABASE_URL=postgres://arima_runtime:{runtime}@127.0.0.1:{host_port}/arima_dev
-MIGRATION_DATABASE_URL=postgresql+psycopg://arima_migrator:{migrator}@127.0.0.1:{host_port}/arima_dev
+MIGRATION_DATABASE_URL=postgresql+psycopg://arima_migrator:{migrator}@127.0.0.1:{host_port}/arima_dev\nARIMA_OUTBOX_DATABASE_URL=postgres://arima_outbox_worker:{outbox}@127.0.0.1:{host_port}/arima_dev
 ARIMA_OIDC_ISSUER=
 ARIMA_OIDC_AUDIENCE=
 ARIMA_OIDC_TENANT_CLAIM=tenant_id
@@ -74,7 +74,7 @@ PY
 
   if ! grep -q '^ARIMA_DB_OUTBOX_PASSWORD=' "$ENV_FILE"; then
     command -v python3 >/dev/null || { echo "python3 is required to add the outbox worker credential." >&2; exit 1; }
-    printf '\\nARIMA_DB_OUTBOX_PASSWORD=%s\\n' "$(python3 -c 'import secrets; print(secrets.token_hex(24))')" >> "$ENV_FILE"
+    printf '\nARIMA_DB_OUTBOX_PASSWORD=%s\n' "$(python3 -c 'import secrets; print(secrets.token_hex(24))')" >> "$ENV_FILE"
     echo "Added a dedicated local outbox worker credential without changing existing database passwords."
   fi
   chmod 600 "$ENV_FILE"
@@ -101,7 +101,6 @@ fi
 : "${ARIMA_DB_MIGRATOR_USER:?ARIMA_DB_MIGRATOR_USER is required}"
 : "${ARIMA_DB_MIGRATOR_PASSWORD:?ARIMA_DB_MIGRATOR_PASSWORD is required}"
 : "${ARIMA_DB_OUTBOX_PASSWORD:?ARIMA_DB_OUTBOX_PASSWORD is required}"
-: "${ARIMA_OUTBOX_DATABASE_URL:?ARIMA_OUTBOX_DATABASE_URL is required}"
 : "${ARIMA_DB_HOST_PORT:=5432}"
 if [[ ! "$ARIMA_DB_HOST_PORT" =~ ^[0-9]+$ ]] || (( ARIMA_DB_HOST_PORT < 1 || ARIMA_DB_HOST_PORT > 65535 )); then
   echo "ARIMA_DB_HOST_PORT must be an integer between 1 and 65535." >&2

@@ -34,7 +34,7 @@ if [[ "${ARIMA_DEVCONTAINER:-0}" != "1" ]]; then
       echo "An existing ARIMA PostgreSQL volume was found but its credentials file is missing. Restore the original .env or .devcontainer/.env; refusing to generate credentials that cannot authenticate to the existing database." >&2
       exit 1
     else
-    command -v python3 >/dev/null || { echo "python3 is required to generate local credentials." >&2; exit 1; }
+      command -v python3 >/dev/null || { echo "python3 is required to generate local credentials." >&2; exit 1; }
     umask 077
     python3 - <<'PY'
 from pathlib import Path
@@ -55,9 +55,9 @@ ARIMA_DB_RUNTIME_PASSWORD={runtime}
 ARIMA_DB_MIGRATOR_USER=arima_migrator
 ARIMA_DB_MIGRATOR_PASSWORD={migrator}
 ARIMA_DB_ADMIN_URL=postgresql://arima_admin:{admin}@127.0.0.1:{host_port}/arima_dev
-DATABASE_URL=postgresql+asyncpg://arima_runtime:{runtime}@127.0.0.1:5432/arima_dev
-RUST_DATABASE_URL=postgres://arima_runtime:{runtime}@127.0.0.1:5432/arima_dev
-MIGRATION_DATABASE_URL=postgresql+psycopg://arima_migrator:{migrator}@127.0.0.1:5432/arima_dev
+DATABASE_URL=postgresql+asyncpg://arima_runtime:{runtime}@127.0.0.1:{host_port}/arima_dev
+RUST_DATABASE_URL=postgres://arima_runtime:{runtime}@127.0.0.1:{host_port}/arima_dev
+MIGRATION_DATABASE_URL=postgresql+psycopg://arima_migrator:{migrator}@127.0.0.1:{host_port}/arima_dev
 ARIMA_OIDC_ISSUER=
 ARIMA_OIDC_AUDIENCE=
 ARIMA_OIDC_TENANT_CLAIM=tenant_id
@@ -93,7 +93,7 @@ fi
 : "${ARIMA_DB_RUNTIME_USER:?ARIMA_DB_RUNTIME_USER is required}"
 : "${ARIMA_DB_RUNTIME_PASSWORD:?ARIMA_DB_RUNTIME_PASSWORD is required}"
 : "${ARIMA_DB_MIGRATOR_USER:?ARIMA_DB_MIGRATOR_USER is required}"
- : "${ARIMA_DB_MIGRATOR_PASSWORD:?ARIMA_DB_MIGRATOR_PASSWORD is required}"
+: "${ARIMA_DB_MIGRATOR_PASSWORD:?ARIMA_DB_MIGRATOR_PASSWORD is required}"
 : "${ARIMA_DB_HOST_PORT:=5432}"
 if [[ ! "$ARIMA_DB_HOST_PORT" =~ ^[0-9]+$ ]] || (( ARIMA_DB_HOST_PORT < 1 || ARIMA_DB_HOST_PORT > 65535 )); then
   echo "ARIMA_DB_HOST_PORT must be an integer between 1 and 65535." >&2

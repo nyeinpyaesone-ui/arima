@@ -270,10 +270,16 @@ def test_posted_financial_document_requires_posted_journal(sync_engine) -> None:
             text("SELECT id FROM users WHERE tenant_id = :tenant_id"),
             {"tenant_id": tenant_id},
         ).scalar_one()
-        with pytest.raises(DBAPIError, match="posted financial documents must reference a posted journal"), connection.begin_nested():
-                _seed_sales_invoice(
-                    connection, tenant_id, created_by, status="POSTED"
-                )
+        with (
+            pytest.raises(
+                DBAPIError,
+                match="posted financial documents must reference a posted journal",
+            ),
+            connection.begin_nested(),
+        ):
+            _seed_sales_invoice(
+                connection, tenant_id, created_by, status="POSTED"
+            )
 
 
 def test_financial_document_requires_journal_currency_match(sync_engine) -> None:
@@ -296,21 +302,27 @@ def test_financial_document_requires_journal_currency_match(sync_engine) -> None
         mismatched_invoice_id = _seed_sales_invoice(
             connection, tenant_id, created_by, currency="USD"
         )
-        with pytest.raises(DBAPIError, match="posted financial documents must reference a posted journal in the same currency"), connection.begin_nested():
-                connection.execute(
-                    text(
-                        """
-                        UPDATE sales_invoices
-                        SET status = 'POSTED', posted_journal_id = :journal_id
-                        WHERE tenant_id = :tenant_id AND id = :invoice_id
-                        """
-                    ),
-                    {
-                        "tenant_id": tenant_id,
-                        "invoice_id": mismatched_invoice_id,
-                        "journal_id": journal_id,
-                    },
-                )
+        with (
+            pytest.raises(
+                DBAPIError,
+                match="posted financial documents must reference a posted journal in the same currency",
+            ),
+            connection.begin_nested(),
+        ):
+            connection.execute(
+                text(
+                    """
+                    UPDATE sales_invoices
+                    SET status = 'POSTED', posted_journal_id = :journal_id
+                    WHERE tenant_id = :tenant_id AND id = :invoice_id
+                    """
+                ),
+                {
+                    "tenant_id": tenant_id,
+                    "invoice_id": mismatched_invoice_id,
+                    "journal_id": journal_id,
+                },
+            )
 
         matching_invoice_id = _seed_sales_invoice(
             connection, tenant_id, created_by, currency="MMK"
@@ -339,21 +351,27 @@ def test_financial_document_cannot_link_to_unposted_journal(sync_engine) -> None
             {"tenant_id": tenant_id},
         ).scalar_one()
         invoice_id = _seed_sales_invoice(connection, tenant_id, created_by)
-        with pytest.raises(DBAPIError, match="posted financial documents must reference a posted journal"), connection.begin_nested():
-                connection.execute(
-                    text(
-                        """
-                        UPDATE sales_invoices
-                        SET status = 'POSTED', posted_journal_id = :journal_id
-                        WHERE tenant_id = :tenant_id AND id = :invoice_id
-                        """
-                    ),
-                    {
-                        "tenant_id": tenant_id,
-                        "invoice_id": invoice_id,
-                        "journal_id": journal_id,
-                    },
-                )
+        with (
+            pytest.raises(
+                DBAPIError,
+                match="posted financial documents must reference a posted journal",
+            ),
+            connection.begin_nested(),
+        ):
+            connection.execute(
+                text(
+                    """
+                    UPDATE sales_invoices
+                    SET status = 'POSTED', posted_journal_id = :journal_id
+                    WHERE tenant_id = :tenant_id AND id = :invoice_id
+                    """
+                ),
+                {
+                    "tenant_id": tenant_id,
+                    "invoice_id": invoice_id,
+                    "journal_id": journal_id,
+                },
+            )
 
 
 def test_posted_invoice_lines_are_immutable_for_tenant_runtime_role(

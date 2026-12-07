@@ -167,7 +167,7 @@ jobs:
           SQL
           alembic upgrade head
           psql "$ARIMA_DB_ADMIN_URL" --set ON_ERROR_STOP=1 <<'SQL'
-          DO $
+          DO $$
           BEGIN
             IF (
               SELECT count(DISTINCT tenant_id)
@@ -187,7 +187,7 @@ jobs:
               RAISE EXCEPTION 'outbox RLS was not restored after tenant backfill';
             END IF;
           END;
-          $;
+          $$;
           SQL
 
           alembic downgrade 0018_fin_doc_immutable

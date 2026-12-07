@@ -1,0 +1,31 @@
+# ARIMA v0.1.0 browser preview
+
+The dependency-free HTML/CSS/JavaScript preview is embedded and served by the Rust/Axum API at `/app/`. This keeps the readiness probe same-origin and avoids opening permissive CORS access.
+
+## Run
+
+From the repository root, start the Rust API against a qualified local PostgreSQL database:
+
+```bash
+PORT=10000 RUST_DATABASE_URL="$RUST_DATABASE_URL" \
+  cargo run --manifest-path rust-api/Cargo.toml --locked --bin arima-api
+```
+
+Open `http://localhost:10000/app/`. The page probes the same API's `GET /health/ready` endpoint.
+
+## Boundaries
+
+- All dashboard figures, transaction rows, inventory alerts and account labels are static demonstration fixtures.
+- The UI does not create, edit, post, settle or delete ERP records.
+- The readiness badge checks the Rust API and its PostgreSQL connection only; it does not imply tenant authentication or business workflow qualification.
+- No authentication token is stored by this preview. Do not expose it to real users or production data.
+- The frontend uses vanilla HTML/CSS/JavaScript; no Node build toolchain or third-party frontend runtime is required.
+
+## Next integration gates
+
+1. Publish versioned OpenAPI contracts for approved read endpoints.
+2. Add OIDC login and secure session/token handling; never embed service-role credentials in browser code.
+3. Implement tenant-scoped read APIs for dashboard metrics, orders, inventory and receivables.
+4. Replace demo fixtures with typed API clients and explicit loading/empty/error states.
+5. Add browser E2E coverage against disposable PostgreSQL and test tenants.
+6. Implement writes only after permission, idempotency, audit, and domain transaction contracts are qualified.

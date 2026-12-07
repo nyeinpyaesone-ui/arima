@@ -3,33 +3,33 @@ mod commerce;
 mod domain;
 mod erp_extensions;
 mod finance;
+mod finance_integrity;
 mod finance_ops;
 mod finance_reports;
 mod finance_statement_reports;
-mod finance_integrity;
 mod fulfillment;
 mod inventory;
 mod invoice_posting;
-mod settlement;
-mod procurement;
-mod stock_ops;
-mod treasury;
 mod operations;
 mod org_inventory_setup;
 mod pos;
 mod pos_close;
+mod procurement;
+mod settlement;
+mod stock_ops;
+mod treasury;
 
 use std::{env, net::SocketAddr};
 
 use axum::{
-    extract::State,
-    http::{HeaderMap, StatusCode},
-    response::IntoResponse,
-    routing::get,
     Json, Router,
+    extract::State,
+    http::{HeaderMap, StatusCode, header},
+    response::{Html, IntoResponse},
+    routing::get,
 };
 use serde::Serialize;
-use sqlx::{postgres::PgPoolOptions, PgPool};
+use sqlx::{PgPool, postgres::PgPoolOptions};
 use tokio::net::TcpListener;
 use tracing_subscriber::EnvFilter;
 
@@ -60,6 +60,24 @@ async fn root() -> Json<ServiceInfo> {
     })
 }
 
+async fn preview() -> Html<&'static str> {
+    Html(include_str!("../../web/index.html"))
+}
+
+async fn preview_styles() -> impl IntoResponse {
+    (
+        [(header::CONTENT_TYPE, "text/css; charset=utf-8")],
+        include_str!("../../web/styles.css"),
+    )
+}
+
+async fn preview_script() -> impl IntoResponse {
+    (
+        [(header::CONTENT_TYPE, "text/javascript; charset=utf-8")],
+        include_str!("../../web/app.js"),
+    )
+}
+
 async fn liveness() -> Json<Health> {
     Json(Health { status: "alive" })
 }
@@ -68,7 +86,9 @@ async fn readiness(State(state): State<AppState>) -> impl IntoResponse {
     let Some(pool) = state.database.as_ref() else {
         return (
             StatusCode::SERVICE_UNAVAILABLE,
-            Json(Health { status: "not_ready" }),
+            Json(Health {
+                status: "not_ready",
+            }),
         );
     };
 
@@ -81,22 +101,22 @@ async fn readiness(State(state): State<AppState>) -> impl IntoResponse {
     } else {
         (
             StatusCode::SERVICE_UNAVAILABLE,
-            Json(Health { status: "not_ready" }),
+            Json(Health {
+                status: "not_ready",
+            }),
         )
     }
 }
 
-async fn current_user(
-    State(state): State<AppState>,
-    headers: HeaderMap,
-) -> impl IntoResponse {
+async fn current_user(State(state): State<AppState>, headers: HeaderMap) -> impl IntoResponse {
     let Some(pool) = state.database.as_ref() else {
         return (
             StatusCode::SERVICE_UNAVAILABLE,
             Json(serde_json::json!({"detail":"database is not configured"})),
         );
     };
-    let authorization = headers.get(axum::http::header::AUTHORIZATION)
+    let authorization = headers
+        .get(axum::http::header::AUTHORIZATION)
         .and_then(|value| value.to_str().ok());
     match auth::authenticate(authorization, pool).await {
         Ok(principal) => (
@@ -125,10 +145,34 @@ async fn current_user(
 fn app(state: AppState) -> Router {
     Router::new()
         .route("/", get(root))
+        .route("/app/", get(preview))
+        .route("/app/styles.css", get(preview_styles))
+        .route("/app/app.js", get(preview_script))
         .route("/health/live", get(liveness))
         .route("/health/ready", get(readiness))
         .route("/api/v1/me", get(current_user))
-        .nest("/api/v1", Router::new().merge(finance::routes()).merge(invoice_posting::routes()).merge(settlement::routes()).merge(inventory::routes()).merge(procurement::routes()).merge(operations::routes()).merge(commerce::routes()).merge(stock_ops::routes()).merge(treasury::routes()).merge(finance_ops::routes()).merge(finance_reports::routes()).merge(finance_statement_reports::routes()).merge(finance_integrity::routes()).merge(org_inventory_setup::routes()).merge(pos::routes()).merge(pos_close::routes()).merge(fulfillment::routes()).merge(erp_extensions::routes()))
+        .nest(
+            "/api/v1",
+            Router::new()
+                .merge(finance::routes())
+                .merge(invoice_posting::routes())
+                .merge(settlement::routes())
+                .merge(inventory::routes())
+                .merge(procurement::routes())
+                .merge(operations::routes())
+                .merge(commerce::routes())
+                .merge(stock_ops::routes())
+                .merge(treasury::routes())
+                .merge(finance_ops::routes())
+                .merge(finance_reports::routes())
+                .merge(finance_statement_reports::routes())
+                .merge(finance_integrity::routes())
+                .merge(org_inventory_setup::routes())
+                .merge(pos::routes())
+                .merge(pos_close::routes())
+                .merge(fulfillment::routes())
+                .merge(erp_extensions::routes()),
+        )
         .with_state(state)
 }
 
@@ -180,6 +224,39 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 mod tests {
     use super::*;
 
+    #[test]
+    fn browser_preview_assets_are_embedded_and_linked() {
+        let html = include_str!("../../web/index.html");
+        let css = include_str!("../../web/styles.css");
+        let javascript = include_str!("../../web/app.js");
+
+        assert!(html.contains("./styles.css"));
+        assert!(html.contains("./app.js"));
+        assert!(html.contains("id=\"api-state\""));
+        assert!(css.contains(".app-shell"));
+        assert!(javascript.contains("/health/ready"));
+    }
+
+    #[tokio::test]
+    async fn browser_preview_routes_render_expected_content_types() {
+        let response = preview().await.into_response();
+        assert_eq!(response.status(), StatusCode::OK);
+
+        let css = preview_styles().await.into_response();
+        assert_eq!(css.status(), StatusCode::OK);
+        assert_eq!(
+            css.headers().get(header::CONTENT_TYPE).unwrap(),
+            "text/css; charset=utf-8"
+        );
+
+        let javascript = preview_script().await.into_response();
+        assert_eq!(javascript.status(), StatusCode::OK);
+        assert_eq!(
+            javascript.headers().get(header::CONTENT_TYPE).unwrap(),
+            "text/javascript; charset=utf-8"
+        );
+    }
+
     #[tokio::test]
     async fn liveness_is_independent_of_database_availability() {
         let live = liveness().await;
@@ -202,9 +279,11 @@ mod tests {
             .connect(&url)
             .await
             .expect("PostgreSQL test service must accept connections");
-        let response = readiness(State(AppState { database: Some(pool) }))
-            .await
-            .into_response();
+        let response = readiness(State(AppState {
+            database: Some(pool),
+        }))
+        .await
+        .into_response();
         assert_eq!(response.status(), StatusCode::OK);
     }
 

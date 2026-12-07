@@ -1,0 +1,296 @@
+name: ARIMA Rust Core Qualification
+
+on:
+  push:
+    branches:
+      - arima
+      - ci/fix-core-qualification-runner
+  pull_request:
+    branches: [arima]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.head.repo.full_name || github.repository }}-${{ github.event.pull_request.head.ref || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  rust-core-qualification:
+    name: Rust and PostgreSQL qualification
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_DB: postgres
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: ${{ github.run_id }}-${{ github.run_attempt }}-core-ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      CARGO_TERM_COLOR: always
+      RUST_BACKTRACE: "1"
+      RUST_DATABASE_URL: postgres://arima_runtime:${{ github.run_id }}-${{ github.run_attempt }}-core-ci@127.0.0.1:5432/arima_ci
+      ARIMA_DB_ADMIN_URL: postgres://postgres:${{ github.run_id }}-${{ github.run_attempt }}-core-ci@127.0.0.1:5432/arima_ci
+      ARIMA_DB_RUNTIME_USER: arima_runtime
+      ARIMA_DB_MIGRATOR_USER: arima_migrator
+      ARIMA_OUTBOX_DATABASE_URL: postgres://arima_outbox_worker:${{ github.run_id }}-${{ github.run_attempt }}-outbox-ci@127.0.0.1:5432/arima_ci
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          persist-credentials: false
+
+      - name: Install pinned Rust toolchain
+        uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # stable
+        with:
+          toolchain: 1.100.1
+          components: rustfmt, clippy
+
+      - name: Provision isolated non-superuser database role
+        env:
+          PGPASSWORD: ${{ github.run_id }}-${{ github.run_attempt }}-core-ci
+          RUNTIME_PASSWORD: ${{ github.run_id }}-${{ github.run_attempt }}-core-ci
+          OUTBOX_PASSWORD: ${{ github.run_id }}-${{ github.run_attempt }}-outbox-ci
+          MIGRATOR_PASSWORD: ${{ github.run_id }}-${{ github.run_attempt }}-migrator-ci
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          psql --host 127.0.0.1 --username postgres --dbname postgres --set ON_ERROR_STOP=1 --set runtime_password="$RUNTIME_PASSWORD" --set outbox_password="$OUTBOX_PASSWORD" --set migrator_password="$MIGRATOR_PASSWORD" <<'SQL'
+          SELECT format(
+            'CREATE ROLE arima_runtime LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS PASSWORD %L',
+            :'runtime_password'
+          ) \gexec
+          SELECT format(
+            'CREATE ROLE arima_outbox_worker LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS PASSWORD %L',
+            :'outbox_password'
+          ) \gexec
+          SELECT format(
+            'CREATE ROLE arima_migrator LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS PASSWORD %L',
+            :'migrator_password'
+          ) \gexec
+          CREATE DATABASE arima_ci OWNER arima_migrator;
+          GRANT CONNECT ON DATABASE arima_ci TO arima_runtime, arima_outbox_worker;
+          \connect arima_ci
+          GRANT USAGE, CREATE ON SCHEMA public TO arima_migrator;
+          GRANT USAGE ON SCHEMA public TO arima_runtime, arima_outbox_worker;
+          SQL
+          PGPASSWORD="$RUNTIME_PASSWORD" psql "$RUST_DATABASE_URL" --set ON_ERROR_STOP=1 --command 'SELECT 1'
+
+      - name: Install Python domain-test dependencies
+        uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c # v6.0.0
+        with:
+          python-version: "3.12.16"
+
+      - name: Build and smoke-test the Dev Container Compose stack
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          export ARIMA_DB_HOST_PORT=5433
+          bash scripts/dev-env-setup.sh --generate-env-only
+          python3 -m json.tool .devcontainer/devcontainer.json >/dev/null
+          python3 - <<'PY'
+          from pathlib import Path
+          from urllib.parse import urlsplit
+
+          values = dict(
+              line.split("=", 1)
+              for line in Path(".devcontainer/.env").read_text().splitlines()
+              if "=" in line
+          )
+          for key in ("ARIMA_DB_ADMIN_URL", "DATABASE_URL", "RUST_DATABASE_URL", "MIGRATION_DATABASE_URL", "ARIMA_OUTBOX_DATABASE_URL"):
+              if urlsplit(values[key]).port != 5433:
+                  raise SystemExit(f"{key} does not use configured host port 5433")
+          PY
+          compose=(docker compose --project-name arima-devcontainer-smoke --env-file .devcontainer/.env --file .devcontainer/compose.yaml)
+          "${compose[@]}" config --quiet
+          "${compose[@]}" up --detach --build app db
+          "${compose[@]}" exec -T app bash -lc 'command -v pg_isready && command -v psql && pg_isready -h db -p 5432 -U "$ARIMA_DB_ADMIN_USER" -d "$ARIMA_DB_NAME"'
+          # The GitHub runner checkout is mounted into a container whose vscode
+          # UID differs from the host UID. Match ownership for the smoke setup;
+          # the always-run cleanup restores the runner's ownership before later jobs.
+          host_uid="$(id -u)"
+          host_gid="$(id -g)"
+          "${compose[@]}" exec -T --user root -e HOST_UID="$host_uid" -e HOST_GID="$host_gid" app bash -lc 'chown -R vscode:vscode /workspaces/arima && chown "$HOST_UID:$HOST_GID" /workspaces/arima/.devcontainer/.env'
+          "${compose[@]}" exec -T app bash scripts/dev-env-setup.sh --in-container --skip-rust-checks
+          "${compose[@]}" exec -T app bash -c 'PGPASSWORD="$ARIMA_DB_RUNTIME_PASSWORD" psql --host db --port 5432 --username "$ARIMA_DB_RUNTIME_USER" --dbname "$ARIMA_DB_NAME" -v ON_ERROR_STOP=1 -c "SELECT 1"'
+          "${compose[@]}" exec -T app bash -c 'PGPASSWORD="$ARIMA_DB_MIGRATOR_PASSWORD" psql --host db --port 5432 --username "$ARIMA_DB_MIGRATOR_USER" --dbname "$ARIMA_DB_NAME" -v ON_ERROR_STOP=1 -c "SELECT 1"'
+
+      - name: Stop Dev Container smoke services
+        if: always()
+        shell: bash
+        run: |
+          if [[ -f .devcontainer/.env ]]; then
+            sudo chown -R "$(id -u):$(id -g)" "$GITHUB_WORKSPACE" || true
+            compose=(docker compose --project-name arima-devcontainer-smoke --env-file .devcontainer/.env --file .devcontainer/compose.yaml)
+            ARIMA_DB_HOST_PORT=5433 "${compose[@]}" down --volumes --remove-orphans || true
+          fi
+
+      - name: Remove generated Dev Container credentials
+        if: always()
+        run: rm -f .devcontainer/.env
+
+      - name: Apply complete Alembic migration lineage
+        env:
+          DATABASE_URL: postgresql+psycopg://postgres:${{ github.run_id }}-${{ github.run_attempt }}-core-ci@127.0.0.1:5432/arima_ci
+          MIGRATION_DATABASE_URL: postgresql+psycopg://arima_migrator:${{ github.run_id }}-${{ github.run_attempt }}-migrator-ci@127.0.0.1:5432/arima_ci
+          PGPASSWORD: ${{ github.run_id }}-${{ github.run_attempt }}-core-ci
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          python -m pip install --disable-pip-version-check -r requirements-dev.txt
+          alembic upgrade head
+          revision="$(psql --host 127.0.0.1 --username postgres --dbname arima_ci --no-psqlrc --tuples-only --no-align --command 'SELECT version_num FROM alembic_version')"
+          test "$revision" = "0020_outbox_worker"
+
+          # Exercise the 0020 registry backfill with events that predate the
+          # worker trigger. Two tenants must both be registered on upgrade.
+          alembic downgrade 0019_fin_posting_guard
+          psql "$ARIMA_DB_ADMIN_URL" --set ON_ERROR_STOP=1 <<'SQL'
+          INSERT INTO public.tenants (id, name, slug) VALUES
+            ('20000000-0000-4000-8000-000000000101', 'Outbox backfill A', 'outbox-backfill-a'),
+            ('20000000-0000-4000-8000-000000000102', 'Outbox backfill B', 'outbox-backfill-b');
+          INSERT INTO public.integration_outbox
+            (id, tenant_id, event_type, aggregate_type, aggregate_id, payload)
+          VALUES
+            ('20000000-0000-4000-8000-000000000201', '20000000-0000-4000-8000-000000000101', 'qualification.backfill', 'qualification', '20000000-0000-4000-8000-000000000201', '{"tenant":"a"}'),
+            ('20000000-0000-4000-8000-000000000202', '20000000-0000-4000-8000-000000000102', 'qualification.backfill', 'qualification', '20000000-0000-4000-8000-000000000202', '{"tenant":"b"}');
+          SQL
+          alembic upgrade head
+          psql "$ARIMA_DB_ADMIN_URL" --set ON_ERROR_STOP=1 <<'SQL'
+          DO $$
+          BEGIN
+            IF (
+              SELECT count(DISTINCT tenant_id)
+              FROM public.integration_outbox_tenants
+              WHERE tenant_id IN (
+                '20000000-0000-4000-8000-000000000101',
+                '20000000-0000-4000-8000-000000000102'
+              )
+            ) <> 2 THEN
+              RAISE EXCEPTION 'outbox migration failed to register every pre-existing tenant';
+            END IF;
+            IF NOT EXISTS (
+              SELECT 1 FROM pg_catalog.pg_class
+              WHERE oid = 'public.integration_outbox'::regclass
+                AND relrowsecurity AND relforcerowsecurity
+            ) THEN
+              RAISE EXCEPTION 'outbox RLS was not restored after tenant backfill';
+            END IF;
+          END;
+          $$;
+          SQL
+
+          # Remove the backfill fixtures so the outbox worker qualification
+          # below starts from an empty queue.
+          psql "$ARIMA_DB_ADMIN_URL" --set ON_ERROR_STOP=1 <<'SQL'
+          DELETE FROM public.integration_outbox
+          WHERE tenant_id IN (
+            '20000000-0000-4000-8000-000000000101',
+            '20000000-0000-4000-8000-000000000102'
+          );
+          DELETE FROM public.integration_outbox_tenants
+          WHERE tenant_id IN (
+            '20000000-0000-4000-8000-000000000101',
+            '20000000-0000-4000-8000-000000000102'
+          );
+          DELETE FROM public.tenants
+          WHERE id IN (
+            '20000000-0000-4000-8000-000000000101',
+            '20000000-0000-4000-8000-000000000102'
+          );
+          SQL
+
+          alembic downgrade 0018_fin_doc_immutable
+          alembic upgrade head
+          revision="$(psql --host 127.0.0.1 --username postgres --dbname arima_ci --no-psqlrc --tuples-only --no-align --command 'SELECT version_num FROM alembic_version')"
+          test "$revision" = "0020_outbox_worker"
+          echo "Alembic upgrade/backfill/downgrade/upgrade qualified at $revision"
+
+      - name: Apply and verify least-privilege runtime grants
+        env:
+          PGPASSWORD: ${{ github.run_id }}-${{ github.run_attempt }}-core-ci
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          psql "$ARIMA_DB_ADMIN_URL" --set ON_ERROR_STOP=1 --file scripts/db/grant-runtime-privileges.sql
+          psql "$ARIMA_DB_ADMIN_URL" --set ON_ERROR_STOP=1 --file scripts/db/verify-runtime-security.sql
+          bash scripts/qualification/test-outbox-worker.sh
+          PGPASSWORD="${{ github.run_id }}-${{ github.run_attempt }}-outbox-ci" psql "$ARIMA_OUTBOX_DATABASE_URL" --set ON_ERROR_STOP=1 --command 'SELECT public.arima_outbox_tenant_ids() LIMIT 0' >/dev/null
+
+      - name: Build non-root Rust API image
+        run: docker build --file rust-api/Dockerfile --tag arima-rust-api:qualification .
+
+      - name: Build non-root outbox worker image
+        run: docker build --file Dockerfile.outbox-worker --tag arima-outbox-worker:qualification .
+
+      - name: Run Rust qualification
+        shell: bash
+        run: bash scripts/qualification/run-rust-qualification.sh
+
+      - name: Qualify Rust API startup, readiness, and fail-closed auth
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          cargo build --manifest-path rust-api/Cargo.toml --locked
+          env -u SUPABASE_URL -u ARIMA_OIDC_ISSUER -u ARIMA_OIDC_TENANT_CLAIM PORT=18080 RUST_DATABASE_URL="$RUST_DATABASE_URL" rust-api/target/debug/arima-api >/tmp/arima-api.log 2>&1 &
+          api_pid=$!
+          cleanup() {
+            kill "$api_pid" 2>/dev/null || true
+            wait "$api_pid" 2>/dev/null || true
+          }
+          trap cleanup EXIT
+          ready=0
+          for attempt in $(seq 1 30); do
+            if curl --fail --silent http://127.0.0.1:18080/health/live >/dev/null; then
+              ready=1
+              break
+            fi
+            if ! kill -0 "$api_pid" 2>/dev/null; then
+              cat /tmp/arima-api.log
+              exit 1
+            fi
+            sleep 1
+          done
+          test "$ready" = "1"
+          curl --fail --silent http://127.0.0.1:18080/health/ready >/dev/null
+          anonymous_status="$(curl --silent --output /tmp/arima-anonymous-user.json --write-out '%{http_code}' http://127.0.0.1:18080/api/v1/me)"
+          test "$anonymous_status" = "401"
+          grep -q "Invalid access token" /tmp/arima-anonymous-user.json
+          auth_status="$(curl --silent --header 'Authorization: Bearer qualification-invalid-token' --output /tmp/arima-current-user.json --write-out '%{http_code}' http://127.0.0.1:18080/api/v1/me)"
+          test "$auth_status" = "503"
+          grep -q "OIDC authentication is not configured" /tmp/arima-current-user.json
+
+      - name: Run Python domain and API parity tests
+        env:
+          DATABASE_URL: postgresql+psycopg://postgres:${{ github.run_id }}-${{ github.run_attempt }}-core-ci@127.0.0.1:5432/arima_ci
+          PGPASSWORD: ${{ github.run_id }}-${{ github.run_attempt }}-core-ci
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          pytest -q
+
+      - name: Run recovery URL safety regression tests
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          bash -n scripts/qualification/postgres-recovery-smoke.sh
+          bash -n scripts/qualification/test-postgres-recovery-smoke-url-guard.sh
+          bash scripts/qualification/test-postgres-recovery-smoke-url-guard.sh
+
+      - name: Qualify isolated PostgreSQL backup and restore
+        env:
+          ARIMA_ENABLE_RECOVERY_SMOKE: "1"
+          ARIMA_DB_NAME: arima_ci
+          ARIMA_DB_ADMIN_URL: postgres://postgres:${{ github.run_id }}-${{ github.run_attempt }}-core-ci@127.0.0.1:5432/arima_ci
+        shell: bash
+        run: bash scripts/qualification/postgres-recovery-smoke.sh

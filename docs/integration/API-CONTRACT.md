@@ -6,7 +6,7 @@
 - Local Rust API: `http://localhost:8000/api/v1`.
 - Rust source implements identity, accounting, inventory and the initial procurement workflow.
 - Finance, inventory and procurement handlers are not yet qualified until exact-head formatting, Clippy, compilation, PostgreSQL integration, tenant-isolation and API contract tests pass. Python/FastAPI remains the parity reference until those gates pass.
-- The repository currently has no frontend directory or checked-in frontend client.
+- The repository includes a static browser preview under `web/`, embedded by the Rust API at `/app/`. It uses illustrative demo data and is not an authenticated, tenant-connected ERP client. Functional workflow screens and browser E2E coverage remain pending.
 
 ## Authentication and mutation conventions
 

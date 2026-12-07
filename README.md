@@ -2,6 +2,8 @@
 
 Independent implementation of the ARIMA Enterprise Operations Platform.
 
+Repository documentation index: [docs/README.md](docs/README.md).
+
 ## Architecture decision
 
 **Rust is the canonical backend language and final runtime target.** The accepted decision is recorded in [ADR-008](docs/architecture/adr/ADR-008-rust-backend-migration.md), which supersedes the earlier Python/FastAPI target-language decision.
@@ -13,11 +15,11 @@ Target backend stack:
 - Serde for serialization and tracing for structured observability.
 - Modular monolith; do not introduce microservices without measured need.
 - PostgreSQL remains the authoritative source of business and financial truth.
-- The frontend stack is unchanged; this repository currently has no frontend source tree.
+- A dependency-free browser preview lives in `web/` and is served by the Rust API at `/app/`. It uses demo fixtures until versioned read APIs and authenticated browser sessions are qualified.
 
 ## Migration status
 
-The Rust backend currently implements service metadata, liveness/readiness, and OIDC-backed `GET /api/v1/me`. The existing Python/FastAPI implementation remains temporarily in the repository as a compatibility and behavioral-parity reference. Alembic remains the authoritative migration runner during the port.
+The Rust backend includes service metadata, liveness/readiness, OIDC-backed identity, and initial ERP workflows for procurement/goods receiving, inventory movements and reservations, sales orders/fulfillment/returns, invoice and cash settlement posting, treasury reconciliation, finance reporting, POS checkout/session close, and the PostgreSQL outbox worker. These are implementation slices, not a declaration of complete domain parity or production qualification. POS non-cash provider settlement/recovery, accounting policy edges, branch/UOM enforcement in core transactions, and end-to-end cross-domain qualification remain gaps. The existing Python/FastAPI implementation remains temporarily in the repository as a compatibility and behavioral-parity reference. Alembic remains the authoritative migration runner during the port.
 
 **The migration is not complete.** Do not remove the Python implementation, change the production Docker entrypoint, or cut over the live Render service until Rust parity is demonstrated for:
 
@@ -43,8 +45,9 @@ Python references in the current repository are migration-only unless a specific
 
 ## ERP domain scope and architecture
 
-The ERP scope covers Finance & Accounting, HCM, SCM, Manufacturing/MRP, and CRM as bounded contexts in one Rust modular monolith. This is a staged implementation scope, not a claim that every capability is already implemented.
+The long-term ERP domain model covers Finance & Accounting, HCM, SCM, Manufacturing/MRP, and CRM as bounded contexts in one Rust modular monolith. For v0.1.0, delivery prioritizes procurement/receiving, inventory controls, sales/fulfillment/returns, POS/payment/closing, and core finance reconciliation. HCM/payroll, manufacturing/MRP, full CRM, advanced forecasting and broad AI automation are deferred beyond v0.1.0 unless a separately approved requirement changes the scope.
 
+- [Target architecture blueprint, boundaries and cutover gates](docs/architecture/ARIMA-TARGET-ARCHITECTURE.md)
 - [Repository structure and module boundaries](docs/architecture/repository-structure.md)
 - [ADR-009: ERP bounded contexts](docs/architecture/adr/ADR-009-erp-domain-modules.md)
 - [ADR-010: API contracts, webhooks and MCP](docs/architecture/adr/ADR-010-api-contracts-and-integrations.md)
@@ -55,27 +58,31 @@ The ERP scope covers Finance & Accounting, HCM, SCM, Manufacturing/MRP, and CRM 
 
 ## Development bootstrap
 
-From the repository root, run:
+From the repository root, prepare local-only credentials:
 
 ```bash
-./scripts/dev-env-setup.sh
+bash scripts/dev-env-setup.sh --generate-env-only
 ```
 
-For VS Code/GitHub Codespaces, reopen in the Dev Container and run:
+Then open/reopen the repository in the Dev Container. Its configured `postCreateCommand` runs:
 
 ```bash
 bash scripts/dev-env-setup.sh --in-container
 ```
 
-The script generates a local-only ignored `.env` with random database passwords, starts the isolated PostgreSQL 18 Compose service, provisions separate administrator/migration/runtime roles, applies the existing Alembic migrations and least-privilege grants, then runs Python parity and Rust checks.
+For a host-based Docker/Podman Compose workflow, run `bash scripts/dev-env-setup.sh` from the repository root. The setup stores ignored local credentials in `.devcontainer/.env`, preserves an existing credential file/database volume, and uses the PostgreSQL 17 Compose service. It provisions separate administrator, runtime, migrator and outbox-worker roles; applies the existing Alembic migration lineage and least-privilege grants; then runs Python parity and Rust qualification. The outbox worker is an optional Compose profile and is not started by the default workspace.
 
 For environment configuration, see [environment and secret contract](docs/operations/environment-variables.md).
+
+## Browser preview
+
+Start the Rust API against a qualified local PostgreSQL database, then open `http://localhost:10000/app/`. The static preview is served by Axum on the same origin, so its readiness probe does not require permissive CORS. Dashboard figures are illustrative fixtures; no ERP writes are enabled. See [browser preview guide](web/README.md).
 
 ## API integration
 
 The API prefix is `/api/v1`. The existing Python accounting and inventory routes are the parity contract; the Rust implementation has not completed production qualification. See [API integration contract](docs/integration/API-CONTRACT.md) for exact paths, headers, error semantics, and frontend wiring guidance.
 
-The selected identity provider is the dedicated Supabase `arima` project. The Rust API derives the issuer from `SUPABASE_URL` (or accepts the exact `ARIMA_OIDC_ISSUER` override), verifies asymmetric JWT signatures from the Supabase JWKS endpoint, and expects audience `authenticated`. For tenant resolution, set `ARIMA_OIDC_TENANT_CLAIM=app_metadata.tenant_id`; this claim must be provisioned through a trusted Supabase Auth admin workflow and must match an active tenant plus issuer/subject identity mapping in the ARIMA application database. The API can start without OIDC configured, but protected requests fail closed. No Supabase users or tenant assignments are provisioned by this repository change.
+Supabase OIDC is the intended external identity integration, but the approved deployment project/issuer configuration must be confirmed before remote changes. The Rust API derives the issuer from `SUPABASE_URL` (or accepts the exact `ARIMA_OIDC_ISSUER` override), verifies asymmetric JWT signatures from the configured JWKS endpoint, and expects audience `authenticated`. For tenant resolution, set `ARIMA_OIDC_TENANT_CLAIM=tenant_id`. The source-controlled custom access-token hook validates trusted `app_metadata.active_tenant_id` against active membership and emits a top-level `tenant_id` claim. **The local Supabase hook is disabled** until the trusted tenant-membership provisioning/synchronization workflow and reconciliation checks exist. The API can start without OIDC configured, but protected requests fail closed. CI validates SQL against disposable PostgreSQL fixtures; it does not activate the remote hook or provision Supabase users/tenant assignments.
 
 ## Validation
 

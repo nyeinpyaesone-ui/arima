@@ -4,7 +4,7 @@ This file is the repository's configuration inventory. Keep secret values out of
 
 ## Local development
 
-Run ./scripts/dev-env-setup.sh. It creates an ignored root .env with independently generated random local-only passwords. The checked-in .env.example documents the names and URL formats; its placeholder values are not credentials.
+Run ./scripts/dev-env-setup.sh. It creates the ignored `.devcontainer/.env` with independently generated random local-only passwords. If the legacy root `.env` exists, the setup script migrates it without changing credentials. If a persisted ARIMA database volume exists but neither credential file is available, setup fails closed rather than generating a password that cannot authenticate to the existing database. `ARIMA_DB_HOST_PORT` defaults to 5432 and controls only the host-published port; container-to-container URLs always use `db:5432`. Passwords must use URI-unreserved characters because they are embedded in local connection URLs. The checked-in .env.example documents the names and URL formats; its placeholder values are not credentials.
 
 | Variable | Consumer | Purpose / source |
 |---|---|---|
@@ -26,7 +26,9 @@ Run ./scripts/dev-env-setup.sh. It creates an ignored root .env with independent
 
 The Rust API and legacy Python parity runtime verify OIDC access tokens using asymmetric signing keys from the configured JWKS endpoint. Both require exact issuer and audience validation, reject unsupported signing algorithms, and resolve the configured tenant claim before performing the existing issuer/subject identity lookup, active-user/tenant checks, permission resolution, and transaction-scoped tenant context.
 
-For the ARIMA Supabase project, the custom access-token hook reads the trusted admin-controlled app_metadata.active_tenant_id value, verifies that it matches an active row in public.arima_tenant_memberships, and emits the validated UUID as a top-level tenant_id claim. Set ARIMA_OIDC_TENANT_CLAIM=tenant_id. Never configure app_metadata.active_tenant_id as the API's tenant claim: it is the hook's trusted input, not its output. Never use user_metadata or a client-supplied tenant value. The emitted tenant UUID must correspond to an existing ARIMA tenant and issuer/subject identity mapping; otherwise the API correctly rejects the request.
+For the ARIMA Supabase integration, the custom access-token hook reads the trusted admin-controlled app_metadata.active_tenant_id value, verifies that it matches an active row in public.arima_tenant_memberships, and emits the validated UUID as a top-level tenant_id claim. Set ARIMA_OIDC_TENANT_CLAIM=tenant_id. Never configure app_metadata.active_tenant_id as the API's tenant claim: it is the hook's trusted input, not its output. Never use user_metadata or a client-supplied tenant value. The emitted tenant UUID must correspond to an existing ARIMA tenant and issuer/subject identity mapping; otherwise the API correctly rejects the request.
+
+The repository currently has conflicting Supabase project references: .env.example references gjvzghqblfkvdcedyulv, while older operational documentation references cbfuumwdwcnkyrlvryvt. Canonical deployment identity must be confirmed from the approved deployment environment before applying remote migrations, configuring Auth Hooks, or changing project settings. Do not infer the canonical project from connector visibility alone.
 
 The Rust service does not call Supabase's Data API, so SUPABASE_PUBLISHABLE_KEY and SUPABASE_SECRET_KEY are not required. Never add a secret key to Git, frontend variables, image build arguments, or logs. Supabase secret keys bypass RLS and must remain server-only if another trusted service later needs them.
 
@@ -34,11 +36,14 @@ The @supabase/server package is a JavaScript server/Edge runtime library, not a 
 
 ## GitHub Actions
 
-There are currently no tracked .github/workflows/*.yml or *.yaml files on the inspected arima branch. Composite actions under .github/actions are reusable components; they do not execute independently. Consequently, there are no active workflow consumers for repository Actions variables or secrets on this branch.
+The tracked `.github/workflows/arima-core-qualification.yml` runs on pushes to `arima` and the qualification branch, pull requests targeting `arima`, and manual dispatch. It has two distinct PostgreSQL qualification paths:
 
-When workflows are restored, use the automatically issued GITHUB_TOKEN with least-privilege permissions scoped per job. Keep PR validation read-only. Grant packages: write only to the trusted image-publishing job. Use disposable, job-scoped PostgreSQL credentials for CI tests; never inject production database credentials into CI.
+1. A disposable Dev Container Compose smoke test creates local-only credentials, validates the Compose model, builds and starts the `app` and PostgreSQL services, runs the in-container bootstrap, and verifies the runtime and migration database roles can connect.
+2. A separate ephemeral GitHub Actions PostgreSQL service runs the Alembic upgrade/downgrade/upgrade lineage, least-privilege grants, outbox worker ACL/recovery tests, Rust formatting/Clippy/tests, non-root API and worker image builds, API readiness/fail-closed auth, Python parity tests and backup/restore smoke.
 
-Do not create repository Actions secrets or variables merely because a name appears in this inventory. Add a value only after a tracked workflow or approved deployment environment has a verified consumer. Core CI must not depend on production DATABASE_URL, RUST_DATABASE_URL, MIGRATION_DATABASE_URL, Supabase service-role keys, Render/Vercel tokens, or personal access tokens. No manually copied PAT or custom GitHub token is required for standard workflow token operations.
+The tenant-hook and RLS ACL workflows use separate disposable PostgreSQL fixtures. Their success proves only the checked-in SQL/ACL behavior against those fixtures; it does not prove a remote Supabase migration, live project ACL remediation or real Supabase Auth hook activation. A skipped Preview check is not a deployment.
+
+Check every result against the current PR head SHA. A push run and a pull-request run are separate events; queued, skipped, startup-failed, stale-head or incomplete runs are not passing qualification. Keep PR validation read-only with `contents: read`. Grant `packages: write` only to a separate trusted image-publishing job after release policy is approved. Core CI must not depend on production database URLs, Supabase service-role keys, Render/Vercel tokens or personal access tokens. The PostgreSQL service is ephemeral and discarded with the hosted runner after the job.
 
 ## Render production configuration — not applied
 

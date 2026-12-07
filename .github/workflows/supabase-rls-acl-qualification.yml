@@ -1,0 +1,59 @@
+name: Supabase RLS ACL Qualification
+
+on:
+  push:
+    branches: [arima, ci/fix-core-qualification-runner]
+  pull_request:
+    branches: [arima, ci/fix-core-qualification-runner]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.head.ref || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  rls-acl-fixture:
+    name: Supabase event-trigger ACL migration on disposable PostgreSQL
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: arima_admin
+          POSTGRES_PASSWORD: ${{ github.run_id }}-${{ github.run_attempt }}-acl-ci
+          POSTGRES_DB: arima_dev
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U arima_admin -d arima_dev"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      ARIMA_DB_NAME: arima_dev
+      ARIMA_DB_ADMIN_URL: postgresql://arima_admin:${{ github.run_id }}-${{ github.run_attempt }}-acl-ci@127.0.0.1:5432/arima_dev
+      ARIMA_RLS_ACL_ALLOW_DISPOSABLE: "1"
+    steps:
+      - name: Check out source
+        uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c # v6.0.0
+        with:
+          python-version: "3.12.16"
+
+      - name: Install PostgreSQL client
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes postgresql-client
+
+      - name: Validate and execute isolated Supabase RLS ACL fixture
+        run: |
+          bash -n scripts/qualification/test-supabase-rls-auto-enable-acl.sh
+          bash scripts/qualification/test-supabase-rls-auto-enable-acl.sh

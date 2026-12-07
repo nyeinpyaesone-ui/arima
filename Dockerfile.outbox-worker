@@ -1,0 +1,14 @@
+FROM rust:1.100.1-bookworm AS builder
+
+WORKDIR /workspace
+COPY rust-api ./rust-api
+RUN cargo build --manifest-path rust-api/Cargo.toml --locked --release --bin outbox-worker
+
+FROM debian:bookworm-slim AS runtime
+RUN apt-get update \
+    && apt-get install --no-install-recommends -y ca-certificates \
+    && rm -rf /var/lib/apt/lists/* \
+    && useradd --system --uid 10001 --home-dir /nonexistent --shell /usr/sbin/nologin arima
+COPY --from=builder /workspace/rust-api/target/release/outbox-worker /usr/local/bin/arima-outbox-worker
+USER 10001:10001
+ENTRYPOINT ["/usr/local/bin/arima-outbox-worker"]

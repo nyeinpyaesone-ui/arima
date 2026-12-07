@@ -4,8 +4,8 @@
 
 ARIMA's Rust API requires a top-level, signed UUID claim named `tenant_id`.
 Supabase Auth does not issue this claim by default. The migration
-`supabase/migrations/20261201000100_arima_tenant_claim_hook.sql` installs a
-Custom Access Token Hook and a Supabase-side membership projection.
+`supabase/migrations/20261201181859_arima_tenant_claim_hook.sql` installs a
+Custom Access Token Hook function and a Supabase-side membership projection.
 
 The projection is **not** an independently editable client profile. Only a
 trusted administrative provisioning service may write
@@ -35,29 +35,45 @@ migration**. Until it exists and is reconciled, do not enable the hook for
 users who need ARIMA access. A successful SQL migration alone is not proof
 that the projection contains correct memberships.
 
-## Installation and validation
+## Project identity and installation
 
-1. Confirm the Supabase project URL/issuer is the intended ARIMA development
-   project and that its active signing key is RS256 or ES256. The current
-   repository environment example references project
-   `cbfuumwdwcnkyrlvryvt`; do not substitute another connected project.
-2. Review and apply this migration only to an isolated Supabase development
-   project using the normal reviewed migration workflow.
-3. In Supabase Dashboard, select **Authentication → Hooks → Custom Access
+The connected ARIMA Supabase project is `gjvzghqblfkvdcedyulv` (project
+name `arima`, PostgreSQL 17.12, region `ap-southeast-1`). The older
+`cbfuumwdwcnkyrlvryvt` reference is historical and is not the currently
+connected ARIMA project. This confirms the current integration target; it
+does not constitute production approval. The connected project currently has
+no public application tables or migration records, and
+`public.arima_tenant_memberships` plus
+`public.custom_access_token_hook(jsonb)` are absent. Keep the hook disabled
+until the source migration, trusted provisioning workflow and staging
+end-to-end checks are approved.
+
+After canonical identity is confirmed:
+
+1. Apply this migration only to an isolated Supabase development/staging
+   project through the reviewed migration workflow.
+2. In Supabase Dashboard, select **Authentication → Hooks → Custom Access
    Token** and choose `public.custom_access_token_hook`.
-4. Provision a test user and active membership through the trusted admin
+3. Provision a test user and active membership through the trusted admin
    workflow. Set that user's `app_metadata.active_tenant_id` to the same
    tenant UUID.
-5. Issue a fresh access token and verify its signature, issuer, audience,
+4. Issue a fresh access token and verify its signature, issuer, audience,
    subject, expiry, and top-level `tenant_id`. Verify that the tenant and
    issuer/subject identity exist in ARIMA's database.
-6. Verify missing, invalid, suspended, and revoked membership prevents token
+5. Verify missing, invalid, suspended, and revoked membership prevents token
    issuance. Verify clients cannot select or mutate memberships.
 
-The SQL migration is source-controlled only. CI runs its migration and fail-closed authorization tests against an isolated PostgreSQL instance with a minimal mocked Supabase Auth schema; this is not a full Supabase Auth runtime test. It has not been applied to any
-remote Supabase project, and the hook has not been enabled. Do not configure
-production until the provisioning/synchronization workflow and staging
-end-to-end tests are complete.
+The dedicated `Supabase Tenant Hook Qualification` workflow applies this
+migration to an isolated PostgreSQL 17 database with a minimal mocked
+`auth.users` table and runs the SQL tests. It verifies active membership
+claim emission, subject binding, no fallback to `user_metadata`, missing,
+malformed, unknown, suspended and revoked membership rejection, function
+execution grants, membership RLS and read-only access for
+`supabase_auth_admin`. This is a database fixture test only: it does not run
+the Supabase Auth runtime, issue a real signed JWT, apply a remote migration,
+or verify the trusted provisioning/synchronization service. No remote
+application or Auth hook activation is asserted. Do not configure production
+until provisioning/synchronization and staging end-to-end tests are complete.
 
 ## Rollback
 

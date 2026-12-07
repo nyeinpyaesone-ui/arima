@@ -10,6 +10,7 @@ use axum::{
 };
 use serde::{Deserialize, Serialize};
 
+#[cfg(test)]
 const OPENAPI_SPEC: &str = include_str!("../../api/openapi.yaml");
 
 #[derive(Debug, Clone, Serialize)]

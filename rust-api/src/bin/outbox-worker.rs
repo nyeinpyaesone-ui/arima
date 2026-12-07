@@ -1,4 +1,4 @@
-use std::{env, sync::Arc, time::Duration};
+use std::{env, time::Duration};
 
 use jsonwebtoken::{Algorithm, EncodingKey, Header, encode};
 use serde::{Deserialize, Serialize};
@@ -6,7 +6,6 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use sqlx::{PgPool, Row, postgres::PgPoolOptions};
 use tokio::{
-    sync::Semaphore,
     task::JoinSet,
     time::{Instant, sleep},
 };
@@ -24,6 +23,7 @@ struct Config {
     max_attempts: i32,
     base_delay_seconds: i32,
     max_delay_seconds: i32,
+    max_in_flight: usize,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -108,6 +108,7 @@ fn config() -> Result<Config, Box<dyn std::error::Error>> {
         max_attempts: integer("ARIMA_OUTBOX_MAX_ATTEMPTS", 10, 1, 20)?,
         base_delay_seconds,
         max_delay_seconds,
+        max_in_flight: integer("ARIMA_OUTBOX_MAX_IN_FLIGHT", 8, 1, 32)? as usize,
     })
 }
 
@@ -134,13 +135,13 @@ async fn tenant_ids(pool: &PgPool) -> Result<Vec<Uuid>, sqlx::Error> {
         .await
 }
 
-async fn claim(pool: &PgPool, tenant_id: Uuid, config: &Config) -> Result<Vec<Event>, sqlx::Error> {
+async fn claim(pool: &PgPool, tenant_id: Uuid, config: &Config, limit: i32) -> Result<Vec<Event>, sqlx::Error> {
     let mut tx = pool.begin().await?;
     let rows = sqlx::query(
         "SELECT id,tenant_id,event_type,aggregate_type,aggregate_id,payload,occurred_at,attempts,lease_token FROM public.arima_outbox_claim($1,$2,$3,$4)"
     )
     .bind(tenant_id)
-    .bind(config.batch_size)
+    .bind(limit)
     .bind(config.lease_seconds)
     .bind(config.max_attempts)
     .fetch_all(&mut *tx)
@@ -161,6 +162,10 @@ async fn claim(pool: &PgPool, tenant_id: Uuid, config: &Config) -> Result<Vec<Ev
         .collect();
     tx.commit().await?;
     Ok(events)
+}
+
+fn available_claim_limit(batch_size: i32, max_in_flight: usize, active: usize) -> i32 {
+    batch_size.min(max_in_flight.saturating_sub(active) as i32)
 }
 
 fn delivery_token(event: &Event, secret: &str) -> Result<String, jsonwebtoken::errors::Error> {
@@ -330,33 +335,42 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             Ok(tenants) => {
                 let mut processed = 0usize;
                 for tenant_id in tenants {
-                    match claim(&pool, tenant_id, &config).await {
-                        Ok(events) => {
-                            processed += events.len();
-                            let permits = Arc::new(Semaphore::new(8));
-                            let mut deliveries = JoinSet::new();
-                            for event in events {
-                                let permit = permits.clone().acquire_owned().await;
-                                let Ok(permit) = permit else {
-                                    error!("outbox delivery semaphore closed");
-                                    break;
-                                };
-                                let client = client.clone();
-                                let pool = pool.clone();
-                                let config = config.clone();
-                                deliveries.spawn(async move {
-                                    let _permit = permit;
-                                    deliver(&client, &pool, event, &config).await;
-                                });
-                            }
-                            while let Some(result) = deliveries.join_next().await {
-                                if let Err(err) = result {
-                                    error!(error = %err, "outbox delivery task failed");
+                    let mut deliveries = JoinSet::new();
+                    loop {
+                        // Never lease more events than can start delivery immediately.
+                        // As each task completes, its freed slot is replenished by
+                        // another bounded claim instead of retaining leased events locally.
+                        let available = config.max_in_flight.saturating_sub(deliveries.len());
+                        if available > 0 {
+                            let claim_limit = available_claim_limit(config.batch_size, config.max_in_flight, deliveries.len());
+                            match claim(&pool, tenant_id, &config, claim_limit).await {
+                                Ok(events) => {
+                                    processed += events.len();
+                                    for event in events {
+                                        let client = client.clone();
+                                        let pool = pool.clone();
+                                        let config = config.clone();
+                                        deliveries.spawn(async move {
+                                            deliver(&client, &pool, event, &config).await;
+                                        });
+                                    }
+                                }
+                                Err(err) => {
+                                    error!(tenant_id = %tenant_id, error = %err, "outbox claim failed");
+                                    if deliveries.is_empty() {
+                                        break;
+                                    }
                                 }
                             }
                         }
-                        Err(err) => {
-                            error!(tenant_id = %tenant_id, error = %err, "outbox claim failed")
+
+                        if let Some(result) = deliveries.join_next().await {
+                            if let Err(err) = result {
+                                error!(error = %err, "outbox delivery task failed");
+                            }
+                        } else {
+                            // No active deliveries and no newly claimable events.
+                            break;
                         }
                     }
                 }
@@ -376,6 +390,15 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 mod tests {
     use super::*;
     use jsonwebtoken::{DecodingKey, Validation, decode};
+
+
+    #[test]
+    fn claim_limit_never_exceeds_available_delivery_slots() {
+        assert_eq!(available_claim_limit(100, 8, 0), 8);
+        assert_eq!(available_claim_limit(100, 8, 7), 1);
+        assert_eq!(available_claim_limit(20, 8, 8), 0);
+        assert_eq!(available_claim_limit(3, 8, 0), 3);
+    }
 
     #[test]
     fn delivery_token_is_signed_and_contains_stable_event_identity() {

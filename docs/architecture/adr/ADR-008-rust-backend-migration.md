@@ -14,7 +14,7 @@ The current implementation on the feature branch is Python 3.12, FastAPI, async 
 Rust is the canonical target language for the ARIMA backend. Use a modular monolith and preserve the existing HTTP, authentication, authorization, tenant-isolation, audit, idempotency, accounting, inventory, and database invariants.
 
 Initial Rust stack:
-- Rust 1.88.0, pinned in the repository-root `rust-toolchain.toml`; CI installs the same version and the `rustfmt` / `clippy` components.
+- Rust 1.100.1, pinned in the repository-root `rust-toolchain.toml`; CI installs the same version and the `rustfmt` / `clippy` components.
 - Axum + Tokio for the HTTP/runtime layer.
 - SQLx with PostgreSQL for async database access and compile/test-time query validation where practical.
 - Serde for serialization; tracing for structured observability.
@@ -35,5 +35,5 @@ Initial Rust stack:
 - PR #11 is an open, non-draft migration contribution; it remains unmerged until exact-head Rust parity, security/domain review and release gates are complete.
 - The first Rust slice must reproduce health/root behavior and establish build/test conventions; it is not a production-ready replacement.
 - The Rust process requires `RUST_DATABASE_URL` or `DATABASE_URL`; an absent or empty database URL prevents startup. `/health/ready` returns HTTP 503 unless a live PostgreSQL `SELECT 1` succeeds; `/health/live` remains independent of database availability.
-- Rust CI provisions an isolated PostgreSQL 18 service and exercises the database-backed readiness path. The Dev Container exposes a driver-native `RUST_DATABASE_URL` alongside the Python compatibility URL.
+- Rust CI provisions an isolated PostgreSQL 17 service and exercises the database-backed readiness path. The Dev Container exposes a driver-native `RUST_DATABASE_URL` alongside the Python compatibility URL.
 - Any API or schema behavior change requires a separately reviewed contract change, not an incidental rewrite.

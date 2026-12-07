@@ -5,7 +5,7 @@
 - `rust-api/` is the canonical Rust/Axum backend target.
 - `app/` remains the Python/FastAPI compatibility and behavioral-parity reference until cutover approval.
 - PostgreSQL is authoritative. `migrations/` and Alembic remain the single schema migration lineage; SQLx is the Rust data-access layer.
-- The current repository is a modular monolith. Do not introduce a broker, microservices, Kubernetes or a frontend placeholder without an accepted requirement and architecture decision.
+- The current repository is a modular monolith. A static, same-origin browser preview lives in `web/` and is served at `/app/`; it uses demo fixtures and is not an authenticated ERP client. Do not introduce a broker, microservices, Kubernetes, a frontend framework or an authenticated client without an accepted requirement and architecture decision.
 
 ## Local workspace
 

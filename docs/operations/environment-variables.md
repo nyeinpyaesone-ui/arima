@@ -4,7 +4,7 @@ This file is the repository's configuration inventory. Keep secret values out of
 
 ## Local development
 
-Run ./scripts/dev-env-setup.sh. It creates the ignored `.devcontainer/.env` with independently generated random local-only passwords. If the legacy root `.env` exists, the setup script migrates it without changing credentials. If a persisted ARIMA database volume exists but neither credential file is available, setup fails closed rather than generating a password that cannot authenticate to the existing database. `ARIMA_DB_HOST_PORT` defaults to 5432 and controls only the host-published port; container-to-container URLs always use `db:5432`. Passwords must use URI-unreserved characters because they are embedded in local connection URLs. The checked-in .env.example documents the names and URL formats; its placeholder values are not credentials.
+Run `bash scripts/dev-env-setup.sh`. It creates the ignored `.devcontainer/.env` with independently generated random local-only passwords. If the legacy root `.env` exists, the setup script migrates it without changing credentials. If a persisted ARIMA database volume exists but neither credential file is available, setup fails closed rather than generating a password that cannot authenticate to the existing database. `ARIMA_DB_HOST_PORT` defaults to 5432 and controls only the host-published port; container-to-container URLs always use `db:5432`. Passwords must use URI-unreserved characters because they are embedded in local connection URLs. The checked-in .env.example documents the names and URL formats; its placeholder values are not credentials.
 
 | Variable | Consumer | Purpose / source |
 |---|---|---|
@@ -66,6 +66,6 @@ Do not add production database resources, roles, secrets, environment groups, or
 
 ## Frontend configuration contract
 
-There is no frontend source tree in the current repository. When a frontend is added, expose only a public API origin/prefix such as VITE_API_BASE_URL=https://approved-api-host.example/api/v1. Never place database URLs, OIDC client secrets, private signing keys, Render/GitHub tokens, or service credentials in VITE_* variables. Obtain user access tokens through the selected OIDC client flow and send them as Authorization: Bearer <access-token>.
+There is no authenticated frontend source tree in the current repository; `web/` is a static demo preview served same-origin at `/app/` and uses no API credentials. If a real frontend is added, expose only a public API origin/prefix such as VITE_API_BASE_URL=https://approved-api-host.example/api/v1. Never place database URLs, OIDC client secrets, private signing keys, Render/GitHub tokens, or service credentials in VITE_* variables. Obtain user access tokens through the selected OIDC client flow and send them as Authorization: Bearer <access-token>.
 
 Until an actual frontend origin and hosting topology exist, do not add wildcard CORS. Prefer a same-origin reverse proxy; otherwise configure a strict allow-list for the confirmed frontend origin.

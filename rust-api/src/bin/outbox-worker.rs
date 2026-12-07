@@ -66,11 +66,16 @@ fn integer(
     Ok(value)
 }
 
+fn loopback_http_host(url: &reqwest::Url) -> bool {
+    // reqwest::Url::host_str() renders IPv6 literals with brackets, e.g. "[::1]".
+    matches!(url.host_str(), Some("localhost" | "127.0.0.1" | "[::1]"))
+}
+
 fn config() -> Result<Config, Box<dyn std::error::Error>> {
     let database_url = env::var("ARIMA_OUTBOX_DATABASE_URL")?;
     let webhook_url = env::var("ARIMA_OUTBOX_WEBHOOK_URL")?;
     let parsed = reqwest::Url::parse(&webhook_url)?;
-    let local_http = matches!(parsed.host_str(), Some("localhost" | "127.0.0.1" | "::1"));
+    let local_http = loopback_http_host(&parsed);
     if parsed.username() != ""
         || parsed.password().is_some()
         || parsed.query().is_some()
@@ -134,13 +139,18 @@ async fn tenant_ids(pool: &PgPool) -> Result<Vec<Uuid>, sqlx::Error> {
         .await
 }
 
-async fn claim(pool: &PgPool, tenant_id: Uuid, config: &Config) -> Result<Vec<Event>, sqlx::Error> {
+async fn claim(
+    pool: &PgPool,
+    tenant_id: Uuid,
+    config: &Config,
+    limit: i32,
+) -> Result<Vec<Event>, sqlx::Error> {
     let mut tx = pool.begin().await?;
     let rows = sqlx::query(
         "SELECT id,tenant_id,event_type,aggregate_type,aggregate_id,payload,occurred_at,attempts,lease_token FROM public.arima_outbox_claim($1,$2,$3,$4)"
     )
     .bind(tenant_id)
-    .bind(config.batch_size)
+    .bind(limit)
     .bind(config.lease_seconds)
     .bind(config.max_attempts)
     .fetch_all(&mut *tx)
@@ -318,6 +328,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .build()?;
 
     info!("ARIMA PostgreSQL outbox worker started");
+    let delivery_permits = Arc::new(Semaphore::new(8));
     let mut next_metrics = Instant::now();
     loop {
         if Instant::now() >= next_metrics {
@@ -330,17 +341,25 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             Ok(tenants) => {
                 let mut processed = 0usize;
                 for tenant_id in tenants {
-                    match claim(&pool, tenant_id, &config).await {
+                    // Only lease as many events as we can start immediately. Leased
+                    // events waiting in a local queue can outlive their lease.
+                    let mut acquired = Vec::new();
+                    for _ in 0..8 {
+                        match delivery_permits.clone().try_acquire_owned() {
+                            Ok(permit) => acquired.push(permit),
+                            Err(_) => break,
+                        }
+                    }
+                    if acquired.is_empty() {
+                        continue;
+                    }
+                    let limit = acquired.len().min(config.batch_size as usize) as i32;
+                    acquired.truncate(limit as usize);
+                    match claim(&pool, tenant_id, &config, limit).await {
                         Ok(events) => {
                             processed += events.len();
-                            let permits = Arc::new(Semaphore::new(8));
                             let mut deliveries = JoinSet::new();
-                            for event in events {
-                                let permit = permits.clone().acquire_owned().await;
-                                let Ok(permit) = permit else {
-                                    error!("outbox delivery semaphore closed");
-                                    break;
-                                };
+                            for (event, permit) in events.into_iter().zip(acquired) {
                                 let client = client.clone();
                                 let pool = pool.clone();
                                 let config = config.clone();
@@ -376,6 +395,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 mod tests {
     use super::*;
     use jsonwebtoken::{DecodingKey, Validation, decode};
+
+    #[test]
+    fn loopback_http_accepts_brackets_ipv6_and_rejects_remote_hosts() {
+        let local = reqwest::Url::parse("http://[::1]:9000/events").expect("valid URL");
+        assert!(loopback_http_host(&local));
+        let remote = reqwest::Url::parse("http://remote.example/events").expect("valid URL");
+        assert!(!loopback_http_host(&remote));
+    }
 
     #[test]
     fn delivery_token_is_signed_and_contains_stable_event_identity() {

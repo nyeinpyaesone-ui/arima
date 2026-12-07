@@ -11,7 +11,7 @@ PORT=10000 RUST_DATABASE_URL="$RUST_DATABASE_URL" \
   cargo run --manifest-path rust-api/Cargo.toml --locked --bin arima-api
 ```
 
-Open `http://localhost:10000/app/`. The page probes the same API's `GET /health/ready` endpoint.
+For this host-run example (`PORT=10000`), open `http://localhost:10000/app/`. In the Dev Container workflow the API is published on port 8000, so use `http://localhost:8000/app/`. The page probes the same API's `GET /health/ready` endpoint.
 
 ## Boundaries
 
@@ -19,7 +19,7 @@ Open `http://localhost:10000/app/`. The page probes the same API's `GET /health/
 - The UI does not create, edit, post, settle or delete ERP records.
 - The readiness badge checks the Rust API and its PostgreSQL connection only; it does not imply tenant authentication or business workflow qualification.
 - No authentication token is stored by this preview. Do not expose it to real users or production data.
-- The frontend uses vanilla HTML/CSS/JavaScript; no Node build toolchain or third-party frontend runtime is required.
+- The frontend uses vanilla HTML/CSS/JavaScript; no Node build toolchain or third-party frontend runtime is required. The stylesheet currently loads fonts from a remote CDN, so a fully offline render is not guaranteed.
 
 ## Next integration gates
 

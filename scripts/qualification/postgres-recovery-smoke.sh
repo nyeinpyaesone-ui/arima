@@ -66,7 +66,7 @@ docker run --rm --network host -e DB_URL="$ARIMA_DB_ADMIN_URL" -e ADMIN_URL="$ad
     psql "$ADMIN_URL" -v ON_ERROR_STOP=1 -c "CREATE DATABASE \"$RESTORE_DB\""
     pg_restore --exit-on-error --no-owner --no-acl --dbname "$RESTORE_URL" /backup/arima.dump
     version="$(psql "$RESTORE_URL" -v ON_ERROR_STOP=1 -Atc "SELECT version_num FROM alembic_version")"
-    test "$version" = "0020_outbox_worker"
+    test "$version" = "0021_pos_tender_recovery"
     outbox_rls="$(psql "$RESTORE_URL" -v ON_ERROR_STOP=1 -Atc "SELECT relrowsecurity::text || chr(124) || relforcerowsecurity::text FROM pg_class WHERE oid = to_regclass(\$\$integration_outbox\$\$)")"
     test "$outbox_rls" = "true|true"
     outbox_policy="$(psql "$RESTORE_URL" -v ON_ERROR_STOP=1 -Atc "SELECT count(*) FROM pg_policies WHERE schemaname = current_schema() AND tablename = \$\$integration_outbox\$\$ AND policyname = \$\$tenant_scope_integration_outbox\$\$")"
@@ -74,4 +74,4 @@ docker run --rm --network host -e DB_URL="$ARIMA_DB_ADMIN_URL" -e ADMIN_URL="$ad
     pending_index="$(psql "$RESTORE_URL" -v ON_ERROR_STOP=1 -Atc "SELECT count(*) FROM pg_indexes WHERE schemaname = current_schema() AND indexname = \$\$ix_outbox_pending\$\$")"
     test "$pending_index" = "1"
   '
-echo "Backup/restore and outbox RLS/index smoke passed; restored schema at 0020_outbox_worker."
+echo "Backup/restore and outbox RLS/index smoke passed; restored schema at 0021_pos_tender_recovery."

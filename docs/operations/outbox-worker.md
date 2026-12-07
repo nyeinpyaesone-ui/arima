@@ -24,9 +24,9 @@ The local `scripts/db/bootstrap-roles.sql` provisions this role from `ARIMA_DB_O
 Run `Dockerfile.outbox-worker` as a separate worker process. In the Dev Container Compose environment, the worker is opt-in under the `outbox` profile and starts only after database bootstrap/migrations:
 
 ```bash
-ARIMA_OUTBOX_WEBHOOK_URL='https://receiver.example/events' \\
-ARIMA_OUTBOX_WEBHOOK_SECRET="$ARIMA_OUTBOX_WEBHOOK_SECRET" \\
-docker compose --env-file .devcontainer/.env --file .devcontainer/compose.yaml \\
+ARIMA_OUTBOX_WEBHOOK_URL='https://receiver.example/events' \
+ARIMA_OUTBOX_WEBHOOK_SECRET="$ARIMA_OUTBOX_WEBHOOK_SECRET" \
+docker compose --env-file .devcontainer/.env --file .devcontainer/compose.yaml \
   --profile outbox up -d --build outbox-worker
 ```
 
@@ -74,7 +74,7 @@ Example operator requeue (run as an authorized database operator; replace all ID
 ```sql
 BEGIN;
 SELECT set_config('app.tenant_id', '<tenant-uuid>', true);
-DO $
+DO $requeue$
 DECLARE
     v_tenant_id uuid := '<tenant-uuid>';
     v_event_id uuid := '<event-uuid>';
@@ -104,7 +104,7 @@ BEGIN
          'integration_outbox.requeued', 'integration_outbox', v_event_id::text,
          jsonb_build_object('reason', '<operator-reason>'));
 END;
-$;
+$requeue$;
 COMMIT;
 ```
 

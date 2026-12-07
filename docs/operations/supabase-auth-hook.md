@@ -25,7 +25,7 @@ The migration creates `public.arima_tenant_memberships` and the `public.custom_a
 - Missing, malformed, suspended, revoked, or unknown membership fails token issuance closed.
 - The hook does not emit permissions. ARIMA resolves permissions from its own database after verifying issuer, subject, and tenant.
 
-The projection must be synchronized from ARIMA's authoritative tenant membership/identity administration by a trusted server-side provisioning workflow. That synchronization workflow is not implemented by this SQL migration. Do not enable the hook for ARIMA users until the provisioning workflow and its reconciliation checks are implemented and tested.
+The projection must be synchronized from ARIMA's authoritative tenant membership/identity administration by a trusted server-side provisioning workflow. That synchronization workflow is not implemented by this SQL migration. Do not enable the hook for ARIMA users until the provisioning workflow and its reconciliation checks are implemented and tested. The checked-in `supabase/config.toml` therefore keeps the hook disabled; enabling it without the provisioning workflow makes Supabase-issued tokens fail closed (401) because no `tenant_id` claim is emitted.
 
 ## Trusted tenant provisioning contract
 

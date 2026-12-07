@@ -72,13 +72,13 @@ flowchart TB
 | Layer | Responsibility | Repository alignment and required boundary |
 |---|---|---|
 | External access | DNS, TLS, routing, request-size and rate limits | Deployment/edge configuration; accept only trusted proxy headers and terminate TLS at a controlled edge |
-| Presentation | Browser UI and client integration | No frontend source tree is currently checked in; clients consume versioned API contracts and contain no authoritative business rules |
+| Presentation | Browser UI and client integration | A static demo preview is checked in under `web/` and served by the Rust API at `/app/`; it contains demo fixtures and no authoritative business rules. An authenticated tenant-connected client is not implemented |
 | HTTP/API | Axum routing, extraction and response mapping | `rust-api/src/main.rs`; keep handlers thin and avoid duplicated domain rules |
 | Identity/security | OIDC/JWKS verification, tenant resolution and RBAC | `rust-api/src/auth.rs`; fail closed and derive tenant identity from trusted claims plus database mapping |
 | Application/domain | Use-case orchestration and finance, inventory, procurement, POS and operations invariants | Existing modules under `rust-api/src/`; keep business rules out of transport handlers and preserve explicit transaction boundaries |
 | Persistence | SQLx access, repositories and transaction-scoped tenant context | PostgreSQL plus the existing Alembic migration lineage; constraints and RLS enforce isolation; runtime role is non-owner and NOBYPASSRLS |
-| Messaging | Transactional outbox and optional broker adapters | Outbox persistence/enqueue exists; dispatcher, durable claims, subscriptions and delivery are not yet implemented |
-| Workers | Retryable asynchronous work and external integrations | Target capability only; no qualified standalone Rust worker runtime is currently wired into the crate |
+| Messaging | Transactional outbox and optional broker adapters | Outbox persistence/enqueue and leased, fenced delivery with signed webhooks are implemented; broker adapters and subscriptions remain future work |
+| Workers | Retryable asynchronous work and external integrations | A standalone Rust worker exists at `rust-api/src/bin/outbox-worker.rs` and is built in CI; staging receiver, replay and crash-recovery qualification remain outstanding |
 | Observability | Logs, metrics, traces and health | Tracing and health endpoints provide a foundation; production metrics, distributed traces, SLOs and alerting remain qualification work |
 
 ## Data ownership and consistency
@@ -119,10 +119,10 @@ flowchart TB
 | Domain parity | Contract-by-contract parity against current API and business behavior | In progress; not certified |
 | Persistence/security | Migration-compatible schema, RLS tests, non-owner runtime role and tenant isolation tests | Partial foundation; not certified |
 | Finance and inventory integrity | Concurrency, idempotency, immutable posting, reconciliation and rollback tests | Source modules exist; complete qualification is not certified |
-| Async processing | Transactional outbox, retry-safe workers and external adapter tests | Outbox persistence/enqueue exists; dispatcher and worker delivery remain unimplemented |
+| Async processing | Transactional outbox, retry-safe workers and external adapter tests | Outbox, leased claims, fencing, bounded retries, dead-letter and signed delivery are implemented and qualification-tested against disposable PostgreSQL; live receiver, replay and crash-recovery evidence remain outstanding |
 | Observability | Correlated structured logs, metrics, distributed traces and alertable SLOs | Partial foundation; production coverage not certified |
 | Container/deployment | Multi-platform Rust image, non-root runtime, health checks and reproducible build | Rust Dockerfile exists; root production runtime remains Python |
-| Recovery | Backup/restore drill, migration recovery, worker replay and reconciliation evidence | Database backup/restore smoke exists; worker replay is not implemented |
+| Recovery | Backup/restore drill, migration recovery, worker replay and reconciliation evidence | Database backup/restore smoke exists; worker delivery is implemented, but replay and crash-recovery qualification are not yet certified |
 | Production cutover | Staging sign-off, independent review, verified image digest and explicit release approval | Blocked pending all prior gates |
 
 ## Delivery sequence
@@ -140,6 +140,6 @@ flowchart TB
 
 - The current root `Dockerfile` and `render.yaml` still select the Python application.
 - Alembic remains the active migration lineage. Do not delete it or switch the production entrypoint until an equivalent, tested migration and rollback/recovery path is approved.
-- The Rust crate currently depends on Axum, Tokio, SQLx/PostgreSQL, OIDC-related JWT/JWKS support, Serde and tracing. Redis, a broker and a standalone worker runtime are not yet wired into this crate.
-- Do not claim a frontend implementation exists in this repository unless a frontend source tree is added and verified.
+- The Rust crate currently depends on Axum, Tokio, SQLx/PostgreSQL, OIDC-related JWT/JWKS support, Serde and tracing. A standalone outbox worker binary is wired into the crate; Redis and a broker are not.
+- `web/` contains a static demo preview with no authenticated ERP workflows. Do not describe it as a production frontend or claim tenant-connected browser coverage.
 - Keep this work on the existing PR #11 branch, `ci/fix-core-qualification-runner`; do not create a parallel architecture branch.

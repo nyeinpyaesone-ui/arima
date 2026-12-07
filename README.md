@@ -76,7 +76,7 @@ For environment configuration, see [environment and secret contract](docs/operat
 
 ## Browser preview
 
-Start the Rust API against a qualified local PostgreSQL database, then open `http://localhost:10000/app/`. The static preview is served by Axum on the same origin, so its readiness probe does not require permissive CORS. Dashboard figures are illustrative fixtures; no ERP writes are enabled. See [browser preview guide](web/README.md).
+In the Dev Container workflow, the Rust API is published on port 8000, so open `http://localhost:8000/app/`. For a host-run API using the default `PORT`, use `http://localhost:10000/app/` instead. The static preview is served by Axum on the same origin, so its readiness probe does not require permissive CORS. Dashboard figures are illustrative fixtures; no ERP writes are enabled. See [browser preview guide](web/README.md).
 
 ## API integration
 

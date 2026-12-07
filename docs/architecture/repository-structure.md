@@ -8,7 +8,7 @@ ARIMA is a Rust/Axum modular monolith with PostgreSQL as the authoritative busin
 - Keep HTTP transport, application/domain rules, persistence and external adapters separated by responsibility.
 - Keep tenant authorization, audit, idempotency and transaction boundaries explicit for every sensitive mutation.
 - Redis and message brokers are optional future infrastructure, not current dependencies or sources of business truth.
-- Do not add a frontend tree, generated scaffolding or placeholder packages until a real frontend implementation is approved.
+- `web/` holds a static, demo-data browser preview served by the Rust API at `/app/`. Do not add a frontend framework, generated scaffolding or an authenticated client until a real frontend implementation is approved.
 - Do not move or rename migration files, runtime entrypoints, CI scripts or deployment manifests as a documentation-only organization task.
 
 ## Current repository map
@@ -20,8 +20,10 @@ ARIMA is a Rust/Axum modular monolith with PostgreSQL as the authoritative busin
 | `rust-api/src/auth.rs` | OIDC/JWKS authentication and tenant identity boundary | Active foundation |
 | `rust-api/src/finance*.rs`, `invoice_posting.rs`, `settlement.rs`, `treasury.rs` | Finance, ledger posting, settlement and treasury capabilities | Rust port in progress |
 | `rust-api/src/inventory.rs`, `stock_ops.rs`, `procurement.rs`, `fulfillment.rs`, `commerce.rs`, `pos*.rs`, `operations.rs`, `org_inventory_setup.rs` | Operational and ERP domain capabilities | Rust port in progress |
-| `rust-api/src/domain.rs`, `erp_extensions.rs` | Shared domain contracts and extension/outbox persistence routes | Partial; outbox delivery worker is not implemented |
+| `rust-api/src/domain.rs`, `erp_extensions.rs` | Shared domain contracts and extension/outbox persistence routes | Partial; delivery itself lives in the worker binary below |
+| `rust-api/src/bin/outbox-worker.rs`, `Dockerfile.outbox-worker` | Least-privilege signed webhook delivery worker and its container image | Implemented; staging receiver/replay qualification outstanding |
 | `app/` | Existing Python/FastAPI compatibility implementation and parity baseline | Retained; not the target runtime |
+| `web/` | Static demo browser preview served at `/app/` by the Rust API | Demo fixtures only; not an authenticated ERP client |
 | `migrations/` | Alembic environment and ordered PostgreSQL schema history | Authoritative during migration |
 | `supabase/` | Supabase project configuration, source-controlled auth hook migration and database tests | Identity integration assets; remote application is separate |
 | `tests/` | Python compatibility, API, tenant and database qualification tests | Active |

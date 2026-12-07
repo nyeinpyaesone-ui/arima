@@ -73,8 +73,10 @@ These workflows update inventory and audit/idempotency records atomically. They 
 - When accepted tenders exactly equal the sale total, the sale is completed and grouped item quantities are issued from the register's assigned warehouse in the same PostgreSQL transaction. Insufficient stock rejects and rolls back tender acceptance, stock movements, sale state, audit and idempotency writes.
 - `POST /api/v1/pos/sessions/{session_id}/close` refuses to close a session with draft sales or pending tenders. Expected cash is calculated from opening float, accepted CASH tenders, cash-in, cash-out and refunds; the submitted physical count and variance are persisted with the close audit event.
 - Both state transitions require tenant permission revalidation, idempotency keys and same-transaction audit records.
+- `POST /api/v1/pos/tenders/{tender_id}/void` voids a PENDING non-cash tender on a DRAFT sale in an OPEN session. It requires `pos.tenders.void`, a non-empty reason, an idempotency key, a row lock on tender/sale/session, and writes a `pos_tender.voided` audit event. CASH tenders are not voidable here; they use the cash drawer refund path.
+- `POST /api/v1/pos/sales/{sale_id}/cancel` cancels a DRAFT sale in an OPEN session when it has no ACCEPTED tenders and no POS stock movements. It requires `pos.sales.cancel`, a non-empty reason, an idempotency key, and writes a `pos_sale.cancelled` audit event. Voiding the pending tender first, then cancelling the sale, lets a session close without deleting payment evidence or bypassing the fail-closed guard.
 
-This adds the first POS checkout/stock-consumption and cash-count close path. It is not yet a complete payment integration or finance posting system: external card/mobile payment authorization and callbacks, automatic sales journal posting, refund workflows, cash drawer movement APIs, shift-level reporting, concurrency/integration tests and end-to-end receipt verification remain outstanding. Exact-head Rust compilation, Clippy, migration execution and PostgreSQL integration qualification are still blocked by the previously observed Actions startup failures; these changes must not be treated as production-qualified.
+This adds the first POS checkout/stock-consumption and cash-count close path. It is not yet a complete payment integration or finance posting system: external card/mobile payment authorization and callbacks, automatic sales journal posting, refund workflows, cash drawer movement APIs, shift-level reporting, concurrency/integration tests and end-to-end receipt verification remain outstanding. Historical note (2026-12-02): qualification was blocked by Actions startup failures on an earlier head; those run IDs are not evidence about the current head. This slice is not production-qualified; check current-head workflow runs for present status.
 
 ## POS checkout and drawer controls — 2026-12-02
 
@@ -83,7 +85,7 @@ This adds the first POS checkout/stock-consumption and cash-count close path. It
 - Added idempotent cash drawer movement capture for CASH_IN, CASH_OUT and REFUND. Movements require an open session and are audit-recorded.
 - Added session close with a row lock, rejection of draft sales or pending tenders, expected-cash calculation and persisted physical-count variance.
 - Amount validation uses decimal strings and PostgreSQL NUMERIC; no floating-point arithmetic is used for money.
-- This implementation is not production-qualified. Exact-head Actions runs 46800268792 and 46800270937 failed at workflow startup with zero jobs. Formatting, Clippy, compile, Alembic upgrade, PostgreSQL integration, RLS and concurrency tests have not executed.
+- Historical note: Actions runs 46800268792 and 46800270937 failed at workflow startup on an earlier head; they are not evidence about the current PR head. This slice is not production-qualified; current qualification status must be read from current-head workflow runs.
 
 
 ## Invoice-to-ledger posting — 2026-12-02
@@ -95,7 +97,7 @@ This adds the first POS checkout/stock-consumption and cash-count close path. It
 - Journal creation, balanced journal posting, invoice state transition, audit event, idempotency response and invoice-to-journal link are committed in one database transaction.
 - Account mappings are explicit per request; no unverified default chart-of-accounts mapping is assumed.
 - This is an initial invoice posting slice, not complete AR/AP. Receipt/payment allocations and posting, credit notes, refunds, bank reconciliation, inventory valuation/COGS, and automated tax/account mapping remain outstanding.
-- Exact-head Rust formatting, Clippy, compile, Alembic upgrade, PostgreSQL integration, RLS and concurrency qualification remain blocked until GitHub Actions creates jobs.
+- Historical note: this 2026-12-02 entry recorded blocked Actions jobs on an earlier head. Current-head qualification status must be read from the current workflow runs, not from these historical run IDs.
 
 
 ## AR/AP cash settlement posting — 2026-12-02

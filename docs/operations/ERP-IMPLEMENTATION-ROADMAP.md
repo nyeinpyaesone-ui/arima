@@ -59,7 +59,7 @@ This is the maintained v0.1.0 execution sequence. Deliver complete, auditable bu
 
 - [ ] Complete POS session opening, sales, tender lifecycle, cash movements and shift close.
 - [ ] Keep manual cashier acceptance restricted to cash; non-cash tenders require verified provider settlement.
-- [ ] Define an auditable cancellation/expiry/retry transition for pending non-cash tenders and their linked DRAFT sales. Until this policy and Rust path exist, keep session close fail-closed; do not bypass or delete pending payment evidence.
+- [x] Provide an audited recovery path for pending non-cash tenders and linked DRAFT sales: a reason- and permission-gated void (`pos.tenders.void`) for pending non-cash tenders, and a reason- and permission-gated cancel (`pos.sales.cancel`) for a DRAFT sale with no accepted tenders or stock movements. Session close stays fail-closed while any draft sale or pending tender remains; evidence is preserved through audit events rather than deleted. Provider settlement/callback verification and automatic expiry remain separate gates.
 - [ ] Implement signed, replay-protected, idempotent provider webhook processing and auditable refund/reversal flows.
 - [ ] Reconcile expected versus counted cash and tender totals per session; define variance approval.
 - [ ] Complete customer receipts, supplier payments, allocations, AP/AR aging, credit notes and approval controls.
@@ -93,7 +93,7 @@ This is the maintained v0.1.0 execution sequence. Deliver complete, auditable bu
 
 ## Deferred beyond v0.1.0
 
-Do not block the core business workflow on HCM/payroll, manufacturing/MRP, CRM/campaigns, advanced forecasting, broad AI agents, multi-region, microservices, Kubernetes, a message broker or a frontend stack that is not present in this repository. Revisit only through a scoped requirement and architecture decision after the v0.1.0 release gates.
+Do not block the core business workflow on HCM/payroll, manufacturing/MRP, CRM/campaigns, advanced forecasting, broad AI agents, multi-region, microservices, Kubernetes, a message broker or an authenticated frontend stack (the static `web/` demo preview is not one). Revisit only through a scoped requirement and architecture decision after the v0.1.0 release gates.
 
 ## Acceptance checklist for each business slice
 

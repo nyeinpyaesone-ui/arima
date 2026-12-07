@@ -30,9 +30,18 @@ if [[ "${ARIMA_DEVCONTAINER:-0}" != "1" ]]; then
       cp -- "$LEGACY_ENV_FILE" "$ENV_FILE"
       chmod 600 "$ENV_FILE"
       echo "Migrated existing local credentials from .env to .devcontainer/.env."
-    elif command -v docker >/dev/null && docker volume ls --quiet --filter label=com.docker.compose.volume=arima-postgres-data | grep -q .; then
-      echo "An existing ARIMA PostgreSQL volume was found but its credentials file is missing. Restore the original .env or .devcontainer/.env; refusing to generate credentials that cannot authenticate to the existing database." >&2
-      exit 1
+    elif command -v docker >/dev/null; then
+      # A failed volume inspection is not an empty result: never generate credentials
+      # when an existing database volume cannot be ruled out.
+      if volumes="$(docker volume ls --quiet --filter label=com.docker.compose.volume=arima-postgres-data 2>/dev/null)"; then
+        if [[ -n "$volumes" ]]; then
+          echo "An existing ARIMA PostgreSQL volume was found but its credentials file is missing. Restore the original .env or .devcontainer/.env; refusing to generate credentials that cannot authenticate to the existing database." >&2
+          exit 1
+        fi
+      else
+        echo "Could not inspect Docker volumes with the configured daemon; refusing to generate credentials that might not authenticate to an existing database." >&2
+        exit 1
+      fi
     else
       command -v python3 >/dev/null || { echo "python3 is required to generate local credentials." >&2; exit 1; }
     umask 077

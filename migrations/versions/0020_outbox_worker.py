@@ -1,5 +1,8 @@
 """Add a least-privilege leased PostgreSQL outbox worker API."""
 
+import os
+import re
+
 from alembic import op
 
 revision = "0020_outbox_worker"
@@ -23,7 +26,6 @@ def upgrade():
             tenant_id uuid PRIMARY KEY
         );
         REVOKE ALL ON integration_outbox_tenants FROM PUBLIC;
-        REVOKE ALL ON integration_outbox_tenants FROM arima_runtime, arima_outbox_worker;
 
         CREATE FUNCTION arima_register_outbox_tenant()
         RETURNS trigger
@@ -275,10 +277,28 @@ def upgrade():
         REVOKE ALL ON FUNCTION arima_outbox_metrics() FROM PUBLIC;
         GRANT EXECUTE ON FUNCTION arima_outbox_metrics() TO arima_outbox_worker;
     """)
+    runtime_user = os.environ.get("ARIMA_DB_RUNTIME_USER", "arima_runtime")
+    if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", runtime_user):
+        raise ValueError("ARIMA_DB_RUNTIME_USER is not a valid PostgreSQL role name")
+    op.execute(
+        f'REVOKE ALL ON integration_outbox_tenants FROM "{runtime_user}", arima_outbox_worker'
+    )
+    # The migration role is NOBYPASSRLS and integration_outbox has forced tenant
+    # RLS, so a direct backfill would see zero rows without a tenant context.
+    # As the table owner it can temporarily relax RLS for this transaction; no
+    # BYPASSRLS privilege is granted and RLS is restored immediately afterward.
+    op.execute("""
+        ALTER TABLE integration_outbox NO FORCE ROW LEVEL SECURITY;
+        ALTER TABLE integration_outbox DISABLE ROW LEVEL SECURITY;
+    """)
     op.execute("""
         INSERT INTO integration_outbox_tenants (tenant_id)
         SELECT DISTINCT tenant_id FROM integration_outbox
         ON CONFLICT (tenant_id) DO NOTHING
+    """)
+    op.execute("""
+        ALTER TABLE integration_outbox ENABLE ROW LEVEL SECURITY;
+        ALTER TABLE integration_outbox FORCE ROW LEVEL SECURITY;
     """)
     op.execute("""
         INSERT INTO permissions (id, code, description)

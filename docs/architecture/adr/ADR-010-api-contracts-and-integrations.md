@@ -1,6 +1,7 @@
 # ADR-010: Versioned API contracts, webhooks and MCP integration
 
-- Status: Proposed for implementation
+- Status: Accepted for v0.1.0 on 2026-12-07
+- Note: OpenAPI 3.1 is normative. Route-level operation coverage is present; full request/response schemas, examples and a generated client remain open deliverables.
 - Date: 2026-12-02
 - Related: ADR-008, ADR-009
 

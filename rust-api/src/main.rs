@@ -1,5 +1,6 @@
 mod auth;
 mod commerce;
+mod contract;
 mod domain;
 mod erp_extensions;
 mod finance;

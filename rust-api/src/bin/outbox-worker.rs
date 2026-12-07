@@ -406,7 +406,6 @@ mod tests {
     use super::*;
     use jsonwebtoken::{DecodingKey, Validation, decode};
 
-
     #[test]
     fn claim_limit_never_exceeds_available_delivery_slots() {
         assert_eq!(available_claim_limit(100, 8, 0), 8);

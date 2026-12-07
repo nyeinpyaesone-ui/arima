@@ -1,5 +1,6 @@
 -- Run as the disposable bootstrap administrator after migrations and grants.
 \getenv runtime_user ARIMA_DB_RUNTIME_USER
+\getenv migrator_user ARIMA_DB_MIGRATOR_USER
 
 SELECT 1 / CASE WHEN rolsuper = false AND rolbypassrls = false AND rolcanlogin = true AND rolcreatedb = false AND rolcreaterole = false AND rolinherit = false THEN 1 ELSE 0 END
 FROM pg_roles WHERE rolname = :'runtime_user';
@@ -52,14 +53,14 @@ SELECT
     NOT has_table_privilege('arima_outbox_worker','public.integration_outbox','SELECT') AS worker_cannot_read_outbox,
     NOT has_table_privilege('arima_outbox_worker','public.integration_outbox','UPDATE') AS worker_cannot_update_outbox,
     NOT has_table_privilege('arima_outbox_worker','public.integration_outbox_tenants','SELECT') AS worker_cannot_read_tenant_registry,
-    NOT has_table_privilege('arima_runtime','public.integration_outbox_tenants','SELECT') AS runtime_cannot_read_tenant_registry,
+    NOT has_table_privilege(:'runtime_user','public.integration_outbox_tenants','SELECT') AS runtime_cannot_read_tenant_registry,
     has_function_privilege('arima_outbox_worker','public.arima_outbox_tenant_ids()','EXECUTE') AS worker_can_list_tenants,
     has_function_privilege('arima_outbox_worker','public.arima_outbox_claim(uuid,integer,integer,integer)','EXECUTE') AS worker_can_claim,
     has_function_privilege('arima_outbox_worker','public.arima_outbox_ack(uuid,uuid,uuid)','EXECUTE') AS worker_can_ack,
     has_function_privilege('arima_outbox_worker','public.arima_outbox_fail(uuid,uuid,uuid,text,integer,integer,integer)','EXECUTE') AS worker_can_fail,
     has_function_privilege('arima_outbox_worker','public.arima_outbox_metrics()','EXECUTE') AS worker_can_read_metrics,
-    NOT has_function_privilege('arima_runtime','public.arima_outbox_metrics()','EXECUTE') AS runtime_cannot_read_metrics,
-    NOT has_function_privilege('arima_runtime','public.arima_outbox_claim(uuid,integer,integer,integer)','EXECUTE') AS runtime_cannot_claim;
+    NOT has_function_privilege(:'runtime_user','public.arima_outbox_metrics()','EXECUTE') AS runtime_cannot_read_metrics,
+    NOT has_function_privilege(:'runtime_user','public.arima_outbox_claim(uuid,integer,integer,integer)','EXECUTE') AS runtime_cannot_claim;
 
 SELECT 1 / CASE WHEN
     (SELECT rolsuper = false AND rolbypassrls = false AND rolcanlogin = true
@@ -68,20 +69,20 @@ SELECT 1 / CASE WHEN
     AND NOT has_table_privilege('arima_outbox_worker','public.integration_outbox','SELECT')
     AND NOT has_table_privilege('arima_outbox_worker','public.integration_outbox','UPDATE')
     AND NOT has_table_privilege('arima_outbox_worker','public.integration_outbox_tenants','SELECT')
-    AND NOT has_table_privilege('arima_runtime','public.integration_outbox_tenants','SELECT')
+    AND NOT has_table_privilege(:'runtime_user','public.integration_outbox_tenants','SELECT')
     AND has_function_privilege('arima_outbox_worker','public.arima_outbox_tenant_ids()','EXECUTE')
     AND has_function_privilege('arima_outbox_worker','public.arima_outbox_claim(uuid,integer,integer,integer)','EXECUTE')
     AND has_function_privilege('arima_outbox_worker','public.arima_outbox_ack(uuid,uuid,uuid)','EXECUTE')
     AND has_function_privilege('arima_outbox_worker','public.arima_outbox_fail(uuid,uuid,uuid,text,integer,integer,integer)','EXECUTE')
     AND has_function_privilege('arima_outbox_worker','public.arima_outbox_metrics()','EXECUTE')
-    AND NOT has_function_privilege('arima_runtime','public.arima_outbox_metrics()','EXECUTE')
-    AND NOT has_function_privilege('arima_runtime','public.arima_outbox_claim(uuid,integer,integer,integer)','EXECUTE')
+    AND NOT has_function_privilege(:'runtime_user','public.arima_outbox_metrics()','EXECUTE')
+    AND NOT has_function_privilege(:'runtime_user','public.arima_outbox_claim(uuid,integer,integer,integer)','EXECUTE')
 THEN 1 ELSE 0 END;
 
 -- Alembic ownership must not confer an RLS bypass to the migration principal.
 SELECT 1 / CASE WHEN EXISTS (
     SELECT 1 FROM pg_roles
-    WHERE rolname = 'arima_migrator'
+    WHERE rolname = :'migrator_user'
       AND rolsuper = false
       AND rolbypassrls = false
       AND rolcreatedb = false

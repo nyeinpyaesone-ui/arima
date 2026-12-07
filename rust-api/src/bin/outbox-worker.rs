@@ -135,7 +135,12 @@ async fn tenant_ids(pool: &PgPool) -> Result<Vec<Uuid>, sqlx::Error> {
         .await
 }
 
-async fn claim(pool: &PgPool, tenant_id: Uuid, config: &Config, limit: i32) -> Result<Vec<Event>, sqlx::Error> {
+async fn claim(
+    pool: &PgPool,
+    tenant_id: Uuid,
+    config: &Config,
+    limit: i32,
+) -> Result<Vec<Event>, sqlx::Error> {
     let mut tx = pool.begin().await?;
     let rows = sqlx::query(
         "SELECT id,tenant_id,event_type,aggregate_type,aggregate_id,payload,occurred_at,attempts,lease_token FROM public.arima_outbox_claim($1,$2,$3,$4)"
@@ -342,8 +347,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                     // Rotate the starting tenant on every refill cycle so one
                     // busy tenant cannot monopolize all delivery capacity.
                     for offset in 0..tenants.len() {
-                        let available =
-                            config.max_in_flight.saturating_sub(deliveries.len());
+                        let available = config.max_in_flight.saturating_sub(deliveries.len());
                         if available == 0 {
                             break;
                         }

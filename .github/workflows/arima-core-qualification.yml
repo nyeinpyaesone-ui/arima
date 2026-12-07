@@ -190,6 +190,26 @@ jobs:
           $$;
           SQL
 
+          # Remove the backfill fixtures so the outbox worker qualification
+          # below starts from an empty queue.
+          psql "$ARIMA_DB_ADMIN_URL" --set ON_ERROR_STOP=1 <<'SQL'
+          DELETE FROM public.integration_outbox
+          WHERE tenant_id IN (
+            '20000000-0000-4000-8000-000000000101',
+            '20000000-0000-4000-8000-000000000102'
+          );
+          DELETE FROM public.integration_outbox_tenants
+          WHERE tenant_id IN (
+            '20000000-0000-4000-8000-000000000101',
+            '20000000-0000-4000-8000-000000000102'
+          );
+          DELETE FROM public.tenants
+          WHERE id IN (
+            '20000000-0000-4000-8000-000000000101',
+            '20000000-0000-4000-8000-000000000102'
+          );
+          SQL
+
           alembic downgrade 0018_fin_doc_immutable
           alembic upgrade head
           revision="$(psql --host 127.0.0.1 --username postgres --dbname arima_ci --no-psqlrc --tuples-only --no-align --command 'SELECT version_num FROM alembic_version')"

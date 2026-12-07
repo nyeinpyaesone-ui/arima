@@ -1,5 +1,7 @@
 """Add a least-privilege leased PostgreSQL outbox worker API."""
 
+import os
+
 from alembic import op
 
 revision = "0020_outbox_worker"
@@ -23,7 +25,6 @@ def upgrade():
             tenant_id uuid PRIMARY KEY
         );
         REVOKE ALL ON integration_outbox_tenants FROM PUBLIC;
-        REVOKE ALL ON integration_outbox_tenants FROM arima_runtime, arima_outbox_worker;
 
         CREATE FUNCTION arima_register_outbox_tenant()
         RETURNS trigger
@@ -275,11 +276,60 @@ def upgrade():
         REVOKE ALL ON FUNCTION arima_outbox_metrics() FROM PUBLIC;
         GRANT EXECUTE ON FUNCTION arima_outbox_metrics() TO arima_outbox_worker;
     """)
+    runtime_role = os.environ.get("ARIMA_DB_RUNTIME_USER", "").strip()
+    if not runtime_role:
+        raise RuntimeError("ARIMA_DB_RUNTIME_USER is required for the outbox migration")
+
+    runtime_identifier = op.get_bind().dialect.identifier_preparer.quote(runtime_role)
+    op.execute(
+        f"REVOKE ALL ON TABLE public.integration_outbox_tenants "
+        f"FROM {runtime_identifier}, arima_outbox_worker"
+    )
+
+    # The migration role must own the outbox table. Temporarily removing FORCE
+    # is safe only inside this transactional migration while the exclusive lock
+    # prevents concurrent access. RLS remains enabled and FORCE is restored
+    # before the migration commits.
+    op.execute("LOCK TABLE public.integration_outbox IN ACCESS EXCLUSIVE MODE")
     op.execute("""
-        INSERT INTO integration_outbox_tenants (tenant_id)
-        SELECT DISTINCT tenant_id FROM integration_outbox
+        DO $
+        BEGIN
+            IF NOT EXISTS (
+                SELECT 1
+                FROM pg_catalog.pg_class AS c
+                JOIN pg_catalog.pg_namespace AS n ON n.oid = c.relnamespace
+                JOIN pg_catalog.pg_roles AS r ON r.oid = c.relowner
+                WHERE n.nspname = 'public'
+                  AND c.relname = 'integration_outbox'
+                  AND r.rolname = current_user
+            ) THEN
+                RAISE EXCEPTION
+                    'migration principal must own public.integration_outbox';
+            END IF;
+        END
+        $
+    """)
+    op.execute("ALTER TABLE public.integration_outbox NO FORCE ROW LEVEL SECURITY")
+    op.execute("""
+        INSERT INTO public.integration_outbox_tenants (tenant_id)
+        SELECT DISTINCT tenant_id
+        FROM public.integration_outbox
         ON CONFLICT (tenant_id) DO NOTHING
     """)
+    op.execute("""
+        DO $
+        BEGIN
+            IF EXISTS (
+                SELECT tenant_id FROM public.integration_outbox
+                EXCEPT
+                SELECT tenant_id FROM public.integration_outbox_tenants
+            ) THEN
+                RAISE EXCEPTION 'outbox tenant registry backfill incomplete';
+            END IF;
+        END
+        $
+    """)
+    op.execute("ALTER TABLE public.integration_outbox FORCE ROW LEVEL SECURITY")
     op.execute("""
         INSERT INTO permissions (id, code, description)
         VALUES ('20000000-0000-4000-8000-000000000001',

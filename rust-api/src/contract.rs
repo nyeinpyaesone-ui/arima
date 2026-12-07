@@ -193,4 +193,27 @@ mod tests {
         assert!(OPENAPI_SPEC.contains("DecimalString:"));
         assert!(OPENAPI_SPEC.contains("x-arima-status: contract-only"));
     }
+
+    #[test]
+    fn openapi_spec_covers_registered_routes() {
+        let operations = OPENAPI_SPEC
+            .lines()
+            .filter(|line| line.contains("operationId:"))
+            .count();
+        assert!(
+            operations >= 72,
+            "expected at least 72 declared operations, found {operations}"
+        );
+        for path in [
+            "/health/live",
+            "/api/v1/me",
+            "/inventory/stock/balances",
+            "/pos/sessions/{session_id}/close",
+        ] {
+            assert!(
+                OPENAPI_SPEC.contains(&format!("  {path}:")),
+                "missing OpenAPI path: {path}"
+            );
+        }
+    }
 }

@@ -292,7 +292,7 @@ def upgrade():
     # before the migration commits.
     op.execute("LOCK TABLE public.integration_outbox IN ACCESS EXCLUSIVE MODE")
     op.execute("""
-        DO $
+        DO $$
         BEGIN
             IF NOT EXISTS (
                 SELECT 1
@@ -306,8 +306,8 @@ def upgrade():
                 RAISE EXCEPTION
                     'migration principal must own public.integration_outbox';
             END IF;
-        END
-        $
+        END;
+        $$
     """)
     op.execute("ALTER TABLE public.integration_outbox NO FORCE ROW LEVEL SECURITY")
     op.execute("""
@@ -317,7 +317,7 @@ def upgrade():
         ON CONFLICT (tenant_id) DO NOTHING
     """)
     op.execute("""
-        DO $
+        DO $$
         BEGIN
             IF EXISTS (
                 SELECT tenant_id FROM public.integration_outbox
@@ -326,8 +326,8 @@ def upgrade():
             ) THEN
                 RAISE EXCEPTION 'outbox tenant registry backfill incomplete';
             END IF;
-        END
-        $
+        END;
+        $$
     """)
     op.execute("ALTER TABLE public.integration_outbox FORCE ROW LEVEL SECURITY")
     op.execute("""

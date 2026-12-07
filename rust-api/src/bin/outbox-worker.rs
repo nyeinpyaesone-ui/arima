@@ -334,44 +334,59 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         match tenant_ids(&pool).await {
             Ok(tenants) => {
                 let mut processed = 0usize;
-                for tenant_id in tenants {
-                    let mut deliveries = JoinSet::new();
-                    loop {
-                        // Never lease more events than can start delivery immediately.
-                        // As each task completes, its freed slot is replenished by
-                        // another bounded claim instead of retaining leased events locally.
-                        let available = config.max_in_flight.saturating_sub(deliveries.len());
-                        if available > 0 {
-                            let claim_limit = available_claim_limit(config.batch_size, config.max_in_flight, deliveries.len());
-                            match claim(&pool, tenant_id, &config, claim_limit).await {
-                                Ok(events) => {
-                                    processed += events.len();
-                                    for event in events {
-                                        let client = client.clone();
-                                        let pool = pool.clone();
-                                        let config = config.clone();
-                                        deliveries.spawn(async move {
-                                            deliver(&client, &pool, event, &config).await;
-                                        });
-                                    }
-                                }
-                                Err(err) => {
-                                    error!(tenant_id = %tenant_id, error = %err, "outbox claim failed");
-                                    if deliveries.is_empty() {
-                                        break;
-                                    }
-                                }
-                            }
-                        }
+                let mut deliveries = JoinSet::new();
+                let mut next_tenant_index = 0usize;
+                loop {
+                    let mut claimed_any = false;
 
-                        if let Some(result) = deliveries.join_next().await {
-                            if let Err(err) = result {
-                                error!(error = %err, "outbox delivery task failed");
-                            }
-                        } else {
-                            // No active deliveries and no newly claimable events.
+                    // Rotate the starting tenant on every refill cycle so one
+                    // busy tenant cannot monopolize all delivery capacity.
+                    for offset in 0..tenants.len() {
+                        let available =
+                            config.max_in_flight.saturating_sub(deliveries.len());
+                        if available == 0 {
                             break;
                         }
+
+                        let tenant_index = (next_tenant_index + offset) % tenants.len();
+                        let tenant_id = tenants[tenant_index];
+                        let claim_limit = available_claim_limit(
+                            config.batch_size,
+                            config.max_in_flight,
+                            deliveries.len(),
+                        );
+                        match claim(&pool, tenant_id, &config, claim_limit).await {
+                            Ok(events) => {
+                                if !events.is_empty() {
+                                    claimed_any = true;
+                                    processed += events.len();
+                                }
+                                for event in events {
+                                    let client = client.clone();
+                                    let pool = pool.clone();
+                                    let config = config.clone();
+                                    deliveries.spawn(async move {
+                                        deliver(&client, &pool, event, &config).await;
+                                    });
+                                }
+                            }
+                            Err(err) => {
+                                error!(tenant_id = %tenant_id, error = %err, "outbox claim failed");
+                            }
+                        }
+                    }
+
+                    if !tenants.is_empty() {
+                        next_tenant_index = (next_tenant_index + 1) % tenants.len();
+                    }
+
+                    if let Some(result) = deliveries.join_next().await {
+                        if let Err(err) = result {
+                            error!(error = %err, "outbox delivery task failed");
+                        }
+                    } else if !claimed_any {
+                        // No active deliveries and no tenant has another claimable event.
+                        break;
                     }
                 }
                 if processed == 0 {

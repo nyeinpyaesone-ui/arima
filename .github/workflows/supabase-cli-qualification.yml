@@ -43,3 +43,10 @@ jobs:
           grep -Fx 'project_id = "arima"' supabase/config.toml
           grep -Fx '[auth.hook.custom_access_token]' supabase/config.toml
           grep -Fx 'enabled = false' supabase/config.toml
+
+      - name: Validate credential setup without reading secrets
+        run: |
+          bash -n scripts/supabase-env-setup.sh
+          git check-ignore -q supabase/.env.local
+          grep -Fx 'SUPABASE_PROJECT_REF=gjvzghqblfkvdcedyulv' .env.example
+          grep -Fx 'SUPABASE_DB_PASSWORD=' .env.example

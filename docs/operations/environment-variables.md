@@ -47,27 +47,51 @@ Check every result against the current PR head SHA. A push run and a pull-reques
 
 ## Credential and environment placement
 
-Use the following separation for the verified ARIMA Supabase project:
+Use `supabase/.env.local` for local Supabase CLI credentials. Generate it
+with `bash scripts/supabase-env-setup.sh`; the script prompts without echoing
+and writes the file with mode `0600`. It is ignored by Git. Do not store real
+values in `.env.example`.
 
-| Name | Classification | Correct placement | Current use |
-|---|---|---|---|
-| `SUPABASE_PROJECT_ID` | Public identifier | checked-in config / GitHub variable | `gjvzghqblfkvdcedyulv` |
-| `SUPABASE_URL` | Public URL | checked-in config / GitHub variable | `https://gjvzghqblfkvdcedyulv.supabase.co` |
-| `SUPABASE_JWKS_URL` | Public URL | checked-in config / GitHub variable | `https://gjvzghqblfkvdcedyulv.supabase.co/auth/v1/.well-known/jwks.json` |
-| `ARIMA_OIDC_ISSUER` | Public URL | checked-in config / GitHub variable | `https://gjvzghqblfkvdcedyulv.supabase.co/auth/v1` |
-| `ARIMA_OIDC_AUDIENCE` | Non-secret claim value | checked-in config / GitHub variable | `authenticated` |
-| `ARIMA_OIDC_TENANT_CLAIM` | Non-secret claim path | checked-in config / GitHub variable | `tenant_id` |
-| `SUPABASE_DB_HOST`, `SUPABASE_DB_PORT`, `SUPABASE_DB_NAME`, `SUPABASE_DB_USER`, `SUPABASE_DB_SSLMODE` | Connection metadata | checked-in config / GitHub variables | Shared pooler metadata in `.env.example`; TLS required |
-| `SUPABASE_DB_PASSWORD` | Secret | protected local secret store; GitHub Environment secret only for an explicitly approved remote DB operation | Not configured; never needed by ordinary CI |
-| `SUPABASE_ACCESS_TOKEN` | Secret | protected local secret store; GitHub Environment secret only for an explicitly approved Supabase CLI deployment job | Not configured; never needed by ordinary CI |
-| `RUST_DATABASE_URL` | Secret connection URL | runtime platform secret store (Render production / isolated staging) | Must use the actual ARIMA application database and dedicated non-owner `NOBYPASSRLS` role; do not substitute the Supabase administrative connection |
-| `MIGRATION_DATABASE_URL` | Secret connection URL | migration job only, isolated from API runtime | Existing Alembic business-schema lineage; do not expose to API |
+| Variable | Type | Value / location |
+|---|---|---|
+| `SUPABASE_PROJECT_REF` | Public identifier | `gjvzghqblfkvdcedyulv`; explicit remote target |
+| `SUPABASE_PROJECT_ID` | Public CLI selector | Same project ref; CLI v3 uses it to select a bare `--remote` target |
+| `SUPABASE_ACCESS_TOKEN` | Secret | Local `supabase/.env.local`; GitHub Environment secret only for an approved deployment workflow |
+| `SUPABASE_DB_PASSWORD` | Secret | Local `supabase/.env.local`; pass explicitly with `--password` for remote database commands |
+| `SUPABASE_DB_HOST/PORT/NAME/USER/SSLMODE` | Connection metadata | Shared pooler endpoint; administration/inspection only |
+| `RUST_DATABASE_URL` | Secret connection URL | Rust runtime secret store; dedicated non-owner `NOBYPASSRLS` application role |
+| `MIGRATION_DATABASE_URL` | Secret connection URL | Alembic migration job only; separate migration role |
 
-The Rust API validates Supabase access tokens using issuer, audience, and public JWKS data. It does **not** need a Supabase publishable/anon key or a Supabase secret/service-role key. The static `web/` preview is not an authenticated frontend and must not receive credentials. Do not add `SUPABASE_SECRET_KEY`, legacy `service_role`, database passwords, or personal access tokens to browser configuration, `VITE_*` variables, Docker build arguments, or repository files.
+The shared-pooler user `postgres.gjvzghqblfkvdcedyulv` is an administrative
+connection identity, not the ARIMA API runtime role. Do not copy it into
+`RUST_DATABASE_URL` or replace the existing Alembic `MIGRATION_DATABASE_URL`
+with it. Provision a dedicated runtime role and connection string before
+connecting the Rust API to this Supabase database. Do not invent or commit
+those credentials.
 
-For GitHub Actions, keep pull-request and qualification workflows secretless and read-only. If a remote Supabase migration job is approved later, create a protected GitHub Environment (prefer `staging` first) and store `SUPABASE_ACCESS_TOKEN` and `SUPABASE_DB_PASSWORD` as Environment secrets there. Restrict the job to that environment, require reviewers, use least-privilege `contents: read`, pin the CLI/action, explicitly target project `gjvzghqblfkvdcedyulv`, preview and review pending migrations, and require a manual production approval. Do not put deployment credentials in repository-wide secrets or expose them to fork pull requests. No such GitHub secrets or environment deployments are configured by this repository change.
+The Rust API verifies access tokens using the public issuer, audience and
+JWKS endpoint. It does not require a Supabase publishable key or secret key.
+Do not add Supabase secret keys, legacy `service_role` keys, database
+passwords, or personal access tokens to browser variables, `VITE_*` values,
+Docker build arguments, or repository files.
 
-For Render or another runtime platform, create separate staging and production environments. Set the public OIDC values above as ordinary environment variables; set only the actual runtime database URL as a protected secret. Never copy staging credentials into production or vice versa. Keep the custom access-token hook disabled until trusted tenant-membership provisioning and real staging Auth/JWT end-to-end tests pass.
+For GitHub Actions, keep qualification workflows secretless and read-only.
+Create protected `staging` and `production` Environments only when their
+deployment workflows are ready. Store `SUPABASE_ACCESS_TOKEN` and
+`SUPABASE_DB_PASSWORD` as Environment secrets, require reviewers, and scope
+them to a job that explicitly targets the matching project ref. Do not add
+these credentials as repository-wide secrets or expose them to fork PRs.
+No GitHub secrets or remote deployment workflow are created by this change.
+
+For a reviewed Supabase migration, use CLI v3 with an explicit target:
+`supabase migration list --remote="$SUPABASE_PROJECT_REF"`, then
+`supabase db push --dry-run --remote="$SUPABASE_PROJECT_REF" --password "$SUPABASE_DB_PASSWORD"`.
+Only after reviewing the preview and obtaining release approval may the
+actual `db push` be run. CLI v3 database commands default to local unless
+`--remote` is specified. Supabase-owned migrations remain under
+`supabase/migrations/`; ARIMA business-schema migrations remain under the
+existing Alembic `migrations/` lineage.
+
 
 ## Render production configuration — not applied
 

@@ -1,0 +1,45 @@
+name: Supabase CLI Qualification
+
+on:
+  push:
+    branches: [arima]
+  pull_request:
+    branches: [arima]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.head.repo.full_name || github.repository }}-${{ github.event.pull_request.head.ref || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  cli:
+    name: Pinned Supabase CLI and project-config smoke test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Check out source
+        uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          persist-credentials: false
+
+      - name: Install Supabase CLI
+        uses: supabase/setup-cli@689adcfb80d947100a1eab127289b97d1fb07b13 # v3.2.0
+        with:
+          version: 3.5.0
+
+      - name: Verify CLI commands
+        run: |
+          supabase --version
+          supabase db push --help >/dev/null
+          supabase migration --help >/dev/null
+          supabase projects --help >/dev/null
+
+      - name: Verify project identity and safe hook default
+        run: |
+          test -f supabase/config.toml
+          grep -Fx 'project_id = "arima"' supabase/config.toml
+          grep -Fx '[auth.hook.custom_access_token]' supabase/config.toml
+          grep -Fx 'enabled = false' supabase/config.toml

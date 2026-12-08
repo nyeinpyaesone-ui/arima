@@ -40,5 +40,5 @@ trap - EXIT
 unset access_token db_password
 
 printf 'Created %s with permissions 600. Credentials were not displayed.\n' "$ENV_FILE"
-printf 'Use only after review: supabase link --project-ref %s --password "$SUPABASE_DB_PASSWORD"\n' "$PROJECT_REF"
-printf 'For an approved migration, inspect first, then use: supabase db push --dry-run --remote=%s\n' "$PROJECT_REF"
+printf 'Link the project: supabase link --project-ref %s\n' "$PROJECT_REF"
+printf 'Preview only: supabase db push --dry-run --remote=%s --password "$SUPABASE_DB_PASSWORD"\n' "$PROJECT_REF"

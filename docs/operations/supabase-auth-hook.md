@@ -4,19 +4,42 @@
 
 ## Project identity and deployment status
 
-The repository currently contains conflicting project references:
+The connected ARIMA Supabase project is `gjvzghqblfkvdcedyulv` (project
+name `arima`, region `ap-southeast-1`, PostgreSQL 17). The older
+`cbfuumwdwcnkyrlvryvt` reference is historical and is not the current
+connected ARIMA project.
 
-- The checked-in `.env.example` references `gjvzghqblfkvdcedyulv`.
-- Earlier operational documentation references `cbfuumwdwcnkyrlvryvt`.
-- The Supabase project currently visible through the connected integration is `gjvzghqblfkvdcedyulv`, but its presence in that integration does not prove that it is the approved ARIMA deployment target.
+Live database inspection on 2026-12-08 confirmed these migration-history
+entries:
 
-**Canonical project identity is unresolved.** Resolve it against the approved deployment environment and its issuer/JWKS configuration before applying migrations, configuring Auth Hooks, changing function ACLs, or provisioning users. Do not silently substitute one project reference for the other.
+- `20261201181859` — `arima_tenant_claim_hook`
+- `20261206000100` — `harden_rls_auto_enable_acl`
 
-The migration `supabase/migrations/20261201181859_arima_tenant_claim_hook.sql` and its SQL test are source-controlled. The `Supabase Tenant Hook Qualification` workflow applies the migration and runs the SQL tests against a disposable PostgreSQL fixture. This validates the SQL contract and grants in that fixture only; it does not apply the migration to the connected Supabase project, exercise the real Supabase Auth runtime, issue a real signed JWT, or prove that the dashboard hook is activated. The core Rust qualification applies the Alembic lineage; the separate RLS ACL workflow tests the `rls_auto_enable()` ACL/event-trigger migration against disposable PostgreSQL. No remote application or dashboard hook activation is asserted here.
+The live `public.arima_tenant_memberships` table exists, has RLS enabled,
+and contained zero rows at the time of inspection. The migration records and
+table presence confirm installation of the database objects; they do not
+prove trusted membership provisioning or Supabase Auth hook activation.
+
+The repository's `supabase/config.toml` keeps the custom access-token hook
+disabled. Keep it disabled until trusted provisioning and staging
+end-to-end qualification are complete. Do not blindly replay or push
+migrations to production.
+
+The migration
+`supabase/migrations/20261201181859_arima_tenant_claim_hook.sql` and its SQL
+test are source-controlled. The `Supabase Tenant Hook Qualification`
+workflow applies the migration and runs SQL tests against a disposable
+PostgreSQL fixture. This validates the SQL contract and grants in that
+fixture only; it does not exercise the real Supabase Auth runtime, issue a
+real signed JWT, or prove that the dashboard hook is activated. The core
+Rust qualification applies the Alembic lineage; the separate RLS ACL
+workflow tests the `rls_auto_enable()` ACL/event-trigger migration against
+disposable PostgreSQL.
 
 ## Tenant claim contract
 
-The migration creates `public.arima_tenant_memberships` and the `public.custom_access_token_hook(jsonb)` function.
+The migration creates `public.arima_tenant_memberships` and the
+`public.custom_access_token_hook(jsonb)` function.
 
 - A membership is keyed by `(auth_user_id, tenant_id)`.
 - Only `status = 'active'` memberships may be selected.
@@ -25,7 +48,11 @@ The migration creates `public.arima_tenant_memberships` and the `public.custom_a
 - Missing, malformed, suspended, revoked, or unknown membership fails token issuance closed.
 - The hook does not emit permissions. ARIMA resolves permissions from its own database after verifying issuer, subject, and tenant.
 
-The projection must be synchronized from ARIMA's authoritative tenant membership/identity administration by a trusted server-side provisioning workflow. That synchronization workflow is not implemented by this SQL migration. Do not enable the hook for ARIMA users until the provisioning workflow and its reconciliation checks are implemented and tested.
+The projection must be synchronized from ARIMA's authoritative tenant
+membership/identity administration by a trusted server-side provisioning
+workflow. That synchronization workflow is not implemented by this SQL
+migration. Do not enable the hook for ARIMA users until the provisioning
+workflow and its reconciliation checks are implemented and tested.
 
 ## Trusted tenant provisioning contract
 
@@ -37,12 +64,14 @@ For each real ARIMA user:
 4. Set `app_metadata.active_tenant_id` through a trusted administrator/server workflow. Never accept this value from `user_metadata` or a browser-controlled request.
 5. Refresh the user's session so the custom access-token hook issues a new JWT.
 
-The Rust API must use `ARIMA_OIDC_TENANT_CLAIM=tenant_id`. The hook's `app_metadata.active_tenant_id` is trusted input, not the API's emitted tenant claim.
+The Rust API must use `ARIMA_OIDC_TENANT_CLAIM=tenant_id`. The hook's
+`app_metadata.active_tenant_id` is trusted input, not the API's emitted
+tenant claim.
 
 ## Installation and validation gates
 
-1. Resolve the canonical project ref from the approved deployment configuration. Verify the project URL, issuer, JWKS endpoint, and signing algorithm belong to that same project.
-2. Apply the migration only through the reviewed migration workflow to an isolated development/staging project first.
+1. Verify the target project reference, URL, issuer, JWKS endpoint, and signing algorithm against the approved deployment environment.
+2. Apply only reviewed migrations to an isolated development/staging project first, after inspecting its migration history.
 3. Verify table ownership, RLS, grants, function execution privileges, and the Auth hook role against the actual Supabase Auth runtime.
 4. Implement and test trusted membership synchronization from ARIMA's authoritative identity/tenant records.
 5. Enable the Custom Access Token Hook only after provisioning is complete; verify a freshly issued token's signature, issuer, audience, subject, expiry, and top-level `tenant_id`.

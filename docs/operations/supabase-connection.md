@@ -19,7 +19,7 @@ echoing it, then pass it only to the psql process:
 
 ```bash
 read -rsp "Supabase database password: " SUPABASE_DB_PASSWORD
-printf '\\n'
+printf '\n'
 PGPASSWORD="$SUPABASE_DB_PASSWORD" psql \
   "host=aws-0-ap-southeast-1.pooler.supabase.com port=5432 dbname=postgres user=postgres.gjvzghqblfkvdcedyulv sslmode=require"
 unset SUPABASE_DB_PASSWORD

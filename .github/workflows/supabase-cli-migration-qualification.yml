@@ -1,0 +1,46 @@
+name: Supabase CLI Migration Qualification
+
+on:
+  push:
+    branches: [arima]
+    paths:
+      - "supabase/**"
+      - ".github/workflows/supabase-cli-migration-qualification.yml"
+  pull_request:
+    branches: [arima]
+    paths:
+      - "supabase/**"
+      - ".github/workflows/supabase-cli-migration-qualification.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.head.repo.full_name || github.repository }}-${{ github.event.pull_request.head.ref || github.ref }}-${{ github.event_name }}
+  cancel-in-progress: true
+
+jobs:
+  local-migrations:
+    name: Apply all migrations to a fresh local Supabase database
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Check out source
+        uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          persist-credentials: false
+
+      - name: Set up Supabase CLI
+        uses: supabase/setup-cli@689adcfb80d947100a1eab127289b97d1fb07b13 # v3.2.0
+        with:
+          version: v3.stable
+
+      - name: Verify installed CLI
+        run: supabase --version
+
+      - name: Start a fresh local Supabase database and apply migrations
+        run: supabase db start
+
+      - name: Verify local migration history
+        run: supabase migration list

@@ -68,19 +68,28 @@ read-only project tools. The repository config keeps the local hook disabled.
 Keep Auth hook activation deferred: the membership table is empty and the
 trusted membership provisioning/synchronization workflow is not yet proven.
 
-After canonical identity is confirmed:
+The connected project already records this migration as applied;
+do not replay it or edit its historical SQL file. For any new development or
+staging project, first verify the exact project ref and apply the migration
+through the reviewed migration workflow. The repository's Supabase CLI
+qualification workflow applies the complete migration chain to a fresh local
+Supabase database without hosted credentials.
 
-1. Apply this migration only to an isolated Supabase development/staging
-   project through the reviewed migration workflow.
-2. In Supabase Dashboard, select **Authentication → Hooks → Custom Access
-   Token** and choose `public.custom_access_token_hook`.
+Before enabling the Auth Dashboard hook in any environment:
+
+1. Confirm the target project's URL, issuer, JWKS endpoint and deployment
+   environment agree.
+2. Implement and qualify trusted membership provisioning/synchronization
+   from ARIMA's authoritative tenant and identity records.
 3. Provision a test user and active membership through the trusted admin
    workflow. Set that user's `app_metadata.active_tenant_id` to the same
    tenant UUID.
-4. Issue a fresh access token and verify its signature, issuer, audience,
-   subject, expiry, and top-level `tenant_id`. Verify that the tenant and
+4. In Supabase Dashboard, select **Authentication → Hooks → Custom Access
+   Token** and choose `public.custom_access_token_hook`.
+5. Issue a fresh access token and verify its signature, issuer, audience,
+   subject, expiry, and top-level `tenant_id`. Verify the tenant and
    issuer/subject identity exist in ARIMA's database.
-5. Verify missing, invalid, suspended, and revoked membership prevents token
+6. Verify missing, invalid, suspended, and revoked membership prevents token
    issuance. Verify clients cannot select or mutate memberships.
 
 The dedicated `Supabase Tenant Hook Qualification` workflow applies this

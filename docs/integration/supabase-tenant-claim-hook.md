@@ -37,16 +37,36 @@ that the projection contains correct memberships.
 
 ## Project identity and installation
 
-The connected ARIMA Supabase project is `gjvzghqblfkvdcedyulv` (project
-name `arima`, PostgreSQL 17.12, region `ap-southeast-1`). The older
+The connected ARIMA Supabase project is `gjvzghqblfkvdcedyulv`
+(project name `arima`, PostgreSQL 17.12, region `ap-southeast-1`). The
+repository's `.env.example` points to the same project. The older
 `cbfuumwdwcnkyrlvryvt` reference is historical and is not the currently
-connected ARIMA project. This confirms the current integration target; it
-does not constitute production approval. The connected project currently has
-no public application tables or migration records, and
-`public.arima_tenant_memberships` plus
-`public.custom_access_token_hook(jsonb)` are absent. Keep the hook disabled
-until the source migration, trusted provisioning workflow and staging
-end-to-end checks are approved.
+connected ARIMA project. This identifies the connected integration target;
+it does not by itself approve a production deployment or Rust cutover.
+
+Read-only live reconciliation on 2026-12-08 confirmed both source-controlled
+migration versions are recorded as applied:
+
+- `20261201181859_arima_tenant_claim_hook`
+- `20261206000100_harden_rls_auto_enable_acl`
+
+The live `public.arima_tenant_memberships` table exists with RLS enabled
+and currently contains zero memberships. The live
+`public.custom_access_token_hook(jsonb)` exists, is owned by `postgres`,
+is `SECURITY DEFINER`, and uses an empty search path. Its EXECUTE ACL
+includes `postgres`, `service_role`, and `supabase_auth_admin`; it excludes
+`PUBLIC`, `anon`, and `authenticated`. The live
+`public.rls_auto_enable()` is owned by `postgres`, is
+`SECURITY DEFINER`, uses `search_path=pg_catalog`, and has EXECUTE only
+for `postgres`. The enabled `ensure_rls` event trigger remains bound to
+that function and is owned by `postgres`.
+
+Supabase security, performance and health checks completed without current
+findings; one informational unused-index notice remains. The connected
+project's Auth Dashboard hook-enabled state was not available through the
+read-only project tools. The repository config keeps the local hook disabled.
+Keep Auth hook activation deferred: the membership table is empty and the
+trusted membership provisioning/synchronization workflow is not yet proven.
 
 After canonical identity is confirmed:
 

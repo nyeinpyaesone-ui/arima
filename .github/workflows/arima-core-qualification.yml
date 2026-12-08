@@ -56,6 +56,15 @@ jobs:
           toolchain: 1.100.1
           components: rustfmt, clippy
 
+      - name: Resolve JWT crypto-provider lockfile and expose generated lock for repair
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          cargo check --manifest-path rust-api/Cargo.toml --release
+          printf '\nARIMA_LOCKFILE_BASE64_BEGIN\n'
+          base64 --wrap=0 rust-api/Cargo.lock
+          printf '\nARIMA_LOCKFILE_BASE64_END\n'
+
       - name: Provision isolated non-superuser database role
         env:
           PGPASSWORD: ${{ github.run_id }}-${{ github.run_attempt }}-core-ci

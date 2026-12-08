@@ -53,10 +53,13 @@ The test verifies that API roles cannot execute the function, that the
 `ensure_rls` event trigger remains enabled and bound, and that creating a
 new public table still enables RLS. The test transaction rolls back its table.
 
-After qualification, rerun the Supabase security advisor and read back the
-function ACL and event-trigger binding. Do not run this migration against the
-connected or production project until the isolated test passes and the exact
-target project has been approved.
+After qualification in a fresh disposable environment, rerun the
+Supabase security advisor and read back the function ACL and event-trigger
+binding. The connected ARIMA project already records this migration as
+applied and currently has the expected owner-only EXECUTE ACL and enabled
+event-trigger binding. Do not replay it there. Any future hosted migration
+requires an approved target, isolated qualification, a reviewed release
+workflow and explicit release approval.
 
 ## Rollback
 

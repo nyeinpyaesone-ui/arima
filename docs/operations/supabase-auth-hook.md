@@ -59,7 +59,7 @@ The Rust API must use `ARIMA_OIDC_TENANT_CLAIM=tenant_id`. The hook's `app_metad
 ## Installation and validation gates
 
 1. Resolve the canonical project ref from the approved deployment configuration. Verify the project URL, issuer, JWKS endpoint, and signing algorithm belong to that same project.
-2. Apply the migration only through the reviewed migration workflow to an isolated development/staging project first.
+2. The connected project already records both repository migrations as applied; verify history and catalog state rather than replaying them. For a new development/staging project, apply the migration chain only through the reviewed workflow and validate it before any hosted release.
 3. Verify table ownership, RLS, grants, function execution privileges, and the Auth hook role against the actual Supabase Auth runtime.
 4. Implement and test trusted membership synchronization from ARIMA's authoritative identity/tenant records.
 5. Enable the Custom Access Token Hook only after provisioning is complete; verify a freshly issued token's signature, issuer, audience, subject, expiry, and top-level `tenant_id`.

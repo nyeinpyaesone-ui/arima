@@ -12,22 +12,51 @@
 - User: `postgres.gjvzghqblfkvdcedyulv`
 - TLS: required (`sslmode=require`)
 
-## Connect with psql
+## Local credential setup
 
-The password is intentionally not stored in this repository. Read it without
-echoing it, then pass it only to the psql process:
+Run `bash scripts/supabase-env-setup.sh`. It prompts without echoing and
+creates `supabase/.env.local` with mode `0600`. The file is ignored by Git
+and loaded by the Supabase CLI. It refuses to overwrite an existing file.
+
+It stores `SUPABASE_PROJECT_REF`, `SUPABASE_PROJECT_ID`,
+`SUPABASE_ACCESS_TOKEN`, and `SUPABASE_DB_PASSWORD`. Use a scoped personal
+access token and the database password for this project. The local file is a
+convenience; prefer an OS secret store where available.
+
+## Connect with psql
 
 ```bash
 read -rsp "Supabase database password: " SUPABASE_DB_PASSWORD
-printf '\n'
-PGPASSWORD="$SUPABASE_DB_PASSWORD" psql \
+printf '\\n'
+PGPASSWORD="$SUPABASE_DB_PASSWORD" psql \\
   "host=aws-0-ap-southeast-1.pooler.supabase.com port=5432 dbname=postgres user=postgres.gjvzghqblfkvdcedyulv sslmode=require"
 unset SUPABASE_DB_PASSWORD
 ```
 
-Do not paste the password into chat, commit it, put it in `.env.example`,
-print it in logs, or expose it to frontend code. For automation, use protected
-GitHub Actions secrets and grant them only to a reviewed deployment job.
+## Supabase CLI v3 migration workflow
+
+Link the project, inspect its migration history, and preview the remote
+changes before any migration:
+
+```bash
+supabase link --project-ref "$SUPABASE_PROJECT_REF"
+supabase migration list --remote="$SUPABASE_PROJECT_REF"
+supabase db push --dry-run --remote="$SUPABASE_PROJECT_REF" --password "$SUPABASE_DB_PASSWORD"
+```
+
+Only after reviewing the preview and obtaining explicit release approval may
+the migration be applied:
+
+```bash
+supabase db push --remote="$SUPABASE_PROJECT_REF" --password "$SUPABASE_DB_PASSWORD"
+```
+
+CLI v3 database commands target the local stack unless `--remote` is
+specified. The personal access token authenticates the CLI; the database
+password is passed explicitly to the remote database command. Do not use
+`supabase link --password`, which is deprecated and ignored. No migration is
+run by this setup script.
+
 
 ## Keep database responsibilities separate
 

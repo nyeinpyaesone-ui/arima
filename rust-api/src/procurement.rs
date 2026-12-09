@@ -426,8 +426,8 @@ async fn get_purchase_order(
         Err(_) => return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable").into_response(),
     };
     let lines = sqlx::query(
-        "SELECT id,line_number,item_id,description,quantity_ordered::text,
-                quantity_received::text,unit_price::text
+        "SELECT id,line_number,item_id,COALESCE(description,'') AS description,
+                quantity_ordered::text,quantity_received::text,unit_price::text
          FROM purchase_order_lines
          WHERE tenant_id=$1 AND purchase_order_id=$2
          ORDER BY line_number",

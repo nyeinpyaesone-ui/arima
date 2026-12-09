@@ -40,7 +40,7 @@ services:
         condition: service_healthy
 
   nginx:
-    image: nginx:1.28-alpine
+    image: nginx:1.30.8-alpine
     restart: unless-stopped
     ports:
       - "127.0.0.1:8080:8080"

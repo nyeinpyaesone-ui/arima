@@ -160,7 +160,9 @@
       ["customerReceipts", "/finance/customer-receipts"],
       ["supplierPayments", "/finance/supplier-payments"],
       ["customers", "/crm/customers"],
-      ["suppliers", "/procurement/suppliers"]
+      ["suppliers", "/procurement/suppliers"],
+      ["accounts", "/accounting/accounts"],
+      ["periods", "/accounting/periods"]
     ];
     const results = await Promise.all(tasks.map(async ([key, path]) => {
       try { return [key, await procurementRequest(path), null]; }
@@ -185,6 +187,14 @@
     $("#finance-supplier-invoices").innerHTML = renderInvoices(data.supplierInvoices || [], suppliers, "supplier_id", errors.some((e) => e.startsWith("supplierInvoices:")) ? "Supplier invoice access unavailable." : "No supplier invoices found.");
     $("#finance-customer-receipts").innerHTML = renderPayments(data.customerReceipts || [], customers, "customer_id", "receipt_number", "received_on", "No customer receipts found.");
     $("#finance-supplier-payments").innerHTML = renderPayments(data.supplierPayments || [], suppliers, "supplier_id", "payment_number", "paid_on", "No supplier payments found.");
+    const openPeriods = (data.periods || []).filter((row) => row.status === "OPEN").map((row) => ({ id: row.id, label: row.name + " · " + row.starts_on + "–" + row.ends_on }));
+    document.querySelectorAll("[data-finance-period]").forEach((select) => setOptions("#" + select.id, openPeriods, "Select open accounting period"));
+    const activeAccounts = (data.accounts || []).filter((row) => row.is_active);
+    document.querySelectorAll("[data-finance-account]").forEach((select) => {
+      const allowed = (select.dataset.financeAccount || "").split(",").filter(Boolean);
+      const options = activeAccounts.filter((row) => allowed.includes(row.account_type)).map((row) => ({ id: row.id, label: row.code + " · " + row.name + " (" + row.account_type + ")" }));
+      setOptions("#" + select.id, options, "Select compatible account");
+    });
     if (errors.length) financeMessage("Finance data loaded with permission or endpoint limitations: " + errors.join(" · "), "error");
     else financeMessage("Connected. Loaded " + (data.salesInvoices || []).length + " customer invoices, " + (data.supplierInvoices || []).length + " supplier invoices, " + (data.customerReceipts || []).length + " customer receipts and " + (data.supplierPayments || []).length + " supplier payments.", "success");
   }
@@ -580,6 +590,52 @@
     amount: financeFormValue(form, "amount"),
     paid_on: financeFormValue(form, "paid_on")
   }), "Supplier payment");
+
+  const bindFinancePostingForm = (selector, endpointFor, buildBody, successText) => {
+    $(selector).addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const formElement = event.currentTarget;
+      const submit = formElement.querySelector('[type="submit"]');
+      const form = new FormData(formElement);
+      const body = buildBody(form);
+      submit.disabled = true;
+      try {
+        const endpoint = endpointFor(form);
+        const result = await procurementRequest(endpoint, { method: "POST", mutate: true, body, idempotencyKey: requestKeyFor(formElement, body) });
+        clearRequestKey(formElement);
+        formElement.reset();
+        financeMessage(successText + " posted. Journal " + (result.journal_number || result.journal_id || "created") + ".", "success");
+        await refreshFinance();
+      } catch (error) { financeMessage(error.message, "error"); }
+      finally { submit.disabled = false; }
+    });
+  };
+  const financePostingValue = (form, key) => String(form.get(key) || "").trim();
+  const invoicePostingBody = (form) => ({
+    period_id: financePostingValue(form, "period_id"),
+    effective_date: financePostingValue(form, "effective_date"),
+    debit_account_id: financePostingValue(form, "debit_account_id"),
+    credit_account_id: financePostingValue(form, "credit_account_id"),
+    tax_account_id: financePostingValue(form, "tax_account_id") || null
+  });
+  bindFinancePostingForm("#finance-sales-invoice-post-form",
+    (form) => "/sales/invoices/" + encodeURIComponent(financePostingValue(form, "document_id")) + "/post",
+    invoicePostingBody, "Customer invoice");
+  bindFinancePostingForm("#finance-supplier-invoice-post-form",
+    (form) => "/finance/supplier-invoices/" + encodeURIComponent(financePostingValue(form, "document_id")) + "/post",
+    invoicePostingBody, "Supplier invoice");
+  const settlementBody = (form) => ({
+    bank_account_id: financePostingValue(form, "bank_account_id"),
+    control_account_id: financePostingValue(form, "control_account_id"),
+    period_id: financePostingValue(form, "period_id"),
+    allocations: [{ invoice_id: financePostingValue(form, "invoice_id"), amount: financePostingValue(form, "amount") }]
+  });
+  bindFinancePostingForm("#finance-customer-receipt-post-form",
+    (form) => "/finance/customer-receipts/" + encodeURIComponent(financePostingValue(form, "document_id")) + "/post",
+    settlementBody, "Customer receipt");
+  bindFinancePostingForm("#finance-supplier-payment-post-form",
+    (form) => "/finance/supplier-payments/" + encodeURIComponent(financePostingValue(form, "document_id")) + "/post",
+    settlementBody, "Supplier payment");
 
   checkApi();
 })();

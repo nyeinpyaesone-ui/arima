@@ -64,7 +64,7 @@
   }
 
   const decimalParts = (value) => {
-    const match = String(value).match(/^(\\d+)(?:\\.(\\d+))?$/);
+    const match = String(value).match(/^(\d+)(?:\.(\d+))?$/);
     if (!match) throw new Error("Invalid decimal quantity returned by API.");
     return { whole: match[1], fraction: match[2] || "" };
   };
@@ -86,7 +86,7 @@
     return fraction ? whole + "." + fraction : whole;
   };
   const escapeHtml = (value) => String(value ?? "").replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]);
-  const apiBase = () => (new URLSearchParams(location.search).get("api") || location.origin).replace(/\\/$/, "");
+  const apiBase = () => (new URLSearchParams(location.search).get("api") || location.origin).replace(/\/$/, "");
   const idempotencyKey = () => (crypto.randomUUID ? crypto.randomUUID() : "arima-" + Date.now() + "-" + Math.random().toString(36).slice(2));
   const procurementMessage = (message, kind = "info") => {
     const el = $("#procurement-message");

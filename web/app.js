@@ -63,6 +63,28 @@
     }
   }
 
+  const decimalParts = (value) => {
+    const match = String(value).match(/^(\\d+)(?:\\.(\\d+))?$/);
+    if (!match) throw new Error("Invalid decimal quantity returned by API.");
+    return { whole: match[1], fraction: match[2] || "" };
+  };
+  const compareDecimals = (left, right) => {
+    const a = decimalParts(left), b = decimalParts(right), scale = Math.max(a.fraction.length, b.fraction.length);
+    const av = BigInt(a.whole + a.fraction.padEnd(scale, "0"));
+    const bv = BigInt(b.whole + b.fraction.padEnd(scale, "0"));
+    return av < bv ? -1 : av > bv ? 1 : 0;
+  };
+  const subtractDecimals = (left, right) => {
+    const a = decimalParts(left), b = decimalParts(right), scale = Math.max(a.fraction.length, b.fraction.length);
+    const av = BigInt(a.whole + a.fraction.padEnd(scale, "0"));
+    const bv = BigInt(b.whole + b.fraction.padEnd(scale, "0"));
+    const difference = av - bv;
+    const digits = difference.toString().padStart(scale + 1, "0");
+    if (!scale) return digits;
+    const whole = digits.slice(0, -scale) || "0";
+    const fraction = digits.slice(-scale).replace(/0+$/, "");
+    return fraction ? whole + "." + fraction : whole;
+  };
   const escapeHtml = (value) => String(value ?? "").replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]);
   const apiBase = () => (new URLSearchParams(location.search).get("api") || location.origin).replace(/\\/$/, "");
   const idempotencyKey = () => (crypto.randomUUID ? crypto.randomUUID() : "arima-" + Date.now() + "-" + Math.random().toString(36).slice(2));
@@ -91,9 +113,9 @@
     if (!orderId) { lineSelect.innerHTML = '<option value="">Choose an order first</option>'; return; }
     try {
       const order = await procurementRequest("/procurement/purchase-orders/" + encodeURIComponent(orderId));
-      const lines = (order.lines || []).filter((line) => Number(line.quantity_ordered) > Number(line.quantity_received));
+      const lines = (order.lines || []).filter((line) => compareDecimals(line.quantity_ordered, line.quantity_received) > 0);
       lineSelect.innerHTML = '<option value="">Select a remaining order line</option>' + lines.map((line) => {
-        const remaining = Number(line.quantity_ordered) - Number(line.quantity_received);
+        const remaining = subtractDecimals(line.quantity_ordered, line.quantity_received);
         return '<option value="' + escapeHtml(line.id) + '" data-remaining="' + escapeHtml(String(remaining)) + '">Line ' + escapeHtml(line.line_number) + ' · ' + escapeHtml(line.description || line.item_id) + ' · remaining ' + escapeHtml(String(remaining)) + '</option>';
       }).join("");
       if (!lines.length) lineSelect.innerHTML = '<option value="">No remaining quantities on this order</option>';

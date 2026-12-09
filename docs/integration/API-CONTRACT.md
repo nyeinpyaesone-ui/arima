@@ -26,10 +26,13 @@ Every mutation requires an `Idempotency-Key` (8–200 characters). Reuse it only
 | POST | `/procurement/purchase-orders/{id}/approve` | `procurement.purchase_orders.approve` |
 | GET | `/procurement/goods-receipts` | `procurement.goods_receipts.read` |
 | POST | `/procurement/goods-receipts` | `procurement.goods_receipts.post` |
+| GET | `/procurement/returns` | `procurement.returns.read` |
+| POST | `/procurement/returns` | `procurement.returns.create` |
+| POST | `/procurement/returns/{id}/post` | `procurement.returns.create` |
 
 Purchase orders are created in DRAFT and require explicit approval before receiving. Receipt posting locks the purchase order and its lines, rejects over-receipt, writes an immutable goods-receipt record, inserts inventory stock movements, updates received quantities and commits the audit/idempotency records in one PostgreSQL transaction. Stock balances remain maintained by the existing database trigger.
 
-Receipt corrections are not destructive edits. A future supplier-return/reversal workflow is required. Supplier invoice capture, three-way matching, tax handling, landed cost, supplier payments and AP posting are not included in this initial procurement slice.
+Receipt corrections are not destructive edits. Purchase returns are created against posted goods receipts and their original receipt lines; posting locks the source documents, caps cumulative returned quantity at the received quantity, and issues stock from the original receipt warehouse in the same audited transaction. Browser return entry currently submits one source line at a time.
 
 The `/app/` browser workspace includes authenticated procurement and sales/fulfillment screens. Access tokens are held in page memory only; users must reconnect after reload. Inventory item and warehouse selectors use tenant-scoped read endpoints. The overview dashboard and other non-workflow pages remain illustrative demo data.
 
@@ -46,8 +49,29 @@ The `/app/` browser workspace includes authenticated procurement and sales/fulfi
 | GET | `/fulfillment/shipments` | `fulfillment.shipments.read` |
 | POST | `/fulfillment/shipments` | `fulfillment.shipments.create` |
 | POST | `/fulfillment/shipments/{id}/post` | `fulfillment.shipments.create` |
+| GET | `/sales/returns` | `sales.returns.read` |
+| POST | `/sales/returns` | `sales.returns.create` |
+| POST | `/sales/returns/{id}/post` | `sales.returns.create` |
 
-The browser Sales & Fulfillment screen supports customer registration, single-line sales-order creation, explicit confirmation, draft shipment creation and shipment posting. The sales-order read response includes each line's ordered, posted-shipped and remaining quantities, represented as decimal strings. Shipment posting is the inventory-affecting step: the Rust transaction rechecks the confirmed order, remaining line quantity and stock availability before writing outbound stock movements, audit and idempotency records. The UI does not calculate financial totals or claim revenue recognition; invoice creation/posting and payment allocation remain separate finance workflows. The browser currently submits one order line and one shipment line at a time, while the APIs accept multiple lines.
+The browser Sales & Fulfillment screen supports customer registration, single-line sales-order creation, explicit confirmation, draft shipment creation and shipment posting. The sales-order read response includes each line's ordered, posted-shipped and remaining quantities, represented as decimal strings. Shipment posting is the inventory-affecting step: the Rust transaction rechecks the confirmed order, remaining line quantity and stock availability before writing outbound stock movements, audit and idempotency records. The UI does not calculate financial totals or claim revenue recognition; invoice creation/posting and payment allocation remain separate finance workflows. The browser currently submits one order line and one shipment line at a time, while the APIs accept multiple lines. Sales returns are created against posted shipment lines; posting enforces cumulative return quantity not exceeding the shipped quantity and writes an inbound stock movement to the shipment warehouse. The browser currently submits one return line at a time.
+
+## Finance — implemented posting endpoints, qualification pending
+
+| Method | Path | Permission |
+|---|---|---|
+| GET / POST | `/sales/invoices` | `sales.invoices.read` / `sales.invoices.create` |
+| POST | `/sales/invoices/{invoice_id}/post` | `sales.invoices.post` |
+| GET / POST | `/finance/supplier-invoices` | `finance.supplier_invoices.read` / `finance.supplier_invoices.create` |
+| POST | `/finance/supplier-invoices/{invoice_id}/post` | `finance.supplier_invoices.post` |
+| GET / POST | `/finance/customer-receipts` | `finance.customer_receipts.read` / `finance.customer_receipts.create` |
+| POST | `/finance/customer-receipts/{receipt_id}/post` | `finance.customer_receipts.post` |
+| GET / POST | `/finance/supplier-payments` | `finance.supplier_payments.read` / `finance.supplier_payments.create` |
+| POST | `/finance/supplier-payments/{payment_id}/post` | `finance.supplier_payments.post` |
+| GET | `/accounting/accounts` | `accounting.accounts.read` |
+| GET | `/accounting/periods` | `accounting.periods.read` |
+| GET | `/treasury/bank-accounts` | `treasury.bank_accounts.read` |
+
+Invoice posting requires an open accounting period containing the effective date and compatible active ledger account types. The API creates and posts a balanced journal and transitions the invoice in one tenant-scoped transaction. Settlement posting requires an active mapped bank account, compatible control account, open period, posted invoices for the same party/currency, allocations summing exactly to the settlement amount, and no allocation beyond outstanding invoice balances. Journal, allocation, document status, audit and idempotency commit together. The current browser settlement form exposes one invoice allocation per submission; the API accepts multiple allocations. Finance posting and settlement remain unqualified until PostgreSQL integration, concurrency, RLS-negative and subledger-to-GL reconciliation tests pass.
 
 ## Existing accounting endpoints
 

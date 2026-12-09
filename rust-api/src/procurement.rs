@@ -100,6 +100,10 @@ pub(crate) fn routes() -> Router<AppState> {
             get(list_purchase_orders).post(create_purchase_order),
         )
         .route(
+            "/procurement/purchase-orders/{id}",
+            get(get_purchase_order),
+        )
+        .route(
             "/procurement/purchase-orders/{id}/approve",
             post(approve_purchase_order),
         )
@@ -374,6 +378,86 @@ async fn list_purchase_orders(
         })).collect())).into_response(),
         Err(_) => error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable").into_response(),
     }
+}
+
+async fn get_purchase_order(
+    Path(order_id): Path<Uuid>,
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> impl IntoResponse {
+    let Some(pool) = state.database else {
+        return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable").into_response();
+    };
+    let principal = match domain::authorize(
+        &headers,
+        &pool,
+        "procurement.purchase_orders.read",
+    )
+    .await
+    {
+        Ok(value) => value,
+        Err(status) => return error(status, "authorization failed").into_response(),
+    };
+    let mut tx = match begin_tenant(&pool, principal.tenant_id).await {
+        Ok(value) => value,
+        Err(status) => return error(status, "database unavailable").into_response(),
+    };
+    let principal = match authorized(
+        &headers,
+        &mut tx,
+        "procurement.purchase_orders.read",
+    )
+    .await
+    {
+        Ok(value) => value,
+        Err(status) => return error(status, "authorization failed").into_response(),
+    };
+    let order = sqlx::query(
+        "SELECT id,order_number,supplier_id,currency,status,created_at::text
+         FROM purchase_orders WHERE tenant_id=$1 AND id=$2",
+    )
+    .bind(principal.tenant_id)
+    .bind(order_id)
+    .fetch_optional(&mut *tx)
+    .await;
+    let order = match order {
+        Ok(Some(value)) => value,
+        Ok(None) => return error(StatusCode::NOT_FOUND, "purchase order not found").into_response(),
+        Err(_) => return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable").into_response(),
+    };
+    let lines = sqlx::query(
+        "SELECT id,line_number,item_id,description,quantity_ordered::text,
+                quantity_received::text,unit_price::text
+         FROM purchase_order_lines
+         WHERE tenant_id=$1 AND purchase_order_id=$2
+         ORDER BY line_number",
+    )
+    .bind(principal.tenant_id)
+    .bind(order_id)
+    .fetch_all(&mut *tx)
+    .await;
+    let lines = match lines {
+        Ok(rows) => rows,
+        Err(_) => return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable").into_response(),
+    };
+    Json(json!({
+        "id": order.get::<Uuid, _>("id"),
+        "order_number": order.get::<String, _>("order_number"),
+        "supplier_id": order.get::<Uuid, _>("supplier_id"),
+        "currency": order.get::<String, _>("currency"),
+        "status": order.get::<String, _>("status"),
+        "created_at": order.get::<String, _>("created_at"),
+        "lines": lines.iter().map(|line| json!({
+            "id": line.get::<Uuid, _>("id"),
+            "line_number": line.get::<i32, _>("line_number"),
+            "item_id": line.get::<Uuid, _>("item_id"),
+            "description": line.get::<String, _>("description"),
+            "quantity_ordered": line.get::<String, _>("quantity_ordered"),
+            "quantity_received": line.get::<String, _>("quantity_received"),
+            "unit_price": line.get::<String, _>("unit_price")
+        })).collect::<Vec<_>>()
+    }))
+    .into_response()
 }
 
 async fn approve_purchase_order(

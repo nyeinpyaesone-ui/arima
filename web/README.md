@@ -15,10 +15,11 @@ Open `http://localhost:10000/app/`. The page probes the same API's `GET /health/
 
 ## Boundaries
 
-- All dashboard figures, transaction rows, inventory alerts and account labels are static demonstration fixtures.
+- The overview dashboard figures, transaction rows, inventory alerts and account labels remain static demonstration fixtures.
+- The Procurement screen connects to the Rust API using a user-supplied OIDC access token held in page memory only. It supports supplier creation, single-line purchase-order creation, approval, and single-line goods receipt posting.
 - The UI does not create, edit, post, settle or delete ERP records.
 - The readiness badge checks the Rust API and its PostgreSQL connection only; it does not imply tenant authentication or business workflow qualification.
-- No authentication token is stored by this preview. Do not expose it to real users or production data.
+- The browser does not persist access tokens in local/session storage or cookies. A production-grade login/session flow is still required before broad end-user rollout.
 - The frontend uses vanilla HTML/CSS/JavaScript; no Node build toolchain or third-party frontend runtime is required.
 
 ## Next integration gates

@@ -193,8 +193,8 @@ def upgrade():
                 RAISE EXCEPTION 'advance application requires a posted journal in the same currency';
             END IF;
 
-            SELECT count(*),min(l.account_id)
-              INTO v_ap_count,v_ap_account
+            SELECT count(*)
+              INTO v_ap_count
               FROM public.journal_lines l
               JOIN public.accounts a ON a.tenant_id=l.tenant_id AND a.id=l.account_id
              WHERE l.tenant_id=NEW.tenant_id AND l.journal_id=v_invoice_journal
@@ -202,6 +202,13 @@ def upgrade():
             IF v_ap_count <> 1 THEN
                 RAISE EXCEPTION 'supplier invoice must have exactly one AP liability credit account';
             END IF;
+            SELECT l.account_id
+              INTO v_ap_account
+              FROM public.journal_lines l
+              JOIN public.accounts a ON a.tenant_id=l.tenant_id AND a.id=l.account_id
+             WHERE l.tenant_id=NEW.tenant_id AND l.journal_id=v_invoice_journal
+               AND l.credit>0 AND l.debit=0 AND a.account_type='LIABILITY' AND a.is_active=true
+             LIMIT 1;
 
             IF NOT EXISTS (
                 SELECT 1 FROM public.journal_lines l

@@ -74,6 +74,6 @@ The committed `rust-api/Cargo.lock` and `--locked` build/test commands are the r
 
 ## Qualification and release boundary
 
-The PR #41 Rust Core Qualification, Supabase CLI Migration Qualification, Supabase RLS ACL Qualification and Supabase Tenant Hook Qualification workflows have passed on the inspected PR head. Those results qualify the tested commit and CI environment; they do not by themselves prove production cutover readiness.
+Rust Core qualification remains **unqualified**: the latest PR #41 run ended in `startup_failure` with zero jobs, so formatting, Clippy, compilation, tests and the release build did not execute. PHP integration qualification is likewise unqualified until Composer and PHPUnit execute. Supabase RLS ACL, tenant-hook and migration successes are commit-specific checks and do not replace Rust business qualification or prove production cutover readiness.
 
 Keep the Python API and current production deployment unchanged until Rust API parity, security review, staging smoke tests, backup/restore, rollback and operational ownership are independently evidenced. This document does not authorize a production deployment or hosted Supabase mutation.

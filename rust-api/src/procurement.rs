@@ -741,13 +741,13 @@ async fn list_goods_receipts(
         Ok(value) => value,
         Err(status) => return error(status, "authorization failed").into_response(),
     };
-    let rows = sqlx::query("SELECT id,receipt_number,purchase_order_id,status,received_at::text FROM goods_receipts WHERE tenant_id=$1 ORDER BY received_at DESC LIMIT 500")
+    let rows = sqlx::query("SELECT gr.id,gr.receipt_number,gr.purchase_order_id,gr.status,gr.received_at::text,COALESCE((SELECT jsonb_agg(jsonb_build_object('id',gl.id,'item_id',gl.item_id,'quantity',gl.quantity::text,'warehouse_id',gl.warehouse_id) ORDER BY gl.id) FROM goods_receipt_lines gl WHERE gl.tenant_id=gr.tenant_id AND gl.goods_receipt_id=gr.id),'[]'::jsonb) AS lines FROM goods_receipts gr WHERE gr.tenant_id=$1 ORDER BY gr.received_at DESC LIMIT 500")
         .bind(principal.tenant_id).fetch_all(&mut *tx).await;
     match rows {
         Ok(rows) => Json(Value::Array(rows.iter().map(|row| json!({
             "id":row.get::<Uuid,_>("id"), "receipt_number":row.get::<String,_>("receipt_number"),
             "purchase_order_id":row.get::<Uuid,_>("purchase_order_id"), "status":row.get::<String,_>("status"),
-            "received_at":row.get::<String,_>("received_at")
+            "received_at":row.get::<String,_>("received_at"), "lines":row.get::<Value,_>("lines")
         })).collect())).into_response(),
         Err(_) => error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable").into_response(),
     }

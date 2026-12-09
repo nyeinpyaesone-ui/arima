@@ -336,6 +336,8 @@
     event.preventDefault();
     const candidate = $("#finance-token").value.trim();
     if (!candidate) return;
+    // Clear any previous tenant's rows, caches and retry keys before switching identity.
+    $("#procurement-disconnect").click();
     const generation = ++sessionGeneration;
     accessToken = candidate;
     financeMessage("Verifying token and tenant authorization…");
@@ -364,6 +366,8 @@
     event.preventDefault();
     const candidate = $("#sales-token").value.trim();
     if (!candidate) return;
+    // Clear any previous tenant's rows, caches and retry keys before switching identity.
+    $("#procurement-disconnect").click();
     const generation = ++sessionGeneration;
     accessToken = candidate;
     salesMessage("Verifying token and tenant authorization…");
@@ -396,6 +400,8 @@
     event.preventDefault();
     const candidate = $("#procurement-token").value.trim();
     if (!candidate) return;
+    // Clear any previous tenant's rows, caches and retry keys before switching identity.
+    $("#procurement-disconnect").click();
     const generation = ++sessionGeneration;
     accessToken = candidate;
     procurementMessage("Verifying token and tenant authorization…");

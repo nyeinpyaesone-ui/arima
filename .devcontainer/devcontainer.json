@@ -5,7 +5,7 @@
   "workspaceFolder": "/workspaces/arima",
   "shutdownAction": "stopCompose",
   "initializeCommand": "bash \"${localWorkspaceFolder}/scripts/dev-env-setup.sh\" --generate-env-only",
-  "forwardPorts": [8000, 8080, 5432],
+  "forwardPorts": [8000, "nginx:8080", 5432],
   "portsAttributes": {
     "5432": { "label": "Development PostgreSQL", "onAutoForward": "silent" },
     "8000": { "label": "ARIMA API (direct)", "onAutoForward": "notify" },

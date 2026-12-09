@@ -64,7 +64,7 @@ $suppliers = $api->get('/api/v1/procurement/suppliers', ['limit' => 50]);
 
 $created = $api->post(
     '/api/v1/procurement/suppliers',
-    ['name' => 'Example Supplier'],
+    ['code' => 'SUP-001', 'name' => 'Example Supplier'],
     'supplier-create-0001',
 );
 ```

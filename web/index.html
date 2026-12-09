@@ -177,7 +177,7 @@
                 <h3>Request advance</h3>
                 <label class="field">Supplier<select name="supplier_id" id="finance-advance-supplier" required><option value="">Connect to load suppliers</option></select></label>
                 <label class="field">Advance number<input name="advance_number" maxlength="48" required></label>
-                <div class="form-row"><label class="field">Currency<input name="currency" value="MMK" minlength="3" maxlength="3" required></label><label class="field">Amount<input name="amount" inputmode="decimal" pattern="[0-9]+(\.[0-9]{1,4})?" required></label></div>
+                <div class="form-row"><label class="field">Currency<input name="currency" placeholder="3-letter currency code" minlength="3" maxlength="3" required></label><label class="field">Amount<input name="amount" inputmode="decimal" pattern="[0-9]+(\.[0-9]{1,4})?" required></label></div>
                 <button class="button primary" type="submit">Request supplier advance</button>
               </form>
               <form id="finance-advance-pay-form" class="procurement-form">

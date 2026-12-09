@@ -58,8 +58,8 @@ This is the maintained v0.1.0 execution sequence. Deliver complete, auditable bu
 ## Phase 4 — POS, payments, daily closing and finance reconciliation
 
 - [ ] Complete POS session opening, sales, tender lifecycle, cash movements and shift close.
-- [ ] Keep manual cashier acceptance restricted to cash; non-cash tenders require verified provider settlement.
-- [ ] Define an auditable cancellation/expiry/retry transition for pending non-cash tenders and their linked DRAFT sales. Until this policy and Rust path exist, keep session close fail-closed; do not bypass or delete pending payment evidence.
+- [x] Keep manual cashier acceptance restricted to cash; non-cash tenders require verified provider settlement. Verified in `rust-api/src/pos_close.rs`: `manual_acceptance_allowed` permits only `CASH`, and non-cash acceptance returns `409` unless a verified provider settlement exists.
+- [ ] Define an auditable cancellation/expiry/retry transition for pending non-cash tenders and their linked DRAFT sales. **Deferred for v0.1.0 by decision on 2026-12-07:** keep session close fail-closed; do not bypass or delete pending payment evidence. Revisit only with an approved policy and Rust path.
 - [ ] Implement signed, replay-protected, idempotent provider webhook processing and auditable refund/reversal flows.
 - [ ] Reconcile expected versus counted cash and tender totals per session; define variance approval.
 - [ ] Complete customer receipts, supplier payments, allocations, AP/AR aging, credit notes and approval controls.
@@ -81,13 +81,13 @@ This is the maintained v0.1.0 execution sequence. Deliver complete, auditable bu
 
 ## Phase 6 — Staging and release qualification
 
-- [ ] Complete OpenAPI contract coverage and documented compatibility behavior.
+- [ ] Complete OpenAPI/RestAPI/Webhook contract coverage implementation and documented compatibility behavior and Execution tasks.
 - [ ] Run end-to-end workflows across procurement, inventory, sales/returns, POS, payment settlement and finance close.
 - [ ] Establish production-relevant telemetry, audit review, security tests and load baselines.
 - [ ] Provision isolated staging only after the runtime and hosting topology are approved.
 - [ ] Rehearse backup/restore, migration rollback or forward-recovery, worker recovery and application rollback.
 - [ ] Obtain independent security, domain and accounting approval.
-- [ ] Approve production cutover separately; retain the Python/Render rollback path until acceptance.
+- [ ] Approve production cutover separately; retain the deployment rollback path until acceptance.
 
 **Exit gate:** signed release evidence for exact artifact digests, schema state, security posture, restore results, rollback and operational ownership.
 
@@ -110,4 +110,4 @@ Do not block the core business workflow on HCM/payroll, manufacturing/MRP, CRM/c
 
 ## Current execution boundary
 
-Implementation and qualification work remains on PR #11 branch `ci/fix-core-qualification-runner`, targeting `arima`. Keep existing security and policy gates. This roadmap does not authorize merge, live Supabase changes, production secrets/configuration changes, production migration, deployment or cutover.
+Implementation and qualification work remains on PR #41 branch 'feat(infra): add Nginx least-connections load balancing', targeting `main`. Keep existing security and policy gates. This roadmap does not authorize live Supabase changes, production secrets/configuration changes, production migration, deployment or cutover.

@@ -5,6 +5,7 @@ info:
   description: Machine-readable contract skeleton. Business endpoints marked contract-only are not implemented.
   license:
     name: MIT
+    url: https://opensource.org/licenses/MIT
 servers:
   - url: /
 security:
@@ -82,6 +83,954 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '409':
           $ref: '#/components/responses/ErrorResponse'
+  /:
+    get:
+      operationId: get
+      summary: GET /
+      x-arima-status: implemented
+      security: []
+      responses:
+        '200':
+          description: Successful response.
+  /accounting/accounts:
+    get:
+      operationId: getAccountingAccounts
+      summary: GET /accounting/accounts
+      x-arima-status: implemented
+      responses:
+        '200':
+          description: Successful response.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /accounting/accounts/{account_id}/activity:
+    get:
+      operationId: getAccountingAccountsAccountIdActivity
+      summary: GET /accounting/accounts/{account_id}/activity
+      x-arima-status: implemented
+      parameters:
+        - name: account_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Successful response.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /accounting/journals:
+    get:
+      operationId: getAccountingJournals
+      summary: GET /accounting/journals
+      x-arima-status: implemented
+      responses:
+        '200':
+          description: Successful response.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /accounting/journals/{journal_id}:
+    get:
+      operationId: getAccountingJournalsJournalId
+      summary: GET /accounting/journals/{journal_id}
+      x-arima-status: implemented
+      parameters:
+        - name: journal_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Successful response.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /accounting/journals/{journal_id}/post:
+    post:
+      operationId: postAccountingJournalsJournalIdPost
+      summary: POST /accounting/journals/{journal_id}/post
+      x-arima-status: implemented
+      parameters:
+        - name: journal_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Successful response.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /accounting/periods:
+    get:
+      operationId: getAccountingPeriods
+      summary: GET /accounting/periods
+      x-arima-status: implemented
+      responses:
+        '200':
+          description: Successful response.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /accounting/periods/{period_id}/close:
+    post:
+      operationId: postAccountingPeriodsPeriodIdClose
+      summary: POST /accounting/periods/{period_id}/close
+      x-arima-status: implemented
+      parameters:
+        - name: period_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Successful response.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /accounting/reports/balance-sheet:
+    get:
+      operationId: getAccountingReportsBalanceSheet
+      summary: GET /accounting/reports/balance-sheet
+      x-arima-status: implemented
+      responses:
+        '200':
+          description: Successful response.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /accounting/reports/income-statement:
+    get:
+      operationId: getAccountingReportsIncomeStatement
+      summary: GET /accounting/reports/income-statement
+      x-arima-status: implemented
+      responses:
+        '200':
+          description: Successful response.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /accounting/reports/trial-balance:
+    get:
+      operationId: getAccountingReportsTrialBalance
+      summary: GET /accounting/reports/trial-balance
+      x-arima-status: implemented
+      responses:
+        '200':
+          description: Successful response.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/v1/me:
+    get:
+      operationId: getApiV1Me
+      summary: GET /api/v1/me
+      x-arima-status: implemented
+      responses:
+        '200':
+          description: Successful response.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /app:
+    get:
+      operationId: getApp
+      summary: GET /app/
+      x-arima-status: implemented
+      security: []
+      responses:
+        '200':
+          description: Successful response.
+  /app/app.js:
+    get:
+      operationId: getAppAppJs
+      summary: GET /app/app.js
+      x-arima-status: implemented
+      security: []
+      responses:
+        '200':
+          description: Successful response.
+  /app/styles.css:
+    get:
+      operationId: getAppStylesCss
+      summary: GET /app/styles.css
+      x-arima-status: implemented
+      security: []
+      responses:
+        '200':
+          description: Successful response.
+  /crm/customers:
+    get:
+      operationId: getCrmCustomers
+      summary: GET /crm/customers
+      x-arima-status: implemented
+      responses:
+        '200':
+          description: Successful response.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /finance/customer-receipts:
+    get:
+      operationId: getFinanceCustomerReceipts
+      summary: GET /finance/customer-receipts
+      x-arima-status: implemented
+      responses:
+        '200':
+          description: Successful response.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /finance/customer-receipts/{receipt_id}/post:
+    post:
+      operationId: postFinanceCustomerReceiptsReceiptIdPost
+      summary: POST /finance/customer-receipts/{receipt_id}/post
+      x-arima-status: implemented
+      parameters:
+        - name: receipt_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Successful response.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /finance/payables:
+    get:
+      operationId: getFinancePayables
+      summary: GET /finance/payables
+      x-arima-status: implemented
+      responses:
+        '200':
+          description: Successful response.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /finance/receivables:
+    get:
+      operationId: getFinanceReceivables
+      summary: GET /finance/receivables
+      x-arima-status: implemented
+      responses:
+        '200':
+          description: Successful response.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /finance/reports/payables-aging:
+    get:
+      operationId: getFinanceReportsPayablesAging
+      summary: GET /finance/reports/payables-aging
+      x-arima-status: implemented
+      responses:
+        '200':
+          description: Successful response.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /finance/reports/posting-integrity:
+    get:
+      operationId: getFinanceReportsPostingIntegrity
+      summary: GET /finance/reports/posting-integrity
+      x-arima-status: implemented
+      responses:
+        '200':
+          description: Successful response.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /finance/reports/receivables-aging:
+    get:
+      operationId: getFinanceReportsReceivablesAging
+      summary: GET /finance/reports/receivables-aging
+      x-arima-status: implemented
+      responses:
+        '200':
+          description: Successful response.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /finance/supplier-invoices:
+    get:
+      operationId: getFinanceSupplierInvoices
+      summary: GET /finance/supplier-invoices
+      x-arima-status: implemented
+      responses:
+        '200':
+          description: Successful response.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /finance/supplier-invoices/{invoice_id}/post:
+    post:
+      operationId: postFinanceSupplierInvoicesInvoiceIdPost
+      summary: POST /finance/supplier-invoices/{invoice_id}/post
+      x-arima-status: implemented
+      parameters:
+        - name: invoice_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Successful response.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /finance/supplier-payments:
+    get:
+      operationId: getFinanceSupplierPayments
+      summary: GET /finance/supplier-payments
+      x-arima-status: implemented
+      responses:
+        '200':
+          description: Successful response.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /finance/supplier-payments/{payment_id}/post:
+    post:
+      operationId: postFinanceSupplierPaymentsPaymentIdPost
+      summary: POST /finance/supplier-payments/{payment_id}/post
+      x-arima-status: implemented
+      parameters:
+        - name: payment_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Successful response.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /fulfillment/shipments:
+    get:
+      operationId: getFulfillmentShipments
+      summary: GET /fulfillment/shipments
+      x-arima-status: implemented
+      responses:
+        '200':
+          description: Successful response.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /integrations/outbox:
+    get:
+      operationId: getIntegrationsOutbox
+      summary: GET /integrations/outbox
+      x-arima-status: implemented
+      responses:
+        '200':
+          description: Successful response.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /inventory/items:
+    get:
+      operationId: getInventoryItems
+      summary: GET /inventory/items
+      x-arima-status: implemented
+      responses:
+        '200':
+          description: Successful response.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /inventory/stock/adjustments:
+    get:
+      operationId: getInventoryStockAdjustments
+      summary: GET /inventory/stock/adjustments
+      x-arima-status: implemented
+      responses:
+        '200':
+          description: Successful response.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /inventory/stock/adjustments/{id}/post:
+    post:
+      operationId: postInventoryStockAdjustmentsIdPost
+      summary: POST /inventory/stock/adjustments/{id}/post
+      x-arima-status: implemented
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Successful response.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /inventory/stock/balances:
+    get:
+      operationId: getInventoryStockBalances
+      summary: GET /inventory/stock/balances
+      x-arima-status: implemented
+      responses:
+        '200':
+          description: Successful response.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /inventory/stock/issues:
+    post:
+      operationId: postInventoryStockIssues
+      summary: POST /inventory/stock/issues
+      x-arima-status: implemented
+      responses:
+        '200':
+          description: Successful response.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /inventory/stock/movements:
+    get:
+      operationId: getInventoryStockMovements
+      summary: GET /inventory/stock/movements
+      x-arima-status: implemented
+      responses:
+        '200':
+          description: Successful response.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /inventory/stock/receipts:
+    post:
+      operationId: postInventoryStockReceipts
+      summary: POST /inventory/stock/receipts
+      x-arima-status: implemented
+      responses:
+        '200':
+          description: Successful response.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /inventory/stock/reservations:
+    post:
+      operationId: postInventoryStockReservations
+      summary: POST /inventory/stock/reservations
+      x-arima-status: implemented
+      responses:
+        '200':
+          description: Successful response.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /inventory/stock/reservations/{id}/consume:
+    post:
+      operationId: postInventoryStockReservationsIdConsume
+      summary: POST /inventory/stock/reservations/{id}/consume
+      x-arima-status: implemented
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Successful response.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /inventory/stock/reservations/{id}/release:
+    post:
+      operationId: postInventoryStockReservationsIdRelease
+      summary: POST /inventory/stock/reservations/{id}/release
+      x-arima-status: implemented
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Successful response.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /inventory/stock/transfers:
+    get:
+      operationId: getInventoryStockTransfers
+      summary: GET /inventory/stock/transfers
+      x-arima-status: implemented
+      responses:
+        '200':
+          description: Successful response.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /inventory/stock/transfers/{id}/post:
+    post:
+      operationId: postInventoryStockTransfersIdPost
+      summary: POST /inventory/stock/transfers/{id}/post
+      x-arima-status: implemented
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Successful response.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /inventory/transfers:
+    get:
+      operationId: getInventoryTransfers
+      summary: GET /inventory/transfers
+      x-arima-status: implemented
+      responses:
+        '200':
+          description: Successful response.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /inventory/uom:
+    get:
+      operationId: getInventoryUom
+      summary: GET /inventory/uom
+      x-arima-status: implemented
+      responses:
+        '200':
+          description: Successful response.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /inventory/uom/conversions:
+    get:
+      operationId: getInventoryUomConversions
+      summary: GET /inventory/uom/conversions
+      x-arima-status: implemented
+      responses:
+        '200':
+          description: Successful response.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /inventory/warehouses:
+    get:
+      operationId: getInventoryWarehouses
+      summary: GET /inventory/warehouses
+      x-arima-status: implemented
+      responses:
+        '200':
+          description: Successful response.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /manufacturing/boms:
+    get:
+      operationId: getManufacturingBoms
+      summary: GET /manufacturing/boms
+      x-arima-status: implemented
+      responses:
+        '200':
+          description: Successful response.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /manufacturing/work-orders:
+    get:
+      operationId: getManufacturingWorkOrders
+      summary: GET /manufacturing/work-orders
+      x-arima-status: implemented
+      responses:
+        '200':
+          description: Successful response.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /organization/branches:
+    get:
+      operationId: getOrganizationBranches
+      summary: GET /organization/branches
+      x-arima-status: implemented
+      responses:
+        '200':
+          description: Successful response.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /people/attendance:
+    get:
+      operationId: getPeopleAttendance
+      summary: GET /people/attendance
+      x-arima-status: implemented
+      responses:
+        '200':
+          description: Successful response.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /people/employees:
+    get:
+      operationId: getPeopleEmployees
+      summary: GET /people/employees
+      x-arima-status: implemented
+      responses:
+        '200':
+          description: Successful response.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /pos/registers:
+    get:
+      operationId: getPosRegisters
+      summary: GET /pos/registers
+      x-arima-status: implemented
+      responses:
+        '200':
+          description: Successful response.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /pos/sales:
+    get:
+      operationId: getPosSales
+      summary: GET /pos/sales
+      x-arima-status: implemented
+      responses:
+        '200':
+          description: Successful response.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /pos/sessions:
+    get:
+      operationId: getPosSessions
+      summary: GET /pos/sessions
+      x-arima-status: implemented
+      responses:
+        '200':
+          description: Successful response.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /pos/sessions/{session_id}/cash-movements:
+    post:
+      operationId: postPosSessionsSessionIdCashMovements
+      summary: POST /pos/sessions/{session_id}/cash-movements
+      x-arima-status: implemented
+      parameters:
+        - name: session_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Successful response.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /pos/sessions/{session_id}/close:
+    post:
+      operationId: postPosSessionsSessionIdClose
+      summary: POST /pos/sessions/{session_id}/close
+      x-arima-status: implemented
+      parameters:
+        - name: session_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Successful response.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /pos/tenders/{tender_id}/accept:
+    post:
+      operationId: postPosTendersTenderIdAccept
+      summary: POST /pos/tenders/{tender_id}/accept
+      x-arima-status: implemented
+      parameters:
+        - name: tender_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Successful response.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /procurement/goods-receipts:
+    get:
+      operationId: getProcurementGoodsReceipts
+      summary: GET /procurement/goods-receipts
+      x-arima-status: implemented
+      responses:
+        '200':
+          description: Successful response.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /procurement/purchase-orders:
+    get:
+      operationId: getProcurementPurchaseOrders
+      summary: GET /procurement/purchase-orders
+      x-arima-status: implemented
+      responses:
+        '200':
+          description: Successful response.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /procurement/purchase-orders/{id}/approve:
+    post:
+      operationId: postProcurementPurchaseOrdersIdApprove
+      summary: POST /procurement/purchase-orders/{id}/approve
+      x-arima-status: implemented
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Successful response.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /procurement/returns:
+    get:
+      operationId: getProcurementReturns
+      summary: GET /procurement/returns
+      x-arima-status: implemented
+      responses:
+        '200':
+          description: Successful response.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /procurement/suppliers:
+    get:
+      operationId: getProcurementSuppliers
+      summary: GET /procurement/suppliers
+      x-arima-status: implemented
+      responses:
+        '200':
+          description: Successful response.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /sales/invoices:
+    get:
+      operationId: getSalesInvoices
+      summary: GET /sales/invoices
+      x-arima-status: implemented
+      responses:
+        '200':
+          description: Successful response.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /sales/invoices/{invoice_id}/post:
+    post:
+      operationId: postSalesInvoicesInvoiceIdPost
+      summary: POST /sales/invoices/{invoice_id}/post
+      x-arima-status: implemented
+      parameters:
+        - name: invoice_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Successful response.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /sales/orders:
+    get:
+      operationId: getSalesOrders
+      summary: GET /sales/orders
+      x-arima-status: implemented
+      responses:
+        '200':
+          description: Successful response.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /sales/returns:
+    get:
+      operationId: getSalesReturns
+      summary: GET /sales/returns
+      x-arima-status: implemented
+      responses:
+        '200':
+          description: Successful response.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /treasury/bank-accounts:
+    get:
+      operationId: getTreasuryBankAccounts
+      summary: GET /treasury/bank-accounts
+      x-arima-status: implemented
+      responses:
+        '200':
+          description: Successful response.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /treasury/bank-accounts/{bank_account_id}/ledger-account:
+    put:
+      operationId: putTreasuryBankAccountsBankAccountIdLedgerAccount
+      summary: PUT /treasury/bank-accounts/{bank_account_id}/ledger-account
+      x-arima-status: implemented
+      parameters:
+        - name: bank_account_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Successful response.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /treasury/bank-reconciliations:
+    post:
+      operationId: postTreasuryBankReconciliations
+      summary: POST /treasury/bank-reconciliations
+      x-arima-status: implemented
+      responses:
+        '200':
+          description: Successful response.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /treasury/bank-statements/lines:
+    get:
+      operationId: getTreasuryBankStatementsLines
+      summary: GET /treasury/bank-statements/lines
+      x-arima-status: implemented
+      responses:
+        '200':
+          description: Successful response.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /treasury/documents:
+    get:
+      operationId: getTreasuryDocuments
+      summary: GET /treasury/documents
+      x-arima-status: implemented
+      responses:
+        '200':
+          description: Successful response.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
 components:
   securitySchemes:
     BearerAuth:

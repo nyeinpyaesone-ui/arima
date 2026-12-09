@@ -4,16 +4,33 @@
 
 ## Project identity and deployment status
 
-The repository currently contains conflicting project references:
+The connected ARIMA Supabase project is `gjvzghqblfkvdcedyulv`
+(project name `arima`, PostgreSQL 17.12, region `ap-southeast-1`), matching
+the repository's `.env.example`. The older
+`cbfuumwdwcnkyrlvryvt` reference is historical. This confirms the connected
+integration target, not a production deployment approval.
 
-- The checked-in `.env.example` references `gjvzghqblfkvdcedyulv`.
-- Earlier operational documentation references `cbfuumwdwcnkyrlvryvt`.
-- The Supabase project currently visible through the connected integration is `gjvzghqblfkvdcedyulv`, but its presence in that integration does not prove that it is the approved ARIMA deployment target.
+Read-only live reconciliation on 2026-12-08 confirms migration versions
+`20261201181859_arima_tenant_claim_hook` and
+`20261206000100_harden_rls_auto_enable_acl` are recorded as applied.
+The membership table exists with RLS enabled and zero rows. The token-hook
+function exists with owner `postgres`, `SECURITY DEFINER`, and empty
+search_path; EXECUTE is limited to `postgres`, `service_role`, and
+`supabase_auth_admin`. The RLS auto-enable function is owned by
+`postgres`, has `search_path=pg_catalog`, and EXECUTE only for
+`postgres`. The enabled `ensure_rls` event trigger remains bound to it.
 
-**Canonical project identity is unresolved.** Resolve it against the approved deployment environment and its issuer/JWKS configuration before applying migrations, configuring Auth Hooks, changing function ACLs, or provisioning users. Do not silently substitute one project reference for the other.
+The Supabase advisors currently report complete security, performance and
+health checks without findings (one informational unused-index notice).
+The connected project's Auth Dashboard hook-enabled state was not available
+through the read-only project tools. The local `supabase/config.toml` keeps
+the hook disabled; this local setting does not prove the remote dashboard
+state.
 
-The migration `supabase/migrations/20261201181859_arima_tenant_claim_hook.sql` and its SQL test are source-controlled. The `Supabase Tenant Hook Qualification` workflow applies the migration and runs the SQL tests against a disposable PostgreSQL fixture. This validates the SQL contract and grants in that fixture only; it does not apply the migration to the connected Supabase project, exercise the real Supabase Auth runtime, issue a real signed JWT, or prove that the dashboard hook is activated. The core Rust qualification applies the Alembic lineage; the separate RLS ACL workflow tests the `rls_auto_enable()` ACL/event-trigger migration against disposable PostgreSQL. No remote application or dashboard hook activation is asserted here.
-
+The tenant-hook and RLS ACL workflows validate SQL against disposable
+PostgreSQL fixtures only. The Supabase CLI qualification workflow validates
+the complete migration chain against a fresh local Supabase database and
+does not link to or mutate a hosted project.
 ## Tenant claim contract
 
 The migration creates `public.arima_tenant_memberships` and the `public.custom_access_token_hook(jsonb)` function.
@@ -42,7 +59,7 @@ The Rust API must use `ARIMA_OIDC_TENANT_CLAIM=tenant_id`. The hook's `app_metad
 ## Installation and validation gates
 
 1. Resolve the canonical project ref from the approved deployment configuration. Verify the project URL, issuer, JWKS endpoint, and signing algorithm belong to that same project.
-2. Apply the migration only through the reviewed migration workflow to an isolated development/staging project first.
+2. The connected project already records both repository migrations as applied; verify history and catalog state rather than replaying them. For a new development/staging project, apply the migration chain only through the reviewed workflow and validate it before any hosted release.
 3. Verify table ownership, RLS, grants, function execution privileges, and the Auth hook role against the actual Supabase Auth runtime.
 4. Implement and test trusted membership synchronization from ARIMA's authoritative identity/tenant records.
 5. Enable the Custom Access Token Hook only after provisioning is complete; verify a freshly issued token's signature, issuer, audience, subject, expiry, and top-level `tenant_id`.

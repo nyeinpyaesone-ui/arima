@@ -93,9 +93,21 @@
     el.textContent = message;
     el.className = "procurement-message " + kind;
   };
+  const requestKeyFor = (form, body) => {
+    const signature = JSON.stringify(body);
+    if (form.dataset.requestSignature !== signature) {
+      form.dataset.requestSignature = signature;
+      form.dataset.requestKey = idempotencyKey();
+    }
+    return form.dataset.requestKey;
+  };
+  const clearRequestKey = (form) => {
+    delete form.dataset.requestSignature;
+    delete form.dataset.requestKey;
+  };
   async function procurementRequest(path, options = {}) {
     if (!accessToken) throw new Error("Connect with an authorized OIDC access token first.");
-    const headers = { Accept: "application/json", Authorization: "Bearer " + accessToken, ...(options.body ? { "Content-Type": "application/json" } : {}), ...(options.mutate ? { "Idempotency-Key": idempotencyKey() } : {}), ...(options.headers || {}) };
+    const headers = { Accept: "application/json", Authorization: "Bearer " + accessToken, ...(options.body ? { "Content-Type": "application/json" } : {}), ...(options.mutate ? { "Idempotency-Key": options.idempotencyKey || idempotencyKey() } : {}), ...(options.headers || {}) };
     const response = await fetch(apiBase() + "/api/v1" + path, { method: options.method || "GET", headers, body: options.body ? JSON.stringify(options.body) : undefined, signal: AbortSignal.timeout(12000) });
     const body = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(body.detail || ("Request failed (HTTP " + response.status + ")"));
@@ -179,11 +191,16 @@
   });
   $("#procurement-disconnect").addEventListener("click", () => {
     accessToken = "";
+    purchaseOrderCache = [];
     $("#procurement-token").value = "";
     $("#procurement-auth-state").textContent = "Not connected";
     $("#procurement-auth-state").className = "auth-state";
-    ["#suppliers", "#purchase-orders", "#goods-receipts"].forEach((selector) => $(selector).innerHTML = '<tr><td colspan="6" class="empty-cell">Connect to load tenant records.</td></tr>');
-    procurementMessage("Disconnected. The access token was cleared from memory.");
+    $("#suppliers").innerHTML = '<tr><td colspan="4" class="empty-cell">Connect to load tenant records.</td></tr>';
+    $("#purchase-orders").innerHTML = '<tr><td colspan="6" class="empty-cell">Connect to load tenant records.</td></tr>';
+    $("#goods-receipts").innerHTML = '<tr><td colspan="4" class="empty-cell">Connect to load tenant records.</td></tr>';
+    ["#po-supplier", "#po-item", "#receipt-order", "#receipt-line", "#receipt-warehouse"].forEach((selector) => $(selector).innerHTML = '<option value="">Connect to load options</option>');
+    ["#supplier-form", "#purchase-order-form", "#goods-receipt-form"].forEach((selector) => { const form = $(selector); form.reset(); clearRequestKey(form); });
+    procurementMessage("Disconnected. The access token and tenant records were cleared from page memory.");
   });
   $("#procurement-refresh").addEventListener("click", refreshProcurement);
   $("#receipt-order").addEventListener("change", (event) => loadPurchaseOrderLines(event.target.value));
@@ -197,8 +214,10 @@
     }
     if (approve) {
       approve.disabled = true;
+      approve.dataset.requestKey ||= idempotencyKey();
       try {
-        const result = await procurementRequest("/procurement/purchase-orders/" + encodeURIComponent(approve.dataset.approveOrder) + "/approve", { method: "POST", mutate: true });
+        const result = await procurementRequest("/procurement/purchase-orders/" + encodeURIComponent(approve.dataset.approveOrder) + "/approve", { method: "POST", mutate: true, idempotencyKey: approve.dataset.requestKey });
+        delete approve.dataset.requestKey;
         procurementMessage("Purchase order " + result.order_number + " approved.", "success");
         await refreshProcurement();
       } catch (error) { procurementMessage(error.message, "error"); approve.disabled = false; }
@@ -206,37 +225,52 @@
   });
   $("#supplier-form").addEventListener("submit", async (event) => {
     event.preventDefault();
-    const form = new FormData(event.currentTarget);
+    const formElement = event.currentTarget;
+    const submit = formElement.querySelector('[type="submit"]');
+    const form = new FormData(formElement);
     const body = { code: String(form.get("code")).trim(), name: String(form.get("name")).trim(), email: String(form.get("email") || "").trim() || null, tax_identifier: String(form.get("tax_identifier") || "").trim() || null };
+    submit.disabled = true;
     try {
-      const result = await procurementRequest("/procurement/suppliers", { method: "POST", mutate: true, body });
-      event.currentTarget.reset();
+      const result = await procurementRequest("/procurement/suppliers", { method: "POST", mutate: true, body, idempotencyKey: requestKeyFor(formElement, body) });
+      clearRequestKey(formElement);
+      formElement.reset();
       procurementMessage("Supplier " + result.code + " created.", "success");
       await refreshProcurement();
     } catch (error) { procurementMessage(error.message, "error"); }
+    finally { submit.disabled = false; }
   });
   $("#purchase-order-form").addEventListener("submit", async (event) => {
     event.preventDefault();
-    const form = new FormData(event.currentTarget);
+    const formElement = event.currentTarget;
+    const submit = formElement.querySelector('[type="submit"]');
+    const form = new FormData(formElement);
     const body = { supplier_id: String(form.get("supplier_id")), order_number: String(form.get("order_number")).trim(), currency: String(form.get("currency")), lines: [{ item_id: String(form.get("item_id")), description: String(form.get("description") || "").trim() || null, quantity: String(form.get("quantity")).trim(), unit_price: String(form.get("unit_price")).trim() }] };
+    submit.disabled = true;
     try {
-      const result = await procurementRequest("/procurement/purchase-orders", { method: "POST", mutate: true, body });
-      event.currentTarget.reset();
+      const result = await procurementRequest("/procurement/purchase-orders", { method: "POST", mutate: true, body, idempotencyKey: requestKeyFor(formElement, body) });
+      clearRequestKey(formElement);
+      formElement.reset();
       procurementMessage("Draft purchase order " + result.order_number + " created. Approve it before receiving goods.", "success");
       await refreshProcurement();
     } catch (error) { procurementMessage(error.message, "error"); }
+    finally { submit.disabled = false; }
   });
   $("#goods-receipt-form").addEventListener("submit", async (event) => {
     event.preventDefault();
-    const form = new FormData(event.currentTarget);
+    const formElement = event.currentTarget;
+    const submit = formElement.querySelector('[type="submit"]');
+    const form = new FormData(formElement);
     const body = { purchase_order_id: String(form.get("purchase_order_id")), receipt_number: String(form.get("receipt_number")).trim(), lines: [{ purchase_order_line_id: String(form.get("purchase_order_line_id")), warehouse_id: String(form.get("warehouse_id")), quantity: String(form.get("quantity")).trim() }] };
+    submit.disabled = true;
     try {
-      const result = await procurementRequest("/procurement/goods-receipts", { method: "POST", mutate: true, body });
-      event.currentTarget.reset();
+      const result = await procurementRequest("/procurement/goods-receipts", { method: "POST", mutate: true, body, idempotencyKey: requestKeyFor(formElement, body) });
+      clearRequestKey(formElement);
+      formElement.reset();
       $("#receipt-line").innerHTML = '<option value="">Choose an order first</option>';
       procurementMessage("Goods receipt " + result.receipt_number + " posted. Purchase order status: " + result.purchase_order_status + ".", "success");
       await refreshProcurement();
     } catch (error) { procurementMessage(error.message, "error"); }
+    finally { submit.disabled = false; }
   });
 
   checkApi();

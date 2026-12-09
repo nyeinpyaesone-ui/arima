@@ -90,6 +90,9 @@ The bootstrap runs both Rust checks and the Python parity suite. CI separately e
 
 ## Deployment and cutover
 
-The root `Dockerfile` and live Render service remain on the existing Python runtime until Rust parity, security, staging, and recovery gates pass. The Render Blueprint's checks-gated setting does not by itself change the live service configuration.
+- [ADR-011: Kubernetes staging platform](docs/architecture/adr/ADR-011-kubernetes-staging-platform.md)
+- [Kubernetes staging deployment plan and qualification gates](docs/operations/KUBERNETES-STAGING-PLAN.md)
+
+Kubernetes is the approved authoritative staging platform only. The root `Dockerfile` and live Render service remain on the existing Python runtime until Rust parity, security, staging, and recovery gates pass. The Render Blueprint's checks-gated setting does not by itself change the live service configuration.
 
 Production cutover requires a reviewed Rust production image, verified `/health/ready` behavior and Render `PORT` binding, independent Rust/PostgreSQL/security review, staging qualification, backup/restore evidence, and explicit release approval. No remote migration or live deployment is authorized by ADR-008 alone.

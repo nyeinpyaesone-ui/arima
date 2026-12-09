@@ -4,12 +4,14 @@
   let purchaseOrderCache = [];
   let salesOrderCache = [];
   let inventoryItemCache = [];
+  let salesShipmentCache = [];
+  let goodsReceiptCache = [];
   const titleMap = {
     overview: ["Good evening, Admin", "Here’s what’s happening across your business today."],
     sales: ["Sales & Fulfillment", "Customers, sales orders and warehouse shipments · connected ERP workflow."],
     inventory: ["Inventory", "Stock visibility, low-stock alerts and warehouse operations."],
     procurement: ["Procurement", "Purchase orders, supplier activity and goods receiving."],
-    finance: ["Finance", "Customer invoices, supplier invoices and payment registers · connected read-only view."],
+    finance: ["Finance", "Invoices, settlements and ledger posting · authenticated accounting workflows."],
     customers: ["Customers", "Customer directory and account activity."],
     reports: ["Reports", "Operational and financial reporting workspace."],
     settings: ["Workspace settings", "Preview configuration and integration status."]
@@ -223,6 +225,7 @@
     const warehouses = data.warehouses || [];
     const orders = data.orders || [];
     const shipments = data.shipments || [];
+    salesShipmentCache = shipments;
     const salesReturns = data.salesReturns || [];
     inventoryItemCache = items;
     salesOrderCache = orders;
@@ -234,6 +237,7 @@
     setOptions("#shipment-warehouse", warehouses.filter((row) => row.is_active).map((row) => ({ id: row.id, label: row.code + " · " + row.name })), "Select warehouse");
     const eligible = orders.filter((row) => row.status === "CONFIRMED" && (row.lines || []).some((line) => compareDecimals(line.quantity_remaining ?? line.quantity, "0") > 0)).map((row) => ({ id: row.id, label: row.order_number + " · " + (row.customer_name || customerNames.get(row.customer_id) || "") }));
     setOptions("#shipment-order", eligible, "Select confirmed order");
+    setOptions("#sales-return-source", shipments.filter((row) => row.status === "POSTED").map((row) => ({ id: row.id, label: row.shipment_number })), "Select posted shipment");
     $("#sales-shipments").innerHTML = shipments.length ? shipments.map((row) => '<tr><td><b>' + escapeHtml(row.shipment_number) + '</b></td><td>' + escapeHtml(orders.find((order) => order.id === row.sales_order_id)?.order_number || row.sales_order_id) + '</td><td><span class="status ' + (row.status === "POSTED" ? "paid" : "pending") + '">' + escapeHtml(row.status) + '</span></td><td>' + escapeHtml((row.posted_at || "—").slice(0, 10)) + '</td><td>' + (row.status === "DRAFT" ? '<button class="table-action" type="button" data-post-shipment="' + escapeHtml(row.id) + '">Post shipment</button>' : "—") + '</td></tr>').join("") : '<tr><td colspan="5" class="empty-cell">No shipments found.</td></tr>';
     $("#sales-returns").innerHTML = salesReturns.length ? salesReturns.map((row) => '<tr><td><b>' + escapeHtml(row.return_number) + '</b></td><td>' + escapeHtml(row.shipment_id) + '</td><td><span class="status ' + (row.status === "POSTED" ? "paid" : "pending") + '">' + escapeHtml(row.status) + '</span></td><td>' + (row.status === "DRAFT" ? '<button class="table-action" type="button" data-post-sales-return="' + escapeHtml(row.id) + '">Post return</button>' : "—") + '</td></tr>').join("") : '<tr><td colspan="4" class="empty-cell">No sales returns found.</td></tr>';
     if (errors.length) salesMessage("Some records could not be loaded. " + errors.join(" · "), "error");
@@ -250,6 +254,26 @@
     if (first) $("#shipment-form [name=quantity]").value = first.quantity_remaining ?? first.quantity;
   }
   const itemNamesForSales = (itemId) => inventoryItemCache.find((row) => row.id === itemId)?.sku || "";
+  function loadSalesReturnLines(shipmentId) {
+    const select = $("#sales-return-line");
+    const shipment = salesShipmentCache.find((row) => row.id === shipmentId);
+    const lines = shipment?.lines || [];
+    select.innerHTML = '<option value="">Select original shipment line</option>' + lines.map((line) =>
+      '<option value="' + escapeHtml(line.id) + '">' + escapeHtml((line.item_id || "Item") + " · shipped " + line.quantity) + '</option>'
+    ).join("");
+    if (!lines.length) select.innerHTML = '<option value="">No shipment lines available</option>';
+    if (lines[0]) select.value = lines[0].id;
+  }
+  function loadPurchaseReturnLines(receiptId) {
+    const select = $("#purchase-return-line");
+    const receipt = goodsReceiptCache.find((row) => row.id === receiptId);
+    const lines = receipt?.lines || [];
+    select.innerHTML = '<option value="">Select original goods receipt line</option>' + lines.map((line) =>
+      '<option value="' + escapeHtml(line.id) + '">' + escapeHtml((line.item_id || "Item") + " · received " + line.quantity) + '</option>'
+    ).join("");
+    if (!lines.length) select.innerHTML = '<option value="">No goods receipt lines available</option>';
+    if (lines[0]) select.value = lines[0].id;
+  }
   async function refreshProcurement() {
     if (!accessToken) return;
     procurementMessage("Loading tenant-scoped procurement and inventory records…");
@@ -272,10 +296,12 @@
     const warehouses = data.warehouses || [];
     const orders = data.orders || [];
     const receipts = data.receipts || [];
+    goodsReceiptCache = receipts;
     const purchaseReturns = data.purchaseReturns || [];
     $("#suppliers").innerHTML = suppliers.length ? suppliers.map((row) => '<tr><td><b>' + escapeHtml(row.code) + '</b></td><td>' + escapeHtml(row.name) + '</td><td>' + escapeHtml(row.email || "—") + '</td><td><span class="status ' + (row.is_active ? "paid" : "pending") + '">' + (row.is_active ? "Active" : "Inactive") + '</span></td></tr>').join("") : '<tr><td colspan="4" class="empty-cell">' + (errors.some((e) => e.startsWith("suppliers:")) ? "Supplier access unavailable." : "No suppliers found.") + '</td></tr>';
     setOptions("#po-supplier", suppliers.filter((row) => row.is_active).map((row) => ({ id: row.id, label: row.code + " · " + row.name })), "Select supplier");
     setOptions("#po-item", items.filter((row) => row.is_active).map((row) => ({ id: row.id, label: row.sku + " · " + row.name + " (" + row.base_uom + ")" })), "Select inventory item");
+    setOptions("#purchase-return-source", receipts.filter((row) => row.status === "POSTED").map((row) => ({ id: row.id, label: row.receipt_number })), "Select posted goods receipt");
     setOptions("#receipt-warehouse", warehouses.filter((row) => row.is_active).map((row) => ({ id: row.id, label: row.code + " · " + row.name })), "Select warehouse");
     purchaseOrderCache = orders;
     const supplierNames = new Map(suppliers.map((row) => [row.id, row.name]));
@@ -395,6 +421,8 @@
     ["#supplier-form", "#purchase-order-form", "#goods-receipt-form"].forEach((selector) => { const form = $(selector); form.reset(); clearRequestKey(form); });
     salesOrderCache = [];
     inventoryItemCache = [];
+    salesShipmentCache = [];
+    goodsReceiptCache = [];
     $("#sales-orders").innerHTML = '<tr><td colspan="6" class="empty-cell">Connect to load sales orders.</td></tr>';
     $("#sales-shipments").innerHTML = '<tr><td colspan="5" class="empty-cell">Connect to load shipments.</td></tr>';
     $("#sales-returns").innerHTML = '<tr><td colspan="4" class="empty-cell">Connect to load returns.</td></tr>';
@@ -408,6 +436,8 @@
   });
   $("#procurement-refresh").addEventListener("click", refreshProcurement);
   $("#receipt-order").addEventListener("change", (event) => loadPurchaseOrderLines(event.target.value));
+  $("#sales-return-source").addEventListener("change", (event) => loadSalesReturnLines(event.target.value));
+  $("#purchase-return-source").addEventListener("change", (event) => loadPurchaseReturnLines(event.target.value));
   $("#sales-customer").addEventListener("change", () => {});
   $("#shipment-order").addEventListener("change", (event) => loadShipmentLines(event.target.value));
   $("#sales-orders").addEventListener("click", async (event) => {

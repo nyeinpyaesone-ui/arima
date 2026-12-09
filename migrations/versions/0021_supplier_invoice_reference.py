@@ -1,5 +1,6 @@
 """Scope supplier invoice reference uniqueness to supplier and normalize references."""
 
+import sqlalchemy as sa
 from alembic import op
 
 revision = "0021_supplier_invoice_reference"
@@ -44,7 +45,7 @@ def upgrade():
         [
             "tenant_id",
             "supplier_id",
-            op.text("lower(btrim(invoice_number))"),
+            sa.text("lower(btrim(invoice_number))"),
         ],
         unique=True,
     )

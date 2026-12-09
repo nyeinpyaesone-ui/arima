@@ -125,7 +125,7 @@
             <div class="procurement-grid">
               <form id="finance-sales-invoice-post-form" class="procurement-form">
                 <h3>Post customer invoice</h3>
-                <label class="field">Draft invoice ID<input name="document_id" required placeholder="Sales invoice UUID"></label>
+                <label class="field">Draft invoice<select id="finance-sales-invoice-post-id" name="document_id" data-finance-document required><option value="">Connect to load draft invoices</option></select></label>
                 <label class="field">Accounting period<select  id="finance-sales-post-period" name="period_id" data-finance-period required><option value="">Connect to load open periods</option></select></label>
                 <label class="field">Effective date<input name="effective_date" type="date" required></label>
                 <label class="field">Receivables debit account<select id="finance-sales-debit-account" name="debit_account_id" data-finance-account="ASSET" required><option value="">Load accounts</option></select></label>
@@ -135,7 +135,7 @@
               </form>
               <form id="finance-supplier-invoice-post-form" class="procurement-form">
                 <h3>Post supplier invoice</h3>
-                <label class="field">Draft invoice ID<input name="document_id" required placeholder="Supplier invoice UUID"></label>
+                <label class="field">Draft invoice<select id="finance-supplier-invoice-post-id" name="document_id" data-finance-document required><option value="">Connect to load draft invoices</option></select></label>
                 <label class="field">Accounting period<select  id="finance-supplier-post-period" name="period_id" data-finance-period required><option value="">Connect to load open periods</option></select></label>
                 <label class="field">Effective date<input name="effective_date" type="date" required></label>
                 <label class="field">Expense / inventory debit account<select id="finance-supplier-debit-account" name="debit_account_id" data-finance-account="EXPENSE,ASSET" required><option value="">Load accounts</option></select></label>
@@ -150,8 +150,8 @@
             <div class="procurement-grid">
               <form id="finance-customer-receipt-post-form" class="procurement-form">
                 <h3>Post customer receipt</h3>
-                <label class="field">Draft receipt ID<input name="document_id" required placeholder="Customer receipt UUID"></label>
-                <label class="field">Posted sales invoice ID<input name="invoice_id" required placeholder="Posted invoice UUID"></label>
+                <label class="field">Draft receipt<select id="finance-customer-receipt-post-id" name="document_id" data-finance-document required><option value="">Connect to load draft receipts</option></select></label>
+                <label class="field">Posted sales invoice<select id="finance-customer-receipt-invoice" name="invoice_id" data-finance-invoice required><option value="">Connect to load posted invoices</option></select></label>
                 <label class="field">Allocation amount<input name="amount" inputmode="decimal" required></label>
                 <label class="field">Accounting period<select  id="finance-receipt-post-period" name="period_id" data-finance-period required><option value="">Connect to load open periods</option></select></label>
                 <label class="field">Bank account<select id="finance-receipt-bank-account" name="bank_account_id" data-finance-bank required><option value="">Connect to load active bank accounts</option></select></label>
@@ -160,8 +160,8 @@
               </form>
               <form id="finance-supplier-payment-post-form" class="procurement-form">
                 <h3>Post supplier payment</h3>
-                <label class="field">Draft payment ID<input name="document_id" required placeholder="Supplier payment UUID"></label>
-                <label class="field">Posted supplier invoice ID<input name="invoice_id" required placeholder="Posted invoice UUID"></label>
+                <label class="field">Draft payment<select id="finance-supplier-payment-post-id" name="document_id" data-finance-document required><option value="">Connect to load draft payments</option></select></label>
+                <label class="field">Posted supplier invoice<select id="finance-supplier-payment-invoice" name="invoice_id" data-finance-invoice required><option value="">Connect to load posted invoices</option></select></label>
                 <label class="field">Allocation amount<input name="amount" inputmode="decimal" required></label>
                 <label class="field">Accounting period<select  id="finance-payment-post-period" name="period_id" data-finance-period required><option value="">Connect to load open periods</option></select></label>
                 <label class="field">Bank account<select id="finance-payment-bank-account" name="bank_account_id" data-finance-bank required><option value="">Connect to load active bank accounts</option></select></label>

@@ -27,7 +27,7 @@ final class ClientTest extends TestCase
         );
 
         self::assertSame(['items' => [1]], $client->get('/api/v1/procurement/suppliers', ['limit' => 20]));
-        self::assertSame('https://erp.example.test/procurement/suppliers?limit=20', (string) $history[0]['request']->getUri());
+        self::assertSame('https://erp.example.test/api/v1/procurement/suppliers?limit=20', (string) $history[0]['request']->getUri());
         self::assertSame('Bearer signed-user-token', $history[0]['request']->getHeaderLine('Authorization'));
         self::assertSame('', $history[0]['request']->getHeaderLine('Idempotency-Key'));
     }
@@ -48,11 +48,11 @@ final class ClientTest extends TestCase
 
         self::assertSame(
             ['id' => 'created'],
-            $client->post('/api/v1/procurement/suppliers', ['name' => 'Example'], 'supplier-create-01'),
+            $client->post('/api/v1/procurement/suppliers', ['code' => 'SUP-001', 'name' => 'Example'], 'supplier-create-01'),
         );
         self::assertSame('supplier-create-01', $history[0]['request']->getHeaderLine('Idempotency-Key'));
         self::assertSame('POST', $history[0]['request']->getMethod());
-        self::assertSame('{"name":"Example"}', (string) $history[0]['request']->getBody());
+        self::assertSame('{"code":"SUP-001","name":"Example"}', (string) $history[0]['request']->getBody());
     }
 
     public function test_mutation_without_idempotency_key_is_rejected_before_network_call(): void

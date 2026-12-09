@@ -391,7 +391,7 @@ async fn create_sales_invoice(
         || i.invoice_number.trim().chars().count() > 48
         || i.lines.is_empty()
         || i.lines.len() > 500
-        || !decimal(&i.subtotal, false)
+        || !decimal(&i.subtotal, true)
         || !decimal(tax, false)
         || i.lines.iter().any(|line| {
             !decimal(&line.quantity, true)
@@ -461,7 +461,7 @@ async fn create_supplier_invoice(
         || i.invoice_number.trim().chars().count() > 48
         || i.lines.is_empty()
         || i.lines.len() > 500
-        || !decimal(&i.subtotal, false)
+        || !decimal(&i.subtotal, true)
         || !decimal(tax, false)
         || i.lines.iter().any(|line| {
             !decimal(&line.quantity, true)

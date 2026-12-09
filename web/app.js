@@ -200,6 +200,13 @@
     });
     const activeBanks = (data.bankAccounts || []).filter((row) => row.is_active).map((row) => ({ id: row.id, label: row.code + " · " + row.name + " · " + row.currency }));
     document.querySelectorAll("[data-finance-bank]").forEach((select) => setOptions("#" + select.id, activeBanks, "Select active bank account"));
+    const documentLabel = (row, numberKey, amountKey) => row[numberKey] + " · " + row[amountKey] + " " + row.currency;
+    setOptions("#finance-sales-invoice-post-id", (data.salesInvoices || []).filter((row) => row.status === "DRAFT").map((row) => ({ id: row.id, label: documentLabel(row, "invoice_number", "total_amount") })), "Select draft customer invoice");
+    setOptions("#finance-supplier-invoice-post-id", (data.supplierInvoices || []).filter((row) => row.status === "DRAFT").map((row) => ({ id: row.id, label: documentLabel(row, "invoice_number", "total_amount") })), "Select draft supplier invoice");
+    setOptions("#finance-customer-receipt-post-id", (data.customerReceipts || []).filter((row) => row.status === "DRAFT").map((row) => ({ id: row.id, label: documentLabel(row, "receipt_number", "amount") })), "Select draft customer receipt");
+    setOptions("#finance-supplier-payment-post-id", (data.supplierPayments || []).filter((row) => row.status === "DRAFT").map((row) => ({ id: row.id, label: documentLabel(row, "payment_number", "amount") })), "Select draft supplier payment");
+    setOptions("#finance-customer-receipt-invoice", (data.salesInvoices || []).filter((row) => row.status === "POSTED").map((row) => ({ id: row.id, label: documentLabel(row, "invoice_number", "total_amount") })), "Select posted customer invoice");
+    setOptions("#finance-supplier-payment-invoice", (data.supplierInvoices || []).filter((row) => row.status === "POSTED").map((row) => ({ id: row.id, label: documentLabel(row, "invoice_number", "total_amount") })), "Select posted supplier invoice");
     if (errors.length) financeMessage("Finance data loaded with permission or endpoint limitations: " + errors.join(" · "), "error");
     else financeMessage("Connected. Loaded " + (data.salesInvoices || []).length + " customer invoices, " + (data.supplierInvoices || []).length + " supplier invoices, " + (data.customerReceipts || []).length + " customer receipts and " + (data.supplierPayments || []).length + " supplier payments.", "success");
   }
@@ -411,7 +418,7 @@
     $("#finance-customer-receipts").innerHTML = '<tr><td colspan="5" class="empty-cell">Connect to load receipts.</td></tr>';
     $("#finance-supplier-payments").innerHTML = '<tr><td colspan="5" class="empty-cell">Connect to load payments.</td></tr>';
     ["#finance-sales-invoice-post-form", "#finance-supplier-invoice-post-form", "#finance-customer-receipt-post-form", "#finance-supplier-payment-post-form"].forEach((selector) => { const form = $(selector); form.reset(); clearRequestKey(form); });
-    document.querySelectorAll("[data-finance-period], [data-finance-account], [data-finance-bank]").forEach((select) => { select.innerHTML = '<option value="">Reconnect to load tenant options</option>'; });
+    document.querySelectorAll("[data-finance-period], [data-finance-account], [data-finance-bank], [data-finance-document], [data-finance-invoice]").forEach((select) => { select.innerHTML = '<option value="">Reconnect to load tenant options</option>'; });
     $("#procurement-auth-state").textContent = "Not connected";
     $("#procurement-auth-state").className = "auth-state";
     $("#suppliers").innerHTML = '<tr><td colspan="4" class="empty-cell">Connect to load tenant records.</td></tr>';

@@ -1257,6 +1257,25 @@ paths:
           $ref: '#/components/responses/ErrorResponse'
         '422':
           $ref: '#/components/responses/ErrorResponse'
+  /inventory/stock/reconciliation:
+    get:
+      operationId: getInventoryStockReconciliation
+      summary: Compare stock balance projections with movement and reservation ledgers
+      x-arima-status: implemented
+      responses:
+        '200':
+          description: Reconciliation result. A clean result has status RECONCILED and an empty discrepancies array.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StockReconciliationReport'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '503':
+          $ref: '#/components/responses/ErrorResponse'
+
 components:
   securitySchemes:
     BearerAuth:
@@ -1562,6 +1581,38 @@ components:
                 type: string
                 format: uuid
               quantity:
+                $ref: '#/components/schemas/DecimalString'
+    StockReconciliationReport:
+      type: object
+      additionalProperties: false
+      required: [status, discrepancy_count, discrepancies]
+      properties:
+        status:
+          type: string
+          enum: [RECONCILED, DRIFT_DETECTED]
+        discrepancy_count:
+          type: integer
+          minimum: 0
+        discrepancies:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [warehouse_id, item_id, balance_on_hand, ledger_on_hand, balance_reserved, active_reserved]
+            properties:
+              warehouse_id:
+                type: string
+                format: uuid
+              item_id:
+                type: string
+                format: uuid
+              balance_on_hand:
+                $ref: '#/components/schemas/DecimalString'
+              ledger_on_hand:
+                $ref: '#/components/schemas/DecimalString'
+              balance_reserved:
+                $ref: '#/components/schemas/DecimalString'
+              active_reserved:
                 $ref: '#/components/schemas/DecimalString'
     AccountPage:
       type: object

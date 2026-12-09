@@ -4,9 +4,9 @@
 
 - API prefix: `/api/v1`.
 - Local Rust API: `http://localhost:8000/api/v1`.
-- Rust source implements identity, accounting, inventory and the initial procurement workflow.
+- Rust source implements identity, accounting, inventory, procurement, customer/sales-order and shipment workflows.
 - Finance, inventory and procurement handlers are not yet qualified until exact-head formatting, Clippy, compilation, PostgreSQL integration, tenant-isolation and API contract tests pass. Python/FastAPI remains the parity reference until those gates pass.
-- The repository includes a static browser preview under `web/`, embedded by the Rust API at `/app/`. It uses illustrative demo data and is not an authenticated, tenant-connected ERP client. Functional workflow screens and browser E2E coverage remain pending.
+- The repository includes a static browser preview under `web/`, embedded by the Rust API at `/app/`. The overview and non-workflow pages retain illustrative demo data. Procurement and Sales & Fulfillment screens connect to tenant-scoped Rust APIs using an in-memory OIDC access token; browser E2E coverage remains pending.
 
 ## Authentication and mutation conventions
 
@@ -31,7 +31,23 @@ Purchase orders are created in DRAFT and require explicit approval before receiv
 
 Receipt corrections are not destructive edits. A future supplier-return/reversal workflow is required. Supplier invoice capture, three-way matching, tax handling, landed cost, supplier payments and AP posting are not included in this initial procurement slice.
 
-The `/app/` browser workspace now includes an authenticated procurement screen for supplier creation, purchase-order creation and approval, and goods-receipt posting. It requests purchase-order detail to retrieve line identifiers and exact decimal quantities. Access tokens are held in page memory only; users must reconnect after reload. Inventory item and warehouse selectors use their existing tenant-scoped read endpoints. The dashboard outside procurement remains illustrative demo data. The browser currently supports one purchase-order line and one receipt line per submission; the API supports larger line collections.
+The `/app/` browser workspace includes authenticated procurement and sales/fulfillment screens. Access tokens are held in page memory only; users must reconnect after reload. Inventory item and warehouse selectors use tenant-scoped read endpoints. The overview dashboard and other non-workflow pages remain illustrative demo data.
+
+
+## Customer, sales and fulfillment — implemented source, qualification pending
+
+| Method | Path | Permission |
+|---|---|---|
+| GET | `/crm/customers` | `crm.customers.read` |
+| POST | `/crm/customers` | `crm.customers.create` |
+| GET | `/sales/orders` | `sales.orders.read` |
+| POST | `/sales/orders` | `sales.orders.create` |
+| POST | `/sales/orders/{id}/confirm` | `sales.orders.confirm` |
+| GET | `/fulfillment/shipments` | `fulfillment.shipments.read` |
+| POST | `/fulfillment/shipments` | `fulfillment.shipments.create` |
+| POST | `/fulfillment/shipments/{id}/post` | `fulfillment.shipments.create` |
+
+The browser Sales & Fulfillment screen supports customer registration, single-line sales-order creation, explicit confirmation, draft shipment creation and shipment posting. The sales-order read response includes each line's ordered, posted-shipped and remaining quantities, represented as decimal strings. Shipment posting is the inventory-affecting step: the Rust transaction rechecks the confirmed order, remaining line quantity and stock availability before writing outbound stock movements, audit and idempotency records. The UI does not calculate financial totals or claim revenue recognition; invoice creation/posting and payment allocation remain separate finance workflows. The browser currently submits one order line and one shipment line at a time, while the APIs accept multiple lines.
 
 ## Existing accounting endpoints
 

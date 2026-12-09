@@ -125,3 +125,10 @@ The following is source-level progress only. It does not satisfy any phase exit 
 ## Current execution boundary
 
 Implementation and qualification work remains on PR #41 branch `feat/v0-1-nginx-dev-proxy`, targeting `main`. Keep existing security and policy gates. This roadmap does not authorize live Supabase changes, production secrets/configuration changes, production migration, deployment or cutover.
+## PR #41 execution update — 2026-12-10
+
+- **Supplier invoice matching:** Rust supplier-invoice posting now performs a PO-backed three-way match inside the posting transaction. Every invoice line must reference a line on the source PO; item and unit price must match the approved PO line; invoice quantity must be positive and not exceed accepted quantity_received less quantities on other POSTED supplier invoices. PO lines are locked in stable UUID order before prior posted consumption is read, preventing concurrent invoice postings from consuming the same receipt quantity. No automatic price/quantity tolerance is enabled; a price variance requires an approved PO amendment.
+- **Query support:** Alembic revision `0021_supplier_invoice_match_indexes` adds a tenant-scoped partial index for PO-line invoice-consumption lookups. Revision `0020_outbox_worker` remains its parent; existing migration history is not rewritten.
+- **Commits:** `b18b102` implements the posting guard; `68dfd65` adds the matching index; `7a72ab4` corrects the partial-index predicate expression.
+- **Qualification:** these changes are committed to the existing PR branch. The Rust Core and PHP workflows again reported `startup_failure` with zero jobs on the implementation head; therefore no Cargo compilation, Clippy, Rust tests, Composer validation or PHPUnit result is claimed. The migration has not been applied to any hosted or production database.
+- **Still open:** supplier prepayment lifecycle and application, supplier credit notes and AP aging/reconciliation, return-to-GL rules, PostgreSQL end-to-end and concurrency tests, full procurement-to-payment qualification, and independent accounting review.

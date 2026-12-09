@@ -168,6 +168,7 @@
       ["supplierInvoices", "/finance/supplier-invoices"],
       ["customerReceipts", "/finance/customer-receipts"],
       ["supplierPayments", "/finance/supplier-payments"],
+      ["supplierAdvances", "/finance/supplier-advances"],
       ["customers", "/crm/customers"],
       ["suppliers", "/procurement/suppliers"],
       ["accounts", "/accounting/accounts"],
@@ -183,6 +184,14 @@
     const errors = results.filter(([, , error]) => error).map(([key, , error]) => key + ": " + error.message);
     const customers = new Map((data.customers || []).map((row) => [row.id, row.name || row.code || row.id]));
     const suppliers = new Map((data.suppliers || []).map((row) => [row.id, row.name || row.code || row.id]));
+    const advances = data.supplierAdvances || [];
+    $("#finance-advances").innerHTML = advances.length ? advances.map((row) =>
+      '<tr><td><b>' + escapeHtml(row.advance_number) + '</b></td><td>' + escapeHtml(suppliers.get(row.supplier_id) || row.supplier_id) +
+      '</td><td class="amount">' + escapeHtml(row.amount) + ' ' + escapeHtml(row.currency) +
+      '</td><td><span class="status ' + (row.status === "FULLY_APPLIED" ? "paid" : row.status === "REQUESTED" || row.status === "APPROVED" ? "pending" : "review") + '">' + escapeHtml(row.status) + '</span></td><td>' +
+      (row.status === "REQUESTED" ? '<button class="table-action" type="button" data-approve-advance="' + escapeHtml(row.id) + '">Approve</button>' : "—") + '</td></tr>'
+    ).join("") : '<tr><td colspan="5" class="empty-cell">No supplier advances found.</td></tr>';
+
     const renderInvoices = (rows, partyMap, partyKey, empty) => rows.length ? rows.map((row) =>
       '<tr><td><b>' + escapeHtml(row.invoice_number) + '</b></td><td>' + escapeHtml(partyMap.get(row[partyKey]) || row[partyKey]) +
       '</td><td>' + escapeHtml(row.currency) + '</td><td class="amount">' + escapeHtml(row.subtotal) +
@@ -215,6 +224,10 @@
     setOptions("#finance-supplier-payment-post-id", (data.supplierPayments || []).filter((row) => row.status === "DRAFT").map((row) => ({ id: row.id, label: documentLabel(row, "payment_number", "amount") })), "Select draft supplier payment");
     setOptions("#finance-customer-receipt-invoice", (data.salesInvoices || []).filter((row) => row.status === "POSTED").map((row) => ({ id: row.id, label: documentLabel(row, "invoice_number", "total_amount") })), "Select posted customer invoice");
     setOptions("#finance-supplier-payment-invoice", (data.supplierInvoices || []).filter((row) => row.status === "POSTED").map((row) => ({ id: row.id, label: documentLabel(row, "invoice_number", "total_amount") })), "Select posted supplier invoice");
+    setOptions("#finance-advance-supplier", (data.suppliers || []).filter((row) => row.is_active).map((row) => ({ id: row.id, label: row.code + " · " + row.name })), "Select supplier");
+    setOptions("#finance-advance-pay-id", advances.filter((row) => row.status === "APPROVED").map((row) => ({ id: row.id, label: row.advance_number + " · " + row.amount + " " + row.currency })), "Select approved advance");
+    setOptions("#finance-advance-apply-id", advances.filter((row) => row.status === "PAID" || row.status === "PARTIALLY_APPLIED").map((row) => ({ id: row.id, label: row.advance_number + " · " + row.amount + " " + row.currency + " · " + row.status })), "Select paid advance");
+    setOptions("#finance-advance-invoice-id", (data.supplierInvoices || []).filter((row) => row.status === "POSTED").map((row) => ({ id: row.id, label: documentLabel(row, "invoice_number", "total_amount") })), "Select posted supplier invoice");
     if (errors.length) financeMessage("Finance data loaded with permission or endpoint limitations: " + errors.join(" · "), "error");
     else financeMessage("Connected. Loaded " + (data.salesInvoices || []).length + " customer invoices, " + (data.supplierInvoices || []).length + " supplier invoices, " + (data.customerReceipts || []).length + " customer receipts and " + (data.supplierPayments || []).length + " supplier payments.", "success");
   }
@@ -446,8 +459,9 @@
     $("#finance-supplier-invoices").innerHTML = '<tr><td colspan="7" class="empty-cell">Connect to load invoices.</td></tr>';
     $("#finance-customer-receipts").innerHTML = '<tr><td colspan="5" class="empty-cell">Connect to load receipts.</td></tr>';
     $("#finance-supplier-payments").innerHTML = '<tr><td colspan="5" class="empty-cell">Connect to load payments.</td></tr>';
-    ["#finance-sales-invoice-form", "#finance-supplier-invoice-form", "#finance-customer-receipt-form", "#finance-supplier-payment-form", "#finance-sales-invoice-post-form", "#finance-supplier-invoice-post-form", "#finance-customer-receipt-post-form", "#finance-supplier-payment-post-form"].forEach((selector) => { const form = $(selector); form.reset(); clearRequestKey(form); });
-    document.querySelectorAll("[data-finance-period], [data-finance-account], [data-finance-bank], [data-finance-document], [data-finance-invoice]").forEach((select) => { select.innerHTML = '<option value="">Reconnect to load tenant options</option>'; });
+    $("#finance-advances").innerHTML = '<tr><td colspan="5" class="empty-cell">Connect to load supplier advances.</td></tr>';
+    ["#finance-sales-invoice-form", "#finance-supplier-invoice-form", "#finance-customer-receipt-form", "#finance-supplier-payment-form", "#finance-sales-invoice-post-form", "#finance-supplier-invoice-post-form", "#finance-customer-receipt-post-form", "#finance-supplier-payment-post-form", "#finance-advance-request-form", "#finance-advance-pay-form", "#finance-advance-apply-form"].forEach((selector) => { const form = $(selector); form.reset(); clearRequestKey(form); });
+    document.querySelectorAll("[data-finance-period], [data-finance-account], [data-finance-bank], [data-finance-document], [data-finance-invoice], #finance-advance-supplier, #finance-advance-pay-id, #finance-advance-apply-id, #finance-advance-invoice-id").forEach((select) => { select.innerHTML = '<option value="">Reconnect to load tenant options</option>'; });
     $("#procurement-auth-state").textContent = "Not connected";
     $("#procurement-auth-state").className = "auth-state";
     $("#suppliers").innerHTML = '<tr><td colspan="4" class="empty-cell">Connect to load tenant records.</td></tr>';
@@ -771,6 +785,62 @@
   bindFinancePostingForm("#finance-supplier-payment-post-form",
     (form) => "/finance/supplier-payments/" + encodeURIComponent(financePostingValue(form, "document_id")) + "/post",
     settlementBody, "Supplier payment");
+
+
+  $("#finance-advance-request-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const formElement = event.currentTarget, form = new FormData(formElement), submit = formElement.querySelector('[type="submit"]');
+    const body = { supplier_id: financeFormValue(form, "supplier_id"), advance_number: financeFormValue(form, "advance_number"), currency: financeFormValue(form, "currency").toUpperCase(), amount: financeFormValue(form, "amount") };
+    submit.disabled = true;
+    try {
+      const result = await procurementRequest("/finance/supplier-advances", { method: "POST", mutate: true, body, idempotencyKey: requestKeyFor(formElement, body) });
+      clearRequestKey(formElement); formElement.reset();
+      financeMessage("Supplier advance " + result.advance_number + " requested. A different authorized user must approve it.", "success");
+      await refreshFinance();
+    } catch (error) { financeMessage(error.message, "error"); }
+    finally { submit.disabled = false; }
+  });
+  $("#finance-advances").addEventListener("click", async (event) => {
+    const button = event.target.closest("[data-approve-advance]");
+    if (!button) return;
+    button.disabled = true;
+    button.dataset.requestKey ||= idempotencyKey();
+    try {
+      const result = await procurementRequest("/finance/supplier-advances/" + encodeURIComponent(button.dataset.approveAdvance) + "/approve", { method: "POST", mutate: true, idempotencyKey: button.dataset.requestKey });
+      delete button.dataset.requestKey;
+      financeMessage("Supplier advance approved: " + result.advance_number + ".", "success");
+      await refreshFinance();
+    } catch (error) { financeMessage(error.message, "error"); button.disabled = false; }
+  });
+  const bindAdvanceAction = (selector, action, buildBody, successText) => {
+    $(selector).addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const formElement = event.currentTarget, form = new FormData(formElement), submit = formElement.querySelector('[type="submit"]');
+      const advanceId = financeFormValue(form, "advance_id");
+      const body = buildBody(form);
+      const endpoint = "/finance/supplier-advances/" + encodeURIComponent(advanceId) + "/" + action;
+      submit.disabled = true;
+      try {
+        const result = await procurementRequest(endpoint, { method: "POST", mutate: true, body, idempotencyKey: requestKeyFor(formElement, body, endpoint) });
+        clearRequestKey(formElement); formElement.reset();
+        financeMessage(successText + " Journal " + (result.journal_id || "posted") + ".", "success");
+        await refreshFinance();
+      } catch (error) { financeMessage(error.message, "error"); }
+      finally { submit.disabled = false; }
+    });
+  };
+  bindAdvanceAction("#finance-advance-pay-form", "pay", (form) => ({
+    bank_account_id: financeFormValue(form, "bank_account_id"),
+    advance_account_id: financeFormValue(form, "advance_account_id"),
+    period_id: financeFormValue(form, "period_id"),
+    paid_on: financeFormValue(form, "paid_on")
+  }), "Supplier advance payment");
+  bindAdvanceAction("#finance-advance-apply-form", "apply", (form) => ({
+    invoice_id: financeFormValue(form, "invoice_id"),
+    amount: financeFormValue(form, "amount"),
+    period_id: financeFormValue(form, "period_id"),
+    applied_on: financeFormValue(form, "applied_on")
+  }), "Supplier advance application");
 
   checkApi();
 })();

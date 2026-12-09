@@ -240,6 +240,10 @@ mod tests {
         assert!(html.contains("id=\"sales-connect-form\""));
         assert!(html.contains("id=\"sales-return-form\""));
         assert!(html.contains("id=\"purchase-return-form\""));
+        assert!(html.contains("id=\"sales-return-source\""));
+        assert!(html.contains("id=\"sales-return-line\""));
+        assert!(html.contains("id=\"purchase-return-source\""));
+        assert!(html.contains("id=\"purchase-return-line\""));
         assert!(html.contains("id=\"finance-view\""));
         assert!(html.contains("id=\"finance-connect-form\""));
         assert!(html.contains("id=\"finance-sales-invoice-form\""));
@@ -259,6 +263,10 @@ mod tests {
         assert!(javascript.contains("/sales/returns"));
         assert!(javascript.contains("/procurement/returns"));
         assert!(javascript.contains("bindReturnDraftForm"));
+        assert!(javascript.contains("loadSalesReturnLines"));
+        assert!(javascript.contains("loadPurchaseReturnLines"));
+        assert!(javascript.contains("salesShipmentCache = shipments"));
+        assert!(javascript.contains("goodsReceiptCache = receipts"));
         assert!(javascript.contains("/sales/invoices"));
         assert!(javascript.contains("/finance/customer-receipts"));
         assert!(javascript.contains("/finance/supplier-payments"));

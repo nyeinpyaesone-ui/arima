@@ -158,15 +158,24 @@ async fn create_supplier(
         Ok(value) => value,
         Err(status) => return error(status, "Idempotency-Key required").into_response(),
     };
-    if input.code.trim().is_empty()
-        || input.code.trim().chars().count() > 40
-        || input.name.trim().is_empty()
-        || input.name.trim().chars().count() > 180
-        || input.tax_identifier.as_ref().is_some_and(|value| value.chars().count() > 80)
+    let code_length = input.code.trim().chars().count();
+    if code_length == 0 || code_length > 40 {
+        return error(StatusCode::BAD_REQUEST, "supplier code must be 1..=40 characters")
+            .into_response();
+    }
+    let name_length = input.name.trim().chars().count();
+    if name_length == 0 || name_length > 180 {
+        return error(StatusCode::BAD_REQUEST, "supplier name must be 1..=180 characters")
+            .into_response();
+    }
+    if input
+        .tax_identifier
+        .as_ref()
+        .is_some_and(|value| value.chars().count() > 80)
     {
         return error(
             StatusCode::BAD_REQUEST,
-            "supplier code and name are required",
+            "supplier tax identifier must be at most 80 characters",
         )
         .into_response();
     }

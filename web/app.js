@@ -184,6 +184,7 @@
       await refreshProcurement();
     } catch (error) {
       accessToken = "";
+      $("#procurement-token").value = "";
       $("#procurement-auth-state").textContent = "Not connected";
       $("#procurement-auth-state").className = "auth-state";
       procurementMessage(error.message, "error");

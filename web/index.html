@@ -56,7 +56,74 @@
         </section>
         <section class="panel table-panel"><div class="panel-head"><div><h2>Recent transactions</h2><p>Latest activity across your workspace</p></div><button class="text-button" data-view-link="sales">View all transactions →</button></div><div class="table-scroll"><table><thead><tr><th>REFERENCE</th><th>CUSTOMER</th><th>DATE</th><th>AMOUNT</th><th>STATUS</th><th></th></tr></thead><tbody id="transactions"><tr><td><b>INV-2026-0128</b></td><td>Golden Land Trading</td><td>06 Dec 2026</td><td class="amount">MMK 1,250,000</td><td><span class="status paid">Paid</span></td><td>•••</td></tr><tr><td><b>POS-2026-0842</b></td><td>Walk-in customer</td><td>06 Dec 2026</td><td class="amount">MMK 485,000</td><td><span class="status paid">Paid</span></td><td>•••</td></tr><tr><td><b>SO-2026-0316</b></td><td>Shwe Pyi Supplies</td><td>05 Dec 2026</td><td class="amount">MMK 3,800,000</td><td><span class="status pending">Pending</span></td><td>•••</td></tr><tr><td><b>PO-2026-0204</b></td><td>Ayeyar Distribution</td><td>05 Dec 2026</td><td class="amount">MMK 2,140,000</td><td><span class="status review">In review</span></td><td>•••</td></tr></tbody></table></div></section>
         <section class="bottom-grid"><article class="panel"><div class="panel-head"><div><h2>Inventory alerts</h2><p>Items requiring attention</p></div><button class="text-button" data-view-link="inventory">View inventory →</button></div><div class="alert-row"><span class="product-icon">📦</span><div><b>Premium Jasmine Rice · 50kg</b><small>SKU-INV-0042 · Yangon warehouse</small></div><span class="stock low">12 left</span></div><div class="alert-row"><span class="product-icon">🧴</span><div><b>Cooking Oil · 5L</b><small>SKU-INV-0018 · Mandalay warehouse</small></div><span class="stock low">8 left</span></div><div class="alert-row"><span class="product-icon">🧃</span><div><b>Drinking Water · 20L</b><small>SKU-INV-0091 · Yangon warehouse</small></div><span class="stock healthy">In stock</span></div></article><article class="panel"><div class="panel-head"><div><h2>Quick actions</h2><p>Common business operations</p></div></div><div class="quick-grid"><button data-action="Create sales order"><span>＋</span><b>New sale</b><small>Record an order</small></button><button data-action="Receive goods"><span>⇣</span><b>Receive goods</b><small>Record procurement</small></button><button data-action="Stock adjustment"><span>▤</span><b>Adjust stock</b><small>Manage inventory</small></button><button data-action="Record payment"><span>◫</span><b>Record payment</b><small>Update finance</small></button></div></article></section>
-        <footer><span>ARIMA v0.1.0 · Browser preview</span><span>Demo data only · PostgreSQL-backed API not yet connected to dashboard records</span></footer>
+        <section id="procurement-view" class="procurement-view" hidden>
+          <div class="procurement-heading">
+            <div><div class="eyebrow">PURCHASING · GOODS RECEIPT</div><h1>Procurement</h1><p>Manage suppliers, draft and approve purchase orders, and post goods receipts into inventory.</p></div>
+            <button class="button secondary" id="procurement-refresh" type="button">↻ Refresh records</button>
+          </div>
+          <div class="panel procurement-connect">
+            <div class="panel-head"><div><h2>Secure API connection</h2><p>Use an authorized ARIMA OIDC access token. The token stays in memory and is never saved in browser storage.</p></div><span id="procurement-auth-state" class="auth-state">Not connected</span></div>
+            <form id="procurement-connect-form" class="connect-form">
+              <label class="field grow">Bearer access token<input id="procurement-token" type="password" autocomplete="off" placeholder="Paste OIDC access token" required></label>
+              <button class="button primary" type="submit">Connect</button>
+              <button class="button secondary" id="procurement-disconnect" type="button">Disconnect</button>
+            </form>
+            <p class="form-hint">The API verifies signature, issuer, audience, tenant membership and permissions. The browser does not select or override the tenant.</p>
+          </div>
+          <div id="procurement-message" class="procurement-message" role="status" aria-live="polite">Connect with an authorized user token to load tenant-scoped records.</div>
+          <div class="procurement-grid">
+            <article class="panel">
+              <div class="panel-head"><div><h2>Register supplier</h2><p>Create a supplier in the active tenant.</p></div></div>
+              <form id="supplier-form" class="form-grid">
+                <label class="field">Supplier code<input name="code" maxlength="64" required></label>
+                <label class="field">Supplier name<input name="name" maxlength="200" required></label>
+                <label class="field">Email<input name="email" type="email" maxlength="254"></label>
+                <label class="field">Tax identifier<input name="tax_identifier" maxlength="100"></label>
+                <button class="button primary form-submit" type="submit">Create supplier</button>
+              </form>
+            </article>
+            <article class="panel">
+              <div class="panel-head"><div><h2>Create purchase order</h2><p>One item line per submission; order starts as DRAFT.</p></div></div>
+              <form id="purchase-order-form" class="form-grid">
+                <label class="field">Supplier<select name="supplier_id" id="po-supplier" required><option value="">Load suppliers first</option></select></label>
+                <label class="field">Order number<input name="order_number" maxlength="80" required></label>
+                <label class="field">Item<select name="item_id" id="po-item" required><option value="">Load inventory items first</option></select></label>
+                <label class="field">Currency<select name="currency"><option value="MMK">MMK</option><option value="USD">USD</option><option value="THB">THB</option></select></label>
+                <label class="field">Quantity<input name="quantity" inputmode="decimal" pattern="[0-9]+([.][0-9]+)?" placeholder="e.g. 100" required></label>
+                <label class="field">Unit price<input name="unit_price" inputmode="decimal" pattern="[0-9]+([.][0-9]+)?" placeholder="e.g. 2500.00" required></label>
+                <label class="field field-wide">Line description<input name="description" maxlength="500" placeholder="Optional item description"></label>
+                <button class="button primary form-submit" type="submit">Create draft order</button>
+              </form>
+            </article>
+          </div>
+          <article class="panel procurement-table-panel">
+            <div class="panel-head"><div><h2>Purchase orders</h2><p>Review order status and approve eligible drafts.</p></div></div>
+            <div class="table-scroll"><table><thead><tr><th>ORDER</th><th>SUPPLIER</th><th>CURRENCY</th><th>STATUS</th><th>CREATED</th><th>ACTION</th></tr></thead><tbody id="purchase-orders"><tr><td colspan="6" class="empty-cell">Connect to load purchase orders.</td></tr></tbody></table></div>
+          </article>
+          <div class="procurement-grid">
+            <article class="panel">
+              <div class="panel-head"><div><h2>Post goods receipt</h2><p>Receive against an approved order; stock movement and audit commit together.</p></div></div>
+              <form id="goods-receipt-form" class="form-grid">
+                <label class="field field-wide">Approved purchase order<select name="purchase_order_id" id="receipt-order" required><option value="">No eligible orders loaded</option></select></label>
+                <label class="field field-wide">Purchase order line<select name="purchase_order_line_id" id="receipt-line" required><option value="">Choose an order first</option></select></label>
+                <label class="field">Receiving warehouse<select name="warehouse_id" id="receipt-warehouse" required><option value="">Load warehouses first</option></select></label>
+                <label class="field">Receipt number<input name="receipt_number" maxlength="80" required></label>
+                <label class="field">Received quantity<input name="quantity" inputmode="decimal" pattern="[0-9]+([.][0-9]+)?" required></label>
+                <button class="button primary form-submit" type="submit">Post goods receipt</button>
+              </form>
+            </article>
+            <article class="panel">
+              <div class="panel-head"><div><h2>Suppliers</h2><p>Tenant-scoped supplier directory.</p></div></div>
+              <div class="table-scroll"><table><thead><tr><th>CODE</th><th>SUPPLIER</th><th>EMAIL</th><th>STATUS</th></tr></thead><tbody id="suppliers"><tr><td colspan="4" class="empty-cell">Connect to load suppliers.</td></tr></tbody></table></div>
+            </article>
+          </div>
+          <article class="panel procurement-table-panel">
+            <div class="panel-head"><div><h2>Goods receipts</h2><p>Posted receipts linked to purchase orders.</p></div></div>
+            <div class="table-scroll"><table><thead><tr><th>RECEIPT</th><th>PURCHASE ORDER</th><th>STATUS</th><th>RECEIVED</th></tr></thead><tbody id="goods-receipts"><tr><td colspan="4" class="empty-cell">Connect to load goods receipts.</td></tr></tbody></table></div>
+          </article>
+          <p class="procurement-footnote">Business writes require an idempotency key and are committed by the Rust API in PostgreSQL. Failed authorization or validation never falls back to demo data.</p>
+        </section>
+        <footer><span>ARIMA v0.1.0 · Browser preview</span><span>Dashboard figures remain illustrative · Procurement uses authenticated PostgreSQL-backed APIs</span></footer>
       </section>
     </main>
   </div>

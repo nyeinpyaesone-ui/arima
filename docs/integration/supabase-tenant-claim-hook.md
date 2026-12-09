@@ -32,8 +32,11 @@ The projection must be synchronized from ARIMA's authoritative tenant
 membership/identity administration by a trusted server-side provisioning
 workflow. That synchronization workflow is **not implemented by this SQL
 migration**. A successful SQL migration alone is not proof that the projection
-contains correct memberships. Keep the hook disabled until provisioning and
-staging end-to-end qualification are complete.
+contains correct memberships. Keep the hook disabled by default. In isolated
+staging, enable it only after trusted provisioning is implemented and
+reviewed, so staging Auth end-to-end qualification can run. Production must
+remain disabled until staging qualification is complete and explicit release
+approval is granted.
 
 ## Connected project and verified database state
 
@@ -54,9 +57,10 @@ two recorded migrations and the membership projection are present; it does
 Auth is invoking the hook.
 
 The repository's `supabase/config.toml` intentionally keeps
-`[auth.hook.custom_access_token]` disabled. Do not enable it until the
-trusted provisioning/synchronization workflow and staging Auth end-to-end
-checks have passed. Do not blindly replay or push migrations to production.
+`[auth.hook.custom_access_token]` disabled. Do not enable it in production
+until the trusted provisioning/synchronization workflow and staging Auth
+end-to-end checks have passed. Do not blindly replay or push migrations to
+production.
 
 ## Qualification boundary
 

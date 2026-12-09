@@ -18,6 +18,7 @@ RUN for source in /etc/apt/sources.list.d/*; do \
     && apt-get update \
     && apt-get install --yes --no-install-recommends postgresql-client \
     && rm -rf /var/lib/apt/lists/* \
-    && rustup component add rustfmt clippy
+    && rustup component add rustfmt clippy \
+    && chown -R vscode:vscode /usr/local/cargo /usr/local/rustup
 
 USER vscode

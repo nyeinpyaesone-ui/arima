@@ -259,10 +259,10 @@
             <article class="panel">
               <div class="panel-head"><div><h2>Create sales return</h2><p>Reference a posted shipment and its original shipment line. Quantity is capped against prior posted returns.</p></div></div>
               <form id="sales-return-form" class="form-grid">
-                <label class="field field-wide">Posted shipment ID<input name="source_id" required placeholder="Shipment UUID"></label>
+                <label class="field field-wide">Posted shipment<select id="sales-return-source" name="source_id" required><option value="">Connect to load posted shipments</option></select></label>
                 <label class="field">Return number<input name="return_number" required maxlength="48"></label>
                 <label class="field">Reason<input name="reason" required maxlength="500"></label>
-                <label class="field field-wide">Shipment line ID<input name="source_line_id" required placeholder="Shipment line UUID"></label>
+                <label class="field field-wide">Shipment line<select id="sales-return-line" name="source_line_id" required><option value="">Choose a shipment first</option></select></label>
                 <label class="field">Return quantity<input name="quantity" inputmode="decimal" required></label>
                 <button class="button primary form-submit" type="submit">Create sales return draft</button>
               </form>
@@ -343,10 +343,10 @@
             <article class="panel">
               <div class="panel-head"><div><h2>Create purchase return</h2><p>Reference a posted goods receipt and its original receipt line. Posting issues stock from the source warehouse.</p></div></div>
               <form id="purchase-return-form" class="form-grid">
-                <label class="field field-wide">Posted goods receipt ID<input name="source_id" required placeholder="Goods receipt UUID"></label>
+                <label class="field field-wide">Posted goods receipt<select id="purchase-return-source" name="source_id" required><option value="">Connect to load posted goods receipts</option></select></label>
                 <label class="field">Return number<input name="return_number" required maxlength="48"></label>
                 <label class="field">Reason<input name="reason" required maxlength="500"></label>
-                <label class="field field-wide">Goods receipt line ID<input name="source_line_id" required placeholder="Goods receipt line UUID"></label>
+                <label class="field field-wide">Goods receipt line<select id="purchase-return-line" name="source_line_id" required><option value="">Choose a goods receipt first</option></select></label>
                 <label class="field">Return quantity<input name="quantity" inputmode="decimal" required></label>
                 <button class="button primary form-submit" type="submit">Create purchase return draft</button>
               </form>

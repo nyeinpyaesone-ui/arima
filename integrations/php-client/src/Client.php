@@ -99,9 +99,11 @@ final class Client
         $isMutation = !in_array($method, ['GET', 'HEAD', 'OPTIONS'], true);
         $headers = ['Accept' => 'application/json'];
 
-        if ($this->accessToken !== null) {
-            $headers['Authorization'] = 'Bearer '.$this->accessToken;
-        }
+        // Explicitly override client-level defaults so a cleared token cannot
+        // inherit another caller's Authorization header.
+        $headers['Authorization'] = $this->accessToken === null
+            ? ''
+            : 'Bearer '.$this->accessToken;
 
         if ($isMutation) {
             $idempotencyKey = trim((string) $idempotencyKey);
@@ -124,6 +126,8 @@ final class Client
             'headers' => $headers,
             'http_errors' => false,
             'allow_redirects' => false,
+            // Never inherit Guzzle's configured Basic/Digest auth credentials.
+            'auth' => null,
             'timeout' => $this->timeoutSeconds,
             'connect_timeout' => $this->connectTimeoutSeconds,
         ];

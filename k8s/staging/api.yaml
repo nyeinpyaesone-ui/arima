@@ -65,12 +65,6 @@ spec:
                 secretKeyRef:
                   name: arima-api-secrets
                   key: RUST_DATABASE_URL
-            - name: ARIMA_OIDC_ISSUER
-              valueFrom:
-                configMapKeyRef:
-                  name: arima-api-config
-                  key: ARIMA_OIDC_ISSUER
-                  optional: true
           startupProbe:
             httpGet:
               path: /health/live

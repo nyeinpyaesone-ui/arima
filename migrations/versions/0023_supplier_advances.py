@@ -162,7 +162,7 @@ def upgrade():
                   INTO v_bank_currency,v_bank_ledger
                   FROM public.bank_accounts ba
                  WHERE ba.tenant_id=NEW.tenant_id AND ba.id=NEW.bank_account_id AND ba.is_active=true;
-                IF NOT FOUND OR v_bank_currency <> NEW.currency OR v_bank_ledger IS NULL THEN
+                IF NOT FOUND OR v_bank_currency <> NEW.currency OR v_bank_ledger IS NULL OR v_bank_ledger=NEW.advance_account_id THEN
                     RAISE EXCEPTION 'supplier advance bank account must be active and use the same currency';
                 END IF;
                 SELECT account_type,is_active INTO v_advance_type,v_advance_active
@@ -232,6 +232,7 @@ def upgrade():
             v_invoice_paid numeric;
             v_ap_account uuid;
             v_ap_count integer;
+            v_application_line_count integer;
         BEGIN
             IF TG_OP <> 'INSERT' THEN
                 RAISE EXCEPTION 'supplier advance allocations are immutable';
@@ -281,7 +282,10 @@ def upgrade():
                AND l.credit>0 AND l.debit=0 AND a.account_type='LIABILITY' AND a.is_active=true
              LIMIT 1;
 
-            IF NOT EXISTS (
+            SELECT count(*) INTO v_application_line_count
+              FROM public.journal_lines
+             WHERE tenant_id=NEW.tenant_id AND journal_id=NEW.journal_id;
+            IF v_application_line_count <> 2 OR NOT EXISTS (
                 SELECT 1 FROM public.journal_lines l
                  WHERE l.tenant_id=NEW.tenant_id AND l.journal_id=NEW.journal_id
                    AND l.account_id=v_ap_account AND l.debit=NEW.amount AND l.credit=0

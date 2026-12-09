@@ -238,12 +238,17 @@ mod tests {
         assert!(html.contains("id=\"procurement-connect-form\""));
         assert!(html.contains("id=\"sales-view\""));
         assert!(html.contains("id=\"sales-connect-form\""));
+        assert!(html.contains("id=\"finance-view\""));
+        assert!(html.contains("id=\"finance-connect-form\""));
         assert!(html.contains("id=\"sales-disconnect\""));
         assert!(html.contains("id=\"customer-form\""));
         assert!(html.contains("id=\"sales-order-form\""));
         assert!(html.contains("id=\"shipment-form\""));
         assert!(javascript.contains("/sales/orders"));
         assert!(javascript.contains("/fulfillment/shipments"));
+        assert!(javascript.contains("/sales/invoices"));
+        assert!(javascript.contains("/finance/customer-receipts"));
+        assert!(javascript.contains("/finance/supplier-invoices"));
         assert!(javascript.contains("/procurement/goods-receipts"));
         assert!(javascript.contains("Idempotency-Key"));
         assert!(css.contains(".app-shell"));

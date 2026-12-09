@@ -6,6 +6,7 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use sqlx::{PgPool, Row, postgres::PgPoolOptions};
 use tokio::{
+    signal::unix::{signal, SignalKind},
     task::JoinSet,
     time::{Instant, sleep, timeout},
 };
@@ -143,6 +144,29 @@ async fn log_metrics(pool: &PgPool) -> Result<(), sqlx::Error> {
         "outbox delivery metrics"
     );
     Ok(())
+}
+
+async fn drain_deliveries(deliveries: &mut JoinSet<()>) -> bool {
+    let drained = timeout(Duration::from_secs(30), async {
+        while let Some(result) = deliveries.join_next().await {
+            if let Err(err) = result {
+                error!(error = %err, "outbox delivery task failed during shutdown");
+            }
+        }
+    })
+    .await
+    .is_ok();
+
+    if !drained {
+        warn!(
+            active_deliveries = deliveries.len(),
+            "shutdown drain deadline exceeded; aborting remaining tasks and relying on lease expiry"
+        );
+        deliveries.abort_all();
+        while deliveries.join_next().await.is_some() {}
+    }
+
+    drained
 }
 
 async fn tenant_ids(pool: &PgPool) -> Result<Vec<Uuid>, sqlx::Error> {
@@ -401,7 +425,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .build()?;
 
     info!(event = "worker.started", "ARIMA PostgreSQL outbox worker started");
-    let mut shutdown = Box::pin(tokio::signal::ctrl_c());
+    let mut terminate = signal(SignalKind::terminate())?;
+    let mut shutdown = Box::pin(async {
+        tokio::select! {
+            result = tokio::signal::ctrl_c() => result,
+            _ = terminate.recv() => Ok(()),
+        }
+    });
     let mut next_metrics = Instant::now();
     let mut poll_cycle: u64 = 0;
     loop {
@@ -409,12 +439,32 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         let cycle_id = poll_cycle;
         info!(cycle_id, event = "worker.poll.started", "outbox poll cycle started");
         if Instant::now() >= next_metrics {
-            if let Err(err) = log_metrics(&pool).await {
+            let metrics_result = tokio::select! {
+                signal = &mut shutdown => {
+                    if let Err(err) = signal {
+                        warn!(error = %err, "worker shutdown signal handler failed");
+                    }
+                    info!(event = "worker.shutdown.completed", "worker shutdown completed before metrics query");
+                    return Ok(());
+                }
+                result = log_metrics(&pool) => result,
+            };
+            if let Err(err) = metrics_result {
                 error!(error = %err, "could not read outbox delivery metrics");
             }
             next_metrics = Instant::now() + Duration::from_secs(60);
         }
-        match tenant_ids(&pool).await {
+        let tenants_result = tokio::select! {
+            signal = &mut shutdown => {
+                if let Err(err) = signal {
+                    warn!(error = %err, "worker shutdown signal handler failed");
+                }
+                info!(event = "worker.shutdown.completed", "worker shutdown completed before tenant scan");
+                return Ok(());
+            }
+            result = tenant_ids(&pool) => result,
+        };
+        match tenants_result {
             Ok(tenants) => {
                 info!(cycle_id, tenant_count = tenants.len(), event = "worker.tenants.loaded", "tenant scan loaded");
                 let mut processed = 0usize;
@@ -445,7 +495,27 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                             event = "tenant.claim.started",
                             "claiming due outbox events"
                         );
-                        match claim(&pool, tenant_id, &config, claim_limit).await {
+                        let claim_result = tokio::select! {
+                            signal = &mut shutdown => {
+                                if let Err(err) = signal {
+                                    warn!(error = %err, "worker shutdown signal handler failed");
+                                }
+                                warn!(
+                                    active_deliveries = deliveries.len(),
+                                    event = "worker.shutdown.started",
+                                    "shutdown requested during outbox claim; stopping claims and draining deliveries"
+                                );
+                                let drained = drain_deliveries(&mut deliveries).await;
+                                info!(
+                                    drained,
+                                    event = "worker.shutdown.completed",
+                                    "outbox worker shutdown completed"
+                                );
+                                return Ok(());
+                            }
+                            result = claim(&pool, tenant_id, &config, claim_limit) => result,
+                        };
+                        match claim_result {
                             Ok(events) => {
                                 info!(
                                     cycle_id,
@@ -493,21 +563,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                                 event = "worker.shutdown.started",
                                 "shutdown requested; stopping claims and draining in-flight deliveries"
                             );
-                            let drained = timeout(Duration::from_secs(30), async {
-                                while let Some(result) = deliveries.join_next().await {
-                                    if let Err(err) = result {
-                                        error!(error = %err, "outbox delivery task failed during shutdown");
-                                    }
-                                }
-                            }).await.is_ok();
-                            if !drained {
-                                warn!(
-                                    active_deliveries = deliveries.len(),
-                                    "shutdown drain deadline exceeded; aborting remaining tasks and relying on lease expiry"
-                                );
-                                deliveries.abort_all();
-                                while deliveries.join_next().await.is_some() {}
-                            }
+                            let drained = drain_deliveries(&mut deliveries).await;
                             info!(
                                 drained,
                                 event = "worker.shutdown.completed",

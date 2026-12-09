@@ -7,7 +7,7 @@ resources:
   - worker-config.yaml
 images:
   - name: ghcr.io/nyeinpyaesone-ui/arima-rust-api
-    newTag: staging
+    digest: sha256:0000000000000000000000000000000000000000000000000000000000000000
   - name: ghcr.io/nyeinpyaesone-ui/arima-outbox-worker
     newTag: staging
 namespace: arima-staging

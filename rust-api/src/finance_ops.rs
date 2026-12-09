@@ -237,6 +237,23 @@ async fn create_invoice(input: InvoiceCreate<'_>) -> Result<(u16, Value), Status
                 }
             }
         }
+        if table == "sales_invoices" {
+            for line in lines {
+                let belongs = sqlx::query_scalar::<_, bool>(
+                    "SELECT EXISTS(SELECT 1 FROM sales_order_lines WHERE tenant_id=$1 AND sales_order_id=$2 AND item_id=$3)",
+                )
+                .bind(tenant)
+                .bind(source_id)
+                .bind(line.item_id)
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+
+                if !belongs {
+                    return Err(StatusCode::UNPROCESSABLE_ENTITY);
+                }
+            }
+        }
         if table == "supplier_invoices" {
             for line in lines {
                 if let Some(source_line_id) = line.purchase_order_line_id {
@@ -371,13 +388,16 @@ async fn create_sales_invoice(
     };
     let tax = i.tax_amount.as_deref().unwrap_or("0");
     if i.invoice_number.trim().is_empty()
+        || i.invoice_number.trim().chars().count() > 48
         || i.lines.is_empty()
         || i.lines.len() > 500
         || !decimal(&i.subtotal, false)
         || !decimal(tax, false)
-        || i.lines
-            .iter()
-            .any(|l| !decimal(&l.quantity, true) || !decimal(&l.unit_price, false))
+        || i.lines.iter().any(|line| {
+            !decimal(&line.quantity, true)
+                || !decimal(&line.unit_price, false)
+                || line.description.as_ref().is_some_and(|value| value.chars().count() > 255)
+        })
     {
         return error(
             StatusCode::BAD_REQUEST,
@@ -438,13 +458,16 @@ async fn create_supplier_invoice(
     };
     let tax = i.tax_amount.as_deref().unwrap_or("0");
     if i.invoice_number.trim().is_empty()
+        || i.invoice_number.trim().chars().count() > 48
         || i.lines.is_empty()
         || i.lines.len() > 500
         || !decimal(&i.subtotal, false)
         || !decimal(tax, false)
-        || i.lines
-            .iter()
-            .any(|l| !decimal(&l.quantity, true) || !decimal(&l.unit_price, false))
+        || i.lines.iter().any(|line| {
+            !decimal(&line.quantity, true)
+                || !decimal(&line.unit_price, false)
+                || line.description.as_ref().is_some_and(|value| value.chars().count() > 255)
+        })
     {
         return error(
             StatusCode::BAD_REQUEST,
@@ -570,7 +593,10 @@ async fn create_payment(s: AppState, h: HeaderMap, input: PaymentCreate<'_>) -> 
         Some(v) => v,
         None => return error(StatusCode::BAD_REQUEST, "invalid currency"),
     };
-    if number.trim().is_empty() || !decimal(amount, true) {
+    if number.trim().is_empty()
+        || number.trim().chars().count() > 48
+        || !decimal(amount, true)
+    {
         return error(
             StatusCode::BAD_REQUEST,
             "payment number and positive amount are required",

@@ -30,3 +30,6 @@
 .table-action:disabled{opacity:.55;cursor:wait}
 @media(max-width:800px){.procurement-grid{grid-template-columns:1fr}.procurement-heading{align-items:flex-start;flex-direction:column}.connect-form{align-items:stretch;flex-wrap:wrap}.connect-form .field{flex-basis:100%}}
 @media(max-width:480px){.form-grid{grid-template-columns:1fr}.field-wide{grid-column:auto}.connect-form .button{flex:1}.procurement-heading .button{width:100%}}
+
+.table-wrap{overflow:auto;min-width:0;margin-top:17px}
+.procurement-table-panel{min-width:0}

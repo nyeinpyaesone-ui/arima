@@ -149,7 +149,12 @@ case "${1:-}" in
     ;;
   start) start ;;
   up) up ;;
-  logs) compose logs -f app-1 app-2 nginx ;;
+  logs)
+    compose exec -T app-1 tail -n 200 -F /tmp/arima-api.log &
+    compose exec -T app-2 tail -n 200 -F /tmp/arima-api.log &
+    compose logs -f nginx &
+    wait
+    ;;
   down) compose stop app-1 app-2 nginx ;;
   -h|--help|help|"") usage ;;
   *) usage >&2; die "unknown command: $1" ;;

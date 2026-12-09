@@ -234,8 +234,8 @@ mod tests {
         assert!(html.contains("./styles.css"));
         assert!(html.contains("./app.js"));
         assert!(html.contains("id=\"api-state\""));
-        assert!(html.contains("id=\\"procurement-view\\""));
-        assert!(html.contains("id=\\"procurement-connect-form\\""));
+        assert!(html.contains("id=\"procurement-view\""));
+        assert!(html.contains("id=\"procurement-connect-form\""));
         assert!(javascript.contains("/procurement/goods-receipts"));
         assert!(javascript.contains("Idempotency-Key"));
         assert!(css.contains(".app-shell"));

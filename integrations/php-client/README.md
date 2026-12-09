@@ -13,15 +13,29 @@ tenant memberships.
 
 ## Install
 
-From this directory:
+From the monorepo root, install the nested package with a Composer path
+repository in the consuming application's `composer.json`:
 
-```bash
-composer install
+```json
+{
+  "repositories": [
+    {
+      "type": "path",
+      "url": "./integrations/php-client",
+      "options": { "symlink": true }
+    }
+  ],
+  "require": {
+    "arima/erp-api-client": "*"
+  }
+}
 ```
 
-For an application consuming this package from a Git repository, configure a
-VCS repository in the consuming application's Composer configuration and
-require `arima/erp-api-client`. The package is not published to Packagist.
+Then run `composer install` from the consuming application's root. If the
+application is outside this checkout, point the path repository at the
+corresponding local checkout directory. The package is not published to
+Packagist; a VCS repository at the monorepo root cannot discover this nested
+manifest automatically.
 
 ## Configure
 
@@ -46,19 +60,19 @@ key as a user token.
 
 ```php
 $identity = $api->me(); // GET /api/v1/me
-$suppliers = $api->get('/procurement/suppliers', ['limit' => 50]);
+$suppliers = $api->get('/api/v1/procurement/suppliers', ['limit' => 50]);
 
 $created = $api->post(
-    '/procurement/suppliers',
+    '/api/v1/procurement/suppliers',
     ['name' => 'Example Supplier'],
     'supplier-create-0001',
 );
 ```
 
 Identity is currently exposed at `/api/v1/me`; ERP business routes such as
-`/procurement/suppliers`, `/sales/orders`, and `/finance/receivables` are
-mounted at the API origin exactly as documented. The client deliberately
-preserves those paths. See
+`/api/v1/procurement/suppliers`, `/api/v1/sales/orders`, and
+`/api/v1/finance/receivables` are mounted beneath `/api/v1`. The client
+preserves those paths exactly. See
 [`docs/integration/API-CONTRACT.md`](../../docs/integration/API-CONTRACT.md).
 
 ## Safety behavior
@@ -79,7 +93,7 @@ preserves those paths. See
 
 ```bash
 composer validate --strict
-composer update --no-interaction --prefer-dist
+composer install --no-interaction --prefer-dist
 composer test
 ```
 

@@ -56,6 +56,71 @@
         </section>
         <section class="panel table-panel"><div class="panel-head"><div><h2>Recent transactions</h2><p>Latest activity across your workspace</p></div><button class="text-button" data-view-link="sales">View all transactions →</button></div><div class="table-scroll"><table><thead><tr><th>REFERENCE</th><th>CUSTOMER</th><th>DATE</th><th>AMOUNT</th><th>STATUS</th><th></th></tr></thead><tbody id="transactions"><tr><td><b>INV-2026-0128</b></td><td>Golden Land Trading</td><td>06 Dec 2026</td><td class="amount">MMK 1,250,000</td><td><span class="status paid">Paid</span></td><td>•••</td></tr><tr><td><b>POS-2026-0842</b></td><td>Walk-in customer</td><td>06 Dec 2026</td><td class="amount">MMK 485,000</td><td><span class="status paid">Paid</span></td><td>•••</td></tr><tr><td><b>SO-2026-0316</b></td><td>Shwe Pyi Supplies</td><td>05 Dec 2026</td><td class="amount">MMK 3,800,000</td><td><span class="status pending">Pending</span></td><td>•••</td></tr><tr><td><b>PO-2026-0204</b></td><td>Ayeyar Distribution</td><td>05 Dec 2026</td><td class="amount">MMK 2,140,000</td><td><span class="status review">In review</span></td><td>•••</td></tr></tbody></table></div></section>
         <section class="bottom-grid"><article class="panel"><div class="panel-head"><div><h2>Inventory alerts</h2><p>Items requiring attention</p></div><button class="text-button" data-view-link="inventory">View inventory →</button></div><div class="alert-row"><span class="product-icon">📦</span><div><b>Premium Jasmine Rice · 50kg</b><small>SKU-INV-0042 · Yangon warehouse</small></div><span class="stock low">12 left</span></div><div class="alert-row"><span class="product-icon">🧴</span><div><b>Cooking Oil · 5L</b><small>SKU-INV-0018 · Mandalay warehouse</small></div><span class="stock low">8 left</span></div><div class="alert-row"><span class="product-icon">🧃</span><div><b>Drinking Water · 20L</b><small>SKU-INV-0091 · Yangon warehouse</small></div><span class="stock healthy">In stock</span></div></article><article class="panel"><div class="panel-head"><div><h2>Quick actions</h2><p>Common business operations</p></div></div><div class="quick-grid"><button data-action="Create sales order"><span>＋</span><b>New sale</b><small>Record an order</small></button><button data-action="Receive goods"><span>⇣</span><b>Receive goods</b><small>Record procurement</small></button><button data-action="Stock adjustment"><span>▤</span><b>Adjust stock</b><small>Manage inventory</small></button><button data-action="Record payment"><span>◫</span><b>Record payment</b><small>Update finance</small></button></div></article></section>
+        <section id="sales-view" class="procurement-view" hidden>
+          <div class="procurement-heading">
+            <div><div class="eyebrow">CUSTOMERS · SALES ORDERS · FULFILLMENT</div><h1>Sales & Fulfillment</h1><p>Register customers, create and confirm sales orders, then reserve warehouse stock through posted shipments.</p></div>
+            <button class="button secondary" id="sales-refresh" type="button">↻ Refresh records</button>
+          </div>
+          <div class="panel procurement-connect">
+            <div class="panel-head"><div><h2>Secure API connection</h2><p>Use an authorized ARIMA OIDC access token. It stays in page memory and is sent only to this origin.</p></div><span id="sales-auth-state" class="auth-state">Not connected</span></div>
+            <form id="sales-connect-form" class="connect-form">
+              <label class="field grow">Bearer access token<input id="sales-token" type="password" autocomplete="off" placeholder="Paste OIDC access token" required></label>
+              <button class="button primary" type="submit">Connect</button>
+            </form>
+            <p class="form-hint">The same in-memory session is shared with Procurement. Disconnect there to clear the token and tenant data.</p>
+          </div>
+          <div id="sales-message" class="procurement-message" role="status" aria-live="polite">Connect with an authorized user token to load tenant-scoped sales records.</div>
+          <div class="procurement-grid">
+            <article class="panel">
+              <div class="panel-head"><div><h2>Register customer</h2><p>Create a customer under the authenticated tenant.</p></div></div>
+              <form id="customer-form" class="form-grid">
+                <label class="field">Customer code<input name="code" maxlength="40" required></label>
+                <label class="field">Customer name<input name="name" maxlength="180" required></label>
+                <label class="field">Email<input name="email" type="email" maxlength="254"></label>
+                <label class="field">Phone<input name="phone" maxlength="50"></label>
+                <label class="field">Credit limit<input name="credit_limit" inputmode="decimal" value="0" pattern="[0-9]+(\.[0-9]{1,4})?" required></label>
+                <label class="field">Currency<input name="currency" value="MMK" minlength="3" maxlength="3" required></label>
+                <button class="button primary form-submit" type="submit">Create customer</button>
+              </form>
+            </article>
+            <article class="panel">
+              <div class="panel-head"><div><h2>Create sales order</h2><p>Draft an order with an active customer and inventory item.</p></div></div>
+              <form id="sales-order-form" class="form-grid">
+                <label class="field field-wide">Customer<select name="customer_id" id="sales-customer" required><option value="">Connect to load customers</option></select></label>
+                <label class="field">Order number<input name="order_number" maxlength="48" required></label>
+                <label class="field">Currency<input name="currency" value="MMK" minlength="3" maxlength="3" required></label>
+                <label class="field field-wide">Inventory item<select name="item_id" id="sales-item" required><option value="">Connect to load items</option></select></label>
+                <label class="field">Quantity<input name="quantity" inputmode="decimal" pattern="[0-9]+(\.[0-9]{1,4})?" required></label>
+                <label class="field">Unit price<input name="unit_price" inputmode="decimal" pattern="[0-9]+(\.[0-9]{1,4})?" required></label>
+                <label class="field">Discount amount<input name="discount_amount" inputmode="decimal" value="0" pattern="[0-9]+(\.[0-9]{1,4})?"></label>
+                <label class="field field-wide">Line description<input name="description" maxlength="240"></label>
+                <button class="button primary form-submit" type="submit">Create draft order</button>
+              </form>
+            </article>
+          </div>
+          <article class="panel procurement-table-panel">
+            <div class="panel-head"><div><h2>Sales orders</h2><p>Confirm draft orders before creating a shipment.</p></div></div>
+            <div class="table-wrap"><table><thead><tr><th>ORDER</th><th>CUSTOMER</th><th>LINES</th><th>STATUS</th><th>CREATED</th><th>ACTION</th></tr></thead><tbody id="sales-orders"><tr><td colspan="6" class="empty-cell">Connect to load sales orders.</td></tr></tbody></table></div>
+          </article>
+          <div class="procurement-grid">
+            <article class="panel">
+              <div class="panel-head"><div><h2>Create shipment</h2><p>Choose a confirmed order and fulfill its remaining order-line quantity.</p></div></div>
+              <form id="shipment-form" class="form-grid">
+                <label class="field field-wide">Confirmed sales order<select name="sales_order_id" id="shipment-order" required><option value="">Connect to load orders</option></select></label>
+                <label class="field field-wide">Order line<select name="sales_order_line_id" id="shipment-line" required><option value="">Choose an order first</option></select></label>
+                <label class="field field-wide">Warehouse<select name="warehouse_id" id="shipment-warehouse" required><option value="">Connect to load warehouses</option></select></label>
+                <label class="field">Shipment number<input name="shipment_number" maxlength="48" required></label>
+                <label class="field">Quantity<input name="quantity" inputmode="decimal" pattern="[0-9]+(\.[0-9]{1,4})?" required></label>
+                <button class="button primary form-submit" type="submit">Create draft shipment</button>
+              </form>
+            </article>
+            <article class="panel procurement-table-panel">
+              <div class="panel-head"><div><h2>Shipment register</h2><p>Posting a shipment creates outbound stock movements.</p></div></div>
+              <div class="table-wrap"><table><thead><tr><th>SHIPMENT</th><th>ORDER</th><th>STATUS</th><th>POSTED</th><th>ACTION</th></tr></thead><tbody id="sales-shipments"><tr><td colspan="5" class="empty-cell">Connect to load shipments.</td></tr></tbody></table></div>
+            </article>
+          </div>
+          <p class="procurement-footnote">Posting a shipment is an inventory-affecting transaction. It requires a confirmed order, tenant-scoped warehouse and sufficient available stock; the Rust API enforces these rules transactionally.</p>
+        </section>
         <section id="procurement-view" class="procurement-view" hidden>
           <div class="procurement-heading">
             <div><div class="eyebrow">PURCHASING · GOODS RECEIPT</div><h1>Procurement</h1><p>Manage suppliers, draft and approve purchase orders, and post goods receipts into inventory.</p></div>

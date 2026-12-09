@@ -108,6 +108,20 @@ Do not block the core business workflow on HCM/payroll, manufacturing/MRP, CRM/c
 9. Operator/developer documentation, telemetry and recovery implications.
 10. Independent review before merge or release.
 
+## PR #41 implementation checkpoint — 2026-12-09
+
+The following is source-level progress only. It does not satisfy any phase exit gate until exact-head CI, disposable PostgreSQL integration, tenant-negative tests, browser E2E and independent review pass.
+
+- **Phase 0:** pinned toolchain, Dev Container, Compose and role/migration bootstrap are present. Exact-head Rust Core qualification continues to fail at workflow startup with zero jobs; no Cargo fmt, Clippy, build or test result is available. Supabase migration/tenant-hook/RLS jobs have started on earlier heads, but their final exact-head evidence is still pending.
+- **Phase 1:** supplier, purchase-order, approval, goods-receipt and source-linked purchase-return handlers exist. Browser procurement now exposes purchase-return draft/post flows. UOM conversion, lot/serial/expiry requirements, partial/over-receipt, return concurrency and full integration qualification remain open.
+- **Phase 2:** movement, reservation, transfer and adjustment handlers plus database-maintained stock balances exist. A read-only `/inventory/stock/reconciliation` endpoint now compares movement-derived on-hand and active reservation totals with balance projections. It does not repair drift; approved operator correction, concurrency qualification and inventory valuation/account mapping remain open.
+- **Phase 3:** customer/order/confirmation/shipment flows and source-linked sales-return handlers exist. Browser Sales & Fulfillment now exposes sales-return draft/post flows. Pricing/tax policy, pick/pack/delivery lifecycle, credit notes, return disposition and order-to-cash atomicity tests remain open.
+- **Phase 4:** finance draft invoice/receipt/payment forms and controlled invoice/settlement posting forms are exposed through existing Rust handlers. The browser supports one invoice allocation per settlement submission and loads tenant bank accounts, accounts and open periods. POS session/tender UI, signed provider webhooks, refund/reversal, variance approval and subledger-to-GL reconciliation qualification remain open.
+- **Phase 5:** transactional outbox and worker implementation exist. Receiver-side deduplication, replay/crash/multi-worker staging qualification, alert thresholds and operator dead-letter workflows remain open.
+- **Phase 6:** API contract documentation and OpenAPI coverage were extended for finance posting, returns and stock reconciliation. Full request/response schemas for every registered route, end-to-end workflow coverage, telemetry/load baselines, recovery rehearsal and independent approval remain open.
+
+**Current PR:** `nyeinpyaesone-ui/arima#41`, branch `feat/v0-1-nginx-dev-proxy`. Keep the PR draft. Do not treat source presence, skipped checks, queued workflows or startup failures as qualification. No production Supabase ACL change, live migration, secret/configuration change, deployment or runtime cutover is authorized by this checkpoint.
+
 ## Current execution boundary
 
-Implementation and qualification work remains on PR #41 branch 'feat(infra): add Nginx least-connections load balancing', targeting `main`. Keep existing security and policy gates. This roadmap does not authorize live Supabase changes, production secrets/configuration changes, production migration, deployment or cutover.
+Implementation and qualification work remains on PR #41 branch `feat/v0-1-nginx-dev-proxy`, targeting `main`. Keep existing security and policy gates. This roadmap does not authorize live Supabase changes, production secrets/configuration changes, production migration, deployment or cutover.

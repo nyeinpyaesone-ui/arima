@@ -9,7 +9,7 @@
     sales: ["Sales & Fulfillment", "Customers, sales orders and warehouse shipments · connected ERP workflow."],
     inventory: ["Inventory", "Stock visibility, low-stock alerts and warehouse operations."],
     procurement: ["Procurement", "Purchase orders, supplier activity and goods receiving."],
-    finance: ["Finance", "Cash position, receivables and accounting overview."],
+    finance: ["Finance", "Customer invoices, supplier invoices and payment registers · connected read-only view."],
     customers: ["Customers", "Customer directory and account activity."],
     reports: ["Reports", "Operational and financial reporting workspace."],
     settings: ["Workspace settings", "Preview configuration and integration status."]
@@ -27,14 +27,15 @@
     $("#page-subtitle").textContent = copy[1];
     $("#crumb").textContent = copy[0];
     document.querySelectorAll(".nav-item").forEach((item) => item.classList.toggle("active", item.dataset.view === view));
-    const activeScreen = view === "procurement" || view === "sales" ? view + "-view" : null;
+    const activeScreen = ["procurement", "sales", "finance"].includes(view) ? view + "-view" : null;
     document.querySelectorAll(".content > *").forEach((child) => {
-      if (child.id === "procurement-view" || child.id === "sales-view") child.hidden = child.id !== activeScreen;
+      if (["procurement-view", "sales-view", "finance-view"].includes(child.id)) child.hidden = child.id !== activeScreen;
       else child.hidden = activeScreen !== null;
     });
     $("#sidebar").classList.remove("open");
     if (view === "sales" && accessToken) void refreshSales();
     if (view === "procurement" && accessToken) void refreshProcurement();
+    if (view === "finance" && accessToken) void refreshFinance();
   };
   document.querySelectorAll("[data-view]").forEach((item) => item.addEventListener("click", () => navigate(item.dataset.view)));
   document.querySelectorAll("[data-view-link]").forEach((item) => item.addEventListener("click", () => navigate(item.dataset.viewLink)));
@@ -102,6 +103,11 @@
     el.textContent = message;
     el.className = "procurement-message " + kind;
   };
+  const financeMessage = (message, kind = "info") => {
+    const el = $("#finance-message");
+    el.textContent = message;
+    el.className = "procurement-message " + kind;
+  };
   const requestKeyFor = (form, body) => {
     const signature = JSON.stringify(body);
     if (form.dataset.requestSignature !== signature) {
@@ -144,6 +150,43 @@
       lineSelect.innerHTML = '<option value="">Unable to load order lines</option>';
       procurementMessage(error.message, "error");
     }
+  }
+  async function refreshFinance() {
+    if (!accessToken) return;
+    financeMessage("Loading tenant-scoped invoices and payment registers…");
+    const tasks = [
+      ["salesInvoices", "/sales/invoices"],
+      ["supplierInvoices", "/finance/supplier-invoices"],
+      ["customerReceipts", "/finance/customer-receipts"],
+      ["supplierPayments", "/finance/supplier-payments"],
+      ["customers", "/crm/customers"],
+      ["suppliers", "/procurement/suppliers"]
+    ];
+    const results = await Promise.all(tasks.map(async ([key, path]) => {
+      try { return [key, await procurementRequest(path), null]; }
+      catch (error) { return [key, null, error]; }
+    }));
+    const data = Object.fromEntries(results.map(([key, value]) => [key, value]));
+    const errors = results.filter(([, , error]) => error).map(([key, , error]) => key + ": " + error.message);
+    const customers = new Map((data.customers || []).map((row) => [row.id, row.name || row.code || row.id]));
+    const suppliers = new Map((data.suppliers || []).map((row) => [row.id, row.name || row.code || row.id]));
+    const renderInvoices = (rows, partyMap, partyKey, empty) => rows.length ? rows.map((row) =>
+      '<tr><td><b>' + escapeHtml(row.invoice_number) + '</b></td><td>' + escapeHtml(partyMap.get(row[partyKey]) || row[partyKey]) +
+      '</td><td>' + escapeHtml(row.currency) + '</td><td class="amount">' + escapeHtml(row.subtotal) +
+      '</td><td class="amount">' + escapeHtml(row.tax_amount) + '</td><td class="amount">' + escapeHtml(row.total_amount) +
+      '</td><td><span class="status ' + (row.status === "POSTED" ? "paid" : "pending") + '">' + escapeHtml(row.status) + '</span></td></tr>'
+    ).join("") : '<tr><td colspan="7" class="empty-cell">' + escapeHtml(empty) + '</td></tr>';
+    const renderPayments = (rows, partyMap, partyKey, numberKey, dateKey, empty) => rows.length ? rows.map((row) =>
+      '<tr><td><b>' + escapeHtml(row[numberKey]) + '</b></td><td>' + escapeHtml(partyMap.get(row[partyKey]) || row[partyKey]) +
+      '</td><td>' + escapeHtml(row[dateKey]) + '</td><td class="amount">' + escapeHtml(row.amount) + ' ' + escapeHtml(row.currency) +
+      '</td><td><span class="status ' + (row.status === "POSTED" ? "paid" : "pending") + '">' + escapeHtml(row.status) + '</span></td></tr>'
+    ).join("") : '<tr><td colspan="5" class="empty-cell">' + escapeHtml(empty) + '</td></tr>';
+    $("#finance-sales-invoices").innerHTML = renderInvoices(data.salesInvoices || [], customers, "customer_id", errors.some((e) => e.startsWith("salesInvoices:")) ? "Sales invoice access unavailable." : "No customer invoices found.");
+    $("#finance-supplier-invoices").innerHTML = renderInvoices(data.supplierInvoices || [], suppliers, "supplier_id", errors.some((e) => e.startsWith("supplierInvoices:")) ? "Supplier invoice access unavailable." : "No supplier invoices found.");
+    $("#finance-customer-receipts").innerHTML = renderPayments(data.customerReceipts || [], customers, "customer_id", "receipt_number", "received_on", "No customer receipts found.");
+    $("#finance-supplier-payments").innerHTML = renderPayments(data.supplierPayments || [], suppliers, "supplier_id", "payment_number", "paid_on", "No supplier payments found.");
+    if (errors.length) financeMessage("Finance data loaded with permission or endpoint limitations: " + errors.join(" · "), "error");
+    else financeMessage("Connected. Loaded " + (data.salesInvoices || []).length + " customer invoices, " + (data.supplierInvoices || []).length + " supplier invoices, " + (data.customerReceipts || []).length + " customer receipts and " + (data.supplierPayments || []).length + " supplier payments.", "success");
   }
   async function refreshSales() {
     if (!accessToken) return;
@@ -225,6 +268,27 @@
     if (errors.length) procurementMessage("Some records could not be loaded. " + errors.join(" · "), "error");
     else procurementMessage("Connected. Loaded " + suppliers.length + " suppliers, " + orders.length + " purchase orders, " + items.length + " inventory items and " + warehouses.length + " warehouses.", "success");
   }
+  $("#finance-connect-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const candidate = $("#finance-token").value.trim();
+    if (!candidate) return;
+    accessToken = candidate;
+    financeMessage("Verifying token and tenant authorization…");
+    try {
+      const me = await procurementRequest("/me");
+      $("#finance-auth-state").textContent = "Connected · " + String(me.user_id).slice(0, 8);
+      $("#finance-auth-state").className = "auth-state connected";
+      $("#finance-token").value = "";
+      await refreshFinance();
+    } catch (error) {
+      accessToken = "";
+      $("#finance-token").value = "";
+      $("#finance-auth-state").textContent = "Not connected";
+      $("#finance-auth-state").className = "auth-state";
+      financeMessage(error.message, "error");
+    }
+  });
+  $("#finance-disconnect").addEventListener("click", () => $("#procurement-disconnect").click());
   $("#sales-connect-form").addEventListener("submit", async (event) => {
     event.preventDefault();
     const candidate = $("#sales-token").value.trim();
@@ -251,6 +315,7 @@
     }
   });
   $("#sales-refresh").addEventListener("click", refreshSales);
+  $("#finance-refresh").addEventListener("click", refreshFinance);
   $("#procurement-connect-form").addEventListener("submit", async (event) => {
     event.preventDefault();
     const candidate = $("#procurement-token").value.trim();
@@ -285,6 +350,13 @@
     $("#sales-token").value = "";
     $("#sales-auth-state").textContent = "Not connected";
     $("#sales-auth-state").className = "auth-state";
+    $("#finance-token").value = "";
+    $("#finance-auth-state").textContent = "Not connected";
+    $("#finance-auth-state").className = "auth-state";
+    $("#finance-sales-invoices").innerHTML = '<tr><td colspan="7" class="empty-cell">Connect to load invoices.</td></tr>';
+    $("#finance-supplier-invoices").innerHTML = '<tr><td colspan="7" class="empty-cell">Connect to load invoices.</td></tr>';
+    $("#finance-customer-receipts").innerHTML = '<tr><td colspan="5" class="empty-cell">Connect to load receipts.</td></tr>';
+    $("#finance-supplier-payments").innerHTML = '<tr><td colspan="5" class="empty-cell">Connect to load payments.</td></tr>';
     $("#procurement-auth-state").textContent = "Not connected";
     $("#procurement-auth-state").className = "auth-state";
     $("#suppliers").innerHTML = '<tr><td colspan="4" class="empty-cell">Connect to load tenant records.</td></tr>';

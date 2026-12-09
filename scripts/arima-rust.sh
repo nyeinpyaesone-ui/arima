@@ -68,7 +68,9 @@ start_api() {
   local service="$1"
   compose exec -T "$service" bash -lc '
     set -Eeuo pipefail
+    cd /workspaces/arima
     binary="$(readlink -f ./rust-api/target/release/arima-api)"
+    [[ -n "$binary" ]] || { echo "Unable to resolve the Rust release binary from $(pwd)." >&2; exit 1; }
     pid_file=/tmp/arima-api.pid
 
     # Replace only the process previously started by this runner. If the PID

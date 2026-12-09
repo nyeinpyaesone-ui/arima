@@ -118,8 +118,8 @@ async fn list_shipments(State(s): State<AppState>, h: HeaderMap) -> Response {
         Ok(v) => v,
         Err(c) => return error(c, "authorization failed"),
     };
-    let rows=sqlx::query("SELECT id,sales_order_id,warehouse_id,shipment_number,status,created_at::text,posted_at::text FROM sales_shipments WHERE tenant_id=$1 ORDER BY created_at DESC LIMIT 500").bind(p.tenant_id).fetch_all(&mut *tx).await;
-    match rows{Ok(rows)=>Json(Value::Array(rows.iter().map(|r|json!({"id":r.get::<Uuid,_>("id"),"sales_order_id":r.get::<Uuid,_>("sales_order_id"),"warehouse_id":r.get::<Uuid,_>("warehouse_id"),"shipment_number":r.get::<String,_>("shipment_number"),"status":r.get::<String,_>("status"),"created_at":r.get::<String,_>("created_at"),"posted_at":r.get::<Option<String>,_>("posted_at")})).collect())).into_response(),Err(_)=>error(StatusCode::SERVICE_UNAVAILABLE,"database unavailable")}
+    let rows=sqlx::query("SELECT ss.id,ss.sales_order_id,ss.warehouse_id,ss.shipment_number,ss.status,ss.created_at::text,ss.posted_at::text,COALESCE((SELECT jsonb_agg(jsonb_build_object('id',sl.id,'item_id',sl.item_id,'quantity',sl.quantity::text) ORDER BY sl.id) FROM sales_shipment_lines sl WHERE sl.tenant_id=ss.tenant_id AND sl.shipment_id=ss.id),'[]'::jsonb) AS lines FROM sales_shipments ss WHERE ss.tenant_id=$1 ORDER BY ss.created_at DESC LIMIT 500").bind(p.tenant_id).fetch_all(&mut *tx).await;
+    match rows{Ok(rows)=>Json(Value::Array(rows.iter().map(|r|json!({"id":r.get::<Uuid,_>("id"),"sales_order_id":r.get::<Uuid,_>("sales_order_id"),"warehouse_id":r.get::<Uuid,_>("warehouse_id"),"shipment_number":r.get::<String,_>("shipment_number"),"status":r.get::<String,_>("status"),"created_at":r.get::<String,_>("created_at"),"posted_at":r.get::<Option<String>,_>("posted_at"),"lines":r.get::<Value,_>("lines")})).collect())).into_response(),Err(_)=>error(StatusCode::SERVICE_UNAVAILABLE,"database unavailable")}
 }
 async fn create_shipment(
     State(s): State<AppState>,

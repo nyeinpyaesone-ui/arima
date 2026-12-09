@@ -120,6 +120,56 @@
               </form>
             </article>
           </div>
+          <article class="panel procurement-form-panel">
+            <div class="panel-head"><div><h2>Post finance documents</h2><p>Posting creates a balanced, audited journal. The API validates the open accounting period and account types.</p></div></div>
+            <div class="procurement-grid">
+              <form id="finance-sales-invoice-post-form" class="procurement-form">
+                <h3>Post customer invoice</h3>
+                <label class="field">Draft invoice ID<input name="document_id" required placeholder="Sales invoice UUID"></label>
+                <label class="field">Accounting period<select name="period_id" data-finance-period required><option value="">Connect to load open periods</option></select></label>
+                <label class="field">Effective date<input name="effective_date" type="date" required></label>
+                <label class="field">Receivables debit account<select name="debit_account_id" data-finance-account="ASSET" required><option value="">Load accounts</option></select></label>
+                <label class="field">Revenue credit account<select name="credit_account_id" data-finance-account="REVENUE" required><option value="">Load accounts</option></select></label>
+                <label class="field">Tax liability account (if tax is non-zero)<select name="tax_account_id" data-finance-account="LIABILITY"><option value="">Select tax account</option></select></label>
+                <button class="button primary" type="submit">Post customer invoice</button>
+              </form>
+              <form id="finance-supplier-invoice-post-form" class="procurement-form">
+                <h3>Post supplier invoice</h3>
+                <label class="field">Draft invoice ID<input name="document_id" required placeholder="Supplier invoice UUID"></label>
+                <label class="field">Accounting period<select name="period_id" data-finance-period required><option value="">Connect to load open periods</option></select></label>
+                <label class="field">Effective date<input name="effective_date" type="date" required></label>
+                <label class="field">Expense / inventory debit account<select name="debit_account_id" data-finance-account="EXPENSE,ASSET" required><option value="">Load accounts</option></select></label>
+                <label class="field">Payables credit account<select name="credit_account_id" data-finance-account="LIABILITY" required><option value="">Load accounts</option></select></label>
+                <label class="field">Tax asset account (if tax is non-zero)<select name="tax_account_id" data-finance-account="ASSET"><option value="">Select tax account</option></select></label>
+                <button class="button primary" type="submit">Post supplier invoice</button>
+              </form>
+            </div>
+          </article>
+          <article class="panel procurement-form-panel">
+            <div class="panel-head"><div><h2>Post receipts and supplier payments</h2><p>Each settlement must be fully allocated to posted invoices for the same party and currency. Enter one invoice allocation per submission.</p></div></div>
+            <div class="procurement-grid">
+              <form id="finance-customer-receipt-post-form" class="procurement-form">
+                <h3>Post customer receipt</h3>
+                <label class="field">Draft receipt ID<input name="document_id" required placeholder="Customer receipt UUID"></label>
+                <label class="field">Posted sales invoice ID<input name="invoice_id" required placeholder="Posted invoice UUID"></label>
+                <label class="field">Allocation amount<input name="amount" inputmode="decimal" required></label>
+                <label class="field">Accounting period<select name="period_id" data-finance-period required><option value="">Connect to load open periods</option></select></label>
+                <label class="field">Bank account ID<input name="bank_account_id" required placeholder="Active bank account UUID"></label>
+                <label class="field">Receivables control account<select name="control_account_id" data-finance-account="ASSET" required><option value="">Load accounts</option></select></label>
+                <button class="button primary" type="submit">Post customer receipt</button>
+              </form>
+              <form id="finance-supplier-payment-post-form" class="procurement-form">
+                <h3>Post supplier payment</h3>
+                <label class="field">Draft payment ID<input name="document_id" required placeholder="Supplier payment UUID"></label>
+                <label class="field">Posted supplier invoice ID<input name="invoice_id" required placeholder="Posted invoice UUID"></label>
+                <label class="field">Allocation amount<input name="amount" inputmode="decimal" required></label>
+                <label class="field">Accounting period<select name="period_id" data-finance-period required><option value="">Connect to load open periods</option></select></label>
+                <label class="field">Bank account ID<input name="bank_account_id" required placeholder="Active bank account UUID"></label>
+                <label class="field">Payables control account<select name="control_account_id" data-finance-account="LIABILITY" required><option value="">Load accounts</option></select></label>
+                <button class="button primary" type="submit">Post supplier payment</button>
+              </form>
+            </div>
+          </article>
           <div id="finance-message" class="procurement-message" role="status" aria-live="polite">Connect with an authorized user token to load tenant-scoped finance records.</div>
           <article class="panel procurement-table-panel">
             <div class="panel-head"><div><h2>Customer invoices</h2><p>Sales invoices and posting status · amounts remain decimal strings from PostgreSQL.</p></div></div>
@@ -139,7 +189,7 @@
               <div class="table-wrap"><table><thead><tr><th>PAYMENT</th><th>SUPPLIER</th><th>DATE</th><th>AMOUNT</th><th>STATUS</th></tr></thead><tbody id="finance-supplier-payments"><tr><td colspan="5" class="empty-cell">Connect to load payments.</td></tr></tbody></table></div>
             </article>
           </div>
-          <p class="procurement-footnote">This is a read-only finance integration checkpoint. Invoice posting, receipt/payment allocation, journal creation and subledger-to-GL reconciliation remain separately gated until account mapping, policy and transaction tests are qualified.</p>
+          <p class="procurement-footnote">Draft entry and controlled posting actions use existing tenant-authorized Rust endpoints. Settlement forms currently support one invoice allocation per posting; multi-invoice allocation and subledger-to-GL reconciliation still require qualification.</p>
         </section>
         <section id="sales-view" class="procurement-view" hidden>
           <div class="procurement-heading">

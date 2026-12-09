@@ -1,5 +1,7 @@
 (() => {
   const $ = (selector) => document.querySelector(selector);
+  let accessToken = "";
+  let purchaseOrderCache = [];
   const titleMap = {
     overview: ["Good evening, Admin", "Here’s what’s happening across your business today."],
     sales: ["Sales & POS", "Orders, checkout activity and payment status · illustrative preview."],
@@ -23,6 +25,11 @@
     $("#page-subtitle").textContent = copy[1];
     $("#crumb").textContent = copy[0];
     document.querySelectorAll(".nav-item").forEach((item) => item.classList.toggle("active", item.dataset.view === view));
+    const procurement = view === "procurement";
+    document.querySelectorAll(".content > *").forEach((child) => {
+      if (child.id === "procurement-view") child.hidden = !procurement;
+      else child.hidden = procurement;
+    });
     $("#sidebar").classList.remove("open");
   };
   document.querySelectorAll("[data-view]").forEach((item) => item.addEventListener("click", () => navigate(item.dataset.view)));
@@ -55,5 +62,160 @@
       toast("API check failed: " + error.message + ". Start the Rust API and PostgreSQL, then refresh.");
     }
   }
+
+  const escapeHtml = (value) => String(value ?? "").replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]);
+  const apiBase = () => (new URLSearchParams(location.search).get("api") || location.origin).replace(/\\/$/, "");
+  const idempotencyKey = () => (crypto.randomUUID ? crypto.randomUUID() : "arima-" + Date.now() + "-" + Math.random().toString(36).slice(2));
+  const procurementMessage = (message, kind = "info") => {
+    const el = $("#procurement-message");
+    el.textContent = message;
+    el.className = "procurement-message " + kind;
+  };
+  async function procurementRequest(path, options = {}) {
+    if (!accessToken) throw new Error("Connect with an authorized OIDC access token first.");
+    const headers = { Accept: "application/json", Authorization: "Bearer " + accessToken, ...(options.body ? { "Content-Type": "application/json" } : {}), ...(options.mutate ? { "Idempotency-Key": idempotencyKey() } : {}), ...(options.headers || {}) };
+    const response = await fetch(apiBase() + "/api/v1" + path, { method: options.method || "GET", headers, body: options.body ? JSON.stringify(options.body) : undefined, signal: AbortSignal.timeout(12000) });
+    const body = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(body.detail || ("Request failed (HTTP " + response.status + ")"));
+    return body;
+  }
+  const setOptions = (selector, rows, label, valueKey = "id") => {
+    const el = $(selector);
+    const current = el.value;
+    el.innerHTML = '<option value="">' + escapeHtml(label) + '</option>' + rows.map((row) => '<option value="' + escapeHtml(row[valueKey]) + '">' + escapeHtml(row.label) + '</option>').join("");
+    if (rows.some((row) => String(row[valueKey]) === current)) el.value = current;
+  };
+  async function loadPurchaseOrderLines(orderId) {
+    const lineSelect = $("#receipt-line");
+    lineSelect.innerHTML = '<option value="">Loading order lines…</option>';
+    if (!orderId) { lineSelect.innerHTML = '<option value="">Choose an order first</option>'; return; }
+    try {
+      const order = await procurementRequest("/procurement/purchase-orders/" + encodeURIComponent(orderId));
+      const lines = (order.lines || []).filter((line) => Number(line.quantity_ordered) > Number(line.quantity_received));
+      lineSelect.innerHTML = '<option value="">Select a remaining order line</option>' + lines.map((line) => {
+        const remaining = Number(line.quantity_ordered) - Number(line.quantity_received);
+        return '<option value="' + escapeHtml(line.id) + '" data-remaining="' + escapeHtml(String(remaining)) + '">Line ' + escapeHtml(line.line_number) + ' · ' + escapeHtml(line.description || line.item_id) + ' · remaining ' + escapeHtml(String(remaining)) + '</option>';
+      }).join("");
+      if (!lines.length) lineSelect.innerHTML = '<option value="">No remaining quantities on this order</option>';
+    } catch (error) {
+      lineSelect.innerHTML = '<option value="">Unable to load order lines</option>';
+      procurementMessage(error.message, "error");
+    }
+  }
+  async function refreshProcurement() {
+    if (!accessToken) return;
+    procurementMessage("Loading tenant-scoped procurement and inventory records…");
+    const tasks = [
+      ["suppliers", "/procurement/suppliers"],
+      ["items", "/inventory/items"],
+      ["warehouses", "/inventory/warehouses"],
+      ["orders", "/procurement/purchase-orders"],
+      ["receipts", "/procurement/goods-receipts"]
+    ];
+    const results = await Promise.all(tasks.map(async ([key, path]) => {
+      try { return [key, await procurementRequest(path), null]; }
+      catch (error) { return [key, null, error]; }
+    }));
+    const data = Object.fromEntries(results.map(([key, value]) => [key, value]));
+    const errors = results.filter(([, , error]) => error).map(([key, , error]) => key + ": " + error.message);
+    const suppliers = data.suppliers || [];
+    const items = data.items || [];
+    const warehouses = data.warehouses || [];
+    const orders = data.orders || [];
+    const receipts = data.receipts || [];
+    $("#suppliers").innerHTML = suppliers.length ? suppliers.map((row) => '<tr><td><b>' + escapeHtml(row.code) + '</b></td><td>' + escapeHtml(row.name) + '</td><td>' + escapeHtml(row.email || "—") + '</td><td><span class="status ' + (row.is_active ? "paid" : "pending") + '">' + (row.is_active ? "Active" : "Inactive") + '</span></td></tr>').join("") : '<tr><td colspan="4" class="empty-cell">' + (errors.some((e) => e.startsWith("suppliers:")) ? "Supplier access unavailable." : "No suppliers found.") + '</td></tr>';
+    setOptions("#po-supplier", suppliers.filter((row) => row.is_active).map((row) => ({ id: row.id, label: row.code + " · " + row.name })), "Select supplier");
+    setOptions("#po-item", items.filter((row) => row.is_active).map((row) => ({ id: row.id, label: row.sku + " · " + row.name + " (" + row.base_uom + ")" })), "Select inventory item");
+    setOptions("#receipt-warehouse", warehouses.filter((row) => row.is_active).map((row) => ({ id: row.id, label: row.code + " · " + row.name })), "Select warehouse");
+    purchaseOrderCache = orders;
+    const supplierNames = new Map(suppliers.map((row) => [row.id, row.name]));
+    $("#purchase-orders").innerHTML = orders.length ? orders.map((row) => '<tr><td><b>' + escapeHtml(row.order_number) + '</b></td><td>' + escapeHtml(supplierNames.get(row.supplier_id) || row.supplier_id) + '</td><td>' + escapeHtml(row.currency) + '</td><td><span class="status ' + (row.status === "RECEIVED" ? "paid" : row.status === "DRAFT" ? "pending" : "review") + '">' + escapeHtml(row.status) + '</span></td><td>' + escapeHtml((row.created_at || "").slice(0, 10)) + '</td><td>' + (row.status === "DRAFT" ? '<button class="table-action" type="button" data-approve-order="' + escapeHtml(row.id) + '">Approve</button>' : row.status === "APPROVED" || row.status === "PARTIALLY_RECEIVED" ? '<button class="table-action" type="button" data-receive-order="' + escapeHtml(row.id) + '">Receive</button>' : '—') + '</td></tr>').join("") : '<tr><td colspan="6" class="empty-cell">No purchase orders found.</td></tr>';
+    const eligible = orders.filter((row) => row.status === "APPROVED" || row.status === "PARTIALLY_RECEIVED").map((row) => ({ id: row.id, label: row.order_number + " · " + row.status }));
+    setOptions("#receipt-order", eligible, "Select approved order");
+    $("#goods-receipts").innerHTML = receipts.length ? receipts.map((row) => '<tr><td><b>' + escapeHtml(row.receipt_number) + '</b></td><td>' + escapeHtml(row.purchase_order_id) + '</td><td><span class="status paid">' + escapeHtml(row.status) + '</span></td><td>' + escapeHtml((row.received_at || "").slice(0, 10)) + '</td></tr>').join("") : '<tr><td colspan="4" class="empty-cell">No goods receipts found.</td></tr>';
+    if (errors.length) procurementMessage("Some records could not be loaded. " + errors.join(" · "), "error");
+    else procurementMessage("Connected. Loaded " + suppliers.length + " suppliers, " + orders.length + " purchase orders, " + items.length + " inventory items and " + warehouses.length + " warehouses.", "success");
+  }
+  $("#procurement-connect-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const candidate = $("#procurement-token").value.trim();
+    if (!candidate) return;
+    accessToken = candidate;
+    procurementMessage("Verifying token and tenant authorization…");
+    try {
+      const me = await procurementRequest("/me");
+      $("#procurement-auth-state").textContent = "Connected · " + String(me.user_id).slice(0, 8);
+      $("#procurement-auth-state").className = "auth-state connected";
+      $("#procurement-token").value = "";
+      await refreshProcurement();
+    } catch (error) {
+      accessToken = "";
+      $("#procurement-auth-state").textContent = "Not connected";
+      $("#procurement-auth-state").className = "auth-state";
+      procurementMessage(error.message, "error");
+    }
+  });
+  $("#procurement-disconnect").addEventListener("click", () => {
+    accessToken = "";
+    $("#procurement-token").value = "";
+    $("#procurement-auth-state").textContent = "Not connected";
+    $("#procurement-auth-state").className = "auth-state";
+    ["#suppliers", "#purchase-orders", "#goods-receipts"].forEach((selector) => $(selector).innerHTML = '<tr><td colspan="6" class="empty-cell">Connect to load tenant records.</td></tr>');
+    procurementMessage("Disconnected. The access token was cleared from memory.");
+  });
+  $("#procurement-refresh").addEventListener("click", refreshProcurement);
+  $("#receipt-order").addEventListener("change", (event) => loadPurchaseOrderLines(event.target.value));
+  $("#purchase-orders").addEventListener("click", async (event) => {
+    const approve = event.target.closest("[data-approve-order]");
+    const receive = event.target.closest("[data-receive-order]");
+    if (receive) {
+      $("#receipt-order").value = receive.dataset.receiveOrder;
+      await loadPurchaseOrderLines(receive.dataset.receiveOrder);
+      $("#receipt-order").scrollIntoView({ behavior: "smooth", block: "center" });
+    }
+    if (approve) {
+      approve.disabled = true;
+      try {
+        const result = await procurementRequest("/procurement/purchase-orders/" + encodeURIComponent(approve.dataset.approveOrder) + "/approve", { method: "POST", mutate: true });
+        procurementMessage("Purchase order " + result.order_number + " approved.", "success");
+        await refreshProcurement();
+      } catch (error) { procurementMessage(error.message, "error"); approve.disabled = false; }
+    }
+  });
+  $("#supplier-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    const body = { code: String(form.get("code")).trim(), name: String(form.get("name")).trim(), email: String(form.get("email") || "").trim() || null, tax_identifier: String(form.get("tax_identifier") || "").trim() || null };
+    try {
+      const result = await procurementRequest("/procurement/suppliers", { method: "POST", mutate: true, body });
+      event.currentTarget.reset();
+      procurementMessage("Supplier " + result.code + " created.", "success");
+      await refreshProcurement();
+    } catch (error) { procurementMessage(error.message, "error"); }
+  });
+  $("#purchase-order-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    const body = { supplier_id: String(form.get("supplier_id")), order_number: String(form.get("order_number")).trim(), currency: String(form.get("currency")), lines: [{ item_id: String(form.get("item_id")), description: String(form.get("description") || "").trim() || null, quantity: String(form.get("quantity")).trim(), unit_price: String(form.get("unit_price")).trim() }] };
+    try {
+      const result = await procurementRequest("/procurement/purchase-orders", { method: "POST", mutate: true, body });
+      event.currentTarget.reset();
+      procurementMessage("Draft purchase order " + result.order_number + " created. Approve it before receiving goods.", "success");
+      await refreshProcurement();
+    } catch (error) { procurementMessage(error.message, "error"); }
+  });
+  $("#goods-receipt-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    const body = { purchase_order_id: String(form.get("purchase_order_id")), receipt_number: String(form.get("receipt_number")).trim(), lines: [{ purchase_order_line_id: String(form.get("purchase_order_line_id")), warehouse_id: String(form.get("warehouse_id")), quantity: String(form.get("quantity")).trim() }] };
+    try {
+      const result = await procurementRequest("/procurement/goods-receipts", { method: "POST", mutate: true, body });
+      event.currentTarget.reset();
+      $("#receipt-line").innerHTML = '<option value="">Choose an order first</option>';
+      procurementMessage("Goods receipt " + result.receipt_number + " posted. Purchase order status: " + result.purchase_order_status + ".", "success");
+      await refreshProcurement();
+    } catch (error) { procurementMessage(error.message, "error"); }
+  });
+
   checkApi();
 })();

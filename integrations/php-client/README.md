@@ -26,7 +26,7 @@ repository in the consuming application's `composer.json`:
     }
   ],
   "require": {
-    "arima/erp-api-client": "*"
+    "arima/erp-api-client": "^0.1.0"
   }
 }
 ```

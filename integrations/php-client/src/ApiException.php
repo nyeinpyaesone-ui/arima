@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Arima\\ErpApi;
+namespace Arima\ErpApi;
 
 use RuntimeException;
 
@@ -24,7 +24,7 @@ final class ApiException extends RuntimeException
 
         try {
             return json_decode($this->responseBody, true, 512, JSON_THROW_ON_ERROR);
-        } catch (\\JsonException) {
+        } catch (\JsonException) {
             return null;
         }
     }

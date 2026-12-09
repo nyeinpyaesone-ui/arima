@@ -19,15 +19,15 @@ From this directory:
 composer install
 ```
 
-For an application consuming this package from a Git repository, use a VCS
-repository entry in the consuming application's Composer configuration and
+For an application consuming this package from a Git repository, configure a
+VCS repository in the consuming application's Composer configuration and
 require `arima/erp-api-client`. The package is not published to Packagist.
 
 ## Configure
 
 ```php
-use Arima\\ErpApi\\Client;
-use GuzzleHttp\\Client as GuzzleClient;
+use Arima\ErpApi\Client;
+use GuzzleHttp\Client as GuzzleClient;
 
 $api = new Client(
     baseUrl: getenv('ARIMA_API_BASE_URL') ?: 'http://127.0.0.1:10000',
@@ -55,10 +55,10 @@ $created = $api->post(
 );
 ```
 
-The API contract currently documents business routes such as
-`/procurement/suppliers`, `/sales/orders`, and `/finance/receivables`
-at the origin, while identity is `/api/v1/me`. This client deliberately
-preserves those exact paths. See
+Identity is currently exposed at `/api/v1/me`; ERP business routes such as
+`/procurement/suppliers`, `/sales/orders`, and `/finance/receivables` are
+mounted at the API origin exactly as documented. The client deliberately
+preserves those paths. See
 [`docs/integration/API-CONTRACT.md`](../../docs/integration/API-CONTRACT.md).
 
 ## Safety behavior
@@ -79,7 +79,7 @@ preserves those exact paths. See
 
 ```bash
 composer validate --strict
-composer install --no-interaction --prefer-dist
+composer update --no-interaction --prefer-dist
 composer test
 ```
 

@@ -2,8 +2,10 @@
 
 ## API base and current implementation boundary
 
-- API prefix: `/api/v1`.
-- Local Rust API: `http://localhost:8000/api/v1`.
+- The Rust API is served from the configured API origin.
+- Identity endpoint: `/api/v1/me`.
+- ERP business route paths in this document (for example, `/procurement/suppliers` and `/sales/orders`) are mounted at the API origin exactly as written; do not add an implicit `/api/v1` prefix.
+- Local Rust API: `http://localhost:8000`.
 - Rust source implements identity, accounting, inventory, procurement, customer/sales-order and shipment workflows.
 - Finance, inventory and procurement handlers are not yet qualified until exact-head formatting, Clippy, compilation, PostgreSQL integration, tenant-isolation and API contract tests pass. Python/FastAPI remains the parity reference until those gates pass.
 - The repository includes a static browser preview under `web/`, embedded by the Rust API at `/app/`. The overview and non-workflow pages retain illustrative demo data. Procurement and Sales & Fulfillment screens connect to tenant-scoped Rust APIs using an in-memory OIDC access token; browser E2E coverage remains pending.
@@ -13,6 +15,15 @@
 Protected endpoints require `Authorization: Bearer <OIDC access token>`. The token must pass issuer, audience, signature, expiry, subject and tenant-claim validation. The API resolves the issuer/subject mapping to an active local user and tenant, then checks tenant-scoped permissions.
 
 Every mutation requires an `Idempotency-Key` (8–200 characters). Reuse it only to retry the same logical request. Decimal quantities and prices are strings; PostgreSQL NUMERIC is authoritative. Never use floating-point arithmetic for money or stock quantities.
+
+## PHP integration client
+
+A thin Composer client is available at [`integrations/php-client`](../../integrations/php-client/README.md).
+It forwards the user's OIDC access token to Rust and preserves the route paths
+listed in this contract. It does not connect directly to PostgreSQL or Supabase,
+implement ERP business rules, or retry mutations automatically. HTTPS is
+required except for loopback development URLs. See its README for installation,
+configuration, typed errors, idempotency requirements and unit tests.
 
 ## Procurement — implemented source, qualification pending
 
@@ -33,9 +44,6 @@ Every mutation requires an `Idempotency-Key` (8–200 characters). Reuse it only
 Purchase orders are created in DRAFT and require explicit approval before receiving. Receipt posting locks the purchase order and its lines, rejects over-receipt, writes an immutable goods-receipt record, inserts inventory stock movements, updates received quantities and commits the audit/idempotency records in one PostgreSQL transaction. Stock balances remain maintained by the existing database trigger.
 
 Receipt corrections are not destructive edits. Purchase returns are created against posted goods receipts and their original receipt lines; posting locks the source documents, caps cumulative returned quantity at the received quantity, and issues stock from the original receipt warehouse in the same audited transaction. Browser return entry currently submits one source line at a time.
-
-The `/app/` browser workspace includes authenticated procurement and sales/fulfillment screens. Access tokens are held in page memory only; users must reconnect after reload. Inventory item and warehouse selectors use tenant-scoped read endpoints. The overview dashboard and other non-workflow pages remain illustrative demo data.
-
 
 ## Customer, sales and fulfillment — implemented source, qualification pending
 
@@ -98,7 +106,6 @@ Invoice posting requires an open accounting period containing the effective date
 | GET | `/inventory/stock/balances` |
 | GET | `/inventory/stock/movements` |
 | GET | `/inventory/stock/reconciliation` |
-
 
 `GET /inventory/stock/reconciliation` compares each tenant stock balance projection against the immutable movement ledger and active reservation records. It is read-only: it reports `RECONCILED` or `DRIFT_DETECTED` with exact decimal-string differences. It does not repair balances; corrections must use an approved, audited stock-adjustment workflow after the discrepancy is investigated.
 

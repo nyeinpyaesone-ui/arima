@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Arima\\ErpApi;
+namespace Arima\ErpApi;
 
 use RuntimeException;
 

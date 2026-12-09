@@ -2,10 +2,10 @@
 
 declare(strict_types=1);
 
-namespace Arima\\ErpApi;
+namespace Arima\ErpApi;
 
-use GuzzleHttp\\ClientInterface;
-use GuzzleHttp\\Exception\\GuzzleException;
+use GuzzleHttp\ClientInterface;
+use GuzzleHttp\Exception\GuzzleException;
 use InvalidArgumentException;
 use JsonException;
 use UnexpectedValueException;
@@ -23,15 +23,24 @@ final class Client
         private readonly float $connectTimeoutSeconds = 3.0,
     ) {
         $this->baseUrl = self::validateBaseUrl($baseUrl);
-        if ($timeoutSeconds <= 0 || $connectTimeoutSeconds <= 0 || $connectTimeoutSeconds > $timeoutSeconds) {
-            throw new InvalidArgumentException('Timeouts must be positive and connect timeout cannot exceed total timeout.');
+        if (
+            $timeoutSeconds <= 0
+            || $connectTimeoutSeconds <= 0
+            || $connectTimeoutSeconds > $timeoutSeconds
+        ) {
+            throw new InvalidArgumentException(
+                'Timeouts must be positive and connect timeout cannot exceed total timeout.',
+            );
         }
         $this->setAccessToken($accessToken);
     }
 
     public function setAccessToken(?string $accessToken): void
     {
-        if ($accessToken !== null && (trim($accessToken) === '' || preg_match('/[\\r\\n]/', $accessToken))) {
+        if (
+            $accessToken !== null
+            && (trim($accessToken) === '' || preg_match('/[\r\n]/', $accessToken))
+        ) {
             throw new InvalidArgumentException('Access token must be a non-empty single-line value.');
         }
 
@@ -97,8 +106,14 @@ final class Client
         if ($isMutation) {
             $idempotencyKey = trim((string) $idempotencyKey);
             $length = strlen($idempotencyKey);
-            if ($length < 8 || $length > 200 || preg_match('/[\\r\\n]/', $idempotencyKey)) {
-                throw new InvalidArgumentException('Mutations require an Idempotency-Key of 8 to 200 characters.');
+            if (
+                $length < 8
+                || $length > 200
+                || preg_match('/[\r\n]/', $idempotencyKey)
+            ) {
+                throw new InvalidArgumentException(
+                    'Mutations require an Idempotency-Key of 8 to 200 characters.',
+                );
             }
             $headers['Idempotency-Key'] = $idempotencyKey;
         } elseif ($idempotencyKey !== null) {
@@ -143,7 +158,10 @@ final class Client
         try {
             return json_decode($body, true, 512, JSON_THROW_ON_ERROR);
         } catch (JsonException $exception) {
-            throw new UnexpectedValueException('ARIMA API returned a non-JSON response.', previous: $exception);
+            throw new UnexpectedValueException(
+                'ARIMA API returned a non-JSON response.',
+                previous: $exception,
+            );
         }
     }
 
@@ -155,10 +173,13 @@ final class Client
         if (
             $parts === false
             || !isset($parts['scheme'], $parts['host'])
-            || isset($parts['user'], $parts['pass'], $parts['query'], $parts['fragment'])
+            || array_intersect(['user', 'pass', 'query', 'fragment'], array_keys($parts)) !== []
+            || (isset($parts['path']) && $parts['path'] !== '')
             || !in_array($parts['scheme'], ['https', 'http'], true)
         ) {
-            throw new InvalidArgumentException('Base URL must be an absolute HTTP(S) origin without credentials, query, or fragment.');
+            throw new InvalidArgumentException(
+                'Base URL must be an absolute HTTP(S) origin without credentials, path, query, or fragment.',
+            );
         }
 
         if ($parts['scheme'] !== 'https') {
@@ -179,14 +200,20 @@ final class Client
             || !isset($parts['path'])
             || !str_starts_with($parts['path'], '/')
             || str_starts_with($parts['path'], '//')
-            || isset($parts['scheme'], $parts['host'], $parts['user'], $parts['pass'], $parts['query'], $parts['fragment'])
-            || preg_match('/[\\r\\n]/', $path)
+            || array_intersect(
+                ['scheme', 'host', 'user', 'pass', 'query', 'fragment'],
+                array_keys($parts),
+            ) !== []
+            || preg_match('/[\r\n\\\\]/', $path)
         ) {
-            throw new InvalidArgumentException('API path must be an absolute path without query, fragment, or host.');
+            throw new InvalidArgumentException(
+                'API path must be an absolute path without query, fragment, host, or backslashes.',
+            );
         }
 
         foreach (explode('/', $parts['path']) as $segment) {
-            if ($segment === '.' || $segment === '..') {
+            $decodedSegment = rawurldecode($segment);
+            if ($decodedSegment === '.' || $decodedSegment === '..') {
                 throw new InvalidArgumentException('API path cannot contain dot segments.');
             }
         }

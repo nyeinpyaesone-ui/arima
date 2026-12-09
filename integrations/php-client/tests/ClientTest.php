@@ -2,17 +2,17 @@
 
 declare(strict_types=1);
 
-namespace Arima\\ErpApi\\Tests;
+namespace Arima\ErpApi\Tests;
 
-use Arima\\ErpApi\\ApiException;
-use Arima\\ErpApi\\Client;
-use GuzzleHttp\\Client as GuzzleClient;
-use GuzzleHttp\\Handler\\MockHandler;
-use GuzzleHttp\\HandlerStack;
-use GuzzleHttp\\Middleware;
-use GuzzleHttp\\Psr7\\Response;
+use Arima\ErpApi\ApiException;
+use Arima\ErpApi\Client;
+use GuzzleHttp\Client as GuzzleClient;
+use GuzzleHttp\Handler\MockHandler;
+use GuzzleHttp\HandlerStack;
+use GuzzleHttp\Middleware;
+use GuzzleHttp\Psr7\Response;
 use InvalidArgumentException;
-use PHPUnit\\Framework\\TestCase;
+use PHPUnit\Framework\TestCase;
 
 final class ClientTest extends TestCase
 {
@@ -46,7 +46,10 @@ final class ClientTest extends TestCase
         $history = [];
         $client = $this->client([new Response(201, [], '{"id":"created"}')], $history);
 
-        self::assertSame(['id' => 'created'], $client->post('/procurement/suppliers', ['name' => 'Example'], 'supplier-create-01'));
+        self::assertSame(
+            ['id' => 'created'],
+            $client->post('/procurement/suppliers', ['name' => 'Example'], 'supplier-create-01'),
+        );
         self::assertSame('supplier-create-01', $history[0]['request']->getHeaderLine('Idempotency-Key'));
         self::assertSame('POST', $history[0]['request']->getMethod());
         self::assertSame('{"name":"Example"}', (string) $history[0]['request']->getBody());
@@ -106,6 +109,21 @@ final class ClientTest extends TestCase
     {
         $this->expectException(InvalidArgumentException::class);
         new Client('http://erp.example.test', new GuzzleClient());
+    }
+
+    public function test_paths_reject_query_and_dot_segments(): void
+    {
+        $client = $this->client([new Response(200, [], '{}')]);
+
+        try {
+            $client->get('/procurement/suppliers?tenant=other');
+            self::fail('Query strings must use the query argument.');
+        } catch (InvalidArgumentException) {
+            self::assertTrue(true);
+        }
+
+        $this->expectException(InvalidArgumentException::class);
+        $client->get('/procurement/%2e%2e/admin');
     }
 
     private function client(

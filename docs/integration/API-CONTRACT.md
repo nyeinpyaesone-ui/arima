@@ -2,7 +2,6 @@
 
 ## API base and current implementation boundary
 
-- The Rust API is served from the configured API origin.
 - Identity endpoint: `/api/v1/me`.
 - ERP business route paths in this document (for example, `/procurement/suppliers` and `/sales/orders`) are mounted at the API origin exactly as written; do not add an implicit `/api/v1` prefix.
 - Local Rust API: `http://localhost:8000`.
@@ -44,6 +43,9 @@ configuration, typed errors, idempotency requirements and unit tests.
 Purchase orders are created in DRAFT and require explicit approval before receiving. Receipt posting locks the purchase order and its lines, rejects over-receipt, writes an immutable goods-receipt record, inserts inventory stock movements, updates received quantities and commits the audit/idempotency records in one PostgreSQL transaction. Stock balances remain maintained by the existing database trigger.
 
 Receipt corrections are not destructive edits. Purchase returns are created against posted goods receipts and their original receipt lines; posting locks the source documents, caps cumulative returned quantity at the received quantity, and issues stock from the original receipt warehouse in the same audited transaction. Browser return entry currently submits one source line at a time.
+
+The `/app/` browser workspace includes authenticated procurement and sales/fulfillment screens. Access tokens are held in page memory only; users must reconnect after reload. Inventory item and warehouse selectors use tenant-scoped read endpoints. The overview dashboard and other non-workflow pages remain illustrative demo data.
+
 
 ## Customer, sales and fulfillment — implemented source, qualification pending
 
@@ -106,6 +108,7 @@ Invoice posting requires an open accounting period containing the effective date
 | GET | `/inventory/stock/balances` |
 | GET | `/inventory/stock/movements` |
 | GET | `/inventory/stock/reconciliation` |
+
 
 `GET /inventory/stock/reconciliation` compares each tenant stock balance projection against the immutable movement ledger and active reservation records. It is read-only: it reports `RECONCILED` or `DRIFT_DETECTED` with exact decimal-string differences. It does not repair balances; corrections must use an approved, audited stock-adjustment workflow after the discrepancy is investigated.
 

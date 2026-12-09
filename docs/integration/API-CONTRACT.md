@@ -97,6 +97,10 @@ Invoice posting requires an open accounting period containing the effective date
 | POST | `/inventory/stock/reservations/{id}/consume` |
 | GET | `/inventory/stock/balances` |
 | GET | `/inventory/stock/movements` |
+| GET | `/inventory/stock/reconciliation` |
+
+
+`GET /inventory/stock/reconciliation` compares each tenant stock balance projection against the immutable movement ledger and active reservation records. It is read-only: it reports `RECONCILED` or `DRIFT_DETECTED` with exact decimal-string differences. It does not repair balances; corrections must use an approved, audited stock-adjustment workflow after the discrepancy is investigated.
 
 ## Integration boundaries
 

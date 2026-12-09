@@ -247,8 +247,6 @@
       $("#procurement-auth-state").className = "auth-state";
       $("#sales-auth-state").textContent = "Not connected";
       $("#sales-auth-state").className = "auth-state";
-      $("#procurement-auth-state").textContent = "Not connected";
-      $("#procurement-auth-state").className = "auth-state";
       salesMessage(error.message, "error");
     }
   });

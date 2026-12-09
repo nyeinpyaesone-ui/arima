@@ -16,7 +16,7 @@ use crate::{AppState, domain::{self, IdempotencyResult}};
 struct CreateAdvance {
     supplier_id: Uuid,
     advance_number: String,
-    currency: Option<String>,
+    currency: String,
     amount: String,
 }
 
@@ -60,8 +60,8 @@ fn positive_decimal(value: &str) -> bool {
     whole.bytes().any(|b| b != b'0') || fraction.is_some_and(|f| f.bytes().any(|b| b != b'0'))
 }
 
-fn currency(value: Option<&str>) -> Option<String> {
-    let value = value.unwrap_or("MMK").to_uppercase();
+fn currency(value: &str) -> Option<String> {
+    let value = value.to_uppercase();
     (value.len() == 3 && value.bytes().all(|b| b.is_ascii_uppercase())).then_some(value)
 }
 
@@ -109,7 +109,7 @@ async fn create_advance(State(state): State<AppState>, headers: HeaderMap, Json(
         Ok(p) => p, Err(s) => return error(s, "authorization failed"),
     };
     let idem = match key(&headers) { Ok(v) => v, Err(s) => return error(s, "Idempotency-Key required") };
-    let currency = match currency(input.currency.as_deref()) { Some(v) => v, None => return error(StatusCode::BAD_REQUEST, "invalid currency") };
+    let currency = match currency(&input.currency) { Some(v) => v, None => return error(StatusCode::BAD_REQUEST, "invalid currency") };
     if input.advance_number.trim().is_empty() || input.advance_number.trim().chars().count() > 48 || !positive_decimal(&input.amount) {
         return error(StatusCode::BAD_REQUEST, "advance number and positive amount are required");
     }
@@ -283,8 +283,8 @@ mod tests {
 
     #[test]
     fn advance_currency_is_three_uppercase_ascii_letters() {
-        assert_eq!(currency(Some("mmk")).as_deref(), Some("MMK"));
-        assert_eq!(currency(Some("US1")), None);
-        assert_eq!(currency(Some("USDT")), None);
+        assert_eq!(currency("mmk").as_deref(), Some("MMK"));
+        assert_eq!(currency("US1"), None);
+        assert_eq!(currency("USDT"), None);
     }
 }

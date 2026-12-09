@@ -1,3 +1,5 @@
+use std::collections::BTreeMap;
+
 use crate::{
     AppState,
     domain::{self, IdempotencyResult},
@@ -221,18 +223,58 @@ async fn create_invoice(input: InvoiceCreate<'_>) -> Result<(u16, Value), Status
             return Err(StatusCode::UNPROCESSABLE_ENTITY);
         }
         if table == "sales_invoices" {
+            // Locking the source order above serializes invoice creation for this
+            // order. Reserve quantities in existing DRAFT/POSTED invoices, and
+            // ignore VOID invoices, so concurrent drafts cannot over-invoice it.
+            let mut requested_by_item: BTreeMap<Uuid, Vec<String>> = BTreeMap::new();
             for line in lines {
-                let belongs = sqlx::query_scalar::<_, bool>(
-                    "SELECT EXISTS(SELECT 1 FROM sales_order_lines WHERE tenant_id=$1 AND sales_order_id=$2 AND item_id=$3)",
+                requested_by_item
+                    .entry(line.item_id)
+                    .or_default()
+                    .push(line.quantity.clone());
+            }
+
+            for (item_id, requested_quantities) in requested_by_item {
+                let quantities = sqlx::query(
+                    "SELECT
+                        COALESCE((
+                            SELECT SUM(quantity)
+                            FROM sales_order_lines
+                            WHERE tenant_id=$1 AND sales_order_id=$2 AND item_id=$3
+                        ), 0)::text AS ordered_quantity,
+                        COALESCE((
+                            SELECT SUM(invoice_line.quantity)
+                            FROM sales_invoice_lines AS invoice_line
+                            JOIN sales_invoices AS invoice
+                              ON invoice.tenant_id=invoice_line.tenant_id
+                             AND invoice.id=invoice_line.invoice_id
+                            WHERE invoice.tenant_id=$1
+                              AND invoice.sales_order_id=$2
+                              AND invoice.status <> 'VOID'
+                              AND invoice_line.item_id=$3
+                        ), 0)::text AS invoiced_quantity",
                 )
                 .bind(tenant)
                 .bind(source_id)
-                .bind(line.item_id)
+                .bind(item_id)
                 .fetch_one(&mut *tx)
                 .await
                 .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
 
-                if !belongs {
+                let within_order_quantity = sqlx::query_scalar::<_, bool>(
+                    "SELECT COALESCE((
+                        SELECT SUM(requested.quantity::numeric)
+                        FROM unnest($1::text[]) AS requested(quantity)
+                    ), 0) <= $2::numeric - $3::numeric",
+                )
+                .bind(&requested_quantities)
+                .bind(quantities.get::<String, _>("ordered_quantity"))
+                .bind(quantities.get::<String, _>("invoiced_quantity"))
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+
+                if !within_order_quantity {
                     return Err(StatusCode::UNPROCESSABLE_ENTITY);
                 }
             }

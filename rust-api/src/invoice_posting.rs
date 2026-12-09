@@ -124,9 +124,7 @@ async fn verify_supplier_invoice_three_way_match(
         .await
         .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
 
-        if !current.get::<bool, _>("item_matches")
-            || !current.get::<bool, _>("price_matches")
-        {
+        if !current.get::<bool, _>("item_matches") || !current.get::<bool, _>("price_matches") {
             // No automatic price tolerance is enabled. A variance requires an
             // explicitly approved PO amendment rather than silent invoice posting.
             return Err(StatusCode::UNPROCESSABLE_ENTITY);
@@ -143,7 +141,7 @@ async fn verify_supplier_invoice_three_way_match(
         .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
 
         let within_received_quantity = sqlx::query_scalar::<_, bool>(
-            "SELECT $1::numeric > 0 AND $1::numeric <= $2::numeric - $3::numeric"
+            "SELECT $1::numeric > 0 AND $1::numeric <= $2::numeric - $3::numeric",
         )
         .bind(current.get::<String, _>("quantity"))
         .bind(&received_quantity)
@@ -356,7 +354,7 @@ async fn post_invoice(
     }
     if !sales {
         let purchase_order_id = sqlx::query_scalar::<_, Option<Uuid>>(
-            "SELECT purchase_order_id FROM supplier_invoices WHERE tenant_id=$1 AND id=$2"
+            "SELECT purchase_order_id FROM supplier_invoices WHERE tenant_id=$1 AND id=$2",
         )
         .bind(principal.tenant_id)
         .bind(invoice_id)
@@ -364,22 +362,26 @@ async fn post_invoice(
         .await;
         let purchase_order_id = match purchase_order_id {
             Ok(value) => value,
-            Err(_) => return error(StatusCode::SERVICE_UNAVAILABLE, "supplier invoice source unavailable"),
+            Err(_) => {
+                return error(
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    "supplier invoice source unavailable",
+                );
+            }
         };
-        if let Some(purchase_order_id) = purchase_order_id {
-            if let Err(status) = verify_supplier_invoice_three_way_match(
+        if let Some(purchase_order_id) = purchase_order_id
+            && let Err(status) = verify_supplier_invoice_three_way_match(
                 &mut tx,
                 principal.tenant_id,
                 invoice_id,
                 purchase_order_id,
             )
             .await
-            {
-                return error(
-                    status,
-                    "supplier invoice failed PO, accepted-receipt, item, price or remaining-quantity matching",
-                );
-            }
+        {
+            return error(
+                status,
+                "supplier invoice failed PO, accepted-receipt, item, price or remaining-quantity matching",
+            );
         }
     }
 

@@ -103,10 +103,7 @@ pub(crate) fn routes() -> Router<AppState> {
             "/procurement/purchase-orders",
             get(list_purchase_orders).post(create_purchase_order),
         )
-        .route(
-            "/procurement/purchase-orders/{id}",
-            get(get_purchase_order),
-        )
+        .route("/procurement/purchase-orders/{id}", get(get_purchase_order))
         .route(
             "/procurement/purchase-orders/{id}/approve",
             post(approve_purchase_order),
@@ -164,13 +161,19 @@ async fn create_supplier(
     };
     let code_length = input.code.trim().chars().count();
     if code_length == 0 || code_length > 40 {
-        return error(StatusCode::BAD_REQUEST, "supplier code must be 1..=40 characters")
-            .into_response();
+        return error(
+            StatusCode::BAD_REQUEST,
+            "supplier code must be 1..=40 characters",
+        )
+        .into_response();
     }
     let name_length = input.name.trim().chars().count();
     if name_length == 0 || name_length > 180 {
-        return error(StatusCode::BAD_REQUEST, "supplier name must be 1..=180 characters")
-            .into_response();
+        return error(
+            StatusCode::BAD_REQUEST,
+            "supplier name must be 1..=180 characters",
+        )
+        .into_response();
     }
     if input
         .tax_identifier
@@ -266,7 +269,11 @@ async fn create_purchase_order(
         || input.order_number.trim().chars().count() > 48
         || input.lines.is_empty()
         || input.lines.len() > 500
-        || input.lines.iter().any(|line| line.description.as_ref().is_some_and(|value| value.chars().count() > 255))
+        || input.lines.iter().any(|line| {
+            line.description
+                .as_ref()
+                .is_some_and(|value| value.chars().count() > 255)
+        })
     {
         return error(
             StatusCode::BAD_REQUEST,
@@ -411,27 +418,16 @@ async fn get_purchase_order(
     let Some(pool) = state.database else {
         return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable").into_response();
     };
-    let principal = match domain::authorize(
-        &headers,
-        &pool,
-        "procurement.purchase_orders.read",
-    )
-    .await
-    {
-        Ok(value) => value,
-        Err(status) => return error(status, "authorization failed").into_response(),
-    };
+    let principal =
+        match domain::authorize(&headers, &pool, "procurement.purchase_orders.read").await {
+            Ok(value) => value,
+            Err(status) => return error(status, "authorization failed").into_response(),
+        };
     let mut tx = match begin_tenant(&pool, principal.tenant_id).await {
         Ok(value) => value,
         Err(status) => return error(status, "database unavailable").into_response(),
     };
-    let principal = match authorized(
-        &headers,
-        &mut tx,
-        "procurement.purchase_orders.read",
-    )
-    .await
-    {
+    let principal = match authorized(&headers, &mut tx, "procurement.purchase_orders.read").await {
         Ok(value) => value,
         Err(status) => return error(status, "authorization failed").into_response(),
     };
@@ -445,8 +441,12 @@ async fn get_purchase_order(
     .await;
     let order = match order {
         Ok(Some(value)) => value,
-        Ok(None) => return error(StatusCode::NOT_FOUND, "purchase order not found").into_response(),
-        Err(_) => return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable").into_response(),
+        Ok(None) => {
+            return error(StatusCode::NOT_FOUND, "purchase order not found").into_response();
+        }
+        Err(_) => {
+            return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable").into_response();
+        }
     };
     let lines = sqlx::query(
         "SELECT id,line_number,item_id,COALESCE(description,'') AS description,
@@ -461,7 +461,9 @@ async fn get_purchase_order(
     .await;
     let lines = match lines {
         Ok(rows) => rows,
-        Err(_) => return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable").into_response(),
+        Err(_) => {
+            return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable").into_response();
+        }
     };
     Json(json!({
         "id": order.get::<Uuid, _>("id"),

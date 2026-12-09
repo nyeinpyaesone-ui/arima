@@ -955,6 +955,27 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+  /api/v1/procurement/purchase-orders/{id}:
+    get:
+      operationId: getProcurementPurchaseOrder
+      summary: GET /api/v1/procurement/purchase-orders/{id}
+      x-arima-status: implemented
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Purchase order with its lines.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: Purchase order not found for the tenant.
   /api/v1/procurement/purchase-orders/{id}/approve:
     post:
       operationId: postProcurementPurchaseOrdersIdApprove

@@ -438,7 +438,10 @@ async fn create_sales_invoice(
         || i.lines.iter().any(|line| {
             !decimal(&line.quantity, true)
                 || !decimal(&line.unit_price, false)
-                || line.description.as_ref().is_some_and(|value| value.chars().count() > 255)
+                || line
+                    .description
+                    .as_ref()
+                    .is_some_and(|value| value.chars().count() > 255)
         })
     {
         return error(
@@ -508,7 +511,10 @@ async fn create_supplier_invoice(
         || i.lines.iter().any(|line| {
             !decimal(&line.quantity, true)
                 || !decimal(&line.unit_price, false)
-                || line.description.as_ref().is_some_and(|value| value.chars().count() > 255)
+                || line
+                    .description
+                    .as_ref()
+                    .is_some_and(|value| value.chars().count() > 255)
         })
     {
         return error(
@@ -635,10 +641,7 @@ async fn create_payment(s: AppState, h: HeaderMap, input: PaymentCreate<'_>) -> 
         Some(v) => v,
         None => return error(StatusCode::BAD_REQUEST, "invalid currency"),
     };
-    if number.trim().is_empty()
-        || number.trim().chars().count() > 48
-        || !decimal(amount, true)
-    {
+    if number.trim().is_empty() || number.trim().chars().count() > 48 || !decimal(amount, true) {
         return error(
             StatusCode::BAD_REQUEST,
             "payment number and positive amount are required",

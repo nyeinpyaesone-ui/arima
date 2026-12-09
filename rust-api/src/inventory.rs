@@ -93,7 +93,10 @@ pub(crate) fn routes() -> Router<AppState> {
             post(consume_reservation),
         )
         .route("/inventory/stock/balances", get(list_balances))
-        .route("/inventory/stock/reconciliation", get(reconcile_stock_balances))
+        .route(
+            "/inventory/stock/reconciliation",
+            get(reconcile_stock_balances),
+        )
         .route("/inventory/stock/movements", get(list_movements))
 }
 
@@ -702,7 +705,8 @@ async fn reconcile_stock_balances(State(s): State<AppState>, h: HeaderMap) -> im
         Ok(value) => value,
         Err(status) => return error(status, "database unavailable").into_response(),
     };
-    if let Err(status) = domain::authorize_in_transaction(&h, &mut tx, "inventory.stock.read").await {
+    if let Err(status) = domain::authorize_in_transaction(&h, &mut tx, "inventory.stock.read").await
+    {
         return error(status, "authorization failed").into_response();
     }
     let rows = sqlx::query(
@@ -741,21 +745,31 @@ async fn reconcile_stock_balances(State(s): State<AppState>, h: HeaderMap) -> im
     .await;
     match rows {
         Ok(rows) => {
-            let discrepancies = rows.iter().map(|row| json!({
-                "warehouse_id": row.get::<Uuid, _>("warehouse_id"),
-                "item_id": row.get::<Uuid, _>("item_id"),
-                "balance_on_hand": row.get::<String, _>("balance_on_hand"),
-                "ledger_on_hand": row.get::<String, _>("ledger_on_hand"),
-                "balance_reserved": row.get::<String, _>("balance_reserved"),
-                "active_reserved": row.get::<String, _>("active_reserved")
-            })).collect::<Vec<_>>();
+            let discrepancies = rows
+                .iter()
+                .map(|row| {
+                    json!({
+                        "warehouse_id": row.get::<Uuid, _>("warehouse_id"),
+                        "item_id": row.get::<Uuid, _>("item_id"),
+                        "balance_on_hand": row.get::<String, _>("balance_on_hand"),
+                        "ledger_on_hand": row.get::<String, _>("ledger_on_hand"),
+                        "balance_reserved": row.get::<String, _>("balance_reserved"),
+                        "active_reserved": row.get::<String, _>("active_reserved")
+                    })
+                })
+                .collect::<Vec<_>>();
             Json(json!({
                 "status": if discrepancies.is_empty() { "RECONCILED" } else { "DRIFT_DETECTED" },
                 "discrepancy_count": discrepancies.len(),
                 "discrepancies": discrepancies
-            })).into_response()
+            }))
+            .into_response()
         }
-        Err(_) => error(StatusCode::SERVICE_UNAVAILABLE, "stock reconciliation query failed").into_response(),
+        Err(_) => error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "stock reconciliation query failed",
+        )
+        .into_response(),
     }
 }
 

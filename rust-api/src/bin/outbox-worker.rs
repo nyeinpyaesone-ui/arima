@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use sqlx::{PgPool, Row, postgres::PgPoolOptions};
 use tokio::{
-    signal::unix::{signal, SignalKind},
+    signal::unix::{SignalKind, signal},
     task::JoinSet,
     time::{Instant, sleep, timeout},
 };
@@ -59,9 +59,7 @@ enum FailureClass {
 }
 
 fn classify_http_status(status: reqwest::StatusCode) -> FailureClass {
-    if status.is_server_error()
-        || matches!(status.as_u16(), 408 | 425 | 429)
-    {
+    if status.is_server_error() || matches!(status.as_u16(), 408 | 425 | 429) {
         FailureClass::Retryable
     } else {
         FailureClass::Permanent
@@ -366,8 +364,9 @@ async fn deliver(client: &reqwest::Client, pool: &PgPool, event: Event, config: 
         FailureClass::Permanent => event.attempts,
     };
     match record_failure(pool, &event, config, max_attempts, &failure).await {
-        Ok(true) if failure_class == FailureClass::Permanent
-            || event.attempts >= config.max_attempts =>
+        Ok(true)
+            if failure_class == FailureClass::Permanent
+                || event.attempts >= config.max_attempts =>
         {
             warn!(
                 event_id = %event.id,
@@ -424,7 +423,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .user_agent(concat!("arima-outbox-worker/", env!("CARGO_PKG_VERSION")))
         .build()?;
 
-    info!(event = "worker.started", "ARIMA PostgreSQL outbox worker started");
+    info!(
+        event = "worker.started",
+        "ARIMA PostgreSQL outbox worker started"
+    );
     let mut terminate = signal(SignalKind::terminate())?;
     let mut shutdown = Box::pin(async {
         tokio::select! {
@@ -437,7 +439,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     loop {
         poll_cycle = poll_cycle.saturating_add(1);
         let cycle_id = poll_cycle;
-        info!(cycle_id, event = "worker.poll.started", "outbox poll cycle started");
+        info!(
+            cycle_id,
+            event = "worker.poll.started",
+            "outbox poll cycle started"
+        );
         if Instant::now() >= next_metrics {
             let metrics_result = tokio::select! {
                 signal = &mut shutdown => {
@@ -466,7 +472,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         };
         match tenants_result {
             Ok(tenants) => {
-                info!(cycle_id, tenant_count = tenants.len(), event = "worker.tenants.loaded", "tenant scan loaded");
+                info!(
+                    cycle_id,
+                    tenant_count = tenants.len(),
+                    event = "worker.tenants.loaded",
+                    "tenant scan loaded"
+                );
                 let mut processed = 0usize;
                 let mut deliveries = JoinSet::new();
                 let mut next_tenant_index = 0usize;

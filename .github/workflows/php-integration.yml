@@ -1,6 +1,7 @@
 name: PHP Integration Client
 
 on:
+  workflow_dispatch:
   pull_request:
     paths:
       - "integrations/php-client/**"

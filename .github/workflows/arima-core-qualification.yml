@@ -5,8 +5,9 @@ on:
     branches:
       - arima
       - ci/fix-core-qualification-runner
+      - main
   pull_request:
-    branches: [arima]
+    branches: [arima, main]
   workflow_dispatch:
 
 permissions:

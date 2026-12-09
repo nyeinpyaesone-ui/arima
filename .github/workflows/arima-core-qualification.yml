@@ -114,8 +114,8 @@ jobs:
           PY
           compose=(docker compose --project-name arima-devcontainer-smoke --env-file .devcontainer/.env --file .devcontainer/compose.yaml)
           "${compose[@]}" config --quiet
-          "${compose[@]}" up --detach --build app db
-          "${compose[@]}" exec -T app bash -lc 'command -v pg_isready && command -v psql && pg_isready -h db -p 5432 -U "$ARIMA_DB_ADMIN_USER" -d "$ARIMA_DB_NAME"'
+          "${compose[@]}" up --detach --build app-1 app-2 nginx db
+          "${compose[@]}" exec -T app-1 bash -lc 'command -v pg_isready && command -v psql && pg_isready -h db -p 5432 -U "$ARIMA_DB_ADMIN_USER" -d "$ARIMA_DB_NAME"'
           # The GitHub runner checkout is mounted into a container whose vscode
           # UID differs from the host UID. Match ownership for the smoke setup;
           # the always-run cleanup restores the runner's ownership before later jobs.

@@ -213,7 +213,8 @@ def upgrade():
         LANGUAGE plpgsql
         SECURITY INVOKER
         SET search_path = pg_catalog
-        AS $\n        DECLARE
+        AS $
+        DECLARE
             v_advance_supplier uuid;
             v_advance_currency text;
             v_advance_amount numeric;

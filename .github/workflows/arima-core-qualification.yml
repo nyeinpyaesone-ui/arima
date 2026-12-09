@@ -127,6 +127,12 @@ jobs:
           "${compose[@]}" exec -T app-1 bash -c 'PGPASSWORD="$ARIMA_DB_RUNTIME_PASSWORD" psql --host db --port 5432 --username "$ARIMA_DB_RUNTIME_USER" --dbname "$ARIMA_DB_NAME" -v ON_ERROR_STOP=1 -c "SELECT 1"'
           "${compose[@]}" exec -T app-1 bash -c 'PGPASSWORD="$ARIMA_DB_MIGRATOR_PASSWORD" psql --host db --port 5432 --username "$ARIMA_DB_MIGRATOR_USER" --dbname "$ARIMA_DB_NAME" -v ON_ERROR_STOP=1 -c "SELECT 1"'
 
+          # Build and start both API instances, then exercise Nginx with one
+          # backend stopped. The stack is disposable and removed below.
+          ARIMA_COMPOSE_PROJECT_NAME=arima-devcontainer-smoke bash scripts/arima-rust.sh build
+          ARIMA_COMPOSE_PROJECT_NAME=arima-devcontainer-smoke bash scripts/arima-rust.sh start
+          ARIMA_COMPOSE_PROJECT_NAME=arima-devcontainer-smoke bash scripts/qualification/test-nginx-runtime.sh
+
       - name: Stop Dev Container smoke services
         if: always()
         shell: bash

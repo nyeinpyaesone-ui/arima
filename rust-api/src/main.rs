@@ -259,6 +259,8 @@ mod tests {
         assert!(javascript.contains("/finance/supplier-payments"));
         assert!(javascript.contains("bindFinanceDraftForm"));
         assert!(javascript.contains("bindFinancePostingForm"));
+        assert!(javascript.contains("Reconnect to load tenant options"));
+        assert!(javascript.contains("#finance-customer-receipt-post-form"));
         assert!(javascript.contains("/accounting/accounts"));
         assert!(javascript.contains("/accounting/periods"));
         assert!(javascript.contains("allocations: [{ invoice_id"));

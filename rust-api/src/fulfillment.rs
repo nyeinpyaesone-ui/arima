@@ -298,7 +298,7 @@ async fn post_shipment(State(s): State<AppState>, h: HeaderMap, Path(id): Path<U
         let order_line: Uuid = line.get("sales_order_line_id");
         let item: Uuid = line.get("item_id");
         let amount: String = line.get("quantity");
-        let availability=sqlx::query("SELECT l.item_id=$4 AND $5::numeric <= l.quantity_ordered-COALESCE((SELECT SUM(sl.quantity) FROM sales_shipment_lines sl JOIN sales_shipments sh ON sh.tenant_id=sl.tenant_id AND sh.id=sl.shipment_id WHERE sl.tenant_id=l.tenant_id AND sl.sales_order_line_id=l.id AND sh.status='POSTED'),0) AS allowed FROM sales_order_lines l WHERE l.tenant_id=$1 AND l.sales_order_id=$2 AND l.id=$3 FOR UPDATE OF l")
+        let availability=sqlx::query("SELECT l.item_id=$4 AND $5::numeric <= l.quantity-COALESCE((SELECT SUM(sl.quantity) FROM sales_shipment_lines sl JOIN sales_shipments sh ON sh.tenant_id=sl.tenant_id AND sh.id=sl.shipment_id WHERE sl.tenant_id=l.tenant_id AND sl.sales_order_line_id=l.id AND sh.status='POSTED'),0) AS allowed FROM sales_order_lines l WHERE l.tenant_id=$1 AND l.sales_order_id=$2 AND l.id=$3 FOR UPDATE OF l")
    .bind(p.tenant_id).bind(order_id).bind(order_line).bind(item).bind(&amount).fetch_optional(&mut *tx).await;
         if !matches!(availability,Ok(Some(ref r)) if r.get::<bool,_>("allowed")) {
             return error(

@@ -162,7 +162,8 @@
       ["customers", "/crm/customers"],
       ["suppliers", "/procurement/suppliers"],
       ["accounts", "/accounting/accounts"],
-      ["periods", "/accounting/periods"]
+      ["periods", "/accounting/periods"],
+      ["bankAccounts", "/treasury/bank-accounts"]
     ];
     const results = await Promise.all(tasks.map(async ([key, path]) => {
       try { return [key, await procurementRequest(path), null]; }
@@ -195,6 +196,8 @@
       const options = activeAccounts.filter((row) => allowed.includes(row.account_type)).map((row) => ({ id: row.id, label: row.code + " · " + row.name + " (" + row.account_type + ")" }));
       setOptions("#" + select.id, options, "Select compatible account");
     });
+    const activeBanks = (data.bankAccounts || []).filter((row) => row.is_active).map((row) => ({ id: row.id, label: row.code + " · " + row.name + " · " + row.currency }));
+    document.querySelectorAll("[data-finance-bank]").forEach((select) => setOptions("#" + select.id, activeBanks, "Select active bank account"));
     if (errors.length) financeMessage("Finance data loaded with permission or endpoint limitations: " + errors.join(" · "), "error");
     else financeMessage("Connected. Loaded " + (data.salesInvoices || []).length + " customer invoices, " + (data.supplierInvoices || []).length + " supplier invoices, " + (data.customerReceipts || []).length + " customer receipts and " + (data.supplierPayments || []).length + " supplier payments.", "success");
   }
@@ -382,7 +385,7 @@
     $("#finance-customer-receipts").innerHTML = '<tr><td colspan="5" class="empty-cell">Connect to load receipts.</td></tr>';
     $("#finance-supplier-payments").innerHTML = '<tr><td colspan="5" class="empty-cell">Connect to load payments.</td></tr>';
     ["#finance-sales-invoice-post-form", "#finance-supplier-invoice-post-form", "#finance-customer-receipt-post-form", "#finance-supplier-payment-post-form"].forEach((selector) => { const form = $(selector); form.reset(); clearRequestKey(form); });
-    document.querySelectorAll("[data-finance-period], [data-finance-account]").forEach((select) => { select.innerHTML = '<option value="">Reconnect to load tenant options</option>'; });
+    document.querySelectorAll("[data-finance-period], [data-finance-account], [data-finance-bank]").forEach((select) => { select.innerHTML = '<option value="">Reconnect to load tenant options</option>'; });
     $("#procurement-auth-state").textContent = "Not connected";
     $("#procurement-auth-state").className = "auth-state";
     $("#suppliers").innerHTML = '<tr><td colspan="4" class="empty-cell">Connect to load tenant records.</td></tr>';

@@ -39,21 +39,18 @@ jobs:
         shell: bash
         run: |
           set -Eeuo pipefail
-          docker run --rm \
-            --volume "$GITHUB_WORKSPACE:/work:ro" \
-            --workdir /work \
-            registry.k8s.io/kubectl:v1.32.0 \
-            kustomize k8s/staging > "$RUNNER_TEMP/arima-staging-rendered.yaml"
+          command -v kubectl
+          kubectl kustomize k8s/staging > "$RUNNER_TEMP/arima-staging-rendered.yaml"
           test -s "$RUNNER_TEMP/arima-staging-rendered.yaml"
 
       - name: Validate Kubernetes schemas
         shell: bash
         run: |
           set -Eeuo pipefail
-          docker run --rm --interactive \
+          docker run --rm \
+            --volume "$RUNNER_TEMP:/work:ro" \
             ghcr.io/yannh/kubeconform:v0.6.7 \
-            -strict -summary -kubernetes-version 1.32.0 - \
-            < "$RUNNER_TEMP/arima-staging-rendered.yaml"
+            -strict -summary -kubernetes-version 1.32.0 /work/arima-staging-rendered.yaml
 
       - name: Enforce staging safety invariants
         shell: bash

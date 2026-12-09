@@ -42,7 +42,7 @@ Rust outbox worker (1 replica)
 - `k8s/staging/outbox-worker.yaml`: separate worker Deployment.
 - `docs/architecture/adr/ADR-011-kubernetes-staging-platform.md`: accepted staging decision and boundaries.
 
-The image tags in the checked-in Kustomize file are bootstrap placeholders. Before apply, replace them with the exact GHCR image digests produced by the approved build. Do not deploy a mutable tag.
+The image digests in the checked-in Kustomize file are deliberately invalid zero-digest placeholders. This makes the manifests non-deployable until an operator replaces both with the exact GHCR image digests produced by the approved build. Do not deploy a mutable tag.
 
 ## 3. Required staging inputs
 

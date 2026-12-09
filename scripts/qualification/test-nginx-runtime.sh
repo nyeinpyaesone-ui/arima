@@ -13,6 +13,15 @@ compose() {
     --env-file "$ENV_FILE" --file "$COMPOSE_FILE" "$@"
 }
 
+app1_stopped=0
+restore_app1() {
+  if [[ "$app1_stopped" -eq 1 ]]; then
+    compose start app-1 >/dev/null 2>&1 || true
+    ARIMA_COMPOSE_PROJECT_NAME="$ARIMA_COMPOSE_PROJECT_NAME" bash scripts/arima-rust.sh start >/dev/null 2>&1 || true
+  fi
+}
+trap restore_app1 EXIT
+
 probe_direct() {
   local service="$1"
   compose exec -T "$service" python3 -c '
@@ -54,6 +63,7 @@ probe_proxy "both instances available"
 
 echo "Stopping app-1 and verifying Nginx retries through app-2..."
 compose stop app-1
+app1_stopped=1
 probe_proxy "app-1 stopped; app-2 must serve readiness"
 
 echo "Restoring app-1 and verifying both instances recover..."
@@ -61,6 +71,7 @@ compose start app-1
 # Starting a Dev Container restarts its sleep process, not the API child.
 # Re-run the managed start command to launch the release binary in both apps.
 ARIMA_COMPOSE_PROJECT_NAME="$ARIMA_COMPOSE_PROJECT_NAME" bash scripts/arima-rust.sh start
+app1_stopped=0
 probe_direct app-1
 probe_direct app-2
 compose exec -T nginx nginx -t

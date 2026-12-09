@@ -1,7 +1,7 @@
 {
   "name": "ARIMA Operations Platform",
   "dockerComposeFile": "compose.yaml",
-  "service": "app",
+  "service": "app-1",
   "workspaceFolder": "/workspaces/arima",
   "shutdownAction": "stopCompose",
   "initializeCommand": "bash \"${localWorkspaceFolder}/scripts/dev-env-setup.sh\" --generate-env-only",

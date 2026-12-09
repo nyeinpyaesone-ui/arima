@@ -1615,7 +1615,7 @@ components:
     SupplierAdvanceDraftRequest:
       type: object
       additionalProperties: false
-      required: [supplier_id, advance_number, amount]
+      required: [supplier_id, advance_number, currency, amount]
       properties:
         supplier_id:
           type: string
@@ -1628,7 +1628,6 @@ components:
           type: string
           minLength: 3
           maxLength: 3
-          default: MMK
         amount:
           $ref: '#/components/schemas/DecimalString'
     SupplierAdvancePayRequest:

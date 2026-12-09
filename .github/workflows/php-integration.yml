@@ -1,0 +1,49 @@
+name: PHP Integration Client
+
+on:
+  pull_request:
+    paths:
+      - "integrations/php-client/**"
+      - ".github/workflows/php-integration.yml"
+      - "docs/integration/API-CONTRACT.md"
+  push:
+    branches: [main]
+    paths:
+      - "integrations/php-client/**"
+      - ".github/workflows/php-integration.yml"
+      - "docs/integration/API-CONTRACT.md"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: php-integration-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  php-client:
+    name: PHP 8.5 Composer and PHPUnit
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: integrations/php-client
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: "8.5"
+          tools: composer:v2
+          coverage: none
+
+      - name: Validate Composer manifest
+        run: composer validate --strict
+
+      - name: Install dependencies
+        run: composer install --no-interaction --prefer-dist
+
+      - name: Run unit tests
+        run: composer test

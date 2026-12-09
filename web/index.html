@@ -261,7 +261,7 @@
               <form id="sales-return-form" class="form-grid">
                 <label class="field field-wide">Posted shipment<select id="sales-return-source" name="source_id" required><option value="">Connect to load posted shipments</option></select></label>
                 <label class="field">Return number<input name="return_number" required maxlength="48"></label>
-                <label class="field">Reason<input name="reason" required maxlength="500"></label>
+                <label class="field">Reason<input name="reason" required maxlength="255"></label>
                 <label class="field field-wide">Shipment line<select id="sales-return-line" name="source_line_id" required><option value="">Choose a shipment first</option></select></label>
                 <label class="field">Return quantity<input name="quantity" inputmode="decimal" required></label>
                 <button class="button primary form-submit" type="submit">Create sales return draft</button>
@@ -293,10 +293,10 @@
             <article class="panel">
               <div class="panel-head"><div><h2>Register supplier</h2><p>Create a supplier in the active tenant.</p></div></div>
               <form id="supplier-form" class="form-grid">
-                <label class="field">Supplier code<input name="code" maxlength="64" required></label>
-                <label class="field">Supplier name<input name="name" maxlength="200" required></label>
+                <label class="field">Supplier code<input name="code" maxlength="40" required></label>
+                <label class="field">Supplier name<input name="name" maxlength="180" required></label>
                 <label class="field">Email<input name="email" type="email" maxlength="254"></label>
-                <label class="field">Tax identifier<input name="tax_identifier" maxlength="100"></label>
+                <label class="field">Tax identifier<input name="tax_identifier" maxlength="80"></label>
                 <button class="button primary form-submit" type="submit">Create supplier</button>
               </form>
             </article>
@@ -304,12 +304,12 @@
               <div class="panel-head"><div><h2>Create purchase order</h2><p>One item line per submission; order starts as DRAFT.</p></div></div>
               <form id="purchase-order-form" class="form-grid">
                 <label class="field">Supplier<select name="supplier_id" id="po-supplier" required><option value="">Load suppliers first</option></select></label>
-                <label class="field">Order number<input name="order_number" maxlength="80" required></label>
+                <label class="field">Order number<input name="order_number" maxlength="48" required></label>
                 <label class="field">Item<select name="item_id" id="po-item" required><option value="">Load inventory items first</option></select></label>
                 <label class="field">Currency<select name="currency"><option value="MMK">MMK</option><option value="USD">USD</option><option value="THB">THB</option></select></label>
                 <label class="field">Quantity<input name="quantity" inputmode="decimal" pattern="[0-9]+([.][0-9]+)?" placeholder="e.g. 100" required></label>
                 <label class="field">Unit price<input name="unit_price" inputmode="decimal" pattern="[0-9]+([.][0-9]+)?" placeholder="e.g. 2500.00" required></label>
-                <label class="field field-wide">Line description<input name="description" maxlength="500" placeholder="Optional item description"></label>
+                <label class="field field-wide">Line description<input name="description" maxlength="255" placeholder="Optional item description"></label>
                 <button class="button primary form-submit" type="submit">Create draft order</button>
               </form>
             </article>
@@ -325,7 +325,7 @@
                 <label class="field field-wide">Approved purchase order<select name="purchase_order_id" id="receipt-order" required><option value="">No eligible orders loaded</option></select></label>
                 <label class="field field-wide">Purchase order line<select name="purchase_order_line_id" id="receipt-line" required><option value="">Choose an order first</option></select></label>
                 <label class="field">Receiving warehouse<select name="warehouse_id" id="receipt-warehouse" required><option value="">Load warehouses first</option></select></label>
-                <label class="field">Receipt number<input name="receipt_number" maxlength="80" required></label>
+                <label class="field">Receipt number<input name="receipt_number" maxlength="48" required></label>
                 <label class="field">Received quantity<input name="quantity" inputmode="decimal" pattern="[0-9]+([.][0-9]+)?" required></label>
                 <button class="button primary form-submit" type="submit">Post goods receipt</button>
               </form>

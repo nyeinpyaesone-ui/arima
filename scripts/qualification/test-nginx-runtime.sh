@@ -58,17 +58,11 @@ probe_proxy "app-1 stopped; app-2 must serve readiness"
 
 echo "Restoring app-1 and verifying both instances recover..."
 compose start app-1
-for attempt in $(seq 1 30); do
-  if probe_direct app-1 >/dev/null 2>&1; then
-    break
-  fi
-  [[ "$attempt" -lt 30 ]] || {
-    compose logs app-1 >&2
-    echo "app-1 did not recover." >&2
-    exit 1
-  }
-  sleep 1
-done
+# Starting a Dev Container restarts its sleep process, not the API child.
+# Re-run the managed start command to launch the release binary in both apps.
+ARIMA_COMPOSE_PROJECT_NAME="$ARIMA_COMPOSE_PROJECT_NAME" bash scripts/arima-rust.sh start
+probe_direct app-1
+probe_direct app-2
 compose exec -T nginx nginx -t
 probe_proxy "both instances restored"
 

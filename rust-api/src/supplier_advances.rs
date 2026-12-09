@@ -32,7 +32,6 @@ struct PayAdvance {
 struct ApplyAdvance {
     invoice_id: Uuid,
     amount: String,
-    ap_control_account_id: Uuid,
     period_id: Uuid,
     applied_on: String,
 }
@@ -216,7 +215,7 @@ async fn apply_advance(State(state): State<AppState>, headers: HeaderMap, Path(a
     if !positive_decimal(&input.amount){return error(StatusCode::BAD_REQUEST,"positive application amount is required");}
     let mut tx=match begin(&pool,principal.tenant_id).await{Ok(t)=>t,Err(s)=>return error(s,"database unavailable")};
     let principal=match domain::authorize_in_transaction(&headers,&mut tx,"finance.supplier_advances.apply").await{Ok(p)=>p,Err(s)=>return error(s,"authorization failed")};
-    let req=json!({"operation":"apply_supplier_advance","advance_id":advance_id,"invoice_id":input.invoice_id,"amount":input.amount,"ap_control_account_id":input.ap_control_account_id,"period_id":input.period_id,"applied_on":input.applied_on});
+    let req=json!({"operation":"apply_supplier_advance","advance_id":advance_id,"invoice_id":input.invoice_id,"amount":input.amount,"period_id":input.period_id,"applied_on":input.applied_on});
     let claim=match domain::claim_idempotency(&mut tx,principal.tenant_id,idem,&req).await{Ok(v)=>v,Err(s)=>return error(s,"idempotency conflict")};
     if let IdempotencyResult::Replay(status,body)=claim{return(StatusCode::from_u16(status).unwrap_or(StatusCode::OK),Json(body)).into_response();}
     let IdempotencyResult::New(iid)=claim else{unreachable!()};
@@ -225,7 +224,7 @@ async fn apply_advance(State(state): State<AppState>, headers: HeaderMap, Path(a
     };
     let status:String=advance.get("status"); if !matches!(status.as_str(),"PAID"|"PARTIALLY_APPLIED"){return error(StatusCode::CONFLICT,"only paid advances with remaining balance can be applied");}
     let supplier:Uuid=advance.get("supplier_id"); let currency:String=advance.get("currency"); let advance_account:Uuid=match advance.try_get("advance_account_id"){Ok(Some(v))=>v, _=>return error(StatusCode::CONFLICT,"paid advance has no advance asset account")};
-    let invoice=match sqlx::query("SELECT supplier_id,currency,total_amount::text,status FROM supplier_invoices WHERE tenant_id=$1 AND id=$2 FOR UPDATE").bind(principal.tenant_id).bind(input.invoice_id).fetch_optional(&mut *tx).await{
+    let invoice=match sqlx::query("SELECT supplier_id,currency,total_amount::text,status,posted_journal_id FROM supplier_invoices WHERE tenant_id=$1 AND id=$2 FOR UPDATE").bind(principal.tenant_id).bind(input.invoice_id).fetch_optional(&mut *tx).await{
         Ok(Some(r))=>r,Ok(None)=>return error(StatusCode::NOT_FOUND,"supplier invoice not found"),Err(_)=>return error(StatusCode::SERVICE_UNAVAILABLE,"database unavailable")
     };
     if invoice.get::<String,_>("status")!="POSTED" || invoice.get::<Uuid,_>("supplier_id")!=supplier || invoice.get::<String,_>("currency")!=currency{return error(StatusCode::UNPROCESSABLE_ENTITY,"application invoice must be posted and match supplier and currency");}
@@ -238,10 +237,13 @@ async fn apply_advance(State(state): State<AppState>, headers: HeaderMap, Path(a
     if !matches!(within,Ok(true)){return error(StatusCode::CONFLICT,"application exceeds invoice payable or remaining supplier advance");}
     let period=sqlx::query("SELECT status,($3::date BETWEEN starts_on AND ends_on) AS date_valid FROM accounting_periods WHERE tenant_id=$1 AND id=$2 FOR UPDATE").bind(principal.tenant_id).bind(input.period_id).bind(&input.applied_on).fetch_optional(&mut *tx).await;
     if !matches!(period,Ok(Some(ref r)) if r.get::<String,_>("status")=="OPEN" && r.get::<bool,_>("date_valid")){return error(StatusCode::UNPROCESSABLE_ENTITY,"open accounting period containing application date is required");}
-    let ap_account=match sqlx::query("SELECT account_type,is_active FROM accounts WHERE tenant_id=$1 AND id=$2 FOR UPDATE").bind(principal.tenant_id).bind(input.ap_control_account_id).fetch_optional(&mut *tx).await{
-        Ok(Some(r)) if r.get::<String,_>("account_type")=="LIABILITY" && r.get::<bool,_>("is_active")=>input.ap_control_account_id,
-        _=>return error(StatusCode::UNPROCESSABLE_ENTITY,"an active tenant-local accounts-payable liability account is required")
+    let invoice_journal:Uuid=match invoice.try_get("posted_journal_id"){Ok(v)=>v,Err(_)=>return error(StatusCode::CONFLICT,"posted supplier invoice has no journal")};
+    let ap_rows=match sqlx::query("SELECT l.account_id FROM journal_lines l JOIN accounts a ON a.tenant_id=l.tenant_id AND a.id=l.account_id WHERE l.tenant_id=$1 AND l.journal_id=$2 AND l.credit>0 AND l.debit=0 AND a.account_type='LIABILITY' AND a.is_active=true FOR UPDATE OF a")
+        .bind(principal.tenant_id).bind(invoice_journal).fetch_all(&mut *tx).await{
+        Ok(rows)=>rows,Err(_)=>return error(StatusCode::SERVICE_UNAVAILABLE,"supplier invoice posting accounts unavailable")
     };
+    if ap_rows.len()!=1{return error(StatusCode::CONFLICT,"supplier invoice must have exactly one posted AP liability credit account");}
+    let ap_account:Uuid=ap_rows[0].get("account_id");
     if ap_account==advance_account{return error(StatusCode::UNPROCESSABLE_ENTITY,"AP and supplier advance accounts must differ");}
     let journal_id=Uuid::new_v4(); let journal_number=format!("ADV-APP-{}",journal_id.simple());
     if sqlx::query("INSERT INTO journal_entries(id,tenant_id,period_id,created_by,journal_number,effective_date,description,currency) VALUES($1,$2,$3,$4,$5,$6::date,'Supplier advance application',$7)")

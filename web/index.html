@@ -70,6 +70,56 @@
             </form>
             <p class="form-hint">Finance records are read through tenant-authorized API endpoints. This screen does not create or post invoices, payments or journals.</p>
           </div>
+          <div class="procurement-grid">
+            <article class="panel procurement-form-panel">
+              <div class="panel-head"><div><h2>Create customer invoice draft</h2><p>Link to a confirmed sales order; source lines must match its customer and currency.</p></div></div>
+              <form id="finance-sales-invoice-form" class="procurement-form">
+                <label class="field">Customer ID<input name="customer_id" required placeholder="Customer UUID"></label>
+                <label class="field">Confirmed sales order ID<input name="sales_order_id" required placeholder="Sales order UUID"></label>
+                <label class="field">Invoice number<input name="invoice_number" required></label>
+                <div class="form-row"><label class="field">Currency<input name="currency" value="MMK" maxlength="3" required></label><label class="field">Due date<input name="due_date" type="date"></label></div>
+                <div class="form-row"><label class="field">Subtotal<input name="subtotal" inputmode="decimal" placeholder="0.00" required></label><label class="field">Tax amount<input name="tax_amount" inputmode="decimal" value="0" required></label></div>
+                <label class="field">Item ID<input name="item_id" required placeholder="Inventory item UUID"></label>
+                <div class="form-row"><label class="field">Quantity<input name="quantity" inputmode="decimal" required></label><label class="field">Unit price<input name="unit_price" inputmode="decimal" required></label></div>
+                <button class="button primary" type="submit">Save invoice draft</button>
+              </form>
+            </article>
+            <article class="panel procurement-form-panel">
+              <div class="panel-head"><div><h2>Create supplier invoice draft</h2><p>Link to an approved or received purchase order where applicable.</p></div></div>
+              <form id="finance-supplier-invoice-form" class="procurement-form">
+                <label class="field">Supplier ID<input name="supplier_id" required placeholder="Supplier UUID"></label>
+                <label class="field">Purchase order ID<input name="purchase_order_id" placeholder="Optional purchase order UUID"></label>
+                <label class="field">Invoice number<input name="invoice_number" required></label>
+                <div class="form-row"><label class="field">Currency<input name="currency" value="MMK" maxlength="3" required></label><label class="field">Due date<input name="due_date" type="date"></label></div>
+                <div class="form-row"><label class="field">Subtotal<input name="subtotal" inputmode="decimal" placeholder="0.00" required></label><label class="field">Tax amount<input name="tax_amount" inputmode="decimal" value="0" required></label></div>
+                <label class="field">Item ID<input name="item_id" required placeholder="Inventory item UUID"></label>
+                <div class="form-row"><label class="field">Quantity<input name="quantity" inputmode="decimal" required></label><label class="field">Unit price<input name="unit_price" inputmode="decimal" required></label></div>
+                <button class="button primary" type="submit">Save supplier invoice draft</button>
+              </form>
+            </article>
+          </div>
+          <div class="procurement-grid">
+            <article class="panel procurement-form-panel">
+              <div class="panel-head"><div><h2>Record customer receipt</h2><p>Creates a draft receipt. Allocation and posting are separate controlled actions.</p></div></div>
+              <form id="finance-customer-receipt-form" class="procurement-form">
+                <label class="field">Customer ID<input name="customer_id" required placeholder="Customer UUID"></label>
+                <label class="field">Receipt number<input name="receipt_number" required></label>
+                <div class="form-row"><label class="field">Currency<input name="currency" value="MMK" maxlength="3" required></label><label class="field">Received on<input name="received_on" type="date" required></label></div>
+                <label class="field">Amount<input name="amount" inputmode="decimal" required></label>
+                <button class="button primary" type="submit">Save receipt draft</button>
+              </form>
+            </article>
+            <article class="panel procurement-form-panel">
+              <div class="panel-head"><div><h2>Record supplier payment</h2><p>Creates a draft payment. Invoice allocation and posting remain separate.</p></div></div>
+              <form id="finance-supplier-payment-form" class="procurement-form">
+                <label class="field">Supplier ID<input name="supplier_id" required placeholder="Supplier UUID"></label>
+                <label class="field">Payment number<input name="payment_number" required></label>
+                <div class="form-row"><label class="field">Currency<input name="currency" value="MMK" maxlength="3" required></label><label class="field">Paid on<input name="paid_on" type="date" required></label></div>
+                <label class="field">Amount<input name="amount" inputmode="decimal" required></label>
+                <button class="button primary" type="submit">Save payment draft</button>
+              </form>
+            </article>
+          </div>
           <div id="finance-message" class="procurement-message" role="status" aria-live="polite">Connect with an authorized user token to load tenant-scoped finance records.</div>
           <article class="panel procurement-table-panel">
             <div class="panel-head"><div><h2>Customer invoices</h2><p>Sales invoices and posting status · amounts remain decimal strings from PostgreSQL.</p></div></div>

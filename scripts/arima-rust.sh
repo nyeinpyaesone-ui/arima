@@ -97,7 +97,7 @@ start_api() {
     [[ -x "$binary" ]] || { echo "Release binary is missing: $binary" >&2; exit 1; }
     nohup "$binary" >/tmp/arima-api.log 2>&1 </dev/null &
     api_pid=$!
-    printf "%s\\n" "$api_pid" > "$pid_file"
+    printf "%s\n" "$api_pid" > "$pid_file"
 
     for attempt in $(seq 1 30); do
       if ! kill -0 "$api_pid" 2>/dev/null; then
@@ -125,9 +125,9 @@ up() {
   setup
   build
   start_instances
-  printf 'ARIMA Rust API is running: http://localhost:8080/app/\\n'
-  printf 'Direct app-1 API: http://localhost:8000/\\n'
-  printf 'Readiness: http://localhost:8080/health/ready\\n'
+  printf 'ARIMA Rust API is running: http://localhost:8080/app/\n'
+  printf 'Direct app-1 API: http://localhost:8000/\n'
+  printf 'Readiness: http://localhost:8080/health/ready\n'
 }
 
 start() {
@@ -145,7 +145,8 @@ case "${1:-}" in
   run)
     compose exec app-1 cargo run --manifest-path "$MANIFEST" --locked --bin arima-api
     ;;
-  start) start ;;\n  up) up ;;
+  start) start ;;
+  up) up ;;
   logs) compose logs -f app-1 app-2 nginx ;;
   down) compose stop app-1 app-2 nginx ;;
   -h|--help|help|"") usage ;;

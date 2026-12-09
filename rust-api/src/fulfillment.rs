@@ -455,7 +455,9 @@ async fn create_return(
         Err(c) => return error(c, "Idempotency-Key required"),
     };
     if i.return_number.trim().is_empty()
+        || i.return_number.trim().chars().count() > 48
         || i.reason.trim().is_empty()
+        || i.reason.trim().chars().count() > 255
         || i.lines.is_empty()
         || i.lines.len() > 500
         || i.lines.iter().any(|l| !qty(&l.quantity))

@@ -1391,6 +1391,7 @@ components:
         invoice_number:
           type: string
           minLength: 1
+          maxLength: 48
         currency:
           type: string
           minLength: 3
@@ -1422,6 +1423,7 @@ components:
         invoice_number:
           type: string
           minLength: 1
+          maxLength: 48
         currency:
           type: string
           minLength: 3
@@ -1489,6 +1491,7 @@ components:
         payment_number:
           type: string
           minLength: 1
+          maxLength: 48
         currency:
           type: string
           minLength: 3

@@ -20,14 +20,24 @@ binding is absent. It revokes EXECUTE from PUBLIC, anon, authenticated, and
 service_role. The function owner retains its owner privilege; the event trigger
 is not dropped or disabled.
 
-**Migration-history gate:** the connected project currently has no recorded
-Supabase migrations, while the repository contains the separate tenant-hook
-migration `20261201181859_arima_tenant_claim_hook.sql`. A normal `supabase db push`
-would attempt to apply that tenant-hook migration as well. Do not run
-`supabase db push` or apply this migration remotely until Linear ANY-15 has
-reconciled the migration history and the tenant-hook staging decision is
-explicitly approved. This PR is source-only.
+**Migration-history reconciliation — read-only check, 2026-12-08:**
+the connected ARIMA project `gjvzghqblfkvdcedyulv` records both repository
+migration versions as applied:
 
+- `20261201181859` — `arima_tenant_claim_hook`
+- `20261206000100` — `harden_rls_auto_enable_acl`
+
+The live catalog confirms the membership table, token-hook function, hardened
+`rls_auto_enable()` ACL, and enabled `ensure_rls` event-trigger binding.
+Do not replay either migration or edit their already-applied SQL files.
+The previous statement that the project had no migration records is stale.
+
+The repository's CLI qualification workflow validates the complete migration
+chain against a fresh local Supabase database. It has no hosted-project
+credentials and cannot mutate the connected project. Any future hosted
+migration requires a separate reviewed release workflow, verified target
+ref, explicit approval, and pre/post migration readback. Do not use an
+unreviewed `supabase db push` as a reconciliation mechanism.
 ## Qualification
 
 Apply the migration only to an isolated disposable Supabase-compatible database
@@ -43,10 +53,13 @@ The test verifies that API roles cannot execute the function, that the
 `ensure_rls` event trigger remains enabled and bound, and that creating a
 new public table still enables RLS. The test transaction rolls back its table.
 
-After qualification, rerun the Supabase security advisor and read back the
-function ACL and event-trigger binding. Do not run this migration against the
-connected or production project until the isolated test passes and the exact
-target project has been approved.
+After qualification in a fresh disposable environment, rerun the
+Supabase security advisor and read back the function ACL and event-trigger
+binding. The connected ARIMA project already records this migration as
+applied and currently has the expected owner-only EXECUTE ACL and enabled
+event-trigger binding. Do not replay it there. Any future hosted migration
+requires an approved target, isolated qualification, a reviewed release
+workflow and explicit release approval.
 
 ## Rollback
 

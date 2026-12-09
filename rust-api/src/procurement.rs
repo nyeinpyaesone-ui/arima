@@ -59,11 +59,15 @@ fn error(status: StatusCode, detail: &'static str) -> (StatusCode, Json<Value>) 
     (status, Json(json!({"detail": detail})))
 }
 
+fn valid_idempotency_key(value: &str) -> bool {
+    (8..=200).contains(&value.trim().len())
+}
+
 fn idempotency_key(headers: &HeaderMap) -> Result<&str, StatusCode> {
     headers
         .get("idempotency-key")
         .and_then(|value| value.to_str().ok())
-        .filter(|value| !value.trim().is_empty())
+        .filter(|value| valid_idempotency_key(value))
         .ok_or(StatusCode::BAD_REQUEST)
 }
 
@@ -773,5 +777,20 @@ async fn list_goods_receipts(
             "received_at":row.get::<String,_>("received_at"), "lines":row.get::<Value,_>("lines")
         })).collect())).into_response(),
         Err(_) => error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable").into_response(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::valid_idempotency_key;
+
+    #[test]
+    fn idempotency_keys_must_be_between_8_and_200_characters() {
+        assert!(!valid_idempotency_key(""));
+        assert!(!valid_idempotency_key("short"));
+        assert!(valid_idempotency_key("valid-key"));
+        assert!(valid_idempotency_key(&"x".repeat(200)));
+        assert!(!valid_idempotency_key(&"x".repeat(201)));
+        assert!(!valid_idempotency_key("        "));
     }
 }

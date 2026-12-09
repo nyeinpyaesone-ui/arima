@@ -95,12 +95,19 @@ async fn aging_report(
         )
     };
 
+    // Supplier advances reduce AP from the effective date of their posted application journal.
+    // Receivables have no supplier-advance subledger.
+    let advance_allocations = if receivables {
+        "0::numeric"
+    } else {
+        "(SELECT COALESCE(SUM(aa.amount),0) FROM supplier_advance_allocations aa JOIN journal_entries aj ON aj.tenant_id=aa.tenant_id AND aj.id=aa.journal_id WHERE aa.tenant_id=i.tenant_id AND aa.invoice_id=i.id AND aj.status='POSTED' AND aj.effective_date <= COALESCE($2::date,CURRENT_DATE))"
+    };
     let detail_sql = format!(
         "SELECT i.id, i.invoice_number, i.{party_column} AS party_id, i.currency, \
          i.due_date::text AS due_date, i.total_amount::text AS invoice_total, \
          (i.total_amount - COALESCE((SELECT SUM(a.amount) FROM {allocation_table} a \
            JOIN {settlement_table} s ON s.tenant_id=a.tenant_id AND s.id=a.{allocation_doc_column} \
-           WHERE a.tenant_id=i.tenant_id AND a.invoice_id=i.id AND s.status='POSTED' AND s.{settlement_date_column} <= COALESCE($2::date,CURRENT_DATE)),0))::text AS outstanding, \
+           WHERE a.tenant_id=i.tenant_id AND a.invoice_id=i.id AND s.status='POSTED' AND s.{settlement_date_column} <= COALESCE($2::date,CURRENT_DATE)),0) - {advance_allocations})::text AS outstanding, \
          GREATEST((COALESCE($2::date,CURRENT_DATE) - COALESCE(i.due_date,COALESCE($2::date,CURRENT_DATE))),0)::int AS days_overdue, \
          CASE WHEN COALESCE(i.due_date,COALESCE($2::date,CURRENT_DATE)) >= COALESCE($2::date,CURRENT_DATE) THEN 'CURRENT' \
               WHEN COALESCE($2::date,CURRENT_DATE) - COALESCE(i.due_date,COALESCE($2::date,CURRENT_DATE)) <= 30 THEN 'DAYS_1_30' \
@@ -110,7 +117,7 @@ async fn aging_report(
          FROM {invoice_table} i WHERE i.tenant_id=$1 AND i.status='POSTED' AND i.created_at::date <= COALESCE($2::date,CURRENT_DATE) \
          AND i.total_amount > COALESCE((SELECT SUM(a.amount) FROM {allocation_table} a \
            JOIN {settlement_table} s ON s.tenant_id=a.tenant_id AND s.id=a.{allocation_doc_column} \
-           WHERE a.tenant_id=i.tenant_id AND a.invoice_id=i.id AND s.status='POSTED' AND s.{settlement_date_column} <= COALESCE($2::date,CURRENT_DATE)),0) \
+           WHERE a.tenant_id=i.tenant_id AND a.invoice_id=i.id AND s.status='POSTED' AND s.{settlement_date_column} <= COALESCE($2::date,CURRENT_DATE)),0) + {advance_allocations} \
          ORDER BY i.currency,i.due_date NULLS LAST,i.invoice_number"
     );
     let details = match sqlx::query(&detail_sql)
@@ -133,13 +140,13 @@ async fn aging_report(
         "WITH open_items AS (SELECT i.currency, \
          (i.total_amount - COALESCE((SELECT SUM(a.amount) FROM {allocation_table} a \
            JOIN {settlement_table} s ON s.tenant_id=a.tenant_id AND s.id=a.{allocation_doc_column} \
-           WHERE a.tenant_id=i.tenant_id AND a.invoice_id=i.id AND s.status='POSTED' AND s.{settlement_date_column} <= COALESCE($2::date,CURRENT_DATE)),0)) AS outstanding, \
+           WHERE a.tenant_id=i.tenant_id AND a.invoice_id=i.id AND s.status='POSTED' AND s.{settlement_date_column} <= COALESCE($2::date,CURRENT_DATE)),0) - {advance_allocations}) AS outstanding, \
          GREATEST((COALESCE($2::date,CURRENT_DATE)-COALESCE(i.due_date,COALESCE($2::date,CURRENT_DATE))),0) AS days_overdue, \
          (COALESCE(i.due_date,COALESCE($2::date,CURRENT_DATE)) >= COALESCE($2::date,CURRENT_DATE)) AS is_current \
          FROM {invoice_table} i WHERE i.tenant_id=$1 AND i.status='POSTED' AND i.created_at::date <= COALESCE($2::date,CURRENT_DATE) \
          AND i.total_amount > COALESCE((SELECT SUM(a.amount) FROM {allocation_table} a \
            JOIN {settlement_table} s ON s.tenant_id=a.tenant_id AND s.id=a.{allocation_doc_column} \
-           WHERE a.tenant_id=i.tenant_id AND a.invoice_id=i.id AND s.status='POSTED' AND s.{settlement_date_column} <= COALESCE($2::date,CURRENT_DATE)),0)) \
+           WHERE a.tenant_id=i.tenant_id AND a.invoice_id=i.id AND s.status='POSTED' AND s.{settlement_date_column} <= COALESCE($2::date,CURRENT_DATE)),0) + {advance_allocations}) \
          SELECT currency, SUM(outstanding)::text AS total, \
          COALESCE(SUM(outstanding) FILTER (WHERE is_current),0)::text AS current, \
          COALESCE(SUM(outstanding) FILTER (WHERE NOT is_current AND days_overdue <= 30),0)::text AS days_1_30, \

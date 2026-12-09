@@ -18,6 +18,7 @@ Open `http://localhost:10000/app/`. The page probes the same API's `GET /health/
 - The overview dashboard figures, transaction rows, inventory alerts and account labels remain static demonstration fixtures.
 - The Procurement screen connects to the Rust API using a user-supplied OIDC access token held in page memory only. It supports supplier creation, single-line purchase-order creation, approval, and single-line goods receipt posting.
 - The Sales & Fulfillment screen uses the same in-memory OIDC session. It supports customer registration, single-line sales-order creation and confirmation, draft shipment creation, and shipment posting. Shipment posting issues stock only after the API verifies order state, remaining quantities, warehouse and stock availability.
+- The Finance screen uses the same in-memory OIDC session and reads tenant-scoped sales invoices, supplier invoices, customer receipts and supplier payments. It is intentionally read-only; it does not create or post financial documents.
 - Only the connected Procurement and Sales & Fulfillment screens submit business writes. The overview dashboard and remaining non-workflow screens are still illustrative fixtures.
 - The readiness badge checks the Rust API and its PostgreSQL connection only; it does not imply tenant authentication or business workflow qualification.
 - The browser does not persist access tokens in local/session storage or cookies. A production-grade login/session flow is still required before broad end-user rollout.
@@ -31,3 +32,4 @@ Open `http://localhost:10000/app/`. The page probes the same API's `GET /health/
 4. Replace remaining demo fixtures with typed API clients and explicit loading/empty/error states.
 5. Add browser E2E coverage against disposable PostgreSQL and test tenants.
 6. Qualify existing writes with tenant-isolation, idempotency/retry, audit and domain transaction integration tests before enabling broader end-user use.
+7. Complete finance write workflows only after invoice-source-line traceability, account mapping, settlement allocation and subledger-to-GL controls are covered by PostgreSQL integration tests.

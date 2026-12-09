@@ -1222,17 +1222,9 @@ paths:
             type: string
             format: uuid
         - $ref: '#/components/parameters/IdempotencyKey'
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/EmptyRequest'
       responses:
         '200':
           description: Document posted and journal committed.
-        '201':
-          description: Draft document created.
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -1254,17 +1246,9 @@ paths:
             type: string
             format: uuid
         - $ref: '#/components/parameters/IdempotencyKey'
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/EmptyRequest'
       responses:
         '200':
           description: Document posted and journal committed.
-        '201':
-          description: Draft document created.
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -1579,10 +1563,6 @@ components:
                 format: uuid
               quantity:
                 $ref: '#/components/schemas/DecimalString'
-    EmptyRequest:
-      type: object
-      additionalProperties: false
-      maxProperties: 0
     AccountPage:
       type: object
       required: [items, next_cursor]

@@ -66,8 +66,9 @@
             <form id="sales-connect-form" class="connect-form">
               <label class="field grow">Bearer access token<input id="sales-token" type="password" autocomplete="off" placeholder="Paste OIDC access token" required></label>
               <button class="button primary" type="submit">Connect</button>
+              <button class="button secondary" id="sales-disconnect" type="button">Disconnect</button>
             </form>
-            <p class="form-hint">The same in-memory session is shared with Procurement. Disconnect there to clear the token and tenant data.</p>
+            <p class="form-hint">The same in-memory session is shared with Procurement. Disconnecting clears the token and tenant data from this page.</p>
           </div>
           <div id="sales-message" class="procurement-message" role="status" aria-live="polite">Connect with an authorized user token to load tenant-scoped sales records.</div>
           <div class="procurement-grid">

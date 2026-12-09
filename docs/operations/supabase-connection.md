@@ -16,7 +16,15 @@
 
 Run `bash scripts/supabase-env-setup.sh`. It prompts without echoing and
 creates `supabase/.env.local` with mode `0600`. The file is ignored by Git
-and loaded by the Supabase CLI. It refuses to overwrite an existing file.
+and is not automatically imported into the caller's shell. It refuses to
+overwrite an existing file.
+
+The script writes credentials as single-quoted dotenv values, which the
+pinned Supabase CLI v3.5.0 parser treats literally (including dollar signs,
+double quotes, backslashes, spaces and `#`). Since that parser does not
+support escaping a single quote inside a single-quoted value, the script
+rejects credentials containing an apostrophe or line break before installing
+the file. Use a generated password without apostrophes in that case.
 
 It stores `SUPABASE_PROJECT_REF`, `SUPABASE_PROJECT_ID`,
 `SUPABASE_ACCESS_TOKEN`, and `SUPABASE_DB_PASSWORD`. Use a scoped personal
@@ -26,19 +34,25 @@ convenience; prefer an OS secret store where available.
 ## Connect with psql
 
 ```bash
-read -rsp "Supabase database password: " SUPABASE_DB_PASSWORD
-printf '\\n'
-PGPASSWORD="$SUPABASE_DB_PASSWORD" psql \\
+set -a
+. supabase/.env.local
+set +a
+trap 'unset SUPABASE_ACCESS_TOKEN SUPABASE_DB_PASSWORD PGPASSWORD' EXIT
+PGPASSWORD="$SUPABASE_DB_PASSWORD" psql \
   "host=aws-0-ap-southeast-1.pooler.supabase.com port=5432 dbname=postgres user=postgres.gjvzghqblfkvdcedyulv sslmode=require"
-unset SUPABASE_DB_PASSWORD
 ```
 
 ## Supabase CLI v3 migration workflow
 
-Link the project, inspect its migration history, and preview the remote
-changes before any migration:
+Load the ignored local credentials into the current shell before running CLI
+commands. The file is generated with shell-safe single-quoted values and
+rejects values containing apostrophes or line breaks:
 
 ```bash
+set -a
+. supabase/.env.local
+set +a
+
 supabase link --project-ref "$SUPABASE_PROJECT_REF"
 supabase migration list --remote="$SUPABASE_PROJECT_REF"
 supabase db push --dry-run --remote="$SUPABASE_PROJECT_REF" --password "$SUPABASE_DB_PASSWORD"
@@ -56,7 +70,6 @@ specified. The personal access token authenticates the CLI; the database
 password is passed explicitly to the remote database command. Do not use
 `supabase link --password`, which is deprecated and ignored. No migration is
 run by this setup script.
-
 
 ## Keep database responsibilities separate
 

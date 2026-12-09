@@ -527,5 +527,59 @@
     finally { submit.disabled = false; }
   });
 
+  const financeFormValue = (form, key) => String(form.get(key) || "").trim();
+  const bindFinanceDraftForm = (selector, endpoint, buildBody, successText) => {
+    $(selector).addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const formElement = event.currentTarget;
+      const submit = formElement.querySelector('[type="submit"]');
+      const form = new FormData(formElement);
+      const body = buildBody(form);
+      submit.disabled = true;
+      try {
+        const result = await procurementRequest(endpoint, { method: "POST", mutate: true, body, idempotencyKey: requestKeyFor(formElement, body) });
+        clearRequestKey(formElement);
+        formElement.reset();
+        financeMessage(successText + " " + (result.invoice_number || result.receipt_number || result.payment_number || result.number || "") + " saved as DRAFT.", "success");
+        await refreshFinance();
+      } catch (error) { financeMessage(error.message, "error"); }
+      finally { submit.disabled = false; }
+    });
+  };
+  bindFinanceDraftForm("#finance-sales-invoice-form", "/sales/invoices", (form) => ({
+    customer_id: financeFormValue(form, "customer_id"),
+    sales_order_id: financeFormValue(form, "sales_order_id"),
+    invoice_number: financeFormValue(form, "invoice_number"),
+    currency: financeFormValue(form, "currency").toUpperCase(),
+    subtotal: financeFormValue(form, "subtotal"),
+    tax_amount: financeFormValue(form, "tax_amount"),
+    due_date: financeFormValue(form, "due_date") || null,
+    lines: [{ item_id: financeFormValue(form, "item_id"), description: null, quantity: financeFormValue(form, "quantity"), unit_price: financeFormValue(form, "unit_price") }]
+  }), "Customer invoice");
+  bindFinanceDraftForm("#finance-supplier-invoice-form", "/finance/supplier-invoices", (form) => ({
+    supplier_id: financeFormValue(form, "supplier_id"),
+    purchase_order_id: financeFormValue(form, "purchase_order_id") || null,
+    invoice_number: financeFormValue(form, "invoice_number"),
+    currency: financeFormValue(form, "currency").toUpperCase(),
+    subtotal: financeFormValue(form, "subtotal"),
+    tax_amount: financeFormValue(form, "tax_amount"),
+    due_date: financeFormValue(form, "due_date") || null,
+    lines: [{ item_id: financeFormValue(form, "item_id"), purchase_order_line_id: null, description: null, quantity: financeFormValue(form, "quantity"), unit_price: financeFormValue(form, "unit_price") }]
+  }), "Supplier invoice");
+  bindFinanceDraftForm("#finance-customer-receipt-form", "/finance/customer-receipts", (form) => ({
+    customer_id: financeFormValue(form, "customer_id"),
+    receipt_number: financeFormValue(form, "receipt_number"),
+    currency: financeFormValue(form, "currency").toUpperCase(),
+    amount: financeFormValue(form, "amount"),
+    received_on: financeFormValue(form, "received_on")
+  }), "Customer receipt");
+  bindFinanceDraftForm("#finance-supplier-payment-form", "/finance/supplier-payments", (form) => ({
+    supplier_id: financeFormValue(form, "supplier_id"),
+    payment_number: financeFormValue(form, "payment_number"),
+    currency: financeFormValue(form, "currency").toUpperCase(),
+    amount: financeFormValue(form, "amount"),
+    paid_on: financeFormValue(form, "paid_on")
+  }), "Supplier payment");
+
   checkApi();
 })();

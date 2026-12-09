@@ -1,6 +1,6 @@
 # Local runtime: Rust API, Nginx and PostgreSQL
 
-The Dev Container uses one local PostgreSQL 17 service with a persistent named volume. The existing bootstrap script creates separate administrator, migration, runtime and outbox-worker roles, applies the current Alembic schema lineage, and grants the API least-privilege access. Do not create a second database or use the administrator URL from the API.
+The Dev Container uses two Rust/Axum API instances behind Nginx and one local PostgreSQL 17 service with a persistent named volume. The existing bootstrap script creates separate administrator, migration, runtime and outbox-worker roles, applies the current Alembic schema lineage, and grants the API least-privilege access. Do not create a second database or use the administrator URL from the API.
 
 ## Start
 
@@ -9,9 +9,9 @@ Open the repository in its Dev Container. The existing `scripts/dev-env-setup.sh
 The Compose stack exposes:
 - PostgreSQL: `127.0.0.1:5432` (or `ARIMA_DB_HOST_PORT`), persisted in `arima-postgres-data`.
 - Rust API direct: `127.0.0.1:8000`.
-- Nginx reverse proxy: `127.0.0.1:8080`.
+- Nginx load balancer: `127.0.0.1:8080` (least-connections across both API instances).
 
-The Dev Container's `app` service remains an interactive development environment and intentionally starts with `sleep infinity`. Start the Rust API inside it:
+The Dev Container's `app-1` service remains an interactive development environment and intentionally starts with `sleep infinity`. Start the Rust API inside it:
 
 ```bash
 RUST_DATABASE_URL="$RUST_DATABASE_URL" \
@@ -20,7 +20,7 @@ RUST_DATABASE_URL="$RUST_DATABASE_URL" \
 
 Then use `http://localhost:8080/app/` through Nginx or `http://localhost:8000/app/` directly. Health endpoints are available at `/health/live` and `/health/ready`.
 
-Nginx forwards requests to the Rust API over the private Compose network. PostgreSQL is not exposed through Nginx and remains bound to loopback on the host. This is a local development topology, not a production deployment or TLS termination configuration.
+Nginx distributes requests across `app-1` and `app-2` using least-connections, with passive failure handling and bounded retry to the other instance. Both API instances share the same PostgreSQL database and credentials; do not store authoritative session or business state in process memory. Nginx forwards requests over the private Compose network. PostgreSQL is not exposed through Nginx and remains bound to loopback on the host. This is a local development topology, not a production deployment or TLS termination configuration.
 
 ## Database safety
 

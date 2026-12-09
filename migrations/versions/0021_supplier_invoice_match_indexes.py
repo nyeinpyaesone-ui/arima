@@ -1,5 +1,6 @@
 """Index supplier invoice lines for locked three-way match queries."""
 
+import sqlalchemy as sa
 from alembic import op
 
 revision = "0021_supplier_invoice_match_indexes"
@@ -15,7 +16,7 @@ def upgrade():
         "ix_supplier_invoice_lines_po_match",
         "supplier_invoice_lines",
         ["tenant_id", "purchase_order_line_id", "invoice_id"],
-        postgresql_where=op.inline_literal("purchase_order_line_id IS NOT NULL"),
+        postgresql_where=sa.text("purchase_order_line_id IS NOT NULL"),
     )
 
 

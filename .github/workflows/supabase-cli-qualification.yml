@@ -2,9 +2,9 @@ name: Supabase CLI Qualification
 
 on:
   push:
-    branches: [arima]
+    branches: [main]
   pull_request:
-    branches: [arima]
+    branches: [main]
   workflow_dispatch:
 
 permissions:

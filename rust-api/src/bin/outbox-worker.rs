@@ -7,7 +7,7 @@ use sha2::{Digest, Sha256};
 use sqlx::{PgPool, Row, postgres::PgPoolOptions};
 use tokio::{
     task::JoinSet,
-    time::{Instant, sleep},
+    time::{Instant, sleep, timeout},
 };
 use tracing::{error, info, warn};
 use uuid::Uuid;
@@ -49,6 +49,22 @@ struct Event {
     occurred_at: String,
     attempts: i32,
     lease_token: Uuid,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum FailureClass {
+    Retryable,
+    Permanent,
+}
+
+fn classify_http_status(status: reqwest::StatusCode) -> FailureClass {
+    if status.is_server_error()
+        || matches!(status.as_u16(), 408 | 425 | 429)
+    {
+        FailureClass::Retryable
+    } else {
+        FailureClass::Permanent
+    }
 }
 
 fn integer(
@@ -215,6 +231,7 @@ async fn record_failure(
     pool: &PgPool,
     event: &Event,
     config: &Config,
+    max_attempts: i32,
     reason: &str,
 ) -> Result<bool, sqlx::Error> {
     let mut tx = pool.begin().await?;
@@ -224,7 +241,7 @@ async fn record_failure(
             .bind(event.id)
             .bind(event.lease_token)
             .bind(reason)
-            .bind(config.max_attempts)
+            .bind(max_attempts)
             .bind(config.base_delay_seconds)
             .bind(config.max_delay_seconds)
             .fetch_one(&mut *tx)
@@ -234,11 +251,17 @@ async fn record_failure(
 }
 
 async fn deliver(client: &reqwest::Client, pool: &PgPool, event: Event, config: &Config) {
+    info!(
+        event_id = %event.id,
+        event_type = %event.event_type,
+        attempt = event.attempts,
+        "delivery.started"
+    );
     let token = match delivery_token(&event, &config.webhook_secret) {
         Ok(value) => value,
         Err(err) => {
             let reason = format!("could not sign outbox delivery: {err}");
-            match record_failure(pool, &event, config, &reason).await {
+            match record_failure(pool, &event, config, event.attempts, &reason).await {
                 Ok(true) => {
                     error!(event_id = %event.id, "could not sign outbox delivery; failure persisted")
                 }
@@ -270,38 +293,88 @@ async fn deliver(client: &reqwest::Client, pool: &PgPool, event: Event, config: 
         .send()
         .await;
 
-    let failure = match result {
+    let (failure, failure_class) = match result {
         Ok(response) if response.status().is_success() => match acknowledge(pool, &event).await {
             Ok(true) => {
-                info!(event_id = %event.id, attempt = event.attempts, "outbox event delivered");
+                info!(
+                    event_id = %event.id,
+                    attempt = event.attempts,
+                    "delivery.acknowledged"
+                );
                 return;
             }
             Ok(false) => {
-                warn!(event_id = %event.id, "outbox lease expired before acknowledgement; delivery may be retried");
+                warn!(
+                    event_id = %event.id,
+                    attempt = event.attempts,
+                    "delivery.lease_lost"
+                );
                 return;
             }
             Err(err) => {
-                error!(event_id = %event.id, error = %err, "delivery succeeded but acknowledgement failed; receiver must deduplicate event id");
+                error!(
+                    event_id = %event.id,
+                    error = %err,
+                    "delivery accepted by receiver but acknowledgement failed; receiver must deduplicate event id"
+                );
                 return;
             }
         },
-        Ok(response) => format!("webhook returned HTTP {}", response.status()),
-        Err(err) => format!(
-            "webhook transport failure (timeout={}, connect={})",
-            err.is_timeout(),
-            err.is_connect()
+        Ok(response) => {
+            let status = response.status();
+            (
+                format!("webhook returned HTTP {status}"),
+                classify_http_status(status),
+            )
+        }
+        Err(err) => (
+            format!(
+                "webhook transport failure (timeout={}, connect={})",
+                err.is_timeout(),
+                err.is_connect()
+            ),
+            FailureClass::Retryable,
         ),
     };
 
-    match record_failure(pool, &event, config, &failure).await {
+    let max_attempts = match failure_class {
+        FailureClass::Retryable => config.max_attempts,
+        FailureClass::Permanent => event.attempts,
+    };
+    match record_failure(pool, &event, config, max_attempts, &failure).await {
+        Ok(true) if failure_class == FailureClass::Permanent
+            || event.attempts >= config.max_attempts =>
+        {
+            warn!(
+                event_id = %event.id,
+                attempt = event.attempts,
+                result_class = "permanent",
+                reason = %failure,
+                "delivery.dead_lettered"
+            )
+        }
         Ok(true) => {
-            warn!(event_id = %event.id, attempt = event.attempts, reason = %failure, "outbox delivery failed; retry scheduled or event dead-lettered")
+            warn!(
+                event_id = %event.id,
+                attempt = event.attempts,
+                result_class = "transient",
+                reason = %failure,
+                "delivery.retry_scheduled"
+            )
         }
         Ok(false) => {
-            warn!(event_id = %event.id, "outbox lease expired before failure could be recorded")
+            warn!(
+                event_id = %event.id,
+                attempt = event.attempts,
+                "delivery.lease_lost"
+            )
         }
         Err(err) => {
-            error!(event_id = %event.id, error = %err, "could not persist outbox delivery failure")
+            error!(
+                event_id = %event.id,
+                error = %err,
+                "delivery.failure_persist_failed"
+            )
         }
     }
 }
@@ -327,9 +400,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .user_agent(concat!("arima-outbox-worker/", env!("CARGO_PKG_VERSION")))
         .build()?;
 
-    info!("ARIMA PostgreSQL outbox worker started");
+    info!(event = "worker.started", "ARIMA PostgreSQL outbox worker started");
+    let mut shutdown = Box::pin(tokio::signal::ctrl_c());
     let mut next_metrics = Instant::now();
+    let mut poll_cycle: u64 = 0;
     loop {
+        poll_cycle = poll_cycle.saturating_add(1);
+        let cycle_id = poll_cycle;
+        info!(cycle_id, event = "worker.poll.started", "outbox poll cycle started");
         if Instant::now() >= next_metrics {
             if let Err(err) = log_metrics(&pool).await {
                 error!(error = %err, "could not read outbox delivery metrics");
@@ -338,6 +416,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         match tenant_ids(&pool).await {
             Ok(tenants) => {
+                info!(cycle_id, tenant_count = tenants.len(), event = "worker.tenants.loaded", "tenant scan loaded");
                 let mut processed = 0usize;
                 let mut deliveries = JoinSet::new();
                 let mut next_tenant_index = 0usize;
@@ -359,8 +438,22 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                             config.max_in_flight,
                             deliveries.len(),
                         );
+                        info!(
+                            cycle_id,
+                            tenant_id = %tenant_id,
+                            claim_limit,
+                            event = "tenant.claim.started",
+                            "claiming due outbox events"
+                        );
                         match claim(&pool, tenant_id, &config, claim_limit).await {
                             Ok(events) => {
+                                info!(
+                                    cycle_id,
+                                    tenant_id = %tenant_id,
+                                    claimed_count = events.len(),
+                                    event = "tenant.claim.completed",
+                                    "outbox claim completed"
+                                );
                                 if !events.is_empty() {
                                     claimed_any = true;
                                     processed += events.len();
@@ -384,22 +477,76 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                         next_tenant_index = (next_tenant_index + 1) % tenants.len();
                     }
 
-                    if let Some(result) = deliveries.join_next().await {
-                        if let Err(err) = result {
-                            error!(error = %err, "outbox delivery task failed");
-                        }
-                    } else if !claimed_any {
+                    if deliveries.is_empty() && !claimed_any {
                         // No active deliveries and no tenant has another claimable event.
+                        info!(cycle_id, event = "worker.idle", "outbox queue is idle");
                         break;
+                    }
+
+                    tokio::select! {
+                        signal = &mut shutdown => {
+                            if let Err(err) = signal {
+                                warn!(error = %err, "worker shutdown signal handler failed");
+                            }
+                            warn!(
+                                active_deliveries = deliveries.len(),
+                                event = "worker.shutdown.started",
+                                "shutdown requested; stopping claims and draining in-flight deliveries"
+                            );
+                            let drained = timeout(Duration::from_secs(30), async {
+                                while let Some(result) = deliveries.join_next().await {
+                                    if let Err(err) = result {
+                                        error!(error = %err, "outbox delivery task failed during shutdown");
+                                    }
+                                }
+                            }).await.is_ok();
+                            if !drained {
+                                warn!(
+                                    active_deliveries = deliveries.len(),
+                                    "shutdown drain deadline exceeded; aborting remaining tasks and relying on lease expiry"
+                                );
+                                deliveries.abort_all();
+                                while deliveries.join_next().await.is_some() {}
+                            }
+                            info!(
+                                drained,
+                                event = "worker.shutdown.completed",
+                                "outbox worker shutdown completed"
+                            );
+                            return Ok(());
+                        }
+                        result = deliveries.join_next(), if !deliveries.is_empty() => {
+                            if let Some(Err(err)) = result {
+                                error!(error = %err, "outbox delivery task failed");
+                            }
+                        }
                     }
                 }
                 if processed == 0 {
-                    sleep(config.poll_interval).await;
+                    tokio::select! {
+                        signal = &mut shutdown => {
+                            if let Err(err) = signal {
+                                warn!(error = %err, "worker shutdown signal handler failed");
+                            }
+                            info!(event = "worker.shutdown.completed", "idle worker shutdown completed");
+                            return Ok(());
+                        }
+                        _ = sleep(config.poll_interval) => {}
+                    }
                 }
             }
             Err(err) => {
                 error!(error = %err, "could not enumerate outbox tenants");
-                sleep(config.poll_interval).await;
+                tokio::select! {
+                    signal = &mut shutdown => {
+                        if let Err(signal_err) = signal {
+                            warn!(error = %signal_err, "worker shutdown signal handler failed");
+                        }
+                        info!(event = "worker.shutdown.completed", "worker shutdown completed after tenant scan failure");
+                        return Ok(());
+                    }
+                    _ = sleep(config.poll_interval) => {}
+                }
             }
         }
     }
@@ -416,6 +563,31 @@ mod tests {
         assert_eq!(available_claim_limit(100, 8, 7), 1);
         assert_eq!(available_claim_limit(20, 8, 8), 0);
         assert_eq!(available_claim_limit(3, 8, 0), 3);
+    }
+
+    #[test]
+    fn transient_http_failures_retry_but_permanent_client_errors_dead_letter() {
+        for status in [
+            reqwest::StatusCode::REQUEST_TIMEOUT,
+            reqwest::StatusCode::TOO_EARLY,
+            reqwest::StatusCode::TOO_MANY_REQUESTS,
+            reqwest::StatusCode::BAD_GATEWAY,
+            reqwest::StatusCode::SERVICE_UNAVAILABLE,
+            reqwest::StatusCode::GATEWAY_TIMEOUT,
+        ] {
+            assert_eq!(classify_http_status(status), FailureClass::Retryable);
+        }
+
+        for status in [
+            reqwest::StatusCode::BAD_REQUEST,
+            reqwest::StatusCode::UNAUTHORIZED,
+            reqwest::StatusCode::FORBIDDEN,
+            reqwest::StatusCode::NOT_FOUND,
+            reqwest::StatusCode::UNPROCESSABLE_ENTITY,
+            reqwest::StatusCode::PERMANENT_REDIRECT,
+        ] {
+            assert_eq!(classify_http_status(status), FailureClass::Permanent);
+        }
     }
 
     #[test]

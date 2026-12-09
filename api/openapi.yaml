@@ -1212,7 +1212,7 @@ paths:
         - $ref: '#/components/parameters/IdempotencyKey'
       responses:
         '200':
-          description: Return posted and stock movement committed; no journal is created.
+          description: Return status, stock movements, audit and idempotency records are committed; no financial journal is created.
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -1236,7 +1236,7 @@ paths:
         - $ref: '#/components/parameters/IdempotencyKey'
       responses:
         '200':
-          description: Return posted and stock movement committed; no journal is created.
+          description: Return status, stock movements, audit and idempotency records are committed; no financial journal is created.
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':

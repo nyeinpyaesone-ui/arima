@@ -11,14 +11,15 @@ The Compose stack exposes:
 - Rust API direct: `127.0.0.1:8000`.
 - Nginx load balancer: `127.0.0.1:8080` (least-connections across both API instances).
 
-The Dev Container's `app-1` service remains an interactive development environment and intentionally starts with `sleep infinity`. Start the Rust API inside it:
+Both API services remain interactive development environments and intentionally start with `sleep infinity`. From the repository host terminal, start one API process in each service:
 
 ```bash
-RUST_DATABASE_URL="$RUST_DATABASE_URL" \
-  cargo run --manifest-path rust-api/Cargo.toml --locked --bin arima-api
+compose=(docker compose --env-file .devcontainer/.env --file .devcontainer/compose.yaml)
+"${compose[@]}" exec -d app-1 cargo run --manifest-path rust-api/Cargo.toml --locked --bin arima-api
+"${compose[@]}" exec -d app-2 cargo run --manifest-path rust-api/Cargo.toml --locked --bin arima-api
 ```
 
-Then use `http://localhost:8080/app/` through Nginx or `http://localhost:8000/app/` directly. Health endpoints are available at `/health/live` and `/health/ready`.
+Then use `http://localhost:8080/app/` through the load balancer or `http://localhost:8000/app/` directly to reach app-1. Health endpoints are available at `/health/live` and `/health/ready`. Inspect the API processes with `"${compose[@]}" logs app-1 app-2 nginx`.
 
 Nginx distributes requests across `app-1` and `app-2` using least-connections, with passive failure handling and bounded retry to the other instance. Both API instances share the same PostgreSQL database and credentials; do not store authoritative session or business state in process memory. Nginx forwards requests over the private Compose network. PostgreSQL is not exposed through Nginx and remains bound to loopback on the host. This is a local development topology, not a production deployment or TLS termination configuration.
 

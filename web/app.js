@@ -423,6 +423,7 @@
     inventoryItemCache = [];
     salesShipmentCache = [];
     goodsReceiptCache = [];
+    ["#sales-return-source", "#sales-return-line", "#purchase-return-source", "#purchase-return-line"].forEach((selector) => { $(selector).innerHTML = '<option value="">Reconnect to load source documents</option>'; });
     $("#sales-orders").innerHTML = '<tr><td colspan="6" class="empty-cell">Connect to load sales orders.</td></tr>';
     $("#sales-shipments").innerHTML = '<tr><td colspan="5" class="empty-cell">Connect to load shipments.</td></tr>';
     $("#sales-returns").innerHTML = '<tr><td colspan="4" class="empty-cell">Connect to load returns.</td></tr>';

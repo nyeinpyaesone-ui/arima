@@ -92,7 +92,7 @@ paths:
       responses:
         '200':
           description: Successful response.
-  /accounting/accounts:
+  /api/v1/accounting/accounts:
     get:
       operationId: getAccountingAccounts
       summary: GET /accounting/accounts
@@ -104,7 +104,7 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
-  /accounting/accounts/{account_id}/activity:
+  /api/v1/accounting/accounts/{account_id}/activity:
     get:
       operationId: getAccountingAccountsAccountIdActivity
       summary: GET /accounting/accounts/{account_id}/activity
@@ -123,7 +123,7 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
-  /accounting/journals:
+  /api/v1/accounting/journals:
     get:
       operationId: getAccountingJournals
       summary: GET /accounting/journals
@@ -135,7 +135,7 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
-  /accounting/journals/{journal_id}:
+  /api/v1/accounting/journals/{journal_id}:
     get:
       operationId: getAccountingJournalsJournalId
       summary: GET /accounting/journals/{journal_id}
@@ -154,7 +154,7 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
-  /accounting/journals/{journal_id}/post:
+  /api/v1/accounting/journals/{journal_id}/post:
     post:
       operationId: postAccountingJournalsJournalIdPost
       summary: POST /accounting/journals/{journal_id}/post
@@ -173,7 +173,7 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
-  /accounting/periods:
+  /api/v1/accounting/periods:
     get:
       operationId: getAccountingPeriods
       summary: GET /accounting/periods
@@ -185,7 +185,7 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
-  /accounting/periods/{period_id}/close:
+  /api/v1/accounting/periods/{period_id}/close:
     post:
       operationId: postAccountingPeriodsPeriodIdClose
       summary: POST /accounting/periods/{period_id}/close
@@ -204,7 +204,7 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
-  /accounting/reports/balance-sheet:
+  /api/v1/accounting/reports/balance-sheet:
     get:
       operationId: getAccountingReportsBalanceSheet
       summary: GET /accounting/reports/balance-sheet
@@ -216,7 +216,7 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
-  /accounting/reports/income-statement:
+  /api/v1/accounting/reports/income-statement:
     get:
       operationId: getAccountingReportsIncomeStatement
       summary: GET /accounting/reports/income-statement
@@ -228,7 +228,7 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
-  /accounting/reports/trial-balance:
+  /api/v1/accounting/reports/trial-balance:
     get:
       operationId: getAccountingReportsTrialBalance
       summary: GET /accounting/reports/trial-balance
@@ -279,7 +279,7 @@ paths:
       responses:
         '200':
           description: Successful response.
-  /crm/customers:
+  /api/v1/crm/customers:
     get:
       operationId: getCrmCustomers
       summary: GET /crm/customers
@@ -291,7 +291,7 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
-  /finance/customer-receipts:
+  /api/v1/finance/customer-receipts:
     get:
       operationId: getFinanceCustomerReceipts
       summary: GET /finance/customer-receipts
@@ -316,8 +316,6 @@ paths:
             schema:
               $ref: '#/components/schemas/CustomerReceiptDraftRequest'
       responses:
-        '200':
-          description: Document posted and journal committed.
         '201':
           description: Draft document created.
         '401':
@@ -328,7 +326,7 @@ paths:
           $ref: '#/components/responses/ErrorResponse'
         '422':
           $ref: '#/components/responses/ErrorResponse'
-  /finance/customer-receipts/{receipt_id}/post:
+  /api/v1/finance/customer-receipts/{receipt_id}/post:
     post:
       operationId: postFinanceCustomerReceiptsReceiptIdPost
       summary: POST /finance/customer-receipts/{receipt_id}/post
@@ -354,7 +352,7 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
-  /finance/payables:
+  /api/v1/finance/payables:
     get:
       operationId: getFinancePayables
       summary: GET /finance/payables
@@ -366,7 +364,7 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
-  /finance/receivables:
+  /api/v1/finance/receivables:
     get:
       operationId: getFinanceReceivables
       summary: GET /finance/receivables
@@ -378,7 +376,7 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
-  /finance/reports/payables-aging:
+  /api/v1/finance/reports/payables-aging:
     get:
       operationId: getFinanceReportsPayablesAging
       summary: GET /finance/reports/payables-aging
@@ -390,7 +388,7 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
-  /finance/reports/posting-integrity:
+  /api/v1/finance/reports/posting-integrity:
     get:
       operationId: getFinanceReportsPostingIntegrity
       summary: GET /finance/reports/posting-integrity
@@ -402,7 +400,7 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
-  /finance/reports/receivables-aging:
+  /api/v1/finance/reports/receivables-aging:
     get:
       operationId: getFinanceReportsReceivablesAging
       summary: GET /finance/reports/receivables-aging
@@ -414,7 +412,7 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
-  /finance/supplier-invoices:
+  /api/v1/finance/supplier-invoices:
     get:
       operationId: getFinanceSupplierInvoices
       summary: GET /finance/supplier-invoices
@@ -439,8 +437,6 @@ paths:
             schema:
               $ref: '#/components/schemas/SupplierInvoiceDraftRequest'
       responses:
-        '200':
-          description: Document posted and journal committed.
         '201':
           description: Draft document created.
         '401':
@@ -451,7 +447,7 @@ paths:
           $ref: '#/components/responses/ErrorResponse'
         '422':
           $ref: '#/components/responses/ErrorResponse'
-  /finance/supplier-invoices/{invoice_id}/post:
+  /api/v1/finance/supplier-invoices/{invoice_id}/post:
     post:
       operationId: postFinanceSupplierInvoicesInvoiceIdPost
       summary: POST /finance/supplier-invoices/{invoice_id}/post
@@ -477,7 +473,7 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
-  /finance/supplier-payments:
+  /api/v1/finance/supplier-payments:
     get:
       operationId: getFinanceSupplierPayments
       summary: GET /finance/supplier-payments
@@ -502,8 +498,6 @@ paths:
             schema:
               $ref: '#/components/schemas/SupplierPaymentDraftRequest'
       responses:
-        '200':
-          description: Document posted and journal committed.
         '201':
           description: Draft document created.
         '401':
@@ -514,7 +508,7 @@ paths:
           $ref: '#/components/responses/ErrorResponse'
         '422':
           $ref: '#/components/responses/ErrorResponse'
-  /finance/supplier-payments/{payment_id}/post:
+  /api/v1/finance/supplier-payments/{payment_id}/post:
     post:
       operationId: postFinanceSupplierPaymentsPaymentIdPost
       summary: POST /finance/supplier-payments/{payment_id}/post
@@ -540,7 +534,7 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
-  /fulfillment/shipments:
+  /api/v1/fulfillment/shipments:
     get:
       operationId: getFulfillmentShipments
       summary: GET /fulfillment/shipments
@@ -552,7 +546,7 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
-  /integrations/outbox:
+  /api/v1/integrations/outbox:
     get:
       operationId: getIntegrationsOutbox
       summary: GET /integrations/outbox
@@ -564,7 +558,7 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
-  /inventory/items:
+  /api/v1/inventory/items:
     get:
       operationId: getInventoryItems
       summary: GET /inventory/items
@@ -576,7 +570,7 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
-  /inventory/stock/adjustments:
+  /api/v1/inventory/stock/adjustments:
     get:
       operationId: getInventoryStockAdjustments
       summary: GET /inventory/stock/adjustments
@@ -588,7 +582,7 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
-  /inventory/stock/adjustments/{id}/post:
+  /api/v1/inventory/stock/adjustments/{id}/post:
     post:
       operationId: postInventoryStockAdjustmentsIdPost
       summary: POST /inventory/stock/adjustments/{id}/post
@@ -607,7 +601,7 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
-  /inventory/stock/balances:
+  /api/v1/inventory/stock/balances:
     get:
       operationId: getInventoryStockBalances
       summary: GET /inventory/stock/balances
@@ -619,7 +613,7 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
-  /inventory/stock/issues:
+  /api/v1/inventory/stock/issues:
     post:
       operationId: postInventoryStockIssues
       summary: POST /inventory/stock/issues
@@ -631,7 +625,7 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
-  /inventory/stock/movements:
+  /api/v1/inventory/stock/movements:
     get:
       operationId: getInventoryStockMovements
       summary: GET /inventory/stock/movements
@@ -643,7 +637,7 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
-  /inventory/stock/receipts:
+  /api/v1/inventory/stock/receipts:
     post:
       operationId: postInventoryStockReceipts
       summary: POST /inventory/stock/receipts
@@ -655,7 +649,7 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
-  /inventory/stock/reservations:
+  /api/v1/inventory/stock/reservations:
     post:
       operationId: postInventoryStockReservations
       summary: POST /inventory/stock/reservations
@@ -667,7 +661,7 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
-  /inventory/stock/reservations/{id}/consume:
+  /api/v1/inventory/stock/reservations/{id}/consume:
     post:
       operationId: postInventoryStockReservationsIdConsume
       summary: POST /inventory/stock/reservations/{id}/consume
@@ -686,7 +680,7 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
-  /inventory/stock/reservations/{id}/release:
+  /api/v1/inventory/stock/reservations/{id}/release:
     post:
       operationId: postInventoryStockReservationsIdRelease
       summary: POST /inventory/stock/reservations/{id}/release
@@ -705,7 +699,7 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
-  /inventory/stock/transfers:
+  /api/v1/inventory/stock/transfers:
     get:
       operationId: getInventoryStockTransfers
       summary: GET /inventory/stock/transfers
@@ -717,7 +711,7 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
-  /inventory/stock/transfers/{id}/post:
+  /api/v1/inventory/stock/transfers/{id}/post:
     post:
       operationId: postInventoryStockTransfersIdPost
       summary: POST /inventory/stock/transfers/{id}/post
@@ -736,7 +730,7 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
-  /inventory/transfers:
+  /api/v1/inventory/transfers:
     get:
       operationId: getInventoryTransfers
       summary: GET /inventory/transfers
@@ -748,7 +742,7 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
-  /inventory/uom:
+  /api/v1/inventory/uom:
     get:
       operationId: getInventoryUom
       summary: GET /inventory/uom
@@ -760,7 +754,7 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
-  /inventory/uom/conversions:
+  /api/v1/inventory/uom/conversions:
     get:
       operationId: getInventoryUomConversions
       summary: GET /inventory/uom/conversions
@@ -772,7 +766,7 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
-  /inventory/warehouses:
+  /api/v1/inventory/warehouses:
     get:
       operationId: getInventoryWarehouses
       summary: GET /inventory/warehouses
@@ -784,7 +778,7 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
-  /manufacturing/boms:
+  /api/v1/manufacturing/boms:
     get:
       operationId: getManufacturingBoms
       summary: GET /manufacturing/boms
@@ -796,7 +790,7 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
-  /manufacturing/work-orders:
+  /api/v1/manufacturing/work-orders:
     get:
       operationId: getManufacturingWorkOrders
       summary: GET /manufacturing/work-orders
@@ -808,7 +802,7 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
-  /organization/branches:
+  /api/v1/organization/branches:
     get:
       operationId: getOrganizationBranches
       summary: GET /organization/branches
@@ -820,7 +814,7 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
-  /people/attendance:
+  /api/v1/people/attendance:
     get:
       operationId: getPeopleAttendance
       summary: GET /people/attendance
@@ -832,7 +826,7 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
-  /people/employees:
+  /api/v1/people/employees:
     get:
       operationId: getPeopleEmployees
       summary: GET /people/employees
@@ -844,7 +838,7 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
-  /pos/registers:
+  /api/v1/pos/registers:
     get:
       operationId: getPosRegisters
       summary: GET /pos/registers
@@ -856,7 +850,7 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
-  /pos/sales:
+  /api/v1/pos/sales:
     get:
       operationId: getPosSales
       summary: GET /pos/sales
@@ -868,7 +862,7 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
-  /pos/sessions:
+  /api/v1/pos/sessions:
     get:
       operationId: getPosSessions
       summary: GET /pos/sessions
@@ -880,7 +874,7 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
-  /pos/sessions/{session_id}/cash-movements:
+  /api/v1/pos/sessions/{session_id}/cash-movements:
     post:
       operationId: postPosSessionsSessionIdCashMovements
       summary: POST /pos/sessions/{session_id}/cash-movements
@@ -899,7 +893,7 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
-  /pos/sessions/{session_id}/close:
+  /api/v1/pos/sessions/{session_id}/close:
     post:
       operationId: postPosSessionsSessionIdClose
       summary: POST /pos/sessions/{session_id}/close
@@ -918,7 +912,7 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
-  /pos/tenders/{tender_id}/accept:
+  /api/v1/pos/tenders/{tender_id}/accept:
     post:
       operationId: postPosTendersTenderIdAccept
       summary: POST /pos/tenders/{tender_id}/accept
@@ -937,7 +931,7 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
-  /procurement/goods-receipts:
+  /api/v1/procurement/goods-receipts:
     get:
       operationId: getProcurementGoodsReceipts
       summary: GET /procurement/goods-receipts
@@ -949,7 +943,7 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
-  /procurement/purchase-orders:
+  /api/v1/procurement/purchase-orders:
     get:
       operationId: getProcurementPurchaseOrders
       summary: GET /procurement/purchase-orders
@@ -961,7 +955,7 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
-  /procurement/purchase-orders/{id}/approve:
+  /api/v1/procurement/purchase-orders/{id}/approve:
     post:
       operationId: postProcurementPurchaseOrdersIdApprove
       summary: POST /procurement/purchase-orders/{id}/approve
@@ -980,7 +974,7 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
-  /procurement/returns:
+  /api/v1/procurement/returns:
     get:
       operationId: getProcurementReturns
       summary: GET /procurement/returns
@@ -1005,8 +999,6 @@ paths:
             schema:
               $ref: '#/components/schemas/ReturnDraftRequest'
       responses:
-        '200':
-          description: Document posted and journal committed.
         '201':
           description: Draft document created.
         '401':
@@ -1017,7 +1009,7 @@ paths:
           $ref: '#/components/responses/ErrorResponse'
         '422':
           $ref: '#/components/responses/ErrorResponse'
-  /procurement/suppliers:
+  /api/v1/procurement/suppliers:
     get:
       operationId: getProcurementSuppliers
       summary: GET /procurement/suppliers
@@ -1029,7 +1021,7 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
-  /sales/invoices:
+  /api/v1/sales/invoices:
     get:
       operationId: getSalesInvoices
       summary: GET /sales/invoices
@@ -1054,8 +1046,6 @@ paths:
             schema:
               $ref: '#/components/schemas/SalesInvoiceDraftRequest'
       responses:
-        '200':
-          description: Document posted and journal committed.
         '201':
           description: Draft document created.
         '401':
@@ -1066,7 +1056,7 @@ paths:
           $ref: '#/components/responses/ErrorResponse'
         '422':
           $ref: '#/components/responses/ErrorResponse'
-  /sales/invoices/{invoice_id}/post:
+  /api/v1/sales/invoices/{invoice_id}/post:
     post:
       operationId: postSalesInvoicesInvoiceIdPost
       summary: POST /sales/invoices/{invoice_id}/post
@@ -1092,7 +1082,7 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
-  /sales/orders:
+  /api/v1/sales/orders:
     get:
       operationId: getSalesOrders
       summary: GET /sales/orders
@@ -1104,7 +1094,7 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
-  /sales/returns:
+  /api/v1/sales/returns:
     get:
       operationId: getSalesReturns
       summary: GET /sales/returns
@@ -1129,8 +1119,6 @@ paths:
             schema:
               $ref: '#/components/schemas/ReturnDraftRequest'
       responses:
-        '200':
-          description: Document posted and journal committed.
         '201':
           description: Draft document created.
         '401':
@@ -1141,7 +1129,7 @@ paths:
           $ref: '#/components/responses/ErrorResponse'
         '422':
           $ref: '#/components/responses/ErrorResponse'
-  /treasury/bank-accounts:
+  /api/v1/treasury/bank-accounts:
     get:
       operationId: getTreasuryBankAccounts
       summary: GET /treasury/bank-accounts
@@ -1153,7 +1141,7 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
-  /treasury/bank-accounts/{bank_account_id}/ledger-account:
+  /api/v1/treasury/bank-accounts/{bank_account_id}/ledger-account:
     put:
       operationId: putTreasuryBankAccountsBankAccountIdLedgerAccount
       summary: PUT /treasury/bank-accounts/{bank_account_id}/ledger-account
@@ -1172,7 +1160,7 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
-  /treasury/bank-reconciliations:
+  /api/v1/treasury/bank-reconciliations:
     post:
       operationId: postTreasuryBankReconciliations
       summary: POST /treasury/bank-reconciliations
@@ -1184,7 +1172,7 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
-  /treasury/bank-statements/lines:
+  /api/v1/treasury/bank-statements/lines:
     get:
       operationId: getTreasuryBankStatementsLines
       summary: GET /treasury/bank-statements/lines
@@ -1196,7 +1184,7 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
-  /treasury/documents:
+  /api/v1/treasury/documents:
     get:
       operationId: getTreasuryDocuments
       summary: GET /treasury/documents
@@ -1209,7 +1197,7 @@ paths:
         '403':
           $ref: '#/components/responses/Forbidden'
 
-  /sales/returns/{id}/post:
+  /api/v1/sales/returns/{id}/post:
     post:
       operationId: postSalesReturn
       summary: Post a sales return and receive returned stock
@@ -1224,7 +1212,7 @@ paths:
         - $ref: '#/components/parameters/IdempotencyKey'
       responses:
         '200':
-          description: Document posted and journal committed.
+          description: Return posted and stock movement committed; no journal is created.
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -1233,7 +1221,7 @@ paths:
           $ref: '#/components/responses/ErrorResponse'
         '422':
           $ref: '#/components/responses/ErrorResponse'
-  /procurement/returns/{id}/post:
+  /api/v1/procurement/returns/{id}/post:
     post:
       operationId: postPurchaseReturn
       summary: Post a purchase return and issue returned stock
@@ -1248,7 +1236,7 @@ paths:
         - $ref: '#/components/parameters/IdempotencyKey'
       responses:
         '200':
-          description: Document posted and journal committed.
+          description: Return posted and stock movement committed; no journal is created.
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -1257,7 +1245,7 @@ paths:
           $ref: '#/components/responses/ErrorResponse'
         '422':
           $ref: '#/components/responses/ErrorResponse'
-  /inventory/stock/reconciliation:
+  /api/v1/inventory/stock/reconciliation:
     get:
       operationId: getInventoryStockReconciliation
       summary: Compare stock balance projections with movement and reservation ledgers
@@ -1417,6 +1405,7 @@ components:
         lines:
           type: array
           minItems: 1
+          maxItems: 500
           items:
             $ref: '#/components/schemas/InvoiceLine'
     SupplierInvoiceDraftRequest:
@@ -1447,6 +1436,7 @@ components:
         lines:
           type: array
           minItems: 1
+          maxItems: 500
           items:
             $ref: '#/components/schemas/InvoiceLine'
     InvoiceLine:

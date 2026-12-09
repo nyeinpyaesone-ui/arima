@@ -191,6 +191,9 @@ mod tests {
         assert!(OPENAPI_SPEC.contains("operationId: getReadyHealth"));
         assert!(OPENAPI_SPEC.contains("name: Idempotency-Key"));
         assert!(OPENAPI_SPEC.contains("DecimalString:"));
+        assert!(OPENAPI_SPEC.contains("InvoicePostingRequest:"));
+        assert!(OPENAPI_SPEC.contains("SettlementPostingRequest:"));
+        assert!(OPENAPI_SPEC.contains("ReturnDraftRequest:"));
         assert!(OPENAPI_SPEC.contains("x-arima-status: contract-only"));
     }
 
@@ -209,6 +212,14 @@ mod tests {
             "/api/v1/me",
             "/inventory/stock/balances",
             "/pos/sessions/{session_id}/close",
+            "/sales/returns",
+            "/sales/returns/{id}/post",
+            "/procurement/returns",
+            "/procurement/returns/{id}/post",
+            "/sales/invoices/{invoice_id}/post",
+            "/finance/supplier-invoices/{invoice_id}/post",
+            "/finance/customer-receipts/{receipt_id}/post",
+            "/finance/supplier-payments/{payment_id}/post",
         ] {
             assert!(
                 OPENAPI_SPEC.contains(&format!("  {path}:")),

@@ -158,7 +158,12 @@ async fn create_supplier(
         Ok(value) => value,
         Err(status) => return error(status, "Idempotency-Key required").into_response(),
     };
-    if input.code.trim().is_empty() || input.name.trim().is_empty() {
+    if input.code.trim().is_empty()
+        || input.code.trim().chars().count() > 40
+        || input.name.trim().is_empty()
+        || input.name.trim().chars().count() > 180
+        || input.tax_identifier.as_ref().is_some_and(|value| value.chars().count() > 80)
+    {
         return error(
             StatusCode::BAD_REQUEST,
             "supplier code and name are required",
@@ -244,7 +249,12 @@ async fn create_purchase_order(
         Ok(value) => value,
         Err(status) => return error(status, "Idempotency-Key required").into_response(),
     };
-    if input.order_number.trim().is_empty() || input.lines.is_empty() || input.lines.len() > 500 {
+    if input.order_number.trim().is_empty()
+        || input.order_number.trim().chars().count() > 48
+        || input.lines.is_empty()
+        || input.lines.len() > 500
+        || input.lines.iter().any(|line| line.description.as_ref().is_some_and(|value| value.chars().count() > 255))
+    {
         return error(
             StatusCode::BAD_REQUEST,
             "order number and 1..=500 lines are required",
@@ -561,7 +571,11 @@ async fn post_goods_receipt(
         Ok(value) => value,
         Err(status) => return error(status, "Idempotency-Key required").into_response(),
     };
-    if input.receipt_number.trim().is_empty() || input.lines.is_empty() || input.lines.len() > 500 {
+    if input.receipt_number.trim().is_empty()
+        || input.receipt_number.trim().chars().count() > 48
+        || input.lines.is_empty()
+        || input.lines.len() > 500
+    {
         return error(
             StatusCode::BAD_REQUEST,
             "receipt number and 1..=500 lines are required",

@@ -21,6 +21,7 @@ Every mutation requires an `Idempotency-Key` (8–200 characters). Reuse it only
 | GET | `/procurement/suppliers` | `procurement.suppliers.read` |
 | POST | `/procurement/suppliers` | `procurement.suppliers.create` |
 | GET | `/procurement/purchase-orders` | `procurement.purchase_orders.read` |
+| GET | `/procurement/purchase-orders/{id}` | `procurement.purchase_orders.read` |
 | POST | `/procurement/purchase-orders` | `procurement.purchase_orders.create` |
 | POST | `/procurement/purchase-orders/{id}/approve` | `procurement.purchase_orders.approve` |
 | GET | `/procurement/goods-receipts` | `procurement.goods_receipts.read` |
@@ -29,6 +30,8 @@ Every mutation requires an `Idempotency-Key` (8–200 characters). Reuse it only
 Purchase orders are created in DRAFT and require explicit approval before receiving. Receipt posting locks the purchase order and its lines, rejects over-receipt, writes an immutable goods-receipt record, inserts inventory stock movements, updates received quantities and commits the audit/idempotency records in one PostgreSQL transaction. Stock balances remain maintained by the existing database trigger.
 
 Receipt corrections are not destructive edits. A future supplier-return/reversal workflow is required. Supplier invoice capture, three-way matching, tax handling, landed cost, supplier payments and AP posting are not included in this initial procurement slice.
+
+The `/app/` browser workspace now includes an authenticated procurement screen for supplier creation, purchase-order creation and approval, and goods-receipt posting. It requests purchase-order detail to retrieve line identifiers and exact decimal quantities. Access tokens are held in page memory only; users must reconnect after reload. Inventory item and warehouse selectors use their existing tenant-scoped read endpoints. The dashboard outside procurement remains illustrative demo data. The browser currently supports one purchase-order line and one receipt line per submission; the API supports larger line collections.
 
 ## Existing accounting endpoints
 

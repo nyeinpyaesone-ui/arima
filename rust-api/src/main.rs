@@ -244,6 +244,10 @@ mod tests {
         assert!(html.contains("id=\"finance-supplier-invoice-form\""));
         assert!(html.contains("id=\"finance-customer-receipt-form\""));
         assert!(html.contains("id=\"finance-supplier-payment-form\""));
+        assert!(html.contains("id=\\\"finance-sales-invoice-post-form\\\""));
+        assert!(html.contains("id=\\\"finance-supplier-invoice-post-form\\\""));
+        assert!(html.contains("id=\\\"finance-customer-receipt-post-form\\\""));
+        assert!(html.contains("id=\\\"finance-supplier-payment-post-form\\\""));
         assert!(html.contains("id=\"sales-disconnect\""));
         assert!(html.contains("id=\"customer-form\""));
         assert!(html.contains("id=\"sales-order-form\""));
@@ -254,6 +258,10 @@ mod tests {
         assert!(javascript.contains("/finance/customer-receipts"));
         assert!(javascript.contains("/finance/supplier-payments"));
         assert!(javascript.contains("bindFinanceDraftForm"));
+        assert!(javascript.contains("bindFinancePostingForm"));
+        assert!(javascript.contains("/accounting/accounts"));
+        assert!(javascript.contains("/accounting/periods"));
+        assert!(javascript.contains("allocations: [{ invoice_id"));
         assert!(javascript.contains("Idempotency-Key") || javascript.contains("idempotencyKey"));
         assert!(javascript.contains("/finance/supplier-invoices"));
         assert!(javascript.contains("/procurement/goods-receipts"));

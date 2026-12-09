@@ -95,7 +95,7 @@ paths:
   /api/v1/accounting/accounts:
     get:
       operationId: getAccountingAccounts
-      summary: GET /accounting/accounts
+      summary: GET /api/v1/accounting/accounts
       x-arima-status: implemented
       responses:
         '200':
@@ -107,7 +107,7 @@ paths:
   /api/v1/accounting/accounts/{account_id}/activity:
     get:
       operationId: getAccountingAccountsAccountIdActivity
-      summary: GET /accounting/accounts/{account_id}/activity
+      summary: GET /api/v1/accounting/accounts/{account_id}/activity
       x-arima-status: implemented
       parameters:
         - name: account_id
@@ -126,7 +126,7 @@ paths:
   /api/v1/accounting/journals:
     get:
       operationId: getAccountingJournals
-      summary: GET /accounting/journals
+      summary: GET /api/v1/accounting/journals
       x-arima-status: implemented
       responses:
         '200':
@@ -138,7 +138,7 @@ paths:
   /api/v1/accounting/journals/{journal_id}:
     get:
       operationId: getAccountingJournalsJournalId
-      summary: GET /accounting/journals/{journal_id}
+      summary: GET /api/v1/accounting/journals/{journal_id}
       x-arima-status: implemented
       parameters:
         - name: journal_id
@@ -157,7 +157,7 @@ paths:
   /api/v1/accounting/journals/{journal_id}/post:
     post:
       operationId: postAccountingJournalsJournalIdPost
-      summary: POST /accounting/journals/{journal_id}/post
+      summary: POST /api/v1/accounting/journals/{journal_id}/post
       x-arima-status: implemented
       parameters:
         - name: journal_id
@@ -176,7 +176,7 @@ paths:
   /api/v1/accounting/periods:
     get:
       operationId: getAccountingPeriods
-      summary: GET /accounting/periods
+      summary: GET /api/v1/accounting/periods
       x-arima-status: implemented
       responses:
         '200':
@@ -188,7 +188,7 @@ paths:
   /api/v1/accounting/periods/{period_id}/close:
     post:
       operationId: postAccountingPeriodsPeriodIdClose
-      summary: POST /accounting/periods/{period_id}/close
+      summary: POST /api/v1/accounting/periods/{period_id}/close
       x-arima-status: implemented
       parameters:
         - name: period_id
@@ -207,7 +207,7 @@ paths:
   /api/v1/accounting/reports/balance-sheet:
     get:
       operationId: getAccountingReportsBalanceSheet
-      summary: GET /accounting/reports/balance-sheet
+      summary: GET /api/v1/accounting/reports/balance-sheet
       x-arima-status: implemented
       responses:
         '200':
@@ -219,7 +219,7 @@ paths:
   /api/v1/accounting/reports/income-statement:
     get:
       operationId: getAccountingReportsIncomeStatement
-      summary: GET /accounting/reports/income-statement
+      summary: GET /api/v1/accounting/reports/income-statement
       x-arima-status: implemented
       responses:
         '200':
@@ -231,7 +231,7 @@ paths:
   /api/v1/accounting/reports/trial-balance:
     get:
       operationId: getAccountingReportsTrialBalance
-      summary: GET /accounting/reports/trial-balance
+      summary: GET /api/v1/accounting/reports/trial-balance
       x-arima-status: implemented
       responses:
         '200':
@@ -282,7 +282,7 @@ paths:
   /api/v1/crm/customers:
     get:
       operationId: getCrmCustomers
-      summary: GET /crm/customers
+      summary: GET /api/v1/crm/customers
       x-arima-status: implemented
       responses:
         '200':
@@ -294,7 +294,7 @@ paths:
   /api/v1/finance/customer-receipts:
     get:
       operationId: getFinanceCustomerReceipts
-      summary: GET /finance/customer-receipts
+      summary: GET /api/v1/finance/customer-receipts
       x-arima-status: implemented
       responses:
         '200':
@@ -329,7 +329,7 @@ paths:
   /api/v1/finance/customer-receipts/{receipt_id}/post:
     post:
       operationId: postFinanceCustomerReceiptsReceiptIdPost
-      summary: POST /finance/customer-receipts/{receipt_id}/post
+      summary: POST /api/v1/finance/customer-receipts/{receipt_id}/post
       x-arima-status: implemented
       parameters:
         - name: receipt_id
@@ -355,7 +355,7 @@ paths:
   /api/v1/finance/payables:
     get:
       operationId: getFinancePayables
-      summary: GET /finance/payables
+      summary: GET /api/v1/finance/payables
       x-arima-status: implemented
       responses:
         '200':
@@ -367,7 +367,7 @@ paths:
   /api/v1/finance/receivables:
     get:
       operationId: getFinanceReceivables
-      summary: GET /finance/receivables
+      summary: GET /api/v1/finance/receivables
       x-arima-status: implemented
       responses:
         '200':
@@ -379,7 +379,7 @@ paths:
   /api/v1/finance/reports/payables-aging:
     get:
       operationId: getFinanceReportsPayablesAging
-      summary: GET /finance/reports/payables-aging
+      summary: GET /api/v1/finance/reports/payables-aging
       x-arima-status: implemented
       responses:
         '200':
@@ -391,7 +391,7 @@ paths:
   /api/v1/finance/reports/posting-integrity:
     get:
       operationId: getFinanceReportsPostingIntegrity
-      summary: GET /finance/reports/posting-integrity
+      summary: GET /api/v1/finance/reports/posting-integrity
       x-arima-status: implemented
       responses:
         '200':
@@ -403,7 +403,7 @@ paths:
   /api/v1/finance/reports/receivables-aging:
     get:
       operationId: getFinanceReportsReceivablesAging
-      summary: GET /finance/reports/receivables-aging
+      summary: GET /api/v1/finance/reports/receivables-aging
       x-arima-status: implemented
       responses:
         '200':
@@ -415,7 +415,7 @@ paths:
   /api/v1/finance/supplier-invoices:
     get:
       operationId: getFinanceSupplierInvoices
-      summary: GET /finance/supplier-invoices
+      summary: GET /api/v1/finance/supplier-invoices
       x-arima-status: implemented
       responses:
         '200':
@@ -450,7 +450,7 @@ paths:
   /api/v1/finance/supplier-invoices/{invoice_id}/post:
     post:
       operationId: postFinanceSupplierInvoicesInvoiceIdPost
-      summary: POST /finance/supplier-invoices/{invoice_id}/post
+      summary: POST /api/v1/finance/supplier-invoices/{invoice_id}/post
       x-arima-status: implemented
       parameters:
         - name: invoice_id
@@ -476,7 +476,7 @@ paths:
   /api/v1/finance/supplier-payments:
     get:
       operationId: getFinanceSupplierPayments
-      summary: GET /finance/supplier-payments
+      summary: GET /api/v1/finance/supplier-payments
       x-arima-status: implemented
       responses:
         '200':
@@ -511,7 +511,7 @@ paths:
   /api/v1/finance/supplier-payments/{payment_id}/post:
     post:
       operationId: postFinanceSupplierPaymentsPaymentIdPost
-      summary: POST /finance/supplier-payments/{payment_id}/post
+      summary: POST /api/v1/finance/supplier-payments/{payment_id}/post
       x-arima-status: implemented
       parameters:
         - name: payment_id
@@ -537,7 +537,7 @@ paths:
   /api/v1/fulfillment/shipments:
     get:
       operationId: getFulfillmentShipments
-      summary: GET /fulfillment/shipments
+      summary: GET /api/v1/fulfillment/shipments
       x-arima-status: implemented
       responses:
         '200':
@@ -549,7 +549,7 @@ paths:
   /api/v1/integrations/outbox:
     get:
       operationId: getIntegrationsOutbox
-      summary: GET /integrations/outbox
+      summary: GET /api/v1/integrations/outbox
       x-arima-status: implemented
       responses:
         '200':
@@ -561,7 +561,7 @@ paths:
   /api/v1/inventory/items:
     get:
       operationId: getInventoryItems
-      summary: GET /inventory/items
+      summary: GET /api/v1/inventory/items
       x-arima-status: implemented
       responses:
         '200':
@@ -573,7 +573,7 @@ paths:
   /api/v1/inventory/stock/adjustments:
     get:
       operationId: getInventoryStockAdjustments
-      summary: GET /inventory/stock/adjustments
+      summary: GET /api/v1/inventory/stock/adjustments
       x-arima-status: implemented
       responses:
         '200':
@@ -585,7 +585,7 @@ paths:
   /api/v1/inventory/stock/adjustments/{id}/post:
     post:
       operationId: postInventoryStockAdjustmentsIdPost
-      summary: POST /inventory/stock/adjustments/{id}/post
+      summary: POST /api/v1/inventory/stock/adjustments/{id}/post
       x-arima-status: implemented
       parameters:
         - name: id
@@ -604,7 +604,7 @@ paths:
   /api/v1/inventory/stock/balances:
     get:
       operationId: getInventoryStockBalances
-      summary: GET /inventory/stock/balances
+      summary: GET /api/v1/inventory/stock/balances
       x-arima-status: implemented
       responses:
         '200':
@@ -616,7 +616,7 @@ paths:
   /api/v1/inventory/stock/issues:
     post:
       operationId: postInventoryStockIssues
-      summary: POST /inventory/stock/issues
+      summary: POST /api/v1/inventory/stock/issues
       x-arima-status: implemented
       responses:
         '200':
@@ -628,7 +628,7 @@ paths:
   /api/v1/inventory/stock/movements:
     get:
       operationId: getInventoryStockMovements
-      summary: GET /inventory/stock/movements
+      summary: GET /api/v1/inventory/stock/movements
       x-arima-status: implemented
       responses:
         '200':
@@ -640,7 +640,7 @@ paths:
   /api/v1/inventory/stock/receipts:
     post:
       operationId: postInventoryStockReceipts
-      summary: POST /inventory/stock/receipts
+      summary: POST /api/v1/inventory/stock/receipts
       x-arima-status: implemented
       responses:
         '200':
@@ -652,7 +652,7 @@ paths:
   /api/v1/inventory/stock/reservations:
     post:
       operationId: postInventoryStockReservations
-      summary: POST /inventory/stock/reservations
+      summary: POST /api/v1/inventory/stock/reservations
       x-arima-status: implemented
       responses:
         '200':
@@ -664,7 +664,7 @@ paths:
   /api/v1/inventory/stock/reservations/{id}/consume:
     post:
       operationId: postInventoryStockReservationsIdConsume
-      summary: POST /inventory/stock/reservations/{id}/consume
+      summary: POST /api/v1/inventory/stock/reservations/{id}/consume
       x-arima-status: implemented
       parameters:
         - name: id
@@ -683,7 +683,7 @@ paths:
   /api/v1/inventory/stock/reservations/{id}/release:
     post:
       operationId: postInventoryStockReservationsIdRelease
-      summary: POST /inventory/stock/reservations/{id}/release
+      summary: POST /api/v1/inventory/stock/reservations/{id}/release
       x-arima-status: implemented
       parameters:
         - name: id
@@ -702,7 +702,7 @@ paths:
   /api/v1/inventory/stock/transfers:
     get:
       operationId: getInventoryStockTransfers
-      summary: GET /inventory/stock/transfers
+      summary: GET /api/v1/inventory/stock/transfers
       x-arima-status: implemented
       responses:
         '200':
@@ -714,7 +714,7 @@ paths:
   /api/v1/inventory/stock/transfers/{id}/post:
     post:
       operationId: postInventoryStockTransfersIdPost
-      summary: POST /inventory/stock/transfers/{id}/post
+      summary: POST /api/v1/inventory/stock/transfers/{id}/post
       x-arima-status: implemented
       parameters:
         - name: id
@@ -733,7 +733,7 @@ paths:
   /api/v1/inventory/transfers:
     get:
       operationId: getInventoryTransfers
-      summary: GET /inventory/transfers
+      summary: GET /api/v1/inventory/transfers
       x-arima-status: implemented
       responses:
         '200':
@@ -745,7 +745,7 @@ paths:
   /api/v1/inventory/uom:
     get:
       operationId: getInventoryUom
-      summary: GET /inventory/uom
+      summary: GET /api/v1/inventory/uom
       x-arima-status: implemented
       responses:
         '200':
@@ -757,7 +757,7 @@ paths:
   /api/v1/inventory/uom/conversions:
     get:
       operationId: getInventoryUomConversions
-      summary: GET /inventory/uom/conversions
+      summary: GET /api/v1/inventory/uom/conversions
       x-arima-status: implemented
       responses:
         '200':
@@ -769,7 +769,7 @@ paths:
   /api/v1/inventory/warehouses:
     get:
       operationId: getInventoryWarehouses
-      summary: GET /inventory/warehouses
+      summary: GET /api/v1/inventory/warehouses
       x-arima-status: implemented
       responses:
         '200':
@@ -781,7 +781,7 @@ paths:
   /api/v1/manufacturing/boms:
     get:
       operationId: getManufacturingBoms
-      summary: GET /manufacturing/boms
+      summary: GET /api/v1/manufacturing/boms
       x-arima-status: implemented
       responses:
         '200':
@@ -793,7 +793,7 @@ paths:
   /api/v1/manufacturing/work-orders:
     get:
       operationId: getManufacturingWorkOrders
-      summary: GET /manufacturing/work-orders
+      summary: GET /api/v1/manufacturing/work-orders
       x-arima-status: implemented
       responses:
         '200':
@@ -805,7 +805,7 @@ paths:
   /api/v1/organization/branches:
     get:
       operationId: getOrganizationBranches
-      summary: GET /organization/branches
+      summary: GET /api/v1/organization/branches
       x-arima-status: implemented
       responses:
         '200':
@@ -817,7 +817,7 @@ paths:
   /api/v1/people/attendance:
     get:
       operationId: getPeopleAttendance
-      summary: GET /people/attendance
+      summary: GET /api/v1/people/attendance
       x-arima-status: implemented
       responses:
         '200':
@@ -829,7 +829,7 @@ paths:
   /api/v1/people/employees:
     get:
       operationId: getPeopleEmployees
-      summary: GET /people/employees
+      summary: GET /api/v1/people/employees
       x-arima-status: implemented
       responses:
         '200':
@@ -841,7 +841,7 @@ paths:
   /api/v1/pos/registers:
     get:
       operationId: getPosRegisters
-      summary: GET /pos/registers
+      summary: GET /api/v1/pos/registers
       x-arima-status: implemented
       responses:
         '200':
@@ -853,7 +853,7 @@ paths:
   /api/v1/pos/sales:
     get:
       operationId: getPosSales
-      summary: GET /pos/sales
+      summary: GET /api/v1/pos/sales
       x-arima-status: implemented
       responses:
         '200':
@@ -865,7 +865,7 @@ paths:
   /api/v1/pos/sessions:
     get:
       operationId: getPosSessions
-      summary: GET /pos/sessions
+      summary: GET /api/v1/pos/sessions
       x-arima-status: implemented
       responses:
         '200':
@@ -877,7 +877,7 @@ paths:
   /api/v1/pos/sessions/{session_id}/cash-movements:
     post:
       operationId: postPosSessionsSessionIdCashMovements
-      summary: POST /pos/sessions/{session_id}/cash-movements
+      summary: POST /api/v1/pos/sessions/{session_id}/cash-movements
       x-arima-status: implemented
       parameters:
         - name: session_id
@@ -896,7 +896,7 @@ paths:
   /api/v1/pos/sessions/{session_id}/close:
     post:
       operationId: postPosSessionsSessionIdClose
-      summary: POST /pos/sessions/{session_id}/close
+      summary: POST /api/v1/pos/sessions/{session_id}/close
       x-arima-status: implemented
       parameters:
         - name: session_id
@@ -915,7 +915,7 @@ paths:
   /api/v1/pos/tenders/{tender_id}/accept:
     post:
       operationId: postPosTendersTenderIdAccept
-      summary: POST /pos/tenders/{tender_id}/accept
+      summary: POST /api/v1/pos/tenders/{tender_id}/accept
       x-arima-status: implemented
       parameters:
         - name: tender_id
@@ -934,7 +934,7 @@ paths:
   /api/v1/procurement/goods-receipts:
     get:
       operationId: getProcurementGoodsReceipts
-      summary: GET /procurement/goods-receipts
+      summary: GET /api/v1/procurement/goods-receipts
       x-arima-status: implemented
       responses:
         '200':
@@ -946,7 +946,7 @@ paths:
   /api/v1/procurement/purchase-orders:
     get:
       operationId: getProcurementPurchaseOrders
-      summary: GET /procurement/purchase-orders
+      summary: GET /api/v1/procurement/purchase-orders
       x-arima-status: implemented
       responses:
         '200':
@@ -958,7 +958,7 @@ paths:
   /api/v1/procurement/purchase-orders/{id}/approve:
     post:
       operationId: postProcurementPurchaseOrdersIdApprove
-      summary: POST /procurement/purchase-orders/{id}/approve
+      summary: POST /api/v1/procurement/purchase-orders/{id}/approve
       x-arima-status: implemented
       parameters:
         - name: id
@@ -977,7 +977,7 @@ paths:
   /api/v1/procurement/returns:
     get:
       operationId: getProcurementReturns
-      summary: GET /procurement/returns
+      summary: GET /api/v1/procurement/returns
       x-arima-status: implemented
       responses:
         '200':
@@ -1012,7 +1012,7 @@ paths:
   /api/v1/procurement/suppliers:
     get:
       operationId: getProcurementSuppliers
-      summary: GET /procurement/suppliers
+      summary: GET /api/v1/procurement/suppliers
       x-arima-status: implemented
       responses:
         '200':
@@ -1024,7 +1024,7 @@ paths:
   /api/v1/sales/invoices:
     get:
       operationId: getSalesInvoices
-      summary: GET /sales/invoices
+      summary: GET /api/v1/sales/invoices
       x-arima-status: implemented
       responses:
         '200':
@@ -1059,7 +1059,7 @@ paths:
   /api/v1/sales/invoices/{invoice_id}/post:
     post:
       operationId: postSalesInvoicesInvoiceIdPost
-      summary: POST /sales/invoices/{invoice_id}/post
+      summary: POST /api/v1/sales/invoices/{invoice_id}/post
       x-arima-status: implemented
       parameters:
         - name: invoice_id
@@ -1085,7 +1085,7 @@ paths:
   /api/v1/sales/orders:
     get:
       operationId: getSalesOrders
-      summary: GET /sales/orders
+      summary: GET /api/v1/sales/orders
       x-arima-status: implemented
       responses:
         '200':
@@ -1097,7 +1097,7 @@ paths:
   /api/v1/sales/returns:
     get:
       operationId: getSalesReturns
-      summary: GET /sales/returns
+      summary: GET /api/v1/sales/returns
       x-arima-status: implemented
       responses:
         '200':
@@ -1132,7 +1132,7 @@ paths:
   /api/v1/treasury/bank-accounts:
     get:
       operationId: getTreasuryBankAccounts
-      summary: GET /treasury/bank-accounts
+      summary: GET /api/v1/treasury/bank-accounts
       x-arima-status: implemented
       responses:
         '200':
@@ -1163,7 +1163,7 @@ paths:
   /api/v1/treasury/bank-reconciliations:
     post:
       operationId: postTreasuryBankReconciliations
-      summary: POST /treasury/bank-reconciliations
+      summary: POST /api/v1/treasury/bank-reconciliations
       x-arima-status: implemented
       responses:
         '200':
@@ -1175,7 +1175,7 @@ paths:
   /api/v1/treasury/bank-statements/lines:
     get:
       operationId: getTreasuryBankStatementsLines
-      summary: GET /treasury/bank-statements/lines
+      summary: GET /api/v1/treasury/bank-statements/lines
       x-arima-status: implemented
       responses:
         '200':
@@ -1187,7 +1187,7 @@ paths:
   /api/v1/treasury/documents:
     get:
       operationId: getTreasuryDocuments
-      summary: GET /treasury/documents
+      summary: GET /api/v1/treasury/documents
       x-arima-status: implemented
       responses:
         '200':
@@ -1452,6 +1452,7 @@ components:
           format: uuid
         description:
           type: [string, 'null']
+          maxLength: 255
         quantity:
           $ref: '#/components/schemas/DecimalString'
         unit_price:
@@ -1467,6 +1468,7 @@ components:
         receipt_number:
           type: string
           minLength: 1
+          maxLength: 48
         currency:
           type: string
           minLength: 3
@@ -1555,9 +1557,11 @@ components:
         return_number:
           type: string
           minLength: 1
+          maxLength: 48
         reason:
           type: string
           minLength: 1
+          maxLength: 255
         lines:
           type: array
           minItems: 1

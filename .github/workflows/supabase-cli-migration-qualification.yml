@@ -15,6 +15,10 @@ on:
     branches: [arima, main]
     paths:
       - "supabase/**"
+      - "migrations/**"
+      - "alembic.ini"
+      - "requirements.txt"
+      - "app/models.py"
       - ".github/fixtures/**"
       - ".github/workflows/supabase-cli-migration-qualification.yml"
   workflow_dispatch:

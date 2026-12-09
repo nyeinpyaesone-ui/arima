@@ -247,6 +247,8 @@
       $("#procurement-auth-state").className = "auth-state";
       $("#sales-auth-state").textContent = "Not connected";
       $("#sales-auth-state").className = "auth-state";
+      $("#procurement-auth-state").textContent = "Not connected";
+      $("#procurement-auth-state").className = "auth-state";
       salesMessage(error.message, "error");
     }
   });
@@ -277,6 +279,7 @@
       procurementMessage(error.message, "error");
     }
   });
+  $("#sales-disconnect").addEventListener("click", () => $("#procurement-disconnect").click());
   $("#procurement-disconnect").addEventListener("click", () => {
     accessToken = "";
     purchaseOrderCache = [];

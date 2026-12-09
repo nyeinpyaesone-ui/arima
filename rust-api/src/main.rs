@@ -17,6 +17,7 @@ mod pos;
 mod pos_close;
 mod procurement;
 mod settlement;
+mod supplier_advances;
 mod stock_ops;
 mod treasury;
 
@@ -158,6 +159,7 @@ fn app(state: AppState) -> Router {
                 .merge(finance::routes())
                 .merge(invoice_posting::routes())
                 .merge(settlement::routes())
+                .merge(supplier_advances::routes())
                 .merge(inventory::routes())
                 .merge(procurement::routes())
                 .merge(operations::routes())

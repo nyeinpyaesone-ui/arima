@@ -1,0 +1,79 @@
+name: Kubernetes Staging Manifest Validation
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "k8s/staging/**"
+      - "docs/operations/KUBERNETES-STAGING-PLAN.md"
+      - "docs/architecture/adr/ADR-011-kubernetes-staging-platform.md"
+      - ".github/workflows/kubernetes-staging-manifest-validation.yml"
+  push:
+    branches: [main]
+    paths:
+      - "k8s/staging/**"
+      - "docs/operations/KUBERNETES-STAGING-PLAN.md"
+      - "docs/architecture/adr/ADR-011-kubernetes-staging-platform.md"
+      - ".github/workflows/kubernetes-staging-manifest-validation.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.head.repo.full_name || github.repository }}-${{ github.event.pull_request.head.ref || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate-manifests:
+    name: Render and schema-validate staging manifests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Check out source
+        uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          persist-credentials: false
+
+      - name: Render Kustomize resources
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          docker run --rm \
+            --volume "$GITHUB_WORKSPACE:/work:ro" \
+            --workdir /work \
+            registry.k8s.io/kubectl:v1.32.0 \
+            kustomize k8s/staging > "$RUNNER_TEMP/arima-staging-rendered.yaml"
+          test -s "$RUNNER_TEMP/arima-staging-rendered.yaml"
+
+      - name: Validate Kubernetes schemas
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          docker run --rm --interactive \
+            ghcr.io/yannh/kubeconform:v0.6.7 \
+            -strict -summary -kubernetes-version 1.32.0 - \
+            < "$RUNNER_TEMP/arima-staging-rendered.yaml"
+
+      - name: Enforce staging safety invariants
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          rendered="$RUNNER_TEMP/arima-staging-rendered.yaml"
+          grep -q 'name: arima-staging' "$rendered"
+          grep -q 'automountServiceAccountToken: false' "$rendered"
+          grep -q 'runAsNonRoot: true' "$rendered"
+          grep -q 'allowPrivilegeEscalation: false' "$rendered"
+          grep -q 'readOnlyRootFilesystem: true' "$rendered"
+          grep -q 'type: ClusterIP' "$rendered"
+          grep -q 'minAvailable: 1' "$rendered"
+          if grep -Eiq 'kind: Ingress|type: LoadBalancer|hostNetwork: true|privileged: true' "$rendered"; then
+            echo "Public ingress, LoadBalancer, host networking and privileged containers are not allowed in this staging foundation."
+            exit 1
+          fi
+          if grep -Eq 'sha256:0{64}' "$rendered"; then
+            echo "Image digest placeholders must be replaced with qualified GHCR digests before deployment."
+            # The placeholders are intentional in this source PR; this CI job validates
+            # the template but does not deploy it. Keep this check informational.
+            echo "Staging manifests remain non-deployable until the approved image digests are recorded."
+          fi

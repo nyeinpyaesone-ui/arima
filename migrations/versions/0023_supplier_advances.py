@@ -99,36 +99,100 @@ def upgrade():
         SECURITY INVOKER
         SET search_path = pg_catalog
         AS $$
+        DECLARE
+            v_bank_currency text;
+            v_bank_ledger uuid;
+            v_advance_type text;
+            v_advance_active boolean;
+            v_journal_status text;
+            v_journal_currency text;
+            v_line_count integer;
         BEGIN
             IF TG_OP = 'DELETE' THEN
                 RAISE EXCEPTION 'supplier advance history cannot be deleted';
             END IF;
-            IF TG_OP = 'UPDATE' THEN
-                IF NOT (
-                    (OLD.status = 'REQUESTED' AND NEW.status = 'APPROVED')
-                    OR (OLD.status = 'APPROVED' AND NEW.status = 'PAID')
-                    OR (OLD.status = 'PAID' AND NEW.status IN ('PARTIALLY_APPLIED','FULLY_APPLIED'))
-                    OR (OLD.status = 'PARTIALLY_APPLIED' AND NEW.status IN ('PARTIALLY_APPLIED','FULLY_APPLIED'))
-                ) THEN
-                    RAISE EXCEPTION 'invalid supplier advance state transition';
+            IF TG_OP = 'INSERT' THEN
+                IF NEW.status <> 'REQUESTED'
+                   OR NEW.approved_by IS NOT NULL OR NEW.approved_at IS NOT NULL
+                   OR NEW.bank_account_id IS NOT NULL OR NEW.advance_account_id IS NOT NULL
+                   OR NEW.paid_on IS NOT NULL OR NEW.posted_journal_id IS NOT NULL THEN
+                    RAISE EXCEPTION 'supplier advances must be created as unapproved requests';
                 END IF;
-                IF OLD.status IN ('PAID','PARTIALLY_APPLIED','FULLY_APPLIED')
-                   AND ROW(NEW.tenant_id,NEW.supplier_id,NEW.advance_number,NEW.currency,NEW.amount,
-                           NEW.requested_by,NEW.approved_by,NEW.approved_at,NEW.bank_account_id,
-                           NEW.advance_account_id,NEW.paid_on,NEW.posted_journal_id)
-                       IS DISTINCT FROM
-                       ROW(OLD.tenant_id,OLD.supplier_id,OLD.advance_number,OLD.currency,OLD.amount,
-                           OLD.requested_by,OLD.approved_by,OLD.approved_at,OLD.bank_account_id,
-                           OLD.advance_account_id,OLD.paid_on,OLD.posted_journal_id) THEN
+                RETURN NEW;
+            END IF;
+            IF NOT (
+                (OLD.status = 'REQUESTED' AND NEW.status = 'APPROVED')
+                OR (OLD.status = 'APPROVED' AND NEW.status = 'PAID')
+                OR (OLD.status = 'PAID' AND NEW.status IN ('PARTIALLY_APPLIED','FULLY_APPLIED'))
+                OR (OLD.status = 'PARTIALLY_APPLIED' AND NEW.status IN ('PARTIALLY_APPLIED','FULLY_APPLIED'))
+            ) THEN
+                RAISE EXCEPTION 'invalid supplier advance state transition';
+            END IF;
+            IF OLD.status = 'REQUESTED' AND NEW.status = 'APPROVED' THEN
+                IF NEW.approved_by IS NULL OR NEW.approved_at IS NULL
+                   OR NEW.approved_by = OLD.requested_by
+                   OR ROW(NEW.tenant_id,NEW.supplier_id,NEW.advance_number,NEW.currency,NEW.amount,
+                          NEW.requested_by,NEW.created_at)
+                      IS DISTINCT FROM
+                      ROW(OLD.tenant_id,OLD.supplier_id,OLD.advance_number,OLD.currency,OLD.amount,
+                          OLD.requested_by,OLD.created_at) THEN
+                    RAISE EXCEPTION 'approval must be by a different user and cannot alter the request';
+                END IF;
+            ELSIF OLD.status = 'APPROVED' AND NEW.status = 'PAID' THEN
+                IF ROW(NEW.tenant_id,NEW.supplier_id,NEW.advance_number,NEW.currency,NEW.amount,
+                       NEW.requested_by,NEW.approved_by,NEW.approved_at,NEW.created_at)
+                   IS DISTINCT FROM
+                   ROW(OLD.tenant_id,OLD.supplier_id,OLD.advance_number,OLD.currency,OLD.amount,
+                       OLD.requested_by,OLD.approved_by,OLD.approved_at,OLD.created_at) THEN
+                    RAISE EXCEPTION 'payment cannot alter the approved advance request';
+                END IF;
+            ELSE
+                IF ROW(NEW.tenant_id,NEW.supplier_id,NEW.advance_number,NEW.currency,NEW.amount,
+                       NEW.requested_by,NEW.approved_by,NEW.approved_at,NEW.bank_account_id,
+                       NEW.advance_account_id,NEW.paid_on,NEW.posted_journal_id,NEW.created_at)
+                   IS DISTINCT FROM
+                   ROW(OLD.tenant_id,OLD.supplier_id,OLD.advance_number,OLD.currency,OLD.amount,
+                       OLD.requested_by,OLD.approved_by,OLD.approved_at,OLD.bank_account_id,
+                       OLD.advance_account_id,OLD.paid_on,OLD.posted_journal_id,OLD.created_at) THEN
                     RAISE EXCEPTION 'paid supplier advance details are immutable';
                 END IF;
             END IF;
-            IF NEW.status IN ('PAID','PARTIALLY_APPLIED','FULLY_APPLIED') AND NOT EXISTS (
-                SELECT 1 FROM public.journal_entries j
-                WHERE j.tenant_id=NEW.tenant_id AND j.id=NEW.posted_journal_id
-                  AND j.status='POSTED' AND j.currency=NEW.currency
-            ) THEN
-                RAISE EXCEPTION 'paid supplier advance requires a posted journal in the same currency';
+            IF NEW.status IN ('PAID','PARTIALLY_APPLIED','FULLY_APPLIED') THEN
+                SELECT ba.currency,ba.ledger_account_id
+                  INTO v_bank_currency,v_bank_ledger
+                  FROM public.bank_accounts ba
+                 WHERE ba.tenant_id=NEW.tenant_id AND ba.id=NEW.bank_account_id AND ba.is_active=true;
+                IF NOT FOUND OR v_bank_currency <> NEW.currency OR v_bank_ledger IS NULL THEN
+                    RAISE EXCEPTION 'supplier advance bank account must be active and use the same currency';
+                END IF;
+                SELECT account_type,is_active INTO v_advance_type,v_advance_active
+                  FROM public.accounts
+                 WHERE tenant_id=NEW.tenant_id AND id=NEW.advance_account_id;
+                IF NOT FOUND OR v_advance_type <> 'ASSET' OR NOT v_advance_active THEN
+                    RAISE EXCEPTION 'supplier advance account must be an active asset account';
+                END IF;
+                SELECT status,currency INTO v_journal_status,v_journal_currency
+                  FROM public.journal_entries
+                 WHERE tenant_id=NEW.tenant_id AND id=NEW.posted_journal_id;
+                IF NOT FOUND OR v_journal_status <> 'POSTED' OR v_journal_currency <> NEW.currency THEN
+                    RAISE EXCEPTION 'paid supplier advance requires a posted journal in the same currency';
+                END IF;
+                SELECT count(*) INTO v_line_count
+                  FROM public.journal_lines
+                 WHERE tenant_id=NEW.tenant_id AND journal_id=NEW.posted_journal_id;
+                IF v_line_count <> 2
+                   OR NOT EXISTS (
+                       SELECT 1 FROM public.journal_lines
+                        WHERE tenant_id=NEW.tenant_id AND journal_id=NEW.posted_journal_id
+                          AND account_id=NEW.advance_account_id AND debit=NEW.amount AND credit=0
+                   )
+                   OR NOT EXISTS (
+                       SELECT 1 FROM public.journal_lines
+                        WHERE tenant_id=NEW.tenant_id AND journal_id=NEW.posted_journal_id
+                          AND account_id=v_bank_ledger AND credit=NEW.amount AND debit=0
+                   ) THEN
+                    RAISE EXCEPTION 'advance payment journal must debit the advance asset and credit its bank account';
+                END IF;
             END IF;
             RETURN NEW;
         END;
@@ -138,7 +202,7 @@ def upgrade():
     op.execute(
         """
         CREATE TRIGGER trg_supplier_advance_guard
-        BEFORE UPDATE OR DELETE ON supplier_advances
+        BEFORE INSERT OR UPDATE OR DELETE ON supplier_advances
         FOR EACH ROW EXECUTE FUNCTION public.arima_guard_supplier_advance()
         """
     )
@@ -149,8 +213,7 @@ def upgrade():
         LANGUAGE plpgsql
         SECURITY INVOKER
         SET search_path = pg_catalog
-        AS $
-        DECLARE
+        AS $\n        DECLARE
             v_advance_supplier uuid;
             v_advance_currency text;
             v_advance_amount numeric;

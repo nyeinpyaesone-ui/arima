@@ -1,0 +1,13 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: arima-outbox-worker-config
+  namespace: arima-staging
+data:
+  ARIMA_OUTBOX_POLL_INTERVAL_MS: "1000"
+  ARIMA_OUTBOX_BATCH_SIZE: "20"
+  ARIMA_OUTBOX_LEASE_SECONDS: "60"
+  ARIMA_OUTBOX_MAX_ATTEMPTS: "10"
+  ARIMA_OUTBOX_BASE_DELAY_SECONDS: "2"
+  ARIMA_OUTBOX_MAX_DELAY_SECONDS: "900"
+  ARIMA_OUTBOX_MAX_IN_FLIGHT: "8"

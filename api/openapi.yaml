@@ -1144,7 +1144,7 @@ paths:
   /api/v1/treasury/bank-accounts/{bank_account_id}/ledger-account:
     put:
       operationId: putTreasuryBankAccountsBankAccountIdLedgerAccount
-      summary: PUT /treasury/bank-accounts/{bank_account_id}/ledger-account
+      summary: PUT /api/v1/treasury/bank-accounts/{bank_account_id}/ledger-account
       x-arima-status: implemented
       parameters:
         - name: bank_account_id

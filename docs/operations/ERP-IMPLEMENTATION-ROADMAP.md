@@ -93,7 +93,7 @@ This is the maintained v0.1.0 execution sequence. Deliver complete, auditable bu
 
 ## Deferred beyond v0.1.0
 
-Do not block the core business workflow on HCM/payroll, manufacturing/MRP, CRM/campaigns, advanced forecasting, broad AI agents, multi-region, microservices, Kubernetes, a message broker or a frontend stack that is not present in this repository. Revisit only through a scoped requirement and architecture decision after the v0.1.0 release gates.
+Do not block the core business workflow on HCM/payroll, manufacturing/MRP, CRM/campaigns, advanced forecasting, broad AI agents, multi-region, microservices, Kubernetes production hosting, a message broker or a frontend stack that is not present in this repository. Kubernetes staging qualification is separately approved under ADR-011 and does not authorize production hosting or cutover. Revisit other deferred capabilities only through a scoped requirement and architecture decision after the v0.1.0 release gates.
 
 ## Acceptance checklist for each business slice
 

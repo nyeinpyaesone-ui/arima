@@ -52,6 +52,7 @@ def upgrade():
         ),
     )
     op.create_index("ix_supplier_advances_tenant_supplier_status", "supplier_advances", ["tenant_id", "supplier_id", "status"])
+    op.create_index("ix_supplier_payment_allocations_tenant_invoice", "supplier_payment_allocations", ["tenant_id", "invoice_id"])
     op.create_index("ix_supplier_advances_tenant_requested_by", "supplier_advances", ["tenant_id", "requested_by"])
     op.create_index("ix_supplier_advances_tenant_approved_by", "supplier_advances", ["tenant_id", "approved_by"])
     op.create_index("ix_supplier_advances_tenant_bank_account", "supplier_advances", ["tenant_id", "bank_account_id"])
@@ -344,6 +345,7 @@ def upgrade():
 
 def downgrade():
     op.execute("DELETE FROM permissions WHERE code LIKE 'finance.supplier_advances.%'")
+    op.drop_index("ix_supplier_payment_allocations_tenant_invoice", table_name="supplier_payment_allocations")
     op.execute("DROP TRIGGER IF EXISTS trg_supplier_advance_allocation_immutable ON supplier_advance_allocations")
     op.execute("DROP FUNCTION IF EXISTS public.arima_guard_supplier_advance_allocation()")
     op.execute("DROP TRIGGER IF EXISTS trg_supplier_advance_guard ON supplier_advances")

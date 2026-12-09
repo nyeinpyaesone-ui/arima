@@ -240,6 +240,10 @@ mod tests {
         assert!(html.contains("id=\"sales-connect-form\""));
         assert!(html.contains("id=\"finance-view\""));
         assert!(html.contains("id=\"finance-connect-form\""));
+        assert!(html.contains("id=\"finance-sales-invoice-form\""));
+        assert!(html.contains("id=\"finance-supplier-invoice-form\""));
+        assert!(html.contains("id=\"finance-customer-receipt-form\""));
+        assert!(html.contains("id=\"finance-supplier-payment-form\""));
         assert!(html.contains("id=\"sales-disconnect\""));
         assert!(html.contains("id=\"customer-form\""));
         assert!(html.contains("id=\"sales-order-form\""));
@@ -248,6 +252,9 @@ mod tests {
         assert!(javascript.contains("/fulfillment/shipments"));
         assert!(javascript.contains("/sales/invoices"));
         assert!(javascript.contains("/finance/customer-receipts"));
+        assert!(javascript.contains("/finance/supplier-payments"));
+        assert!(javascript.contains("bindFinanceDraftForm"));
+        assert!(javascript.contains("Idempotency-Key") || javascript.contains("idempotencyKey"));
         assert!(javascript.contains("/finance/supplier-invoices"));
         assert!(javascript.contains("/procurement/goods-receipts"));
         assert!(javascript.contains("Idempotency-Key"));

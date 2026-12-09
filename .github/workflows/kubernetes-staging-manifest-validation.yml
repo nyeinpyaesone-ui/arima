@@ -19,6 +19,7 @@ on:
 
 permissions:
   contents: read
+  packages: read
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.head.repo.full_name || github.repository }}-${{ github.event.pull_request.head.ref || github.ref }}
@@ -42,6 +43,13 @@ jobs:
           command -v kubectl
           kubectl kustomize k8s/staging > "$RUNNER_TEMP/arima-staging-rendered.yaml"
           test -s "$RUNNER_TEMP/arima-staging-rendered.yaml"
+
+      - name: Authenticate to GHCR for public validator image
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -Eeuo pipefail
+          printf '%s' "$GITHUB_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
 
       - name: Validate Kubernetes schemas
         shell: bash

@@ -126,7 +126,7 @@
               <form id="finance-sales-invoice-post-form" class="procurement-form">
                 <h3>Post customer invoice</h3>
                 <label class="field">Draft invoice ID<input name="document_id" required placeholder="Sales invoice UUID"></label>
-                <label class="field">Accounting period<select id="finance-sales-post-period" id="finance-supplier-post-period" id="finance-receipt-post-period" id="finance-payment-post-period" name="period_id" data-finance-period required><option value="">Connect to load open periods</option></select></label>
+                <label class="field">Accounting period<select  id="finance-sales-post-period" name="period_id" data-finance-period required><option value="">Connect to load open periods</option></select></label>
                 <label class="field">Effective date<input name="effective_date" type="date" required></label>
                 <label class="field">Receivables debit account<select id="finance-sales-debit-account" name="debit_account_id" data-finance-account="ASSET" required><option value="">Load accounts</option></select></label>
                 <label class="field">Revenue credit account<select id="finance-sales-credit-account" name="credit_account_id" data-finance-account="REVENUE" required><option value="">Load accounts</option></select></label>
@@ -136,7 +136,7 @@
               <form id="finance-supplier-invoice-post-form" class="procurement-form">
                 <h3>Post supplier invoice</h3>
                 <label class="field">Draft invoice ID<input name="document_id" required placeholder="Supplier invoice UUID"></label>
-                <label class="field">Accounting period<select name="period_id" data-finance-period required><option value="">Connect to load open periods</option></select></label>
+                <label class="field">Accounting period<select  id="finance-supplier-post-period" name="period_id" data-finance-period required><option value="">Connect to load open periods</option></select></label>
                 <label class="field">Effective date<input name="effective_date" type="date" required></label>
                 <label class="field">Expense / inventory debit account<select id="finance-supplier-debit-account" name="debit_account_id" data-finance-account="EXPENSE,ASSET" required><option value="">Load accounts</option></select></label>
                 <label class="field">Payables credit account<select id="finance-supplier-credit-account" name="credit_account_id" data-finance-account="LIABILITY" required><option value="">Load accounts</option></select></label>
@@ -153,7 +153,7 @@
                 <label class="field">Draft receipt ID<input name="document_id" required placeholder="Customer receipt UUID"></label>
                 <label class="field">Posted sales invoice ID<input name="invoice_id" required placeholder="Posted invoice UUID"></label>
                 <label class="field">Allocation amount<input name="amount" inputmode="decimal" required></label>
-                <label class="field">Accounting period<select name="period_id" data-finance-period required><option value="">Connect to load open periods</option></select></label>
+                <label class="field">Accounting period<select  id="finance-receipt-post-period" name="period_id" data-finance-period required><option value="">Connect to load open periods</option></select></label>
                 <label class="field">Bank account<select id="finance-receipt-bank-account" name="bank_account_id" data-finance-bank required><option value="">Connect to load active bank accounts</option></select></label>
                 <label class="field">Receivables control account<select id="finance-receipt-control-account" name="control_account_id" data-finance-account="ASSET" required><option value="">Load accounts</option></select></label>
                 <button class="button primary" type="submit">Post customer receipt</button>
@@ -163,7 +163,7 @@
                 <label class="field">Draft payment ID<input name="document_id" required placeholder="Supplier payment UUID"></label>
                 <label class="field">Posted supplier invoice ID<input name="invoice_id" required placeholder="Posted invoice UUID"></label>
                 <label class="field">Allocation amount<input name="amount" inputmode="decimal" required></label>
-                <label class="field">Accounting period<select name="period_id" data-finance-period required><option value="">Connect to load open periods</option></select></label>
+                <label class="field">Accounting period<select  id="finance-payment-post-period" name="period_id" data-finance-period required><option value="">Connect to load open periods</option></select></label>
                 <label class="field">Bank account<select id="finance-payment-bank-account" name="bank_account_id" data-finance-bank required><option value="">Connect to load active bank accounts</option></select></label>
                 <label class="field">Payables control account<select id="finance-payment-control-account" name="control_account_id" data-finance-account="LIABILITY" required><option value="">Load accounts</option></select></label>
                 <button class="button primary" type="submit">Post supplier payment</button>

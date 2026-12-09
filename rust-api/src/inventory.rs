@@ -50,10 +50,14 @@ struct ReservationInput {
 fn error(status: StatusCode, detail: &'static str) -> (StatusCode, Json<Value>) {
     (status, Json(json!({"detail":detail})))
 }
+fn valid_idempotency_key(value: &str) -> bool {
+    (8..=200).contains(&value.trim().len())
+}
+
 fn key(h: &HeaderMap) -> Result<&str, StatusCode> {
     h.get("idempotency-key")
         .and_then(|v| v.to_str().ok())
-        .filter(|v| !v.trim().is_empty())
+        .filter(|v| valid_idempotency_key(v))
         .ok_or(StatusCode::BAD_REQUEST)
 }
 async fn begin_tenant(
@@ -836,5 +840,20 @@ mod tests {
         let remaining=sqlx::query_scalar::<_,String>("SELECT quantity_on_hand::text FROM stock_balances WHERE tenant_id=$1 AND warehouse_id=$2 AND item_id=$3")
             .bind(tenant).bind(warehouse).bind(item).fetch_one(&pool).await.unwrap();
         assert_eq!(remaining, "3.0000");
+    }
+}
+
+#[cfg(test)]
+mod idempotency_key_tests {
+    use super::valid_idempotency_key;
+
+    #[test]
+    fn idempotency_keys_must_be_between_8_and_200_characters() {
+        assert!(!valid_idempotency_key(""));
+        assert!(!valid_idempotency_key("short"));
+        assert!(valid_idempotency_key("valid-key"));
+        assert!(valid_idempotency_key(&"x".repeat(200)));
+        assert!(!valid_idempotency_key(&"x".repeat(201)));
+        assert!(!valid_idempotency_key("        "));
     }
 }

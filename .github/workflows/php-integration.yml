@@ -40,11 +40,11 @@ jobs:
           tools: composer:v2
           coverage: none
 
+      - name: Resolve dependencies
+        run: composer update --no-interaction --prefer-dist --no-progress
+
       - name: Validate Composer manifest
         run: composer validate --strict
-
-      - name: Resolve dependencies
-        run: composer update --no-interaction --prefer-dist
 
       - name: Run unit tests
         run: composer test

@@ -55,7 +55,6 @@ spec:
           envFrom:
             - configMapRef:
                 name: arima-outbox-worker-config
-                optional: true
           resources:
             requests:
               cpu: 50m

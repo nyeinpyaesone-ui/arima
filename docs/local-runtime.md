@@ -25,7 +25,7 @@ bash scripts/arima-rust.sh logs
 bash scripts/arima-rust.sh down
 ```
 
-The individual `setup`, `build`, and `run` commands are also available. `run` starts a foreground API process in app-1. The orchestrated `up` command starts the release binary in both app containers and verifies PostgreSQL readiness through Nginx. The `start` command restarts processes previously launched by this runner so a newly built binary is not silently shadowed by an older process. Nginx adds an `X-Arima-Upstream` response header for local routing diagnostics. The core CI workflow exercises both direct API readiness checks and Nginx operation with one API container stopped.
+The individual `setup`, `build`, and `run` commands are also available. `run` starts a foreground API process in app-1. The orchestrated `up` command starts the release binary in both app containers and verifies PostgreSQL readiness through Nginx. The `start` command restarts processes previously launched by this runner so a newly built binary is not silently shadowed by an older process. Nginx adds an `X-Arima-Upstream` response header for local routing diagnostics. The dual-instance failover script (`scripts/qualification/test-nginx-runtime.sh`) is a manual local qualification; the core CI workflow does not currently execute it.
 
 The Compose stack exposes:
 - PostgreSQL: `127.0.0.1:5432` (or `ARIMA_DB_HOST_PORT`), persisted in `arima-postgres-data`.

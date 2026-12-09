@@ -108,7 +108,10 @@ final class ClientTest extends TestCase
     public function test_cleared_token_suppresses_inherited_guzzle_authorization(): void
     {
         $history = [];
-        $stack = HandlerStack::create(new MockHandler([new Response(200, [], '{}')]));
+        $stack = HandlerStack::create(new MockHandler([
+            new Response(200, [], '{}'),
+            new Response(200, [], '{}'),
+        ]));
         $stack->push(Middleware::history($history));
         $http = new GuzzleClient([
             'handler' => $stack,
@@ -116,10 +119,12 @@ final class ClientTest extends TestCase
             'auth' => ['stale-user', 'stale-password'],
         ]);
         $client = new Client('https://erp.example.test', $http, 'current-user-token');
+        $client->get('/api/v1/me');
+        self::assertSame('Bearer current-user-token', $history[0]['request']->getHeaderLine('Authorization'));
+
         $client->clearAccessToken();
         $client->get('/api/v1/me');
-
-        self::assertSame('', $history[0]['request']->getHeaderLine('Authorization'));
+        self::assertSame('', $history[1]['request']->getHeaderLine('Authorization'));
     }
 
     public function test_plain_http_is_restricted_to_loopback(): void

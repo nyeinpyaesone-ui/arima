@@ -44,7 +44,7 @@ use Arima\ErpApi\Client;
 use GuzzleHttp\Client as GuzzleClient;
 
 $api = new Client(
-    baseUrl: getenv('ARIMA_API_BASE_URL') ?: 'http://127.0.0.1:10000',
+    baseUrl: getenv('ARIMA_API_BASE_URL') ?: 'http://127.0.0.1:8080',
     http: new GuzzleClient(),
     accessToken: $userAccessToken,
 );
@@ -92,8 +92,8 @@ preserves those paths exactly. See
 ## Test
 
 ```bash
-composer validate --strict
 composer install --no-interaction --prefer-dist
+composer validate --strict
 composer test
 ```
 

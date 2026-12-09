@@ -88,8 +88,10 @@ services:
     depends_on:
       app-1:
         condition: service_started
+        restart: true
       app-2:
         condition: service_started
+        restart: true
     healthcheck:
       test: ["CMD", "nginx", "-t"]
       interval: 30s
@@ -102,6 +104,7 @@ services:
       context: ..
       dockerfile: Dockerfile.outbox-worker
     restart: unless-stopped
+    stop_grace_period: 45s
     environment:
       ARIMA_OUTBOX_DATABASE_URL: "postgres://arima_outbox_worker:${ARIMA_DB_OUTBOX_PASSWORD}@db:5432/${ARIMA_DB_NAME}"
       ARIMA_OUTBOX_WEBHOOK_URL: ${ARIMA_OUTBOX_WEBHOOK_URL:-}

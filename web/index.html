@@ -255,6 +255,23 @@
               <div class="table-wrap"><table><thead><tr><th>SHIPMENT</th><th>ORDER</th><th>STATUS</th><th>POSTED</th><th>ACTION</th></tr></thead><tbody id="sales-shipments"><tr><td colspan="5" class="empty-cell">Connect to load shipments.</td></tr></tbody></table></div>
             </article>
           </div>
+          <div class="procurement-grid">
+            <article class="panel">
+              <div class="panel-head"><div><h2>Create sales return</h2><p>Reference a posted shipment and its original shipment line. Quantity is capped against prior posted returns.</p></div></div>
+              <form id="sales-return-form" class="form-grid">
+                <label class="field field-wide">Posted shipment ID<input name="source_id" required placeholder="Shipment UUID"></label>
+                <label class="field">Return number<input name="return_number" required maxlength="48"></label>
+                <label class="field">Reason<input name="reason" required maxlength="500"></label>
+                <label class="field field-wide">Shipment line ID<input name="source_line_id" required placeholder="Shipment line UUID"></label>
+                <label class="field">Return quantity<input name="quantity" inputmode="decimal" required></label>
+                <button class="button primary form-submit" type="submit">Create sales return draft</button>
+              </form>
+            </article>
+            <article class="panel procurement-table-panel">
+              <div class="panel-head"><div><h2>Sales returns</h2><p>Post eligible drafts to receive returned stock.</p></div></div>
+              <div class="table-wrap"><table><thead><tr><th>RETURN</th><th>SHIPMENT</th><th>STATUS</th><th>ACTION</th></tr></thead><tbody id="sales-returns"><tr><td colspan="4" class="empty-cell">Connect to load returns.</td></tr></tbody></table></div>
+            </article>
+          </div>
           <p class="procurement-footnote">Posting a shipment is an inventory-affecting transaction. It requires a confirmed order, tenant-scoped warehouse and sufficient available stock; the Rust API enforces these rules transactionally.</p>
         </section>
         <section id="procurement-view" class="procurement-view" hidden>
@@ -322,6 +339,23 @@
             <div class="panel-head"><div><h2>Goods receipts</h2><p>Posted receipts linked to purchase orders.</p></div></div>
             <div class="table-scroll"><table><thead><tr><th>RECEIPT</th><th>PURCHASE ORDER</th><th>STATUS</th><th>RECEIVED</th></tr></thead><tbody id="goods-receipts"><tr><td colspan="4" class="empty-cell">Connect to load goods receipts.</td></tr></tbody></table></div>
           </article>
+          <div class="procurement-grid">
+            <article class="panel">
+              <div class="panel-head"><div><h2>Create purchase return</h2><p>Reference a posted goods receipt and its original receipt line. Posting issues stock from the source warehouse.</p></div></div>
+              <form id="purchase-return-form" class="form-grid">
+                <label class="field field-wide">Posted goods receipt ID<input name="source_id" required placeholder="Goods receipt UUID"></label>
+                <label class="field">Return number<input name="return_number" required maxlength="48"></label>
+                <label class="field">Reason<input name="reason" required maxlength="500"></label>
+                <label class="field field-wide">Goods receipt line ID<input name="source_line_id" required placeholder="Goods receipt line UUID"></label>
+                <label class="field">Return quantity<input name="quantity" inputmode="decimal" required></label>
+                <button class="button primary form-submit" type="submit">Create purchase return draft</button>
+              </form>
+            </article>
+            <article class="panel procurement-table-panel">
+              <div class="panel-head"><div><h2>Purchase returns</h2><p>Post eligible drafts to issue returned stock.</p></div></div>
+              <div class="table-wrap"><table><thead><tr><th>RETURN</th><th>GOODS RECEIPT</th><th>STATUS</th><th>ACTION</th></tr></thead><tbody id="purchase-returns"><tr><td colspan="4" class="empty-cell">Connect to load returns.</td></tr></tbody></table></div>
+            </article>
+          </div>
           <p class="procurement-footnote">Business writes require an idempotency key and are committed by the Rust API in PostgreSQL. Failed authorization or validation never falls back to demo data.</p>
         </section>
         <footer><span>ARIMA v0.1.0 · Browser preview</span><span>Dashboard figures remain illustrative · Procurement uses authenticated PostgreSQL-backed APIs</span></footer>

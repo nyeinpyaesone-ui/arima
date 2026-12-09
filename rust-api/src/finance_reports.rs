@@ -45,6 +45,14 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/accounting/reports/trial-balance", get(trial_balance))
 }
 
+fn advance_allocation_expression(receivables: bool) -> &'static str {
+    if receivables {
+        "0::numeric"
+    } else {
+        // Only posted applications effective by the report date reduce AP.
+        "(SELECT COALESCE(SUM(aa.amount),0) FROM supplier_advance_allocations aa JOIN journal_entries aj ON aj.tenant_id=aa.tenant_id AND aj.id=aa.journal_id WHERE aa.tenant_id=i.tenant_id AND aa.invoice_id=i.id AND aj.status='POSTED' AND aj.effective_date <= COALESCE($2::date,CURRENT_DATE))"
+    }
+}
 async fn aging_report(
     state: AppState,
     headers: HeaderMap,
@@ -95,13 +103,7 @@ async fn aging_report(
         )
     };
 
-    // Supplier advances reduce AP from the effective date of their posted application journal.
-    // Receivables have no supplier-advance subledger.
-    let advance_allocations = if receivables {
-        "0::numeric"
-    } else {
-        "(SELECT COALESCE(SUM(aa.amount),0) FROM supplier_advance_allocations aa JOIN journal_entries aj ON aj.tenant_id=aa.tenant_id AND aj.id=aa.journal_id WHERE aa.tenant_id=i.tenant_id AND aa.invoice_id=i.id AND aj.status='POSTED' AND aj.effective_date <= COALESCE($2::date,CURRENT_DATE))"
-    };
+    let advance_allocations = advance_allocation_expression(receivables);
     let detail_sql = format!(
         "SELECT i.id, i.invoice_number, i.{party_column} AS party_id, i.currency, \
          i.due_date::text AS due_date, i.total_amount::text AS invoice_total, \
@@ -357,4 +359,23 @@ async fn trial_balance(
         "totals_by_currency": currency_totals
     }))
     .into_response()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::advance_allocation_expression;
+
+    #[test]
+    fn payables_aging_subtracts_only_posted_advance_applications_effective_as_of_date() {
+        let expression = advance_allocation_expression(false);
+        assert!(expression.contains("supplier_advance_allocations"));
+        assert!(expression.contains("journal_entries"));
+        assert!(expression.contains("aj.status='POSTED'"));
+        assert!(expression.contains("aj.effective_date <= COALESCE($2::date,CURRENT_DATE)"));
+    }
+
+    #[test]
+    fn receivables_aging_does_not_apply_supplier_advance_offsets() {
+        assert_eq!(advance_allocation_expression(true), "0::numeric");
+    }
 }

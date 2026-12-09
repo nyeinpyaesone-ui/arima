@@ -52,6 +52,11 @@ def upgrade():
         ),
     )
     op.create_index("ix_supplier_advances_tenant_supplier_status", "supplier_advances", ["tenant_id", "supplier_id", "status"])
+    op.create_index("ix_supplier_advances_tenant_requested_by", "supplier_advances", ["tenant_id", "requested_by"])
+    op.create_index("ix_supplier_advances_tenant_approved_by", "supplier_advances", ["tenant_id", "approved_by"])
+    op.create_index("ix_supplier_advances_tenant_bank_account", "supplier_advances", ["tenant_id", "bank_account_id"])
+    op.create_index("ix_supplier_advances_tenant_advance_account", "supplier_advances", ["tenant_id", "advance_account_id"])
+    op.create_index("ix_supplier_advances_tenant_journal", "supplier_advances", ["tenant_id", "posted_journal_id"])
 
     op.create_table(
         "supplier_advance_allocations",
@@ -73,6 +78,8 @@ def upgrade():
     )
     op.create_index("ix_supplier_advance_allocations_tenant_advance", "supplier_advance_allocations", ["tenant_id", "advance_id"])
     op.create_index("ix_supplier_advance_allocations_tenant_invoice", "supplier_advance_allocations", ["tenant_id", "invoice_id"])
+    op.create_index("ix_supplier_advance_allocations_tenant_journal", "supplier_advance_allocations", ["tenant_id", "journal_id"])
+    op.create_index("ix_supplier_advance_allocations_tenant_created_by", "supplier_advance_allocations", ["tenant_id", "created_by"])
 
     for table in ("supplier_advances", "supplier_advance_allocations"):
         op.execute(f"ALTER TABLE {table} ENABLE ROW LEVEL SECURITY")
@@ -275,8 +282,15 @@ def downgrade():
     op.execute("DROP FUNCTION IF EXISTS public.arima_guard_supplier_advance()")
     for table in ("supplier_advance_allocations", "supplier_advances"):
         op.execute(f"DROP POLICY IF EXISTS tenant_scope_{table} ON {table}")
+    op.drop_index("ix_supplier_advance_allocations_tenant_created_by", table_name="supplier_advance_allocations")
+    op.drop_index("ix_supplier_advance_allocations_tenant_journal", table_name="supplier_advance_allocations")
     op.drop_index("ix_supplier_advance_allocations_tenant_invoice", table_name="supplier_advance_allocations")
     op.drop_index("ix_supplier_advance_allocations_tenant_advance", table_name="supplier_advance_allocations")
     op.drop_table("supplier_advance_allocations")
+    op.drop_index("ix_supplier_advances_tenant_journal", table_name="supplier_advances")
+    op.drop_index("ix_supplier_advances_tenant_advance_account", table_name="supplier_advances")
+    op.drop_index("ix_supplier_advances_tenant_bank_account", table_name="supplier_advances")
+    op.drop_index("ix_supplier_advances_tenant_approved_by", table_name="supplier_advances")
+    op.drop_index("ix_supplier_advances_tenant_requested_by", table_name="supplier_advances")
     op.drop_index("ix_supplier_advances_tenant_supplier_status", table_name="supplier_advances")
     op.drop_table("supplier_advances")

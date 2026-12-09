@@ -244,10 +244,10 @@ mod tests {
         assert!(html.contains("id=\"finance-supplier-invoice-form\""));
         assert!(html.contains("id=\"finance-customer-receipt-form\""));
         assert!(html.contains("id=\"finance-supplier-payment-form\""));
-        assert!(html.contains("id=\\\"finance-sales-invoice-post-form\\\""));
-        assert!(html.contains("id=\\\"finance-supplier-invoice-post-form\\\""));
-        assert!(html.contains("id=\\\"finance-customer-receipt-post-form\\\""));
-        assert!(html.contains("id=\\\"finance-supplier-payment-post-form\\\""));
+        assert!(html.contains("id=\"finance-sales-invoice-post-form\""));
+        assert!(html.contains("id=\"finance-supplier-invoice-post-form\""));
+        assert!(html.contains("id=\"finance-customer-receipt-post-form\""));
+        assert!(html.contains("id=\"finance-supplier-payment-post-form\""));
         assert!(html.contains("id=\"sales-disconnect\""));
         assert!(html.contains("id=\"customer-form\""));
         assert!(html.contains("id=\"sales-order-form\""));

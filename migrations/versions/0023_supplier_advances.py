@@ -17,7 +17,7 @@ def upgrade():
         sa.Column("tenant_id", postgresql.UUID(as_uuid=True), nullable=False),
         sa.Column("supplier_id", postgresql.UUID(as_uuid=True), nullable=False),
         sa.Column("advance_number", sa.String(48), nullable=False),
-        sa.Column("currency", sa.String(3), nullable=False, server_default="MMK"),
+        sa.Column("currency", sa.String(3), nullable=False),
         sa.Column("amount", sa.Numeric(20, 4), nullable=False),
         sa.Column("status", sa.String(20), nullable=False, server_default="REQUESTED"),
         sa.Column("requested_by", postgresql.UUID(as_uuid=True), nullable=False),

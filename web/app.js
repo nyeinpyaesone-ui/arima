@@ -33,6 +33,8 @@
       else child.hidden = activeScreen !== null;
     });
     $("#sidebar").classList.remove("open");
+    if (view === "sales" && accessToken) void refreshSales();
+    if (view === "procurement" && accessToken) void refreshProcurement();
   };
   document.querySelectorAll("[data-view]").forEach((item) => item.addEventListener("click", () => navigate(item.dataset.view)));
   document.querySelectorAll("[data-view-link]").forEach((item) => item.addEventListener("click", () => navigate(item.dataset.viewLink)));
@@ -238,10 +240,11 @@
       $("#sales-token").value = "";
       await refreshSales();
       await refreshProcurement();
-      await refreshSales();
     } catch (error) {
       accessToken = "";
       $("#sales-token").value = "";
+      $("#procurement-auth-state").textContent = "Not connected";
+      $("#procurement-auth-state").className = "auth-state";
       $("#sales-auth-state").textContent = "Not connected";
       $("#sales-auth-state").className = "auth-state";
       salesMessage(error.message, "error");
@@ -258,8 +261,11 @@
       const me = await procurementRequest("/me");
       $("#procurement-auth-state").textContent = "Connected · " + String(me.user_id).slice(0, 8);
       $("#procurement-auth-state").className = "auth-state connected";
+      $("#sales-auth-state").textContent = $("#procurement-auth-state").textContent;
+      $("#sales-auth-state").className = "auth-state connected";
       $("#procurement-token").value = "";
       await refreshProcurement();
+      await refreshSales();
     } catch (error) {
       accessToken = "";
       $("#procurement-token").value = "";
@@ -275,6 +281,9 @@
     accessToken = "";
     purchaseOrderCache = [];
     $("#procurement-token").value = "";
+    $("#sales-token").value = "";
+    $("#sales-auth-state").textContent = "Not connected";
+    $("#sales-auth-state").className = "auth-state";
     $("#procurement-auth-state").textContent = "Not connected";
     $("#procurement-auth-state").className = "auth-state";
     $("#suppliers").innerHTML = '<tr><td colspan="4" class="empty-cell">Connect to load tenant records.</td></tr>';

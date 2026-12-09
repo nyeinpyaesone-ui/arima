@@ -281,6 +281,10 @@ jobs:
           set -Eeuo pipefail
           pytest -q
 
+      - name: Validate Rust local runtime command script
+        shell: bash
+        run: bash -n scripts/arima-rust.sh
+
       - name: Run recovery URL safety regression tests
         shell: bash
         run: |

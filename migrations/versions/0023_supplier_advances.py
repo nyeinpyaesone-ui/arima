@@ -142,17 +142,106 @@ def upgrade():
         LANGUAGE plpgsql
         SECURITY INVOKER
         SET search_path = pg_catalog
-        AS $$
+        AS $
+        DECLARE
+            v_advance_supplier uuid;
+            v_advance_currency text;
+            v_advance_amount numeric;
+            v_advance_status text;
+            v_advance_account uuid;
+            v_invoice_supplier uuid;
+            v_invoice_currency text;
+            v_invoice_total numeric;
+            v_invoice_status text;
+            v_invoice_journal uuid;
+            v_application_currency text;
+            v_application_status text;
+            v_advance_used numeric;
+            v_invoice_advance_used numeric;
+            v_invoice_paid numeric;
+            v_ap_account uuid;
+            v_ap_count integer;
         BEGIN
-            RAISE EXCEPTION 'supplier advance allocations are immutable';
+            IF TG_OP <> 'INSERT' THEN
+                RAISE EXCEPTION 'supplier advance allocations are immutable';
+            END IF;
+
+            SELECT supplier_id,currency,amount,status,advance_account_id
+              INTO v_advance_supplier,v_advance_currency,v_advance_amount,v_advance_status,v_advance_account
+              FROM public.supplier_advances
+             WHERE tenant_id=NEW.tenant_id AND id=NEW.advance_id
+             FOR UPDATE;
+            IF NOT FOUND OR v_advance_status NOT IN ('PAID','PARTIALLY_APPLIED') THEN
+                RAISE EXCEPTION 'only paid advances with remaining balance can be applied';
+            END IF;
+
+            SELECT supplier_id,currency,total_amount,status,posted_journal_id
+              INTO v_invoice_supplier,v_invoice_currency,v_invoice_total,v_invoice_status,v_invoice_journal
+              FROM public.supplier_invoices
+             WHERE tenant_id=NEW.tenant_id AND id=NEW.invoice_id
+             FOR UPDATE;
+            IF NOT FOUND OR v_invoice_status <> 'POSTED'
+               OR v_invoice_supplier <> v_advance_supplier
+               OR v_invoice_currency <> v_advance_currency THEN
+                RAISE EXCEPTION 'advance and posted supplier invoice must match supplier and currency';
+            END IF;
+
+            SELECT currency,status INTO v_application_currency,v_application_status
+              FROM public.journal_entries
+             WHERE tenant_id=NEW.tenant_id AND id=NEW.journal_id;
+            IF NOT FOUND OR v_application_status <> 'POSTED' OR v_application_currency <> v_advance_currency THEN
+                RAISE EXCEPTION 'advance application requires a posted journal in the same currency';
+            END IF;
+
+            SELECT count(*),min(l.account_id)
+              INTO v_ap_count,v_ap_account
+              FROM public.journal_lines l
+              JOIN public.accounts a ON a.tenant_id=l.tenant_id AND a.id=l.account_id
+             WHERE l.tenant_id=NEW.tenant_id AND l.journal_id=v_invoice_journal
+               AND l.credit>0 AND l.debit=0 AND a.account_type='LIABILITY' AND a.is_active=true;
+            IF v_ap_count <> 1 THEN
+                RAISE EXCEPTION 'supplier invoice must have exactly one AP liability credit account';
+            END IF;
+
+            IF NOT EXISTS (
+                SELECT 1 FROM public.journal_lines l
+                 WHERE l.tenant_id=NEW.tenant_id AND l.journal_id=NEW.journal_id
+                   AND l.account_id=v_ap_account AND l.debit=NEW.amount AND l.credit=0
+            ) OR NOT EXISTS (
+                SELECT 1 FROM public.journal_lines l
+                 WHERE l.tenant_id=NEW.tenant_id AND l.journal_id=NEW.journal_id
+                   AND l.account_id=v_advance_account AND l.credit=NEW.amount AND l.debit=0
+            ) THEN
+                RAISE EXCEPTION 'application journal must debit the invoice AP account and credit the advance asset account';
+            END IF;
+
+            SELECT COALESCE(sum(amount),0) INTO v_advance_used
+              FROM public.supplier_advance_allocations
+             WHERE tenant_id=NEW.tenant_id AND advance_id=NEW.advance_id;
+            IF NEW.amount <= 0 OR NEW.amount > v_advance_amount-v_advance_used THEN
+                RAISE EXCEPTION 'advance application exceeds remaining advance';
+            END IF;
+
+            SELECT COALESCE(sum(a.amount),0) INTO v_invoice_paid
+              FROM public.supplier_payment_allocations a
+              JOIN public.supplier_payments p ON p.tenant_id=a.tenant_id AND p.id=a.payment_id
+             WHERE a.tenant_id=NEW.tenant_id AND a.invoice_id=NEW.invoice_id AND p.status='POSTED';
+            SELECT COALESCE(sum(amount),0) INTO v_invoice_advance_used
+              FROM public.supplier_advance_allocations
+             WHERE tenant_id=NEW.tenant_id AND invoice_id=NEW.invoice_id;
+            IF NEW.amount > v_invoice_total-v_invoice_paid-v_invoice_advance_used THEN
+                RAISE EXCEPTION 'advance application exceeds remaining invoice payable';
+            END IF;
+
+            RETURN NEW;
         END;
-        $$
+        $
         """
     )
     op.execute(
         """
         CREATE TRIGGER trg_supplier_advance_allocation_immutable
-        BEFORE UPDATE OR DELETE ON supplier_advance_allocations
+        BEFORE INSERT OR UPDATE OR DELETE ON supplier_advance_allocations
         FOR EACH ROW EXECUTE FUNCTION public.arima_guard_supplier_advance_allocation()
         """
     )

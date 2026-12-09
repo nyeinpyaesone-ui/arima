@@ -278,6 +278,10 @@
       const me = await procurementRequest("/me");
       $("#finance-auth-state").textContent = "Connected · " + String(me.user_id).slice(0, 8);
       $("#finance-auth-state").className = "auth-state connected";
+      $("#sales-auth-state").textContent = $("#finance-auth-state").textContent;
+      $("#sales-auth-state").className = "auth-state connected";
+      $("#procurement-auth-state").textContent = $("#finance-auth-state").textContent;
+      $("#procurement-auth-state").className = "auth-state connected";
       $("#finance-token").value = "";
       await refreshFinance();
     } catch (error) {
@@ -301,6 +305,8 @@
       $("#sales-auth-state").className = "auth-state connected";
       $("#procurement-auth-state").textContent = $("#sales-auth-state").textContent;
       $("#procurement-auth-state").className = "auth-state connected";
+      $("#finance-auth-state").textContent = $("#sales-auth-state").textContent;
+      $("#finance-auth-state").className = "auth-state connected";
       $("#sales-token").value = "";
       await refreshSales();
       await refreshProcurement();
@@ -328,6 +334,8 @@
       $("#procurement-auth-state").className = "auth-state connected";
       $("#sales-auth-state").textContent = $("#procurement-auth-state").textContent;
       $("#sales-auth-state").className = "auth-state connected";
+      $("#finance-auth-state").textContent = $("#procurement-auth-state").textContent;
+      $("#finance-auth-state").className = "auth-state connected";
       $("#procurement-token").value = "";
       await refreshProcurement();
       await refreshSales();

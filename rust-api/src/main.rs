@@ -268,6 +268,8 @@ mod tests {
         assert!(javascript.contains("#finance-customer-receipt-post-form"));
         assert!(javascript.contains("/accounting/accounts"));
         assert!(javascript.contains("/accounting/periods"));
+        assert!(javascript.contains("/treasury/bank-accounts"));
+        assert!(javascript.contains("data-finance-bank"));
         assert!(javascript.contains("allocations: [{ invoice_id"));
         assert!(javascript.contains("Idempotency-Key") || javascript.contains("idempotencyKey"));
         assert!(javascript.contains("/finance/supplier-invoices"));

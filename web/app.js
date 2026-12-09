@@ -206,7 +206,8 @@
       ["items", "/inventory/items"],
       ["warehouses", "/inventory/warehouses"],
       ["orders", "/sales/orders"],
-      ["shipments", "/fulfillment/shipments"]
+      ["shipments", "/fulfillment/shipments"],
+      ["salesReturns", "/sales/returns"]
     ];
     const results = await Promise.all(tasks.map(async ([key, path]) => {
       try { return [key, await procurementRequest(path), null]; }
@@ -219,6 +220,7 @@
     const warehouses = data.warehouses || [];
     const orders = data.orders || [];
     const shipments = data.shipments || [];
+    const salesReturns = data.salesReturns || [];
     inventoryItemCache = items;
     salesOrderCache = orders;
     const customerNames = new Map(customers.map((row) => [row.id, row.name]));
@@ -230,6 +232,7 @@
     const eligible = orders.filter((row) => row.status === "CONFIRMED" && (row.lines || []).some((line) => compareDecimals(line.quantity_remaining ?? line.quantity, "0") > 0)).map((row) => ({ id: row.id, label: row.order_number + " · " + (row.customer_name || customerNames.get(row.customer_id) || "") }));
     setOptions("#shipment-order", eligible, "Select confirmed order");
     $("#sales-shipments").innerHTML = shipments.length ? shipments.map((row) => '<tr><td><b>' + escapeHtml(row.shipment_number) + '</b></td><td>' + escapeHtml(orders.find((order) => order.id === row.sales_order_id)?.order_number || row.sales_order_id) + '</td><td><span class="status ' + (row.status === "POSTED" ? "paid" : "pending") + '">' + escapeHtml(row.status) + '</span></td><td>' + escapeHtml((row.posted_at || "—").slice(0, 10)) + '</td><td>' + (row.status === "DRAFT" ? '<button class="table-action" type="button" data-post-shipment="' + escapeHtml(row.id) + '">Post shipment</button>' : "—") + '</td></tr>').join("") : '<tr><td colspan="5" class="empty-cell">No shipments found.</td></tr>';
+    $("#sales-returns").innerHTML = salesReturns.length ? salesReturns.map((row) => '<tr><td><b>' + escapeHtml(row.return_number) + '</b></td><td>' + escapeHtml(row.shipment_id) + '</td><td><span class="status ' + (row.status === "POSTED" ? "paid" : "pending") + '">' + escapeHtml(row.status) + '</span></td><td>' + (row.status === "DRAFT" ? '<button class="table-action" type="button" data-post-sales-return="' + escapeHtml(row.id) + '">Post return</button>' : "—") + '</td></tr>').join("") : '<tr><td colspan="4" class="empty-cell">No sales returns found.</td></tr>';
     if (errors.length) salesMessage("Some records could not be loaded. " + errors.join(" · "), "error");
     else salesMessage("Connected. Loaded " + customers.length + " customers, " + orders.length + " sales orders, " + items.length + " inventory items and " + shipments.length + " shipments.", "success");
   }
@@ -252,7 +255,8 @@
       ["items", "/inventory/items"],
       ["warehouses", "/inventory/warehouses"],
       ["orders", "/procurement/purchase-orders"],
-      ["receipts", "/procurement/goods-receipts"]
+      ["receipts", "/procurement/goods-receipts"],
+      ["purchaseReturns", "/procurement/returns"]
     ];
     const results = await Promise.all(tasks.map(async ([key, path]) => {
       try { return [key, await procurementRequest(path), null]; }
@@ -265,6 +269,7 @@
     const warehouses = data.warehouses || [];
     const orders = data.orders || [];
     const receipts = data.receipts || [];
+    const purchaseReturns = data.purchaseReturns || [];
     $("#suppliers").innerHTML = suppliers.length ? suppliers.map((row) => '<tr><td><b>' + escapeHtml(row.code) + '</b></td><td>' + escapeHtml(row.name) + '</td><td>' + escapeHtml(row.email || "—") + '</td><td><span class="status ' + (row.is_active ? "paid" : "pending") + '">' + (row.is_active ? "Active" : "Inactive") + '</span></td></tr>').join("") : '<tr><td colspan="4" class="empty-cell">' + (errors.some((e) => e.startsWith("suppliers:")) ? "Supplier access unavailable." : "No suppliers found.") + '</td></tr>';
     setOptions("#po-supplier", suppliers.filter((row) => row.is_active).map((row) => ({ id: row.id, label: row.code + " · " + row.name })), "Select supplier");
     setOptions("#po-item", items.filter((row) => row.is_active).map((row) => ({ id: row.id, label: row.sku + " · " + row.name + " (" + row.base_uom + ")" })), "Select inventory item");
@@ -275,6 +280,7 @@
     const eligible = orders.filter((row) => row.status === "APPROVED" || row.status === "PARTIALLY_RECEIVED").map((row) => ({ id: row.id, label: row.order_number + " · " + row.status }));
     setOptions("#receipt-order", eligible, "Select approved order");
     $("#goods-receipts").innerHTML = receipts.length ? receipts.map((row) => '<tr><td><b>' + escapeHtml(row.receipt_number) + '</b></td><td>' + escapeHtml(row.purchase_order_id) + '</td><td><span class="status paid">' + escapeHtml(row.status) + '</span></td><td>' + escapeHtml((row.received_at || "").slice(0, 10)) + '</td></tr>').join("") : '<tr><td colspan="4" class="empty-cell">No goods receipts found.</td></tr>';
+    $("#purchase-returns").innerHTML = purchaseReturns.length ? purchaseReturns.map((row) => '<tr><td><b>' + escapeHtml(row.return_number) + '</b></td><td>' + escapeHtml(row.goods_receipt_id) + '</td><td><span class="status ' + (row.status === "POSTED" ? "paid" : "pending") + '">' + escapeHtml(row.status) + '</span></td><td>' + (row.status === "DRAFT" ? '<button class="table-action" type="button" data-post-purchase-return="' + escapeHtml(row.id) + '">Post return</button>' : "—") + '</td></tr>').join("") : '<tr><td colspan="4" class="empty-cell">No purchase returns found.</td></tr>';
     if (errors.length) procurementMessage("Some records could not be loaded. " + errors.join(" · "), "error");
     else procurementMessage("Connected. Loaded " + suppliers.length + " suppliers, " + orders.length + " purchase orders, " + items.length + " inventory items and " + warehouses.length + " warehouses.", "success");
   }
@@ -388,6 +394,9 @@
     inventoryItemCache = [];
     $("#sales-orders").innerHTML = '<tr><td colspan="6" class="empty-cell">Connect to load sales orders.</td></tr>';
     $("#sales-shipments").innerHTML = '<tr><td colspan="5" class="empty-cell">Connect to load shipments.</td></tr>';
+    $("#sales-returns").innerHTML = '<tr><td colspan="4" class="empty-cell">Connect to load returns.</td></tr>';
+    $("#purchase-returns").innerHTML = '<tr><td colspan="4" class="empty-cell">Connect to load returns.</td></tr>';
+    ["#sales-return-form", "#purchase-return-form"].forEach((selector) => { const form = $(selector); form.reset(); clearRequestKey(form); });
     ["#sales-customer", "#sales-item", "#shipment-order", "#shipment-line", "#shipment-warehouse"].forEach((selector) => $(selector).innerHTML = '<option value="">Connect to load options</option>');
     ["#customer-form", "#sales-order-form", "#shipment-form"].forEach((selector) => { const form = $(selector); form.reset(); clearRequestKey(form); });
     salesMessage("Disconnected. The access token and sales records were cleared from page memory.");
@@ -416,6 +425,18 @@
         await refreshSales();
       } catch (error) { salesMessage(error.message, "error"); confirm.disabled = false; }
     }
+  });
+  $("#sales-returns").addEventListener("click", async (event) => {
+    const post = event.target.closest("[data-post-sales-return]");
+    if (!post) return;
+    post.disabled = true;
+    post.dataset.requestKey ||= idempotencyKey();
+    try {
+      await procurementRequest("/sales/returns/" + encodeURIComponent(post.dataset.postSalesReturn) + "/post", { method: "POST", mutate: true, idempotencyKey: post.dataset.requestKey });
+      delete post.dataset.requestKey;
+      salesMessage("Sales return posted; returned stock movement committed.", "success");
+      await refreshSales();
+    } catch (error) { salesMessage(error.message, "error"); post.disabled = false; }
   });
   $("#sales-shipments").addEventListener("click", async (event) => {
     const post = event.target.closest("[data-post-shipment]");
@@ -489,6 +510,44 @@
       } catch (error) { procurementMessage(error.message, "error"); approve.disabled = false; }
     }
   });
+  $("#purchase-returns").addEventListener("click", async (event) => {
+    const post = event.target.closest("[data-post-purchase-return]");
+    if (!post) return;
+    post.disabled = true;
+    post.dataset.requestKey ||= idempotencyKey();
+    try {
+      await procurementRequest("/procurement/returns/" + encodeURIComponent(post.dataset.postPurchaseReturn) + "/post", { method: "POST", mutate: true, idempotencyKey: post.dataset.requestKey });
+      delete post.dataset.requestKey;
+      procurementMessage("Purchase return posted; source-warehouse stock issue committed.", "success");
+      await refreshProcurement();
+    } catch (error) { procurementMessage(error.message, "error"); post.disabled = false; }
+  });
+  const bindReturnDraftForm = (selector, endpoint, message) => {
+    $(selector).addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const formElement = event.currentTarget;
+      const form = new FormData(formElement);
+      const body = {
+        source_id: String(form.get("source_id")).trim(),
+        return_number: String(form.get("return_number")).trim(),
+        reason: String(form.get("reason")).trim(),
+        lines: [{ source_line_id: String(form.get("source_line_id")).trim(), quantity: String(form.get("quantity")).trim() }]
+      };
+      const submit = formElement.querySelector('[type="submit"]');
+      submit.disabled = true;
+      try {
+        const result = await procurementRequest(endpoint, { method: "POST", mutate: true, body, idempotencyKey: requestKeyFor(formElement, body) });
+        clearRequestKey(formElement);
+        formElement.reset();
+        message(result.return_number + " saved as DRAFT. Post it to commit the stock movement.", "success");
+        if (endpoint === "/sales/returns") await refreshSales();
+        else await refreshProcurement();
+      } catch (error) { message(error.message, "error"); }
+      finally { submit.disabled = false; }
+    });
+  };
+  bindReturnDraftForm("#sales-return-form", "/sales/returns", salesMessage);
+  bindReturnDraftForm("#purchase-return-form", "/procurement/returns", procurementMessage);
   $("#supplier-form").addEventListener("submit", async (event) => {
     event.preventDefault();
     const formElement = event.currentTarget;

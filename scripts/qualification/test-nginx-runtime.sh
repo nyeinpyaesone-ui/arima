@@ -30,7 +30,7 @@ probe_proxy() {
     if curl --fail --silent --show-error --max-time 4 \
       --dump-header "$headers" --output /dev/null \
       http://127.0.0.1:8080/health/ready; then
-      upstream="$(awk 'tolower($1) == "x-arima-upstream:" { gsub("\\r", "", $2); value=$2 } END { print value }' "$headers")"
+      upstream="$(awk 'tolower($1) == "x-arima-upstream:" { gsub(/\r/, "", $2); value=$2 } END { print value }' "$headers")"
       rm -f "$headers"
       [[ -n "$upstream" ]] || {
         echo "Nginx omitted X-Arima-Upstream during $label." >&2

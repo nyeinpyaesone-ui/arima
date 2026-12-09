@@ -211,6 +211,7 @@ mod tests {
             "/health/live",
             "/api/v1/me",
             "/inventory/stock/balances",
+            "/inventory/stock/reconciliation",
             "/pos/sessions/{session_id}/close",
             "/sales/returns",
             "/sales/returns/{id}/post",

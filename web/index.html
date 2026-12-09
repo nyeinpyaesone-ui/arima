@@ -56,6 +56,41 @@
         </section>
         <section class="panel table-panel"><div class="panel-head"><div><h2>Recent transactions</h2><p>Latest activity across your workspace</p></div><button class="text-button" data-view-link="sales">View all transactions →</button></div><div class="table-scroll"><table><thead><tr><th>REFERENCE</th><th>CUSTOMER</th><th>DATE</th><th>AMOUNT</th><th>STATUS</th><th></th></tr></thead><tbody id="transactions"><tr><td><b>INV-2026-0128</b></td><td>Golden Land Trading</td><td>06 Dec 2026</td><td class="amount">MMK 1,250,000</td><td><span class="status paid">Paid</span></td><td>•••</td></tr><tr><td><b>POS-2026-0842</b></td><td>Walk-in customer</td><td>06 Dec 2026</td><td class="amount">MMK 485,000</td><td><span class="status paid">Paid</span></td><td>•••</td></tr><tr><td><b>SO-2026-0316</b></td><td>Shwe Pyi Supplies</td><td>05 Dec 2026</td><td class="amount">MMK 3,800,000</td><td><span class="status pending">Pending</span></td><td>•••</td></tr><tr><td><b>PO-2026-0204</b></td><td>Ayeyar Distribution</td><td>05 Dec 2026</td><td class="amount">MMK 2,140,000</td><td><span class="status review">In review</span></td><td>•••</td></tr></tbody></table></div></section>
         <section class="bottom-grid"><article class="panel"><div class="panel-head"><div><h2>Inventory alerts</h2><p>Items requiring attention</p></div><button class="text-button" data-view-link="inventory">View inventory →</button></div><div class="alert-row"><span class="product-icon">📦</span><div><b>Premium Jasmine Rice · 50kg</b><small>SKU-INV-0042 · Yangon warehouse</small></div><span class="stock low">12 left</span></div><div class="alert-row"><span class="product-icon">🧴</span><div><b>Cooking Oil · 5L</b><small>SKU-INV-0018 · Mandalay warehouse</small></div><span class="stock low">8 left</span></div><div class="alert-row"><span class="product-icon">🧃</span><div><b>Drinking Water · 20L</b><small>SKU-INV-0091 · Yangon warehouse</small></div><span class="stock healthy">In stock</span></div></article><article class="panel"><div class="panel-head"><div><h2>Quick actions</h2><p>Common business operations</p></div></div><div class="quick-grid"><button data-action="Create sales order"><span>＋</span><b>New sale</b><small>Record an order</small></button><button data-action="Receive goods"><span>⇣</span><b>Receive goods</b><small>Record procurement</small></button><button data-action="Stock adjustment"><span>▤</span><b>Adjust stock</b><small>Manage inventory</small></button><button data-action="Record payment"><span>◫</span><b>Record payment</b><small>Update finance</small></button></div></article></section>
+        <section id="finance-view" class="procurement-view" hidden>
+          <div class="procurement-heading">
+            <div><div class="eyebrow">ACCOUNTS RECEIVABLE · ACCOUNTS PAYABLE · LEDGER</div><h1>Finance</h1><p>Review tenant-scoped invoices and payment documents from the authoritative PostgreSQL ledger.</p></div>
+            <button class="button secondary" id="finance-refresh" type="button">↻ Refresh records</button>
+          </div>
+          <div class="panel procurement-connect">
+            <div class="panel-head"><div><h2>Secure API connection</h2><p>Use the same authorized ARIMA OIDC access token used by Sales and Procurement. It remains in page memory only.</p></div><span id="finance-auth-state" class="auth-state">Not connected</span></div>
+            <form id="finance-connect-form" class="connect-form">
+              <label class="field grow">Bearer access token<input id="finance-token" type="password" autocomplete="off" placeholder="Paste OIDC access token" required></label>
+              <button class="button primary" type="submit">Connect</button>
+              <button class="button secondary" id="finance-disconnect" type="button">Disconnect</button>
+            </form>
+            <p class="form-hint">Finance records are read through tenant-authorized API endpoints. This screen does not create or post invoices, payments or journals.</p>
+          </div>
+          <div id="finance-message" class="procurement-message" role="status" aria-live="polite">Connect with an authorized user token to load tenant-scoped finance records.</div>
+          <article class="panel procurement-table-panel">
+            <div class="panel-head"><div><h2>Customer invoices</h2><p>Sales invoices and posting status · amounts remain decimal strings from PostgreSQL.</p></div></div>
+            <div class="table-wrap"><table><thead><tr><th>INVOICE</th><th>CUSTOMER</th><th>CURRENCY</th><th>SUBTOTAL</th><th>TAX</th><th>TOTAL</th><th>STATUS</th></tr></thead><tbody id="finance-sales-invoices"><tr><td colspan="7" class="empty-cell">Connect to load invoices.</td></tr></tbody></table></div>
+          </article>
+          <article class="panel procurement-table-panel">
+            <div class="panel-head"><div><h2>Supplier invoices</h2><p>Accounts payable documents and posting status.</p></div></div>
+            <div class="table-wrap"><table><thead><tr><th>INVOICE</th><th>SUPPLIER</th><th>CURRENCY</th><th>SUBTOTAL</th><th>TAX</th><th>TOTAL</th><th>STATUS</th></tr></thead><tbody id="finance-supplier-invoices"><tr><td colspan="7" class="empty-cell">Connect to load invoices.</td></tr></tbody></table></div>
+          </article>
+          <div class="procurement-grid">
+            <article class="panel procurement-table-panel">
+              <div class="panel-head"><div><h2>Customer receipts</h2><p>Receipt register and settlement state.</p></div></div>
+              <div class="table-wrap"><table><thead><tr><th>RECEIPT</th><th>CUSTOMER</th><th>DATE</th><th>AMOUNT</th><th>STATUS</th></tr></thead><tbody id="finance-customer-receipts"><tr><td colspan="5" class="empty-cell">Connect to load receipts.</td></tr></tbody></table></div>
+            </article>
+            <article class="panel procurement-table-panel">
+              <div class="panel-head"><div><h2>Supplier payments</h2><p>Payment register and settlement state.</p></div></div>
+              <div class="table-wrap"><table><thead><tr><th>PAYMENT</th><th>SUPPLIER</th><th>DATE</th><th>AMOUNT</th><th>STATUS</th></tr></thead><tbody id="finance-supplier-payments"><tr><td colspan="5" class="empty-cell">Connect to load payments.</td></tr></tbody></table></div>
+            </article>
+          </div>
+          <p class="procurement-footnote">This is a read-only finance integration checkpoint. Invoice posting, receipt/payment allocation, journal creation and subledger-to-GL reconciliation remain separately gated until account mapping, policy and transaction tests are qualified.</p>
+        </section>
         <section id="sales-view" class="procurement-view" hidden>
           <div class="procurement-heading">
             <div><div class="eyebrow">CUSTOMERS · SALES ORDERS · FULFILLMENT</div><h1>Sales & Fulfillment</h1><p>Register customers, create and confirm sales orders, then issue warehouse stock through posted shipments.</p></div>

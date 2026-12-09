@@ -1,6 +1,8 @@
 (() => {
   const $ = (selector) => document.querySelector(selector);
   let accessToken = "";
+  let sessionGeneration = 0;
+  let purchaseOrderLineRequest = 0;
   let purchaseOrderCache = [];
   let salesOrderCache = [];
   let inventoryItemCache = [];
@@ -110,8 +112,8 @@
     el.textContent = message;
     el.className = "procurement-message " + kind;
   };
-  const requestKeyFor = (form, body) => {
-    const signature = JSON.stringify(body);
+  const requestKeyFor = (form, body, operation = "") => {
+    const signature = JSON.stringify({ operation, body });
     if (form.dataset.requestSignature !== signature) {
       form.dataset.requestSignature = signature;
       form.dataset.requestKey = idempotencyKey();
@@ -137,11 +139,14 @@
     if (rows.some((row) => String(row[valueKey]) === current)) el.value = current;
   };
   async function loadPurchaseOrderLines(orderId) {
+    const requestId = ++purchaseOrderLineRequest;
+    const generation = sessionGeneration;
     const lineSelect = $("#receipt-line");
     lineSelect.innerHTML = '<option value="">Loading order lines…</option>';
     if (!orderId) { lineSelect.innerHTML = '<option value="">Choose an order first</option>'; return; }
     try {
       const order = await procurementRequest("/procurement/purchase-orders/" + encodeURIComponent(orderId));
+      if (requestId !== purchaseOrderLineRequest || generation !== sessionGeneration || $("#receipt-order").value !== orderId) return;
       const lines = (order.lines || []).filter((line) => compareDecimals(line.quantity_ordered, line.quantity_received) > 0);
       lineSelect.innerHTML = '<option value="">Select a remaining order line</option>' + lines.map((line) => {
         const remaining = subtractDecimals(line.quantity_ordered, line.quantity_received);
@@ -149,12 +154,14 @@
       }).join("");
       if (!lines.length) lineSelect.innerHTML = '<option value="">No remaining quantities on this order</option>';
     } catch (error) {
+      if (requestId !== purchaseOrderLineRequest || generation !== sessionGeneration || $("#receipt-order").value !== orderId) return;
       lineSelect.innerHTML = '<option value="">Unable to load order lines</option>';
       procurementMessage(error.message, "error");
     }
   }
   async function refreshFinance() {
     if (!accessToken) return;
+    const generation = sessionGeneration;
     financeMessage("Loading tenant-scoped invoices and payment registers…");
     const tasks = [
       ["salesInvoices", "/sales/invoices"],
@@ -171,6 +178,7 @@
       try { return [key, await procurementRequest(path), null]; }
       catch (error) { return [key, null, error]; }
     }));
+    if (generation !== sessionGeneration || !accessToken) return;
     const data = Object.fromEntries(results.map(([key, value]) => [key, value]));
     const errors = results.filter(([, , error]) => error).map(([key, , error]) => key + ": " + error.message);
     const customers = new Map((data.customers || []).map((row) => [row.id, row.name || row.code || row.id]));
@@ -212,6 +220,7 @@
   }
   async function refreshSales() {
     if (!accessToken) return;
+    const generation = sessionGeneration;
     salesMessage("Loading tenant-scoped customers, orders, inventory and shipments…");
     const tasks = [
       ["customers", "/crm/customers"],
@@ -225,6 +234,7 @@
       try { return [key, await procurementRequest(path), null]; }
       catch (error) { return [key, null, error]; }
     }));
+    if (generation !== sessionGeneration || !accessToken) return;
     const data = Object.fromEntries(results.map(([key, value]) => [key, value]));
     const errors = results.filter(([, , error]) => error).map(([key, , error]) => key + ": " + error.message);
     const customers = data.customers || [];
@@ -283,6 +293,7 @@
   }
   async function refreshProcurement() {
     if (!accessToken) return;
+    const generation = sessionGeneration;
     procurementMessage("Loading tenant-scoped procurement and inventory records…");
     const tasks = [
       ["suppliers", "/procurement/suppliers"],
@@ -296,6 +307,7 @@
       try { return [key, await procurementRequest(path), null]; }
       catch (error) { return [key, null, error]; }
     }));
+    if (generation !== sessionGeneration || !accessToken) return;
     const data = Object.fromEntries(results.map(([key, value]) => [key, value]));
     const errors = results.filter(([, , error]) => error).map(([key, , error]) => key + ": " + error.message);
     const suppliers = data.suppliers || [];
@@ -324,10 +336,12 @@
     event.preventDefault();
     const candidate = $("#finance-token").value.trim();
     if (!candidate) return;
+    const generation = ++sessionGeneration;
     accessToken = candidate;
     financeMessage("Verifying token and tenant authorization…");
     try {
       const me = await procurementRequest("/me");
+      if (generation !== sessionGeneration || accessToken !== candidate) return;
       $("#finance-auth-state").textContent = "Connected · " + String(me.user_id).slice(0, 8);
       $("#finance-auth-state").className = "auth-state connected";
       $("#sales-auth-state").textContent = $("#finance-auth-state").textContent;
@@ -337,6 +351,7 @@
       $("#finance-token").value = "";
       await refreshFinance();
     } catch (error) {
+      if (generation !== sessionGeneration || accessToken !== candidate) return;
       accessToken = "";
       $("#finance-token").value = "";
       $("#finance-auth-state").textContent = "Not connected";
@@ -349,10 +364,12 @@
     event.preventDefault();
     const candidate = $("#sales-token").value.trim();
     if (!candidate) return;
+    const generation = ++sessionGeneration;
     accessToken = candidate;
     salesMessage("Verifying token and tenant authorization…");
     try {
       const me = await procurementRequest("/me");
+      if (generation !== sessionGeneration || accessToken !== candidate) return;
       $("#sales-auth-state").textContent = "Connected · " + String(me.user_id).slice(0, 8);
       $("#sales-auth-state").className = "auth-state connected";
       $("#procurement-auth-state").textContent = $("#sales-auth-state").textContent;
@@ -363,6 +380,7 @@
       await refreshSales();
       await refreshProcurement();
     } catch (error) {
+      if (generation !== sessionGeneration || accessToken !== candidate) return;
       accessToken = "";
       $("#sales-token").value = "";
       $("#procurement-auth-state").textContent = "Not connected";
@@ -378,10 +396,12 @@
     event.preventDefault();
     const candidate = $("#procurement-token").value.trim();
     if (!candidate) return;
+    const generation = ++sessionGeneration;
     accessToken = candidate;
     procurementMessage("Verifying token and tenant authorization…");
     try {
       const me = await procurementRequest("/me");
+      if (generation !== sessionGeneration || accessToken !== candidate) return;
       $("#procurement-auth-state").textContent = "Connected · " + String(me.user_id).slice(0, 8);
       $("#procurement-auth-state").className = "auth-state connected";
       $("#sales-auth-state").textContent = $("#procurement-auth-state").textContent;
@@ -392,6 +412,7 @@
       await refreshProcurement();
       await refreshSales();
     } catch (error) {
+      if (generation !== sessionGeneration || accessToken !== candidate) return;
       accessToken = "";
       $("#procurement-token").value = "";
       $("#sales-token").value = "";
@@ -404,6 +425,8 @@
   });
   $("#sales-disconnect").addEventListener("click", () => $("#procurement-disconnect").click());
   $("#procurement-disconnect").addEventListener("click", () => {
+    sessionGeneration += 1;
+    purchaseOrderLineRequest += 1;
     accessToken = "";
     purchaseOrderCache = [];
     $("#procurement-token").value = "";
@@ -417,7 +440,7 @@
     $("#finance-supplier-invoices").innerHTML = '<tr><td colspan="7" class="empty-cell">Connect to load invoices.</td></tr>';
     $("#finance-customer-receipts").innerHTML = '<tr><td colspan="5" class="empty-cell">Connect to load receipts.</td></tr>';
     $("#finance-supplier-payments").innerHTML = '<tr><td colspan="5" class="empty-cell">Connect to load payments.</td></tr>';
-    ["#finance-sales-invoice-post-form", "#finance-supplier-invoice-post-form", "#finance-customer-receipt-post-form", "#finance-supplier-payment-post-form"].forEach((selector) => { const form = $(selector); form.reset(); clearRequestKey(form); });
+    ["#finance-sales-invoice-form", "#finance-supplier-invoice-form", "#finance-customer-receipt-form", "#finance-supplier-payment-form", "#finance-sales-invoice-post-form", "#finance-supplier-invoice-post-form", "#finance-customer-receipt-post-form", "#finance-supplier-payment-post-form"].forEach((selector) => { const form = $(selector); form.reset(); clearRequestKey(form); });
     document.querySelectorAll("[data-finance-period], [data-finance-account], [data-finance-bank], [data-finance-document], [data-finance-invoice]").forEach((select) => { select.innerHTML = '<option value="">Reconnect to load tenant options</option>'; });
     $("#procurement-auth-state").textContent = "Not connected";
     $("#procurement-auth-state").className = "auth-state";
@@ -448,6 +471,10 @@
   $("#purchase-return-source").addEventListener("change", (event) => loadPurchaseReturnLines(event.target.value));
   $("#sales-customer").addEventListener("change", () => {});
   $("#shipment-order").addEventListener("change", (event) => loadShipmentLines(event.target.value));
+  $("#shipment-line").addEventListener("change", (event) => {
+    const remaining = event.target.selectedOptions[0]?.dataset.remaining;
+    if (remaining) $("#shipment-form [name=quantity]").value = remaining;
+  });
   $("#sales-orders").addEventListener("click", async (event) => {
     const confirm = event.target.closest("[data-confirm-sales-order]");
     const ship = event.target.closest("[data-ship-sales-order]");
@@ -703,7 +730,7 @@
       submit.disabled = true;
       try {
         const endpoint = endpointFor(form);
-        const result = await procurementRequest(endpoint, { method: "POST", mutate: true, body, idempotencyKey: requestKeyFor(formElement, body) });
+        const result = await procurementRequest(endpoint, { method: "POST", mutate: true, body, idempotencyKey: requestKeyFor(formElement, body, "POST " + endpoint) });
         clearRequestKey(formElement);
         formElement.reset();
         financeMessage(successText + " posted. Journal " + (result.journal_number || result.journal_id || "created") + ".", "success");

@@ -303,6 +303,31 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+    post:
+      operationId: createCustomerReceipt
+      summary: Create a DRAFT customer receipt
+      x-arima-status: implemented
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CustomerReceiptDraftRequest'
+      responses:
+        '200':
+          description: Document posted and journal committed.
+        '201':
+          description: Draft document created.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/ErrorResponse'
+        '422':
+          $ref: '#/components/responses/ErrorResponse'
   /finance/customer-receipts/{receipt_id}/post:
     post:
       operationId: postFinanceCustomerReceiptsReceiptIdPost
@@ -394,6 +419,31 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+    post:
+      operationId: createSupplierInvoice
+      summary: Create a DRAFT supplier invoice
+      x-arima-status: implemented
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SupplierInvoiceDraftRequest'
+      responses:
+        '200':
+          description: Document posted and journal committed.
+        '201':
+          description: Draft document created.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/ErrorResponse'
+        '422':
+          $ref: '#/components/responses/ErrorResponse'
   /finance/supplier-invoices/{invoice_id}/post:
     post:
       operationId: postFinanceSupplierInvoicesInvoiceIdPost
@@ -425,6 +475,31 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+    post:
+      operationId: createSupplierPayment
+      summary: Create a DRAFT supplier payment
+      x-arima-status: implemented
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SupplierPaymentDraftRequest'
+      responses:
+        '200':
+          description: Document posted and journal committed.
+        '201':
+          description: Draft document created.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/ErrorResponse'
+        '422':
+          $ref: '#/components/responses/ErrorResponse'
   /finance/supplier-payments/{payment_id}/post:
     post:
       operationId: postFinanceSupplierPaymentsPaymentIdPost
@@ -896,6 +971,31 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+    post:
+      operationId: createPurchaseReturn
+      summary: Create a DRAFT purchase return
+      x-arima-status: implemented
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReturnDraftRequest'
+      responses:
+        '200':
+          description: Document posted and journal committed.
+        '201':
+          description: Draft document created.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/ErrorResponse'
+        '422':
+          $ref: '#/components/responses/ErrorResponse'
   /procurement/suppliers:
     get:
       operationId: getProcurementSuppliers
@@ -920,6 +1020,31 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+    post:
+      operationId: createSalesInvoice
+      summary: Create a DRAFT customer invoice
+      x-arima-status: implemented
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SalesInvoiceDraftRequest'
+      responses:
+        '200':
+          description: Document posted and journal committed.
+        '201':
+          description: Draft document created.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/ErrorResponse'
+        '422':
+          $ref: '#/components/responses/ErrorResponse'
   /sales/invoices/{invoice_id}/post:
     post:
       operationId: postSalesInvoicesInvoiceIdPost
@@ -963,6 +1088,31 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+    post:
+      operationId: createSalesReturn
+      summary: Create a DRAFT sales return
+      x-arima-status: implemented
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReturnDraftRequest'
+      responses:
+        '200':
+          description: Document posted and journal committed.
+        '201':
+          description: Draft document created.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/ErrorResponse'
+        '422':
+          $ref: '#/components/responses/ErrorResponse'
   /treasury/bank-accounts:
     get:
       operationId: getTreasuryBankAccounts
@@ -1031,6 +1181,198 @@ paths:
         '403':
           $ref: '#/components/responses/Forbidden'
 
+  /sales/invoices/{invoice_id}/post:
+    post:
+      operationId: postSalesInvoice
+      summary: Post a customer invoice and balanced journal
+      x-arima-status: implemented
+      parameters:
+        - name: invoice_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InvoicePostingRequest'
+      responses:
+        '200':
+          description: Document posted and journal committed.
+        '201':
+          description: Draft document created.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/ErrorResponse'
+        '422':
+          $ref: '#/components/responses/ErrorResponse'
+  /finance/supplier-invoices/{invoice_id}/post:
+    post:
+      operationId: postSupplierInvoice
+      summary: Post a supplier invoice and balanced journal
+      x-arima-status: implemented
+      parameters:
+        - name: invoice_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InvoicePostingRequest'
+      responses:
+        '200':
+          description: Document posted and journal committed.
+        '201':
+          description: Draft document created.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/ErrorResponse'
+        '422':
+          $ref: '#/components/responses/ErrorResponse'
+  /finance/customer-receipts/{receipt_id}/post:
+    post:
+      operationId: postCustomerReceipt
+      summary: Post a customer receipt and allocate it to posted invoices
+      x-arima-status: implemented
+      parameters:
+        - name: receipt_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SettlementPostingRequest'
+      responses:
+        '200':
+          description: Document posted and journal committed.
+        '201':
+          description: Draft document created.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/ErrorResponse'
+        '422':
+          $ref: '#/components/responses/ErrorResponse'
+  /finance/supplier-payments/{payment_id}/post:
+    post:
+      operationId: postSupplierPayment
+      summary: Post a supplier payment and allocate it to posted invoices
+      x-arima-status: implemented
+      parameters:
+        - name: payment_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SettlementPostingRequest'
+      responses:
+        '200':
+          description: Document posted and journal committed.
+        '201':
+          description: Draft document created.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/ErrorResponse'
+        '422':
+          $ref: '#/components/responses/ErrorResponse'
+  /sales/returns/{id}/post:
+    post:
+      operationId: postSalesReturn
+      summary: Post a sales return and receive returned stock
+      x-arima-status: implemented
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EmptyRequest'
+      responses:
+        '200':
+          description: Document posted and journal committed.
+        '201':
+          description: Draft document created.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/ErrorResponse'
+        '422':
+          $ref: '#/components/responses/ErrorResponse'
+  /procurement/returns/{id}/post:
+    post:
+      operationId: postPurchaseReturn
+      summary: Post a purchase return and issue returned stock
+      x-arima-status: implemented
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EmptyRequest'
+      responses:
+        '200':
+          description: Document posted and journal committed.
+        '201':
+          description: Draft document created.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/ErrorResponse'
+        '422':
+          $ref: '#/components/responses/ErrorResponse'
 components:
   securitySchemes:
     BearerAuth:
@@ -1144,6 +1486,203 @@ components:
           type: string
         opening_balance:
           $ref: '#/components/schemas/DecimalString'
+    SalesInvoiceDraftRequest:
+      type: object
+      additionalProperties: false
+      required: [customer_id, invoice_number, subtotal, lines]
+      properties:
+        customer_id:
+          type: string
+          format: uuid
+        sales_order_id:
+          type: [string, 'null']
+          format: uuid
+        invoice_number:
+          type: string
+          minLength: 1
+        currency:
+          type: string
+          minLength: 3
+          maxLength: 3
+        subtotal:
+          $ref: '#/components/schemas/DecimalString'
+        tax_amount:
+          $ref: '#/components/schemas/DecimalString'
+        due_date:
+          type: [string, 'null']
+          format: date
+        lines:
+          type: array
+          minItems: 1
+          items:
+            $ref: '#/components/schemas/InvoiceLine'
+    SupplierInvoiceDraftRequest:
+      type: object
+      additionalProperties: false
+      required: [supplier_id, invoice_number, subtotal, lines]
+      properties:
+        supplier_id:
+          type: string
+          format: uuid
+        purchase_order_id:
+          type: [string, 'null']
+          format: uuid
+        invoice_number:
+          type: string
+          minLength: 1
+        currency:
+          type: string
+          minLength: 3
+          maxLength: 3
+        subtotal:
+          $ref: '#/components/schemas/DecimalString'
+        tax_amount:
+          $ref: '#/components/schemas/DecimalString'
+        due_date:
+          type: [string, 'null']
+          format: date
+        lines:
+          type: array
+          minItems: 1
+          items:
+            $ref: '#/components/schemas/InvoiceLine'
+    InvoiceLine:
+      type: object
+      additionalProperties: false
+      required: [item_id, quantity, unit_price]
+      properties:
+        item_id:
+          type: string
+          format: uuid
+        purchase_order_line_id:
+          type: [string, 'null']
+          format: uuid
+        description:
+          type: [string, 'null']
+        quantity:
+          $ref: '#/components/schemas/DecimalString'
+        unit_price:
+          $ref: '#/components/schemas/DecimalString'
+    CustomerReceiptDraftRequest:
+      type: object
+      additionalProperties: false
+      required: [customer_id, receipt_number, amount, received_on]
+      properties:
+        customer_id:
+          type: string
+          format: uuid
+        receipt_number:
+          type: string
+          minLength: 1
+        currency:
+          type: string
+          minLength: 3
+          maxLength: 3
+        amount:
+          $ref: '#/components/schemas/DecimalString'
+        received_on:
+          type: string
+          format: date
+    SupplierPaymentDraftRequest:
+      type: object
+      additionalProperties: false
+      required: [supplier_id, payment_number, amount, paid_on]
+      properties:
+        supplier_id:
+          type: string
+          format: uuid
+        payment_number:
+          type: string
+          minLength: 1
+        currency:
+          type: string
+          minLength: 3
+          maxLength: 3
+        amount:
+          $ref: '#/components/schemas/DecimalString'
+        paid_on:
+          type: string
+          format: date
+    InvoicePostingRequest:
+      type: object
+      additionalProperties: false
+      required: [period_id, effective_date, debit_account_id, credit_account_id]
+      properties:
+        period_id:
+          type: string
+          format: uuid
+        effective_date:
+          type: string
+          format: date
+        debit_account_id:
+          type: string
+          format: uuid
+        credit_account_id:
+          type: string
+          format: uuid
+        tax_account_id:
+          type: [string, 'null']
+          format: uuid
+    SettlementPostingRequest:
+      type: object
+      additionalProperties: false
+      required: [bank_account_id, control_account_id, period_id, allocations]
+      properties:
+        bank_account_id:
+          type: string
+          format: uuid
+        control_account_id:
+          type: string
+          format: uuid
+        period_id:
+          type: string
+          format: uuid
+        allocations:
+          type: array
+          minItems: 1
+          maxItems: 500
+          items:
+            type: object
+            additionalProperties: false
+            required: [invoice_id, amount]
+            properties:
+              invoice_id:
+                type: string
+                format: uuid
+              amount:
+                $ref: '#/components/schemas/DecimalString'
+    ReturnDraftRequest:
+      type: object
+      additionalProperties: false
+      required: [source_id, return_number, reason, lines]
+      properties:
+        source_id:
+          type: string
+          format: uuid
+        return_number:
+          type: string
+          minLength: 1
+        reason:
+          type: string
+          minLength: 1
+        lines:
+          type: array
+          minItems: 1
+          maxItems: 500
+          items:
+            type: object
+            additionalProperties: false
+            required: [source_line_id, quantity]
+            properties:
+              source_line_id:
+                type: string
+                format: uuid
+              quantity:
+                $ref: '#/components/schemas/DecimalString'
+    EmptyRequest:
+      type: object
+      additionalProperties: false
+      maxProperties: 0
     AccountPage:
       type: object
       required: [items, next_cursor]

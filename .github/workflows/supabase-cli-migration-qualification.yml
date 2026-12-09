@@ -2,12 +2,12 @@ name: Supabase CLI Migration Qualification
 
 on:
   push:
-    branches: [arima]
+    branches: [arima, main]
     paths:
       - "supabase/**"
       - ".github/workflows/supabase-cli-migration-qualification.yml"
   pull_request:
-    branches: [arima]
+    branches: [arima, main]
     paths:
       - "supabase/**"
       - ".github/workflows/supabase-cli-migration-qualification.yml"

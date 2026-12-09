@@ -1,5 +1,5 @@
 services:
-  app:
+  app-1:
     image: arima-devcontainer:local
     build:
       context: ..
@@ -39,6 +39,45 @@ services:
       db:
         condition: service_healthy
 
+
+  app-2:
+    image: arima-devcontainer:local
+    build:
+      context: ..
+      dockerfile: .devcontainer/Dockerfile
+    command: sleep infinity
+    init: true
+    user: vscode
+    volumes:
+      - ..:/workspaces/arima:cached
+    working_dir: /workspaces/arima
+    environment:
+      ARIMA_DEVCONTAINER: "1"
+      ARIMA_DB_NAME: ${ARIMA_DB_NAME:?ARIMA_DB_NAME is required}
+      POSTGRES_DB: ${ARIMA_DB_NAME:?ARIMA_DB_NAME is required}
+      ARIMA_DB_ADMIN_USER: ${ARIMA_DB_ADMIN_USER:?ARIMA_DB_ADMIN_USER is required}
+      ARIMA_DB_ADMIN_PASSWORD: ${ARIMA_DB_ADMIN_PASSWORD:?ARIMA_DB_ADMIN_PASSWORD is required}
+      ARIMA_DB_RUNTIME_USER: ${ARIMA_DB_RUNTIME_USER:?ARIMA_DB_RUNTIME_USER is required}
+      ARIMA_DB_RUNTIME_PASSWORD: ${ARIMA_DB_RUNTIME_PASSWORD:?ARIMA_DB_RUNTIME_PASSWORD is required}
+      ARIMA_DB_MIGRATOR_USER: ${ARIMA_DB_MIGRATOR_USER:?ARIMA_DB_MIGRATOR_USER is required}
+      ARIMA_DB_MIGRATOR_PASSWORD: ${ARIMA_DB_MIGRATOR_PASSWORD:?ARIMA_DB_MIGRATOR_PASSWORD is required}
+      ARIMA_DB_OUTBOX_PASSWORD: ${ARIMA_DB_OUTBOX_PASSWORD:?ARIMA_DB_OUTBOX_PASSWORD is required}
+      ARIMA_OUTBOX_DATABASE_URL: "postgres://arima_outbox_worker:${ARIMA_DB_OUTBOX_PASSWORD}@db:5432/${ARIMA_DB_NAME}"
+      ARIMA_DB_ADMIN_URL: "postgresql://${ARIMA_DB_ADMIN_USER}:${ARIMA_DB_ADMIN_PASSWORD}@db:5432/${ARIMA_DB_NAME}"
+      DATABASE_URL: "postgresql+asyncpg://${ARIMA_DB_RUNTIME_USER}:${ARIMA_DB_RUNTIME_PASSWORD}@db:5432/${ARIMA_DB_NAME}"
+      RUST_DATABASE_URL: "postgres://${ARIMA_DB_RUNTIME_USER}:${ARIMA_DB_RUNTIME_PASSWORD}@db:5432/${ARIMA_DB_NAME}"
+      MIGRATION_DATABASE_URL: "postgresql+psycopg://${ARIMA_DB_MIGRATOR_USER}:${ARIMA_DB_MIGRATOR_PASSWORD}@db:5432/${ARIMA_DB_NAME}"
+      SUPABASE_URL: ${SUPABASE_URL:-}
+      SUPABASE_JWKS_URL: ${SUPABASE_JWKS_URL:-}
+      ARIMA_OIDC_ISSUER: ${ARIMA_OIDC_ISSUER:-}
+      ARIMA_OIDC_AUDIENCE: ${ARIMA_OIDC_AUDIENCE:-}
+      ARIMA_OIDC_TENANT_CLAIM: ${ARIMA_OIDC_TENANT_CLAIM:-tenant_id}
+      PORT: "8000"
+      RUST_LOG: ${RUST_LOG:-info}
+    depends_on:
+      db:
+        condition: service_healthy
+
   nginx:
     image: nginx:1.30.8-alpine
     restart: unless-stopped
@@ -47,7 +86,9 @@ services:
     volumes:
       - ../nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
     depends_on:
-      app:
+      app-1:
+        condition: service_started
+      app-2:
         condition: service_started
     healthcheck:
       test: ["CMD", "nginx", "-t"]

@@ -154,7 +154,7 @@
                 <label class="field">Posted sales invoice ID<input name="invoice_id" required placeholder="Posted invoice UUID"></label>
                 <label class="field">Allocation amount<input name="amount" inputmode="decimal" required></label>
                 <label class="field">Accounting period<select name="period_id" data-finance-period required><option value="">Connect to load open periods</option></select></label>
-                <label class="field">Bank account ID<input name="bank_account_id" required placeholder="Active bank account UUID"></label>
+                <label class="field">Bank account<select id="finance-receipt-bank-account" name="bank_account_id" data-finance-bank required><option value="">Connect to load active bank accounts</option></select></label>
                 <label class="field">Receivables control account<select id="finance-receipt-control-account" name="control_account_id" data-finance-account="ASSET" required><option value="">Load accounts</option></select></label>
                 <button class="button primary" type="submit">Post customer receipt</button>
               </form>
@@ -164,7 +164,7 @@
                 <label class="field">Posted supplier invoice ID<input name="invoice_id" required placeholder="Posted invoice UUID"></label>
                 <label class="field">Allocation amount<input name="amount" inputmode="decimal" required></label>
                 <label class="field">Accounting period<select name="period_id" data-finance-period required><option value="">Connect to load open periods</option></select></label>
-                <label class="field">Bank account ID<input name="bank_account_id" required placeholder="Active bank account UUID"></label>
+                <label class="field">Bank account<select id="finance-payment-bank-account" name="bank_account_id" data-finance-bank required><option value="">Connect to load active bank accounts</option></select></label>
                 <label class="field">Payables control account<select id="finance-payment-control-account" name="control_account_id" data-finance-account="LIABILITY" required><option value="">Load accounts</option></select></label>
                 <button class="button primary" type="submit">Post supplier payment</button>
               </form>

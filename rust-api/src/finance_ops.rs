@@ -220,6 +220,23 @@ async fn create_invoice(input: InvoiceCreate<'_>) -> Result<(u16, Value), Status
         {
             return Err(StatusCode::UNPROCESSABLE_ENTITY);
         }
+        if table == "sales_invoices" {
+            for line in lines {
+                let belongs = sqlx::query_scalar::<_, bool>(
+                    "SELECT EXISTS(SELECT 1 FROM sales_order_lines WHERE tenant_id=$1 AND sales_order_id=$2 AND item_id=$3)",
+                )
+                .bind(tenant)
+                .bind(source_id)
+                .bind(line.item_id)
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+
+                if !belongs {
+                    return Err(StatusCode::UNPROCESSABLE_ENTITY);
+                }
+            }
+        }
         if table == "supplier_invoices" {
             for line in lines {
                 if let Some(source_line_id) = line.purchase_order_line_id {

@@ -534,6 +534,117 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+  /api/v1/finance/supplier-advances:
+    get:
+      operationId: listSupplierAdvances
+      summary: List tenant-scoped supplier advances
+      x-arima-status: implemented
+      responses:
+        '200':
+          description: Supplier advances.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    post:
+      operationId: createSupplierAdvance
+      summary: Request a supplier advance
+      x-arima-status: implemented
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SupplierAdvanceDraftRequest'
+      responses:
+        '201':
+          description: Advance request created.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/ErrorResponse'
+  /api/v1/finance/supplier-advances/{advance_id}/approve:
+    post:
+      operationId: approveSupplierAdvance
+      summary: Approve an advance requested by another user
+      x-arima-status: implemented
+      parameters:
+        - name: advance_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: Advance approved.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/ErrorResponse'
+  /api/v1/finance/supplier-advances/{advance_id}/pay:
+    post:
+      operationId: paySupplierAdvance
+      summary: Pay an approved advance and post the asset/bank journal
+      x-arima-status: implemented
+      parameters:
+        - name: advance_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SupplierAdvancePayRequest'
+      responses:
+        '200':
+          description: Advance paid and journal posted.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/ErrorResponse'
+  /api/v1/finance/supplier-advances/{advance_id}/apply:
+    post:
+      operationId: applySupplierAdvance
+      summary: Apply a paid advance to a posted supplier invoice
+      x-arima-status: implemented
+      parameters:
+        - name: advance_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SupplierAdvanceApplyRequest'
+      responses:
+        '201':
+          description: Advance applied and journal posted.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/ErrorResponse'
   /api/v1/fulfillment/shipments:
     get:
       operationId: getFulfillmentShipments
@@ -1499,6 +1610,58 @@ components:
         amount:
           $ref: '#/components/schemas/DecimalString'
         paid_on:
+          type: string
+          format: date
+    SupplierAdvanceDraftRequest:
+      type: object
+      additionalProperties: false
+      required: [supplier_id, advance_number, amount]
+      properties:
+        supplier_id:
+          type: string
+          format: uuid
+        advance_number:
+          type: string
+          minLength: 1
+          maxLength: 48
+        currency:
+          type: string
+          minLength: 3
+          maxLength: 3
+          default: MMK
+        amount:
+          $ref: '#/components/schemas/DecimalString'
+    SupplierAdvancePayRequest:
+      type: object
+      additionalProperties: false
+      required: [bank_account_id, advance_account_id, period_id, paid_on]
+      properties:
+        bank_account_id:
+          type: string
+          format: uuid
+        advance_account_id:
+          type: string
+          format: uuid
+        period_id:
+          type: string
+          format: uuid
+        paid_on:
+          type: string
+          format: date
+    SupplierAdvanceApplyRequest:
+      type: object
+      additionalProperties: false
+      required: [invoice_id, amount, period_id, applied_on]
+      properties:
+        invoice_id:
+          type: string
+          format: uuid
+        amount:
+          $ref: '#/components/schemas/DecimalString'
+        period_id:
+          type: string
+          format: uuid
+        applied_on:
           type: string
           format: date
     InvoicePostingRequest:

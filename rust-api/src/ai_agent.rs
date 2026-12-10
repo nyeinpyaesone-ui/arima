@@ -99,6 +99,82 @@ async fn begin(
     Ok(tx)
 }
 
+// Provider calls are bounded to 30 seconds each. Five minutes leaves ample
+// scheduling/DB headroom while ensuring interrupted runs become replayable.
+async fn recover_stale_runs(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    tenant: Uuid,
+) -> Result<u64, StatusCode> {
+    let rows = sqlx::query(
+        "WITH stale AS (
+             SELECT id,tenant_id,created_by,idempotency_key_id
+             FROM ai_agent_runs
+             WHERE tenant_id=$1
+               AND status='PROCESSING'
+               AND idempotency_key_id IS NOT NULL
+               AND created_at < now() - interval '5 minutes'
+             ORDER BY created_at
+             LIMIT 25
+             FOR UPDATE SKIP LOCKED
+         )
+         UPDATE ai_agent_runs AS runs
+         SET status='FAILED',error_code='interrupted',completed_at=now()
+         FROM stale
+         WHERE runs.tenant_id=stale.tenant_id AND runs.id=stale.id
+         RETURNING runs.id,runs.tenant_id,runs.created_by,runs.provider,runs.model,
+                   runs.idempotency_key_id",
+    )
+    .bind(tenant)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+
+    let recovered = rows.len() as u64;
+    for row in rows {
+        let run_id: Uuid = row.get("id");
+        let actor: Uuid = row.get("created_by");
+        let idempotency_id: Uuid = row.get("idempotency_key_id");
+        let provider: String = row.get("provider");
+        let model: String = row.get("model");
+        let body = json!({
+            "id": run_id,
+            "status": "FAILED",
+            "provider": provider,
+            "model": model,
+            "proposals": [],
+            "tools_used": [],
+            "error_code": "interrupted"
+        });
+        let completed = sqlx::query(
+            "UPDATE idempotency_keys
+             SET response_status=503,response_body=$3
+             WHERE tenant_id=$1 AND id=$2
+               AND response_status IS NULL AND response_body IS NULL",
+        )
+        .bind(tenant)
+        .bind(idempotency_id)
+        .bind(body)
+        .execute(&mut **tx)
+        .await
+        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+        if completed.rows_affected() != 1 {
+            return Err(StatusCode::CONFLICT);
+        }
+        domain::audit(
+            tx,
+            tenant,
+            actor,
+            "ai.agent.run.recovered",
+            "ai_agent_run",
+            run_id,
+            json!({"status":"FAILED","error_code":"interrupted"}),
+        )
+        .await
+        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+    }
+    Ok(recovered)
+}
+
 fn validate_output(raw: &str) -> Result<AgentOutput, &'static str> {
     let output: AgentOutput =
         serde_json::from_str(raw).map_err(|_| "invalid_model_output")?;
@@ -258,6 +334,9 @@ async fn create_run(
         Ok(value) => value,
         Err(status) => return error(status, "authorization failed"),
     };
+    if recover_stale_runs(&mut tx, actor.tenant_id).await.is_err() {
+        return error(StatusCode::SERVICE_UNAVAILABLE, "could not recover interrupted AI runs");
+    }
     let idempotency = match domain::claim_idempotency(&mut tx, actor.tenant_id, key, &request).await {
         Ok(value) => value,
         Err(status) => return error(status, "idempotency conflict"),
@@ -271,8 +350,8 @@ async fn create_run(
     let run_id = Uuid::new_v4();
     let request_hash = format!("{:x}", Sha256::digest(prompt.as_bytes()));
     if sqlx::query(
-        "INSERT INTO ai_agent_runs(id,tenant_id,created_by,provider,model,status,request_hash)
-         VALUES($1,$2,$3,$4,$5,'PROCESSING',$6)",
+        "INSERT INTO ai_agent_runs(id,tenant_id,created_by,provider,model,status,request_hash,idempotency_key_id)
+         VALUES($1,$2,$3,$4,$5,'PROCESSING',$6,$7)",
     )
     .bind(run_id)
     .bind(actor.tenant_id)
@@ -280,6 +359,7 @@ async fn create_run(
     .bind(&provider.provider)
     .bind(&provider.model)
     .bind(&request_hash)
+    .bind(idempotency_id)
     .execute(&mut *tx)
     .await
     .is_err()
@@ -412,6 +492,9 @@ async fn list_runs(State(state): State<AppState>, headers: HeaderMap) -> Respons
     if domain::authorize_in_transaction(&headers, &mut tx, "ai.agent.read").await.is_err() {
         return error(StatusCode::FORBIDDEN, "authorization failed");
     }
+    if recover_stale_runs(&mut tx, principal.tenant_id).await.is_err() {
+        return error(StatusCode::SERVICE_UNAVAILABLE, "could not recover interrupted AI runs");
+    }
     let rows = match sqlx::query(
         "SELECT id,status,provider,model,result_text,proposals,tools_used,error_code,
                 created_at::text AS created_at,completed_at::text AS completed_at
@@ -449,6 +532,9 @@ async fn get_run(
     };
     if domain::authorize_in_transaction(&headers, &mut tx, "ai.agent.read").await.is_err() {
         return error(StatusCode::FORBIDDEN, "authorization failed");
+    }
+    if recover_stale_runs(&mut tx, principal.tenant_id).await.is_err() {
+        return error(StatusCode::SERVICE_UNAVAILABLE, "could not recover interrupted AI runs");
     }
     let row = match sqlx::query(
         "SELECT id,status,provider,model,result_text,proposals,tools_used,error_code,

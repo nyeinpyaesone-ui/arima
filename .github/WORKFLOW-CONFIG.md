@@ -2,14 +2,14 @@
 
 ## Checked-in delivery workflow
 
-The arima branch contains one dedicated workflow:
+The main branch contains one dedicated workflow:
 
 - .github/workflows/rust-container-delivery.yml
 
 It provides a narrow Rust container delivery path:
 
-- Pull requests targeting arima and pushes to arima build the Rust API image for linux/amd64 and linux/arm64 with BuildKit. These runs do not publish or deploy.
-- GHCR publication is a separate manual job, restricted to workflow_dispatch from refs/heads/arima and packages: write permission.
+- Pull requests targeting main and pushes to main build the Rust API image for linux/amd64 and linux/arm64 with BuildKit. These runs do not publish or deploy.
+- GHCR publication is a separate manual job, restricted to workflow_dispatch from refs/heads/main and packages: write permission.
 - Publication requires a committed rust-api/Cargo.lock.
 - Kubernetes rollout is optional and manual. It requires both publish and deploy_to_kubernetes inputs, the kubernetes GitHub environment, KUBE_CONFIG_B64, and the required Kubernetes Secrets.
 - The deployment applies the image by immutable OCI digest.

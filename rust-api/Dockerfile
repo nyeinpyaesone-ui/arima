@@ -9,11 +9,8 @@ COPY rust-api/ ./rust-api/
 RUN --mount=type=cache,id=arima-cargo-registry,target=/usr/local/cargo/registry,sharing=locked \
     --mount=type=cache,id=arima-cargo-git,target=/usr/local/cargo/git,sharing=locked \
     --mount=type=cache,id=arima-cargo-target-${TARGETARCH},target=/workspace/rust-api/target,sharing=locked \
-    if [ -f rust-api/Cargo.lock ]; then \
-      cargo build --manifest-path rust-api/Cargo.toml --release --locked; \
-    else \
-      cargo build --manifest-path rust-api/Cargo.toml --release; \
-    fi \
+    test -f rust-api/Cargo.lock \
+    && cargo build --manifest-path rust-api/Cargo.toml --release --locked \
     && install -D rust-api/target/release/arima-api /out/arima-api
 
 FROM debian:bookworm-slim AS runtime

@@ -597,4 +597,101 @@ mod tests {
         );
         assert!(validate_output(&raw).is_err());
     }
+    #[tokio::test]
+    async fn stale_processing_run_is_failed_and_idempotency_replays_recovery() {
+        let url = std::env::var("ARIMA_DB_ADMIN_URL")
+            .expect("isolated admin database URL is required");
+        let pool = sqlx::postgres::PgPoolOptions::new()
+            .max_connections(4)
+            .connect(&url)
+            .await
+            .expect("isolated PostgreSQL must accept connections");
+        let tenant = Uuid::new_v4();
+        let actor = Uuid::new_v4();
+        let run_id = Uuid::new_v4();
+        let idempotency_id = Uuid::new_v4();
+        let key = format!("ai-recovery-{tenant}");
+        let request = json!({"prompt":"interrupted request"});
+        let request_hash = format!("{:x}", Sha256::digest(
+            serde_json::to_vec(&request).expect("request must serialize")
+        ));
+
+        sqlx::query("INSERT INTO tenants(id,name,slug) VALUES($1,'AI recovery test',$2)")
+            .bind(tenant)
+            .bind(format!("ai-recovery-{tenant}"))
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query(
+            "INSERT INTO users(id,tenant_id,email,password_hash,display_name)
+             VALUES($1,$2,$3,'test-hash','AI recovery test')",
+        )
+        .bind(actor)
+        .bind(tenant)
+        .bind(format!("{tenant}@example.invalid"))
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO idempotency_keys(id,tenant_id,key,request_hash)
+             VALUES($1,$2,$3,$4)",
+        )
+        .bind(idempotency_id)
+        .bind(tenant)
+        .bind(&key)
+        .bind(&request_hash)
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO ai_agent_runs
+             (id,tenant_id,created_by,provider,model,status,request_hash,idempotency_key_id,created_at)
+             VALUES($1,$2,$3,'ollama','test-model','PROCESSING',$4,$5,now()-interval '10 minutes')",
+        )
+        .bind(run_id)
+        .bind(tenant)
+        .bind(actor)
+        .bind(&request_hash)
+        .bind(idempotency_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        let mut tx = begin(&pool, tenant).await.unwrap();
+        assert_eq!(recover_stale_runs(&mut tx, tenant).await.unwrap(), 1);
+        match domain::claim_idempotency(&mut tx, tenant, &key, &request)
+            .await
+            .unwrap()
+        {
+            IdempotencyResult::Replay(status, body) => {
+                assert_eq!(status, 503);
+                assert_eq!(body["id"], run_id.to_string());
+                assert_eq!(body["status"], "FAILED");
+                assert_eq!(body["error_code"], "interrupted");
+            }
+            IdempotencyResult::New(_) => panic!("recovered request must replay"),
+        }
+        let status: String = sqlx::query_scalar(
+            "SELECT status FROM ai_agent_runs WHERE tenant_id=$1 AND id=$2",
+        )
+        .bind(tenant)
+        .bind(run_id)
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+        assert_eq!(status, "FAILED");
+        let audit_count: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM audit_events
+             WHERE tenant_id=$1 AND entity_type='ai_agent_run'
+               AND entity_id=$2 AND action='ai.agent.run.recovered'",
+        )
+        .bind(tenant)
+        .bind(run_id.to_string())
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+        assert_eq!(audit_count, 1);
+        tx.commit().await.unwrap();
+    }
+
 }

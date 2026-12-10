@@ -52,6 +52,7 @@ def upgrade():
             END IF;
             IF TG_OP = 'INSERT' THEN
                 IF NEW.status <> 'PROCESSING'
+                   OR NEW.idempotency_key_id IS NULL
                    OR NEW.result_text IS NOT NULL
                    OR NEW.error_code IS NOT NULL
                    OR NEW.completed_at IS NOT NULL

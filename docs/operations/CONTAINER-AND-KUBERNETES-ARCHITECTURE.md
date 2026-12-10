@@ -39,21 +39,21 @@ A worker is not currently part of the deployable runtime. Add a separate worker 
 
 ### Pull request and push builds
 
-Pull requests targeting arima and pushes to arima run a BuildKit build for linux/amd64 and linux/arm64. These runs do not publish to GHCR and do not deploy to Kubernetes.
+Pull requests targeting main and pushes to main run a BuildKit build for linux/amd64 and linux/arm64. These runs do not publish to GHCR and do not deploy to Kubernetes.
 
 This workflow is a container-build check only. It does not replace Rust tests, Clippy, formatting, PostgreSQL/RLS integration tests, Python parity tests, migration checks, Dev Container qualification or security review.
 
 ### Manual GHCR publication
 
-Run the Rust container delivery workflow manually from the arima branch. Set publish to true. The publish job has package-write permission only, tags the image with the branch and commit SHA, emits SBOM/provenance metadata and exposes the resulting OCI digest to the deployment job.
+Run the Rust container delivery workflow manually from the main branch. Set publish to true. The publish job has package-write permission only, tags the image with the branch and commit SHA, emits SBOM/provenance metadata and exposes the resulting OCI digest to the deployment job.
 
-Publication is intentionally blocked until rust-api/Cargo.lock is committed. The current repository tree does not contain that lock file. Generate and review it with:
+Publication is intentionally blocked until rust-api/Cargo.lock is committed. The this PR branch must be updated with the current main branch Cargo.lock before a build can pass. Generate and review it with:
 
 ~~~bash
 cargo generate-lockfile --manifest-path rust-api/Cargo.toml
 ~~~
 
-Commit the resulting lock file only after dependency resolution has been checked. The Dockerfile uses locked mode when the file is present.
+Commit the resulting lock file only after dependency resolution has been checked. The Dockerfile requires Cargo.lock and always uses --locked; missing lockfiles fail closed.
 
 ### Manual Kubernetes rollout
 

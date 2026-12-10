@@ -617,9 +617,10 @@ mod tests {
         let idempotency_id = Uuid::new_v4();
         let key = format!("ai-recovery-{tenant}");
         let request = json!({"prompt":"interrupted request"});
-        let request_hash = format!("{:x}", Sha256::digest(
-            serde_json::to_vec(&request).expect("request must serialize")
-        ));
+        let request_hash = format!(
+            "{:x}",
+            Sha256::digest(serde_json::to_vec(&request).expect("request must serialize"))
+        );
 
         sqlx::query("INSERT INTO tenants(id,name,slug) VALUES($1,'AI recovery test',$2)")
             .bind(tenant)

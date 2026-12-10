@@ -169,3 +169,10 @@ Implementation and qualification work remains on PR #41 branch `feat/v0-1-nginx-
 - Local Compose defaults to a host-managed Ollama endpoint and model. Compose does not provision or download an LLM; a developer must start the host provider. The provider remains optional and no production AI endpoint or secret is configured.
 - **Qualification outstanding:** Rust Core and PHP jobs continue to report runner `startup_failure` with zero jobs on the current head. No Cargo/Clippy/Rust tests, Alembic migration run, provider connectivity, model-output contract, tenant-permission integration, or browser E2E pass is claimed. The AI slice is not production-ready.
 - Next: restore CI runner startup; run Alembic upgrade/downgrade/re-upgrade; add PostgreSQL tests for AI RLS, idempotency, tool permission denial and cross-tenant isolation; test Ollama/OpenAI-compatible provider contracts; then browser E2E. Add further tools only after permission and ERP domain review.
+
+## AI interrupted-run recovery — 2026-12-10
+
+- Added Alembic revision `0025_ai_run_recovery`. AI runs now retain a tenant-matched FK to their idempotency record; the database guard makes that link immutable.
+- Authenticated AI create/list/detail requests recover up to 25 tenant-local runs older than five minutes using `FOR UPDATE SKIP LOCKED`. Each recovered run becomes `FAILED/interrupted`, its original idempotency response becomes replayable with HTTP 503, and an audit event is committed in the same transaction.
+- Added a PostgreSQL-backed Rust test covering recovery, audit creation and idempotent replay. The Rust Core and migration workflows now assert Alembic head `0025_ai_run_recovery`.
+- Implementation is committed on PR #41's existing branch. The Rust Core and PHP workflows again failed with `startup_failure` and zero jobs on the preceding head; no Rust compile/test or Composer/PHPUnit result is available. The new migration and recovery test are therefore implemented but not yet qualified.

@@ -14,12 +14,17 @@ def upgrade():
         "ai_agent_runs",
         sa.Column("idempotency_key_id", sa.Uuid(), nullable=True),
     )
+    op.create_unique_constraint(
+        "uq_idempotency_tenant_id",
+        "idempotency_keys",
+        ["tenant_id", "id"],
+    )
     op.create_foreign_key(
-        "fk_ai_agent_runs_idempotency_key",
+        "fk_ai_agent_runs_tenant_idempotency_key",
         "ai_agent_runs",
         "idempotency_keys",
-        ["idempotency_key_id"],
-        ["id"],
+        ["tenant_id", "idempotency_key_id"],
+        ["tenant_id", "id"],
         ondelete="RESTRICT",
     )
     op.create_unique_constraint(
@@ -75,7 +80,8 @@ def upgrade():
 def downgrade():
     op.execute("DROP INDEX IF EXISTS ix_ai_agent_runs_processing_age")
     op.drop_constraint("uq_ai_agent_runs_idempotency_key", "ai_agent_runs", type_="unique")
-    op.drop_constraint("fk_ai_agent_runs_idempotency_key", "ai_agent_runs", type_="foreignkey")
+    op.drop_constraint("fk_ai_agent_runs_tenant_idempotency_key", "ai_agent_runs", type_="foreignkey")
+    op.drop_constraint("uq_idempotency_tenant_id", "idempotency_keys", type_="unique")
     op.drop_column("ai_agent_runs", "idempotency_key_id")
     op.execute(
         """

@@ -1554,6 +1554,12 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/AiAgentProposal'
+        tools_used:
+          type: array
+          maxItems: 1
+          items:
+            type: string
+            enum: [procurement.search_suppliers]
         error_code:
           type: [string, 'null']
         created_at:

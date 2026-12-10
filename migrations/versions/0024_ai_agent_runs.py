@@ -22,6 +22,7 @@ def upgrade():
         sa.Column("request_hash", sa.String(64), nullable=False),
         sa.Column("result_text", sa.Text()),
         sa.Column("proposals", postgresql.JSONB(), nullable=False, server_default=sa.text("'[]'::jsonb")),
+        sa.Column("tools_used", postgresql.JSONB(), nullable=False, server_default=sa.text("'[]'::jsonb")),
         sa.Column("error_code", sa.String(48)),
         sa.Column("created_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()),
         sa.Column("completed_at", sa.DateTime(timezone=True)),
@@ -53,6 +54,10 @@ def upgrade():
         sa.CheckConstraint(
             "CASE WHEN jsonb_typeof(proposals) = 'array' THEN jsonb_array_length(proposals) <= 5 ELSE false END",
             name="ck_ai_agent_runs_proposals",
+        ),
+        sa.CheckConstraint(
+            "CASE WHEN jsonb_typeof(tools_used) = 'array' THEN jsonb_array_length(tools_used) <= 1 ELSE false END",
+            name="ck_ai_agent_runs_tools_used",
         ),
     )
     op.create_index(
@@ -86,7 +91,8 @@ def upgrade():
                    OR NEW.result_text IS NOT NULL
                    OR NEW.error_code IS NOT NULL
                    OR NEW.completed_at IS NOT NULL
-                   OR NEW.proposals <> '[]'::jsonb THEN
+                   OR NEW.proposals <> '[]'::jsonb
+                   OR NEW.tools_used <> '[]'::jsonb THEN
                     RAISE EXCEPTION 'AI runs must begin in PROCESSING state';
                 END IF;
                 RETURN NEW;

@@ -1,6 +1,7 @@
 mod auth;
 mod ai_agent;
 mod ai_provider;
+mod ai_tools;
 mod commerce;
 mod contract;
 mod domain;

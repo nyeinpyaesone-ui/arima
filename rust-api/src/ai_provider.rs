@@ -53,11 +53,9 @@ impl ProviderConfig {
             return Err(ProviderError::Configuration);
         }
 
-        let base = env::var("ARIMA_LLM_BASE_URL")
-            .map_err(|_| ProviderError::Configuration)?;
+        let base = env::var("ARIMA_LLM_BASE_URL").map_err(|_| ProviderError::Configuration)?;
         let endpoint = endpoint_url(&base)?;
-        let model = env::var("ARIMA_LLM_MODEL")
-            .map_err(|_| ProviderError::Configuration)?;
+        let model = env::var("ARIMA_LLM_MODEL").map_err(|_| ProviderError::Configuration)?;
         if model.trim().is_empty() || model.trim().len() > 120 {
             return Err(ProviderError::Configuration);
         }
@@ -102,7 +100,7 @@ impl ProviderConfig {
         if let Some(key) = self.api_key.as_deref() {
             request = request.bearer_auth(key);
         }
-        let mut response = request
+        let response = request
             .send()
             .await
             .map_err(|_| ProviderError::Unavailable)?;

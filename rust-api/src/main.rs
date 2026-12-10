@@ -1,7 +1,7 @@
-mod auth;
 mod ai_agent;
 mod ai_provider;
 mod ai_tools;
+mod auth;
 mod commerce;
 mod contract;
 mod domain;
@@ -20,8 +20,8 @@ mod pos;
 mod pos_close;
 mod procurement;
 mod settlement;
-mod supplier_advances;
 mod stock_ops;
+mod supplier_advances;
 mod treasury;
 
 use std::{env, net::SocketAddr};

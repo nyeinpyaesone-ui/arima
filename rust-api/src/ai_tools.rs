@@ -53,7 +53,10 @@ pub async fn execute_read_tool(
     let query_hash = format!("{:x}", Sha256::digest(query.as_bytes()));
     let pattern = format!("%{query}%");
 
-    let mut tx = pool.begin().await.map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+    let mut tx = pool
+        .begin()
+        .await
+        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
     domain::set_tenant(&mut tx, tenant)
         .await
         .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
@@ -72,7 +75,9 @@ pub async fn execute_read_tool(
             )
             .await
             .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
-            tx.commit().await.map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+            tx.commit()
+                .await
+                .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
             return Ok(ToolExecution {
                 result: json!({"error":"permission_denied","tool":&call.name}),
                 tool_name: call.name.clone(),
@@ -117,7 +122,9 @@ pub async fn execute_read_tool(
     )
     .await
     .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
-    tx.commit().await.map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+    tx.commit()
+        .await
+        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
     Ok(ToolExecution {
         result: json!({"suppliers":suppliers,"count":result_count}),
         tool_name: call.name.clone(),

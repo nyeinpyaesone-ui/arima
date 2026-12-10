@@ -3,7 +3,7 @@ name: Rust container delivery
 on:
   pull_request:
     branches:
-      - arima
+      - main
     paths:
       - "rust-api/**"
       - "deploy/kubernetes/**"
@@ -11,7 +11,7 @@ on:
       - ".github/workflows/rust-container-delivery.yml"
   push:
     branches:
-      - arima
+      - main
     paths:
       - "rust-api/**"
       - "deploy/kubernetes/**"
@@ -60,7 +60,7 @@ jobs:
       RUST_BACKTRACE: "1"
     services:
       db:
-        image: postgres:18-alpine
+        image: postgres:17-alpine
         env:
           POSTGRES_DB: arima_ci
           POSTGRES_USER: arima_admin
@@ -116,7 +116,7 @@ jobs:
 
   publish:
     name: Publish immutable image to GHCR
-    if: github.event_name == 'workflow_dispatch' && inputs.publish == true && github.ref == 'refs/heads/arima'
+    if: github.event_name == 'workflow_dispatch' && inputs.publish == true && github.ref == 'refs/heads/main'
     needs:
       - build
     runs-on: ubuntu-latest
@@ -172,7 +172,7 @@ jobs:
 
   deploy:
     name: Deploy published digest to Kubernetes
-    if: github.event_name == 'workflow_dispatch' && inputs.publish == true && inputs.deploy_to_kubernetes == true && github.ref == 'refs/heads/arima'
+    if: github.event_name == 'workflow_dispatch' && inputs.publish == true && inputs.deploy_to_kubernetes == true && github.ref == 'refs/heads/main'
     needs:
       - publish
     runs-on: ubuntu-latest

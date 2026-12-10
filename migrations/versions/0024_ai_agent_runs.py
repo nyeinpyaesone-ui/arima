@@ -129,6 +129,10 @@ def upgrade():
 
 
 def downgrade():
+    op.execute(
+        "DELETE FROM role_permissions WHERE permission_id IN "
+        "(SELECT id FROM permissions WHERE code IN ('ai.agent.use','ai.agent.read'))"
+    )
     op.execute("DELETE FROM permissions WHERE code IN ('ai.agent.use','ai.agent.read')")
     op.execute("DROP TRIGGER IF EXISTS trg_ai_agent_run_guard ON public.ai_agent_runs")
     op.execute("DROP FUNCTION IF EXISTS public.arima_guard_ai_agent_run()")

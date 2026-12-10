@@ -35,7 +35,7 @@ Return exactly one JSON object with keys "answer" and "proposals".
 "answer" must be a concise, useful response. "proposals" must be an array with at most
 five objects. Each proposal must have exactly: "operation", "title", "reason", "payload".
 Allowed operation values are: draft_purchase_order, draft_sales_order,
-request_supplier_advance, create_stock_transfer.
+request_supplier_advance, draft_stock_transfer.
 Use an empty proposals array when a business action is not clearly requested or required.
 Do not invent identifiers, account mappings, prices, tax rules, quantities, suppliers,
 customers, stock balances or approvals. Ask for missing facts in "answer".

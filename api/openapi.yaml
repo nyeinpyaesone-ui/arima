@@ -1536,7 +1536,7 @@ components:
     AiAgentRun:
       type: object
       additionalProperties: false
-      required: [id, status, provider, model, proposals, created_at]
+      required: [id, status]
       properties:
         id:
           type: string

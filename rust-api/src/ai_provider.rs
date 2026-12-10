@@ -58,7 +58,7 @@ impl ProviderConfig {
         let endpoint = endpoint_url(&base)?;
         let model = env::var("ARIMA_LLM_MODEL")
             .map_err(|_| ProviderError::Configuration)?;
-        if model.trim().is_empty() || model.len() > 120 {
+        if model.trim().is_empty() || model.trim().len() > 120 {
             return Err(ProviderError::Configuration);
         }
         let timeout = env::var("ARIMA_LLM_TIMEOUT_SECS")
@@ -77,7 +77,7 @@ impl ProviderConfig {
 
         Ok(Self {
             provider,
-            model,
+            model: model.trim().to_owned(),
             endpoint,
             api_key,
             client,
@@ -115,16 +115,12 @@ impl ProviderConfig {
             return Err(ProviderError::InvalidResponse);
         }
 
-        let mut body = Vec::new();
-        while let Some(chunk) = response
-            .chunk()
+        let body = response
+            .bytes()
             .await
-            .map_err(|_| ProviderError::Unavailable)?
-        {
-            if body.len().saturating_add(chunk.len()) > MAX_RESPONSE_BYTES {
-                return Err(ProviderError::InvalidResponse);
-            }
-            body.extend_from_slice(&chunk);
+            .map_err(|_| ProviderError::Unavailable)?;
+        if body.len() > MAX_RESPONSE_BYTES {
+            return Err(ProviderError::InvalidResponse);
         }
         let value: Value =
             serde_json::from_slice(&body).map_err(|_| ProviderError::InvalidResponse)?;

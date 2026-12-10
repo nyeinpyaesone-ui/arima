@@ -51,14 +51,14 @@ def upgrade():
             name="ck_ai_agent_runs_result_length",
         ),
         sa.CheckConstraint(
-            "jsonb_typeof(proposals) = 'array' AND jsonb_array_length(proposals) <= 5",
+            "CASE WHEN jsonb_typeof(proposals) = 'array' THEN jsonb_array_length(proposals) <= 5 ELSE false END",
             name="ck_ai_agent_runs_proposals",
         ),
     )
     op.create_index(
         "ix_ai_agent_runs_tenant_created",
         "ai_agent_runs",
-        ["tenant_id", sa.text("created_at DESC")],
+        ["tenant_id", "created_at"],
     )
     op.execute("ALTER TABLE public.ai_agent_runs ENABLE ROW LEVEL SECURITY")
     op.execute("ALTER TABLE public.ai_agent_runs FORCE ROW LEVEL SECURITY")

@@ -5,7 +5,7 @@ from alembic import op
 from sqlalchemy.dialects import postgresql
 
 revision = "0023_supplier_advances"
-down_revision = "0022_merge_supplier_invoice_guards"
+down_revision = "0022_supplier_inv_merge"
 branch_labels = None
 depends_on = None
 

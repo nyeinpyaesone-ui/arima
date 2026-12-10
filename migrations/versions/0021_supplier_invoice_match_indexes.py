@@ -3,7 +3,7 @@
 import sqlalchemy as sa
 from alembic import op
 
-revision = "0021_supplier_invoice_match_indexes"
+revision = "0021_supplier_inv_match"
 down_revision = "0020_outbox_worker"
 branch_labels = None
 depends_on = None

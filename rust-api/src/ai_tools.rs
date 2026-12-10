@@ -1,5 +1,5 @@
 use axum::http::{HeaderMap, StatusCode};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use sqlx::{PgPool, Row};
@@ -13,7 +13,7 @@ struct SupplierSearchArgs {
     query: String,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct ToolCall {
     pub name: String,
@@ -68,7 +68,7 @@ pub async fn execute_read_tool(
                 "ai.agent.tool.denied",
                 "ai_agent_run",
                 run_id,
-                json!({"tool":call.name,"reason":"permission_denied","query_hash":query_hash}),
+                json!({"tool":&call.name,"reason":"permission_denied","query_hash":query_hash}),
             )
             .await
             .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;

@@ -494,6 +494,15 @@ mod tests {
     }
 
     #[test]
+    fn model_output_accepts_only_the_registered_read_only_tool_call() {
+        let valid = r#"{"answer":"","proposals":[],"tool_call":{"name":"procurement.search_suppliers","arguments":{"query":"Acme"}}}"#;
+        assert!(validate_output(valid).unwrap().tool_call.is_some());
+
+        let invalid = r#"{"answer":"","proposals":[],"tool_call":{"name":"finance.post_journal","arguments":{"journal_id":"00000000-0000-4000-8000-000000000001"}}}"#;
+        assert!(validate_output(invalid).is_err());
+    }
+
+    #[test]
     fn model_output_rejects_unknown_fields_and_oversized_payloads() {
         assert!(validate_output(r#"{"answer":"ok","proposals":[],"tool_calls":[]}"#).is_err());
         let large = "x".repeat(8_193);

@@ -74,7 +74,7 @@ pub async fn execute_read_tool(
             .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
             tx.commit().await.map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
             return Ok(ToolExecution {
-                result: json!({"error":"permission_denied","tool":call.name}),
+                result: json!({"error":"permission_denied","tool":&call.name}),
                 tool_name: call.name.clone(),
                 executed: false,
             });

@@ -14,6 +14,7 @@
     inventory: ["Inventory", "Stock visibility, low-stock alerts and warehouse operations."],
     procurement: ["Procurement", "Purchase orders, supplier activity and goods receiving."],
     finance: ["Finance", "Invoices, settlements and ledger posting · authenticated accounting workflows."],
+    ai: ["AI Agent", "Controlled ERP assistant · tenant-scoped read-only context and review-only proposals."],
     customers: ["Customers", "Customer directory and account activity."],
     reports: ["Reports", "Operational and financial reporting workspace."],
     settings: ["Workspace settings", "Preview configuration and integration status."]
@@ -31,15 +32,20 @@
     $("#page-subtitle").textContent = copy[1];
     $("#crumb").textContent = copy[0];
     document.querySelectorAll(".nav-item").forEach((item) => item.classList.toggle("active", item.dataset.view === view));
-    const activeScreen = ["procurement", "sales", "finance"].includes(view) ? view + "-view" : null;
+    const activeScreen = ["procurement", "sales", "finance", "ai"].includes(view) ? view + "-view" : null;
     document.querySelectorAll(".content > *").forEach((child) => {
-      if (["procurement-view", "sales-view", "finance-view"].includes(child.id)) child.hidden = child.id !== activeScreen;
+      if (["procurement-view", "sales-view", "finance-view", "ai-view"].includes(child.id)) child.hidden = child.id !== activeScreen;
       else child.hidden = activeScreen !== null;
     });
     $("#sidebar").classList.remove("open");
     if (view === "sales" && accessToken) void refreshSales();
     if (view === "procurement" && accessToken) void refreshProcurement();
     if (view === "finance" && accessToken) void refreshFinance();
+    if (view === "ai") {
+      $("#ai-auth-state").textContent = accessToken ? "Connected · in-memory" : "Not connected";
+      $("#ai-auth-state").className = accessToken ? "auth-state connected" : "auth-state";
+      if (accessToken) void refreshAi();
+    }
   };
   document.querySelectorAll("[data-view]").forEach((item) => item.addEventListener("click", () => navigate(item.dataset.view)));
   document.querySelectorAll("[data-view-link]").forEach((item) => item.addEventListener("click", () => navigate(item.dataset.viewLink)));
@@ -168,6 +174,7 @@
       ["supplierInvoices", "/finance/supplier-invoices"],
       ["customerReceipts", "/finance/customer-receipts"],
       ["supplierPayments", "/finance/supplier-payments"],
+      ["supplierAdvances", "/finance/supplier-advances"],
       ["customers", "/crm/customers"],
       ["suppliers", "/procurement/suppliers"],
       ["accounts", "/accounting/accounts"],
@@ -183,6 +190,14 @@
     const errors = results.filter(([, , error]) => error).map(([key, , error]) => key + ": " + error.message);
     const customers = new Map((data.customers || []).map((row) => [row.id, row.name || row.code || row.id]));
     const suppliers = new Map((data.suppliers || []).map((row) => [row.id, row.name || row.code || row.id]));
+    const advances = data.supplierAdvances || [];
+    $("#finance-advances").innerHTML = advances.length ? advances.map((row) =>
+      '<tr><td><b>' + escapeHtml(row.advance_number) + '</b></td><td>' + escapeHtml(suppliers.get(row.supplier_id) || row.supplier_id) +
+      '</td><td class="amount">' + escapeHtml(row.amount) + ' ' + escapeHtml(row.currency) +
+      '</td><td><span class="status ' + (row.status === "FULLY_APPLIED" ? "paid" : row.status === "REQUESTED" || row.status === "APPROVED" ? "pending" : "review") + '">' + escapeHtml(row.status) + '</span></td><td>' +
+      (row.status === "REQUESTED" ? '<button class="table-action" type="button" data-approve-advance="' + escapeHtml(row.id) + '">Approve</button>' : "—") + '</td></tr>'
+    ).join("") : '<tr><td colspan="5" class="empty-cell">No supplier advances found.</td></tr>';
+
     const renderInvoices = (rows, partyMap, partyKey, empty) => rows.length ? rows.map((row) =>
       '<tr><td><b>' + escapeHtml(row.invoice_number) + '</b></td><td>' + escapeHtml(partyMap.get(row[partyKey]) || row[partyKey]) +
       '</td><td>' + escapeHtml(row.currency) + '</td><td class="amount">' + escapeHtml(row.subtotal) +
@@ -215,6 +230,10 @@
     setOptions("#finance-supplier-payment-post-id", (data.supplierPayments || []).filter((row) => row.status === "DRAFT").map((row) => ({ id: row.id, label: documentLabel(row, "payment_number", "amount") })), "Select draft supplier payment");
     setOptions("#finance-customer-receipt-invoice", (data.salesInvoices || []).filter((row) => row.status === "POSTED").map((row) => ({ id: row.id, label: documentLabel(row, "invoice_number", "total_amount") })), "Select posted customer invoice");
     setOptions("#finance-supplier-payment-invoice", (data.supplierInvoices || []).filter((row) => row.status === "POSTED").map((row) => ({ id: row.id, label: documentLabel(row, "invoice_number", "total_amount") })), "Select posted supplier invoice");
+    setOptions("#finance-advance-supplier", (data.suppliers || []).filter((row) => row.is_active).map((row) => ({ id: row.id, label: row.code + " · " + row.name })), "Select supplier");
+    setOptions("#finance-advance-pay-id", advances.filter((row) => row.status === "APPROVED").map((row) => ({ id: row.id, label: row.advance_number + " · " + row.amount + " " + row.currency })), "Select approved advance");
+    setOptions("#finance-advance-apply-id", advances.filter((row) => row.status === "PAID" || row.status === "PARTIALLY_APPLIED").map((row) => ({ id: row.id, label: row.advance_number + " · " + row.amount + " " + row.currency + " · " + row.status })), "Select paid advance");
+    setOptions("#finance-advance-invoice-id", (data.supplierInvoices || []).filter((row) => row.status === "POSTED").map((row) => ({ id: row.id, label: documentLabel(row, "invoice_number", "total_amount") })), "Select posted supplier invoice");
     if (errors.length) financeMessage("Finance data loaded with permission or endpoint limitations: " + errors.join(" · "), "error");
     else financeMessage("Connected. Loaded " + (data.salesInvoices || []).length + " customer invoices, " + (data.supplierInvoices || []).length + " supplier invoices, " + (data.customerReceipts || []).length + " customer receipts and " + (data.supplierPayments || []).length + " supplier payments.", "success");
   }
@@ -387,7 +406,15 @@
       if (generation !== sessionGeneration || accessToken !== candidate) return;
       accessToken = "";
       $("#sales-token").value = "";
-      $("#procurement-auth-state").textContent = "Not connected";
+      $("#ai-auth-state").textContent = "Not connected";
+    $("#ai-auth-state").className = "auth-state";
+    $("#ai-agent-runs").innerHTML = '<tr><td colspan="5" class="empty-cell">Connect to load AI run history.</td></tr>';
+    $("#ai-agent-result").textContent = "No AI run yet.";
+    $("#ai-agent-message").textContent = "Session disconnected. AI records are cleared from this page.";
+    $("#ai-agent-message").className = "procurement-message";
+    $("#ai-agent-form").reset();
+    clearRequestKey($("#ai-agent-form"));
+    $("#procurement-auth-state").textContent = "Not connected";
       $("#procurement-auth-state").className = "auth-state";
       $("#sales-auth-state").textContent = "Not connected";
       $("#sales-auth-state").className = "auth-state";
@@ -446,8 +473,9 @@
     $("#finance-supplier-invoices").innerHTML = '<tr><td colspan="7" class="empty-cell">Connect to load invoices.</td></tr>';
     $("#finance-customer-receipts").innerHTML = '<tr><td colspan="5" class="empty-cell">Connect to load receipts.</td></tr>';
     $("#finance-supplier-payments").innerHTML = '<tr><td colspan="5" class="empty-cell">Connect to load payments.</td></tr>';
-    ["#finance-sales-invoice-form", "#finance-supplier-invoice-form", "#finance-customer-receipt-form", "#finance-supplier-payment-form", "#finance-sales-invoice-post-form", "#finance-supplier-invoice-post-form", "#finance-customer-receipt-post-form", "#finance-supplier-payment-post-form"].forEach((selector) => { const form = $(selector); form.reset(); clearRequestKey(form); });
-    document.querySelectorAll("[data-finance-period], [data-finance-account], [data-finance-bank], [data-finance-document], [data-finance-invoice]").forEach((select) => { select.innerHTML = '<option value="">Reconnect to load tenant options</option>'; });
+    $("#finance-advances").innerHTML = '<tr><td colspan="5" class="empty-cell">Connect to load supplier advances.</td></tr>';
+    ["#finance-sales-invoice-form", "#finance-supplier-invoice-form", "#finance-customer-receipt-form", "#finance-supplier-payment-form", "#finance-sales-invoice-post-form", "#finance-supplier-invoice-post-form", "#finance-customer-receipt-post-form", "#finance-supplier-payment-post-form", "#finance-advance-request-form", "#finance-advance-pay-form", "#finance-advance-apply-form"].forEach((selector) => { const form = $(selector); form.reset(); clearRequestKey(form); });
+    document.querySelectorAll("[data-finance-period], [data-finance-account], [data-finance-bank], [data-finance-document], [data-finance-invoice], #finance-advance-supplier, #finance-advance-pay-id, #finance-advance-apply-id, #finance-advance-invoice-id").forEach((select) => { select.innerHTML = '<option value="">Reconnect to load tenant options</option>'; });
     $("#procurement-auth-state").textContent = "Not connected";
     $("#procurement-auth-state").className = "auth-state";
     $("#suppliers").innerHTML = '<tr><td colspan="4" class="empty-cell">Connect to load tenant records.</td></tr>';
@@ -771,6 +799,137 @@
   bindFinancePostingForm("#finance-supplier-payment-post-form",
     (form) => "/finance/supplier-payments/" + encodeURIComponent(financePostingValue(form, "document_id")) + "/post",
     settlementBody, "Supplier payment");
+
+
+  $("#finance-advance-request-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const formElement = event.currentTarget, form = new FormData(formElement), submit = formElement.querySelector('[type="submit"]');
+    const body = { supplier_id: financeFormValue(form, "supplier_id"), advance_number: financeFormValue(form, "advance_number"), currency: financeFormValue(form, "currency").toUpperCase(), amount: financeFormValue(form, "amount") };
+    submit.disabled = true;
+    try {
+      const result = await procurementRequest("/finance/supplier-advances", { method: "POST", mutate: true, body, idempotencyKey: requestKeyFor(formElement, body) });
+      clearRequestKey(formElement); formElement.reset();
+      financeMessage("Supplier advance " + result.advance_number + " requested. A different authorized user must approve it.", "success");
+      await refreshFinance();
+    } catch (error) { financeMessage(error.message, "error"); }
+    finally { submit.disabled = false; }
+  });
+  $("#finance-advances").addEventListener("click", async (event) => {
+    const button = event.target.closest("[data-approve-advance]");
+    if (!button) return;
+    button.disabled = true;
+    button.dataset.requestKey ||= idempotencyKey();
+    try {
+      const result = await procurementRequest("/finance/supplier-advances/" + encodeURIComponent(button.dataset.approveAdvance) + "/approve", { method: "POST", mutate: true, idempotencyKey: button.dataset.requestKey });
+      delete button.dataset.requestKey;
+      financeMessage("Supplier advance approved: " + result.advance_number + ".", "success");
+      await refreshFinance();
+    } catch (error) { financeMessage(error.message, "error"); button.disabled = false; }
+  });
+  const bindAdvanceAction = (selector, action, buildBody, successText) => {
+    $(selector).addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const formElement = event.currentTarget, form = new FormData(formElement), submit = formElement.querySelector('[type="submit"]');
+      const advanceId = financeFormValue(form, "advance_id");
+      const body = buildBody(form);
+      const endpoint = "/finance/supplier-advances/" + encodeURIComponent(advanceId) + "/" + action;
+      submit.disabled = true;
+      try {
+        const result = await procurementRequest(endpoint, { method: "POST", mutate: true, body, idempotencyKey: requestKeyFor(formElement, body, endpoint) });
+        clearRequestKey(formElement); formElement.reset();
+        financeMessage(successText + " Journal " + (result.journal_id || "posted") + ".", "success");
+        await refreshFinance();
+      } catch (error) { financeMessage(error.message, "error"); }
+      finally { submit.disabled = false; }
+    });
+  };
+  bindAdvanceAction("#finance-advance-pay-form", "pay", (form) => ({
+    bank_account_id: financeFormValue(form, "bank_account_id"),
+    advance_account_id: financeFormValue(form, "advance_account_id"),
+    period_id: financeFormValue(form, "period_id"),
+    paid_on: financeFormValue(form, "paid_on")
+  }), "Supplier advance payment");
+  bindAdvanceAction("#finance-advance-apply-form", "apply", (form) => ({
+    invoice_id: financeFormValue(form, "invoice_id"),
+    amount: financeFormValue(form, "amount"),
+    period_id: financeFormValue(form, "period_id"),
+    applied_on: financeFormValue(form, "applied_on")
+  }), "Supplier advance application");
+
+
+  function renderAiRun(run) {
+    const proposals = Array.isArray(run.proposals) ? run.proposals : [];
+    const tools = Array.isArray(run.tools_used) ? run.tools_used : [];
+    const answer = typeof run.answer === "string" ? run.answer : "";
+    const proposalHtml = proposals.length ? proposals.map((proposal) =>
+      '<article class="ai-proposal"><b>' + escapeHtml(proposal.title || proposal.operation || "Proposal") + '</b>' +
+      '<p>' + escapeHtml(proposal.reason || "") + '</p><small>' + escapeHtml(proposal.operation || "") +
+      ' · ' + escapeHtml(proposal.status || "PENDING_REVIEW") + ' · ' + escapeHtml(proposal.execution || "NOT_EXECUTED") + '</small>' +
+      '<pre>' + escapeHtml(JSON.stringify(proposal.payload || {}, null, 2)) + '</pre></article>'
+    ).join("") : '<p class="form-hint">No business proposal was produced.</p>';
+    $("#ai-agent-result").innerHTML =
+      '<p>' + escapeHtml(answer || (run.error_code ? "Run failed: " + run.error_code : "No answer returned.")) + '</p>' +
+      '<p class="form-hint">Run ' + escapeHtml(run.id || "") + ' · ' + escapeHtml(run.provider || "") + ' / ' + escapeHtml(run.model || "") +
+      (tools.length ? ' · Tools: ' + escapeHtml(tools.join(", ")) : "") + '</p>' + proposalHtml;
+  }
+
+  async function refreshAi(options = {}) {
+    if (!accessToken) {
+      if (!options.silent) aiAgentMessage("Connect an authorized OIDC session from Sales, Procurement or Finance first.");
+      return;
+    }
+    const generation = sessionGeneration;
+    if (!options.silent) aiAgentMessage("Loading tenant-scoped AI run history…");
+    try {
+      const runs = await procurementRequest("/ai/agent/runs");
+      if (generation !== sessionGeneration || !accessToken) return;
+      const rows = Array.isArray(runs) ? runs : [];
+      $("#ai-agent-runs").innerHTML = rows.length ? rows.map((run) =>
+        '<tr><td><b>' + escapeHtml(String(run.id || "").slice(0, 8)) + '</b></td><td><span class="status ' +
+        (run.status === "COMPLETED" ? "paid" : run.status === "FAILED" ? "review" : "pending") + '">' +
+        escapeHtml(run.status || "UNKNOWN") + '</span></td><td>' + escapeHtml((run.provider || "") + " / " + (run.model || "")) +
+        '</td><td>' + escapeHtml(run.created_at || "—") + '</td><td>' +
+        escapeHtml(Array.isArray(run.tools_used) ? run.tools_used.join(", ") : "") + '</td></tr>'
+      ).join("") : '<tr><td colspan="5" class="empty-cell">No AI runs found.</td></tr>';
+      if (!options.silent) aiAgentMessage("Loaded " + rows.length + " tenant-scoped AI run(s).", "success");
+    } catch (error) {
+      if (generation !== sessionGeneration || !accessToken) return;
+      if (!options.silent) aiAgentMessage("AI history unavailable: " + error.message + ". The run endpoint separately requires ai.agent.read.", "error");
+    }
+  }
+
+  const aiAgentMessage = (message, kind = "info") => {
+    const el = $("#ai-agent-message");
+    el.textContent = message;
+    el.className = "procurement-message " + kind;
+  };
+  $("#ai-refresh").addEventListener("click", () => void refreshAi());
+  $("#ai-agent-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const formElement = event.currentTarget;
+    const submit = formElement.querySelector('[type="submit"]');
+    const body = { prompt: String(new FormData(formElement).get("prompt") || "").trim() };
+    if (!body.prompt) return;
+    const generation = sessionGeneration;
+    submit.disabled = true;
+    aiAgentMessage("Running the configured AI provider. Read-only tool calls are permission-checked by the API…");
+    try {
+      const result = await procurementRequest("/ai/agent/runs", {
+        method: "POST", mutate: true, body, idempotencyKey: requestKeyFor(formElement, body)
+      });
+      if (generation !== sessionGeneration || !accessToken) return;
+      clearRequestKey(formElement);
+      formElement.reset();
+      renderAiRun(result);
+      aiAgentMessage("AI run " + result.status + ". All proposals remain pending review and were not executed.", result.status === "COMPLETED" ? "success" : "error");
+      await refreshAi({ silent: true });
+    } catch (error) {
+      if (generation !== sessionGeneration || !accessToken) return;
+      aiAgentMessage(error.message, "error");
+    } finally {
+      submit.disabled = false;
+    }
+  });
 
   checkApi();
 })();

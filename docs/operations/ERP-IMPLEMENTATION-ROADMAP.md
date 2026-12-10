@@ -9,6 +9,7 @@ This is the maintained v0.1.0 execution sequence. Deliver complete, auditable bu
 - Runtime and worker roles are separate, non-superuser and NOBYPASSRLS. Tenant context is transaction-scoped; audit and idempotency are part of business transactions.
 - Redis is optional ephemeral coordination/cache only. It is not the financial ledger, durable queue or source of truth.
 - AI/automation must not bypass business policies or participate in authoritative financial commits.
+- The AI planner uses a configured provider behind the Rust API; only fixed-schema, tenant-scoped, permission-checked read tools are allowed. Model output remains untrusted and cannot directly execute ERP writes.
 - Preserve the existing modular monolith and current production runtime until Rust parity, staging recovery and explicit cutover approval.
 - No new infrastructure, branch, CI secret, live migration or production deployment without a demonstrated requirement and authorization.
 
@@ -91,6 +92,23 @@ This is the maintained v0.1.0 execution sequence. Deliver complete, auditable bu
 
 **Exit gate:** signed release evidence for exact artifact digests, schema state, security posture, restore results, rollback and operational ownership.
 
+## Scoped AI coordinator addition — proposal-only boundary
+
+The user has explicitly requested a bounded AI coordinator as part of the current implementation continuation. This is not authorization for autonomous ERP posting or a broad multi-agent platform.
+
+- [x] Add a configurable OpenAI-compatible/Ollama provider adapter with bounded timeout, redirect suppression and response-size limit.
+- [x] Add tenant-scoped run persistence, RBAC permissions, RLS, audit events and idempotent run creation.
+- [x] Restrict generated business proposals to an explicit operation allowlist; mark every proposal `PENDING_REVIEW` and `NOT_EXECUTED`.
+- [x] Add one real read-only tool, `procurement.search_suppliers`, guarded by the caller's existing supplier-read permission and tenant context; audit successful and denied tool calls.
+- [x] Do not persist raw user prompts; retain a request hash and the tenant-scoped result.
+- [ ] Add further read-only ERP context tools one at a time, each with a fixed schema, explicit permission and tenant-scoped SQL/API boundary.
+- [ ] Connect approved proposals to existing ERP draft endpoints and existing approval workflows; never let the model call posting, payment, stock mutation or journal APIs directly.
+- [ ] Add stale PROCESSING-run/idempotency recovery for process termination.
+- [ ] Add disposable-PostgreSQL RLS-negative, idempotency, audit, provider timeout/failure and browser E2E tests.
+- [ ] Add operator configuration and secret management for the selected provider/model; do not commit API keys or add a mandatory Ollama service to the production stack.
+
+**Current limitation:** the first implementation can search supplier code/name only. It does not read other ERP records, create ERP drafts, or execute approvals. The configured LLM endpoint is an optional external dependency; the ERP API remains usable when it is unavailable.
+
 ## Deferred beyond v0.1.0
 
 Do not block the core business workflow on HCM/payroll, manufacturing/MRP, CRM/campaigns, advanced forecasting, broad AI agents, multi-region, microservices, Kubernetes, a message broker or a frontend stack that is not present in this repository. Revisit only through a scoped requirement and architecture decision after the v0.1.0 release gates.
@@ -132,3 +150,29 @@ Implementation and qualification work remains on PR #41 branch `feat/v0-1-nginx-
 - **Commits:** `b18b102` implements the posting guard; `68dfd65` adds the matching index; `7a72ab4` corrects the partial-index predicate expression.
 - **Qualification:** these changes are committed to the existing PR branch. The Rust Core and PHP workflows again reported `startup_failure` with zero jobs on the implementation head; therefore no Cargo compilation, Clippy, Rust tests, Composer validation or PHPUnit result is claimed. The migration has not been applied to any hosted or production database.
 - **Still open:** supplier prepayment lifecycle and application, supplier credit notes and AP aging/reconciliation, return-to-GL rules, PostgreSQL end-to-end and concurrency tests, full procurement-to-payment qualification, and independent accounting review.
+
+## Supplier advance workflow — 2026-12-10
+
+- The Rust API and Alembic revision 0023_supplier_advances provide tenant-scoped advance requests, different-user approval, bank-to-advance-asset payment posting, and advance application to posted supplier invoices. Journal entries, audit records, allocations and idempotency completion are committed in the same PostgreSQL transaction.
+- The Finance browser screen now exposes request, approval, payment and invoice-application actions and lists tenant-scoped advances. Payment requires an active bank account, an explicit active asset account and an open accounting period. Application requires a posted supplier invoice and an open period; the API derives the AP liability account from that invoice's posted journal.
+- The UI is an authenticated workflow client only. It does not choose tenant identity or accounting mappings and does not replace server-side validation.
+- This is implementation progress, not qualification. The latest exact-head Rust Core and PHP Integration Client workflows (65c467b010d763ae2c445a4a71459e2834352e95) both failed at startup with zero jobs. No Cargo, Clippy, Rust tests, Composer/PHPUnit, Alembic upgrade/downgrade, supplier-advance PostgreSQL integration, concurrency, or browser E2E result is claimed.
+- Still required for this slice: refund/reversal as compensating journals, explicit advance-to-invoice reconciliation reporting, migration and trigger integration tests, concurrent application tests, browser tests for approval separation/idempotent retries/disconnect behavior, and independent accounting review.
+
+
+## AI agent foundation — 2026-12-10
+
+- Added a Rust/Axum AI planning module with Ollama and OpenAI-compatible provider support, bounded request/response sizes, TLS-only remote endpoints, disabled redirects, and configurable timeout.
+- Added tenant-scoped, RLS-protected AI run history with idempotency and audit records. The prompt itself is not persisted.
+- Added one read-only tool: supplier code/name search. It is tenant-scoped, requires the existing `procurement.suppliers.read` permission, caps results at 20, and audits allowed/denied tool use. No arbitrary SQL/HTTP/shell or write tools are registered.
+- Added an AI Agent screen to the authenticated browser workspace. It reuses the existing in-memory OIDC session, supports prompt submission and run history, escapes model output before rendering, and labels every proposal as pending review/not executed.
+- Local Compose defaults to a host-managed Ollama endpoint and model. Compose does not provision or download an LLM; a developer must start the host provider. The provider remains optional and no production AI endpoint or secret is configured.
+- **Qualification outstanding:** Rust Core and PHP jobs continue to report runner `startup_failure` with zero jobs on the current head. No Cargo/Clippy/Rust tests, Alembic migration run, provider connectivity, model-output contract, tenant-permission integration, or browser E2E pass is claimed. The AI slice is not production-ready.
+- Next: restore CI runner startup; run Alembic upgrade/downgrade/re-upgrade; add PostgreSQL tests for AI RLS, idempotency, tool permission denial and cross-tenant isolation; test Ollama/OpenAI-compatible provider contracts; then browser E2E. Add further tools only after permission and ERP domain review.
+
+## AI interrupted-run recovery — 2026-12-10
+
+- Added Alembic revision `0025_ai_run_recovery`. AI runs now retain a tenant-matched FK to their idempotency record; the database guard makes that link immutable.
+- Authenticated AI create/list/detail requests recover up to 25 tenant-local runs older than five minutes using `FOR UPDATE SKIP LOCKED`. Each recovered run becomes `FAILED/interrupted`, its original idempotency response becomes replayable with HTTP 503, and an audit event is committed in the same transaction.
+- Added a PostgreSQL-backed Rust test covering recovery, audit creation and idempotent replay. The Rust Core and migration workflows now assert Alembic head `0025_ai_run_recovery`.
+- Implementation is committed on PR #41's existing branch. The Rust Core and PHP workflows again failed with `startup_failure` and zero jobs on the preceding head; no Rust compile/test or Composer/PHPUnit result is available. The new migration and recovery test are therefore implemented but not yet qualified.

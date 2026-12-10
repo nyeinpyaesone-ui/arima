@@ -534,6 +534,117 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+  /api/v1/finance/supplier-advances:
+    get:
+      operationId: listSupplierAdvances
+      summary: List tenant-scoped supplier advances
+      x-arima-status: implemented
+      responses:
+        '200':
+          description: Supplier advances.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    post:
+      operationId: createSupplierAdvance
+      summary: Request a supplier advance
+      x-arima-status: implemented
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SupplierAdvanceDraftRequest'
+      responses:
+        '201':
+          description: Advance request created.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/ErrorResponse'
+  /api/v1/finance/supplier-advances/{advance_id}/approve:
+    post:
+      operationId: approveSupplierAdvance
+      summary: Approve an advance requested by another user
+      x-arima-status: implemented
+      parameters:
+        - name: advance_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: Advance approved.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/ErrorResponse'
+  /api/v1/finance/supplier-advances/{advance_id}/pay:
+    post:
+      operationId: paySupplierAdvance
+      summary: Pay an approved advance and post the asset/bank journal
+      x-arima-status: implemented
+      parameters:
+        - name: advance_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SupplierAdvancePayRequest'
+      responses:
+        '200':
+          description: Advance paid and journal posted.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/ErrorResponse'
+  /api/v1/finance/supplier-advances/{advance_id}/apply:
+    post:
+      operationId: applySupplierAdvance
+      summary: Apply a paid advance to a posted supplier invoice
+      x-arima-status: implemented
+      parameters:
+        - name: advance_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SupplierAdvanceApplyRequest'
+      responses:
+        '201':
+          description: Advance applied and journal posted.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/ErrorResponse'
   /api/v1/fulfillment/shipments:
     get:
       operationId: getFulfillmentShipments
@@ -1285,6 +1396,81 @@ paths:
         '503':
           $ref: '#/components/responses/ErrorResponse'
 
+  /api/v1/ai/agent/runs:
+    get:
+      operationId: listAiAgentRuns
+      summary: List the current tenant's AI agent runs
+      x-arima-status: implemented
+      responses:
+        '200':
+          description: Recent tenant-scoped runs.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/AiAgentRun'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    post:
+      operationId: createAiAgentRun
+      summary: Run the bounded ERP planning agent
+      description: Sends the prompt to the configured OpenAI-compatible or Ollama provider. The agent may return allowlisted business-action proposals, but never executes ERP mutations.
+      x-arima-status: implemented
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AiAgentRunRequest'
+      responses:
+        '200':
+          description: Agent run completed; proposals remain unexecuted and require normal ERP review.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AiAgentRun'
+        '400':
+          $ref: '#/components/responses/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/ErrorResponse'
+        '502':
+          $ref: '#/components/responses/ErrorResponse'
+        '503':
+          $ref: '#/components/responses/ErrorResponse'
+  /api/v1/ai/agent/runs/{run_id}:
+    get:
+      operationId: getAiAgentRun
+      summary: Get a tenant-scoped AI agent run
+      x-arima-status: implemented
+      parameters:
+        - name: run_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Agent run status and result.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AiAgentRun'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/ErrorResponse'
 components:
   securitySchemes:
     BearerAuth:
@@ -1335,6 +1521,72 @@ components:
           schema:
             $ref: '#/components/schemas/Error'
   schemas:
+    AiAgentRunRequest:
+      type: object
+      additionalProperties: false
+      required: [prompt]
+      properties:
+        prompt:
+          type: string
+          minLength: 1
+          maxLength: 8192
+    AiAgentProposal:
+      type: object
+      additionalProperties: false
+      required: [operation, title, reason, payload, status, execution]
+      properties:
+        operation:
+          type: string
+          enum: [draft_purchase_order, draft_sales_order, request_supplier_advance, draft_stock_transfer]
+        title:
+          type: string
+          maxLength: 160
+        reason:
+          type: string
+          maxLength: 500
+        payload:
+          type: object
+          description: Untrusted planning data only; it is never executed by the agent.
+          additionalProperties: true
+        status:
+          type: string
+          enum: [PENDING_REVIEW]
+        execution:
+          type: string
+          enum: [NOT_EXECUTED]
+    AiAgentRun:
+      type: object
+      additionalProperties: false
+      required: [id, status]
+      properties:
+        id:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum: [PROCESSING, COMPLETED, FAILED]
+        provider:
+          type: string
+        model:
+          type: string
+        answer:
+          type: [string, 'null']
+        proposals:
+          type: array
+          items:
+            $ref: '#/components/schemas/AiAgentProposal'
+        tools_used:
+          type: array
+          maxItems: 1
+          items:
+            type: string
+            enum: [procurement.search_suppliers]
+        error_code:
+          type: [string, 'null']
+        created_at:
+          type: string
+        completed_at:
+          type: [string, 'null']
     Health:
       type: object
       required: [status]
@@ -1520,6 +1772,57 @@ components:
         amount:
           $ref: '#/components/schemas/DecimalString'
         paid_on:
+          type: string
+          format: date
+    SupplierAdvanceDraftRequest:
+      type: object
+      additionalProperties: false
+      required: [supplier_id, advance_number, currency, amount]
+      properties:
+        supplier_id:
+          type: string
+          format: uuid
+        advance_number:
+          type: string
+          minLength: 1
+          maxLength: 48
+        currency:
+          type: string
+          minLength: 3
+          maxLength: 3
+        amount:
+          $ref: '#/components/schemas/DecimalString'
+    SupplierAdvancePayRequest:
+      type: object
+      additionalProperties: false
+      required: [bank_account_id, advance_account_id, period_id, paid_on]
+      properties:
+        bank_account_id:
+          type: string
+          format: uuid
+        advance_account_id:
+          type: string
+          format: uuid
+        period_id:
+          type: string
+          format: uuid
+        paid_on:
+          type: string
+          format: date
+    SupplierAdvanceApplyRequest:
+      type: object
+      additionalProperties: false
+      required: [invoice_id, amount, period_id, applied_on]
+      properties:
+        invoice_id:
+          type: string
+          format: uuid
+        amount:
+          $ref: '#/components/schemas/DecimalString'
+        period_id:
+          type: string
+          format: uuid
+        applied_on:
           type: string
           format: date
     InvoicePostingRequest:

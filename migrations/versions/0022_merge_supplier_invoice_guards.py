@@ -1,8 +1,8 @@
 """Merge supplier invoice matching and reference-uniqueness revisions."""
 
-revision = "0022_merge_supplier_invoice_guards"
+revision = "0022_supplier_inv_merge"
 down_revision = (
-    "0021_supplier_invoice_match_indexes",
+    "0021_supplier_inv_match",
     "0021_supplier_invoice_reference",
 )
 branch_labels = None

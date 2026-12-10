@@ -19,6 +19,7 @@
         <button class="nav-item" data-view="inventory"><span>▤</span> Inventory</button>
         <button class="nav-item" data-view="procurement"><span>⇣</span> Procurement</button>
         <button class="nav-item" data-view="finance"><span>◫</span> Finance</button>
+        <button class="nav-item" data-view="ai"><span>✧</span> AI Agent</button>
         <button class="nav-item" data-view="customers"><span>♙</span> Customers</button>
       </nav>
       <p class="nav-label">MANAGEMENT</p>
@@ -169,6 +170,37 @@
                 <button class="button primary" type="submit">Post supplier payment</button>
               </form>
             </div>
+          </article>
+          <article class="panel procurement-form-panel">
+            <div class="panel-head"><div><h2>Supplier advances</h2><p>Request, independently approve, pay to a configured supplier-advance asset account, and apply against posted supplier invoices.</p></div></div>
+            <div class="procurement-grid">
+              <form id="finance-advance-request-form" class="procurement-form">
+                <h3>Request advance</h3>
+                <label class="field">Supplier<select name="supplier_id" id="finance-advance-supplier" required><option value="">Connect to load suppliers</option></select></label>
+                <label class="field">Advance number<input name="advance_number" maxlength="48" required></label>
+                <div class="form-row"><label class="field">Currency<input name="currency" placeholder="3-letter currency code" minlength="3" maxlength="3" required></label><label class="field">Amount<input name="amount" inputmode="decimal" pattern="[0-9]+(\.[0-9]{1,4})?" required></label></div>
+                <button class="button primary" type="submit">Request supplier advance</button>
+              </form>
+              <form id="finance-advance-pay-form" class="procurement-form">
+                <h3>Pay approved advance</h3>
+                <label class="field">Approved advance<select name="advance_id" id="finance-advance-pay-id" required><option value="">Connect to load approved advances</option></select></label>
+                <label class="field">Bank account<select name="bank_account_id" data-finance-bank required><option value="">Connect to load active banks</option></select></label>
+                <label class="field">Supplier advance asset account<select name="advance_account_id" data-finance-account="ASSET" required><option value="">Connect to load active asset accounts</option></select></label>
+                <label class="field">Accounting period<select name="period_id" data-finance-period required><option value="">Connect to load open periods</option></select></label>
+                <label class="field">Paid on<input name="paid_on" type="date" required></label>
+                <button class="button primary" type="submit">Post advance payment</button>
+              </form>
+              <form id="finance-advance-apply-form" class="procurement-form">
+                <h3>Apply advance to invoice</h3>
+                <label class="field">Paid advance<select name="advance_id" id="finance-advance-apply-id" required><option value="">Connect to load paid advances</option></select></label>
+                <label class="field">Posted supplier invoice<select name="invoice_id" id="finance-advance-invoice-id" required><option value="">Connect to load posted invoices</option></select></label>
+                <label class="field">Application amount<input name="amount" inputmode="decimal" pattern="[0-9]+(\.[0-9]{1,4})?" required></label>
+                <label class="field">Accounting period<select name="period_id" data-finance-period required><option value="">Connect to load open periods</option></select></label>
+                <label class="field">Applied on<input name="applied_on" type="date" required></label>
+                <button class="button primary" type="submit">Apply advance</button>
+              </form>
+            </div>
+            <div class="table-wrap"><table><thead><tr><th>ADVANCE</th><th>SUPPLIER</th><th>AMOUNT</th><th>STATUS</th><th>APPROVAL</th></tr></thead><tbody id="finance-advances"><tr><td colspan="5" class="empty-cell">Connect to load supplier advances.</td></tr></tbody></table></div>
           </article>
           <div id="finance-message" class="procurement-message" role="status" aria-live="polite">Connect with an authorized user token to load tenant-scoped finance records.</div>
           <article class="panel procurement-table-panel">
@@ -357,6 +389,35 @@
             </article>
           </div>
           <p class="procurement-footnote">Business writes require an idempotency key and are committed by the Rust API in PostgreSQL. Failed authorization or validation never falls back to demo data.</p>
+        </section>
+        <section id="ai-view" class="procurement-view" hidden>
+          <div class="procurement-heading">
+            <div><div class="eyebrow">AI ASSISTANT · CONTROLLED ERP CONTEXT</div><h1>AI Agent</h1><p>Ask operational questions and prepare review-only proposals. Business actions are never executed by the agent.</p></div>
+            <button class="button secondary" id="ai-refresh" type="button">↻ Refresh history</button>
+          </div>
+          <div class="panel procurement-connect">
+            <div class="panel-head"><div><h2>Secure session</h2><p>Use the same in-memory OIDC session connected from Sales, Procurement or Finance. No token is stored by this screen.</p></div><span id="ai-auth-state" class="auth-state">Not connected</span></div>
+            <p class="form-hint">The agent requires <code>ai.agent.use</code>. Run history requires <code>ai.agent.read</code>. Supplier lookup additionally requires <code>procurement.suppliers.read</code>.</p>
+          </div>
+          <div id="ai-agent-message" class="procurement-message" role="status" aria-live="polite">Connect an authorized OIDC session from Sales, Procurement or Finance to use the AI agent.</div>
+          <div class="procurement-grid">
+            <article class="panel">
+              <div class="panel-head"><div><h2>Ask the ERP assistant</h2><p>Answers use configured model service. Supplier lookup is the only enabled ERP tool.</p></div></div>
+              <form id="ai-agent-form" class="form-grid">
+                <label class="field field-wide">Your request<textarea id="ai-agent-prompt" name="prompt" rows="6" maxlength="8192" required placeholder="Example: Find the supplier named Acme and help me prepare a purchase-order request."></textarea></label>
+                <button class="button primary form-submit" type="submit">Run AI assistant</button>
+              </form>
+            </article>
+            <article class="panel procurement-table-panel">
+              <div class="panel-head"><div><h2>Latest response</h2><p>Proposals remain pending human review.</p></div></div>
+              <div id="ai-agent-result" class="ai-output" aria-live="polite">No AI run yet.</div>
+            </article>
+          </div>
+          <article class="panel procurement-table-panel">
+            <div class="panel-head"><div><h2>Recent AI runs</h2><p>Tenant-scoped history · latest 50 records.</p></div></div>
+            <div class="table-scroll"><table><thead><tr><th>RUN</th><th>STATUS</th><th>PROVIDER / MODEL</th><th>CREATED</th><th>TOOLS</th></tr></thead><tbody id="ai-agent-runs"><tr><td colspan="5" class="empty-cell">Connect to load AI run history.</td></tr></tbody></table></div>
+          </article>
+          <p class="procurement-footnote">Safety boundary: the agent can only search supplier code/name (maximum 20 matches) when separately authorized. It cannot create purchase orders, post journals, approve payments, alter inventory, or call arbitrary APIs, SQL or shell commands.</p>
         </section>
         <footer><span>ARIMA v0.1.0 · Browser preview</span><span>Dashboard figures remain illustrative · Procurement uses authenticated PostgreSQL-backed APIs</span></footer>
       </section>

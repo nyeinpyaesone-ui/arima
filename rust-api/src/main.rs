@@ -1,4 +1,7 @@
 mod auth;
+mod ai_agent;
+mod ai_provider;
+mod ai_tools;
 mod commerce;
 mod contract;
 mod domain;
@@ -17,6 +20,7 @@ mod pos;
 mod pos_close;
 mod procurement;
 mod settlement;
+mod supplier_advances;
 mod stock_ops;
 mod treasury;
 
@@ -155,9 +159,11 @@ fn app(state: AppState) -> Router {
         .nest(
             "/api/v1",
             Router::new()
+                .merge(ai_agent::routes())
                 .merge(finance::routes())
                 .merge(invoice_posting::routes())
                 .merge(settlement::routes())
+                .merge(supplier_advances::routes())
                 .merge(inventory::routes())
                 .merge(procurement::routes())
                 .merge(operations::routes())
@@ -244,6 +250,9 @@ mod tests {
         assert!(html.contains("id=\"sales-return-line\""));
         assert!(html.contains("id=\"purchase-return-source\""));
         assert!(html.contains("id=\"purchase-return-line\""));
+        assert!(html.contains("id=\"ai-view\""));
+        assert!(html.contains("id=\"ai-agent-form\""));
+        assert!(javascript.contains("/ai/agent/runs"));
         assert!(html.contains("id=\"finance-view\""));
         assert!(html.contains("id=\"finance-connect-form\""));
         assert!(html.contains("id=\"finance-sales-invoice-form\""));

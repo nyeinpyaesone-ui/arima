@@ -321,10 +321,6 @@ async fn create_run(
     if prompt.is_empty() || prompt.len() > MAX_PROMPT_BYTES {
         return error(StatusCode::BAD_REQUEST, "prompt must contain 1 to 8192 bytes");
     }
-    let provider = match ProviderConfig::from_env() {
-        Ok(value) => value,
-        Err(_) => return error(StatusCode::SERVICE_UNAVAILABLE, "AI provider is not configured"),
-    };
     let request = json!({"prompt":prompt});
     let mut tx = match begin(&pool, principal.tenant_id).await {
         Ok(value) => value,
@@ -337,6 +333,15 @@ async fn create_run(
     if recover_stale_runs(&mut tx, actor.tenant_id).await.is_err() {
         return error(StatusCode::SERVICE_UNAVAILABLE, "could not recover interrupted AI runs");
     }
+    let provider = match ProviderConfig::from_env() {
+        Ok(value) => value,
+        Err(_) => {
+            if tx.commit().await.is_err() {
+                return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+            }
+            return error(StatusCode::SERVICE_UNAVAILABLE, "AI provider is not configured");
+        }
+    };
     let idempotency = match domain::claim_idempotency(&mut tx, actor.tenant_id, key, &request).await {
         Ok(value) => value,
         Err(status) => return error(status, "idempotency conflict"),

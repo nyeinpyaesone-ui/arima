@@ -96,7 +96,8 @@ impl ProviderConfig {
                 {"role": "user", "content": user_prompt}
             ],
             "temperature": 0.2,
-            "max_tokens": 1600
+            "max_tokens": 1600,
+            "response_format": {"type": "json_object"}
         }));
         if let Some(key) = self.api_key.as_deref() {
             request = request.bearer_auth(key);

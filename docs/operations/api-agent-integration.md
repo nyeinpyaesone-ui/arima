@@ -20,7 +20,7 @@ The connected database migration history includes:
 - `20261206000100_harden_rls_auto_enable_acl`
 - `20261210045833_revoke_api_access_to_foreign_table`
 
-Only the first two migrations are currently present in the repository's `supabase/migrations/` tree. Reconcile the third migration with source control before any further hosted schema changes. Do not recreate or reapply it blindly.
+The third migration's source reconciliation is tracked separately in PR #47 (`fix/reconcile-hosted-supabase-migration`). This PR branch does not include that change. Confirm PR #47 is merged before treating the migration history as reconciled; do not recreate or reapply the already-applied hosted migration.
 
 The local `supabase/config.toml` keeps the custom access-token hook disabled. The repository's trusted membership-provisioning workflow is not complete, so do not enable the hosted hook or issue tenant-bearing sessions for real users until provisioning and reconciliation are implemented and tested.
 

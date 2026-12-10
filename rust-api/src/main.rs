@@ -1,4 +1,6 @@
 mod auth;
+mod ai_agent;
+mod ai_provider;
 mod commerce;
 mod contract;
 mod domain;
@@ -156,6 +158,7 @@ fn app(state: AppState) -> Router {
         .nest(
             "/api/v1",
             Router::new()
+                .merge(ai_agent::routes())
                 .merge(finance::routes())
                 .merge(invoice_posting::routes())
                 .merge(settlement::routes())

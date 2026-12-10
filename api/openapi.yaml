@@ -1375,6 +1375,81 @@ paths:
         '503':
           $ref: '#/components/responses/ErrorResponse'
 
+  /api/v1/ai/agent/runs:
+    get:
+      operationId: listAiAgentRuns
+      summary: List the current tenant's AI agent runs
+      x-arima-status: implemented
+      responses:
+        '200':
+          description: Recent tenant-scoped runs.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/AiAgentRun'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    post:
+      operationId: createAiAgentRun
+      summary: Run the bounded ERP planning agent
+      description: Sends the prompt to the configured OpenAI-compatible or Ollama provider. The agent may return allowlisted business-action proposals, but never executes ERP mutations.
+      x-arima-status: implemented
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AiAgentRunRequest'
+      responses:
+        '200':
+          description: Agent run completed; proposals remain unexecuted and require normal ERP review.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AiAgentRun'
+        '400':
+          $ref: '#/components/responses/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/ErrorResponse'
+        '502':
+          $ref: '#/components/responses/ErrorResponse'
+        '503':
+          $ref: '#/components/responses/ErrorResponse'
+  /api/v1/ai/agent/runs/{run_id}:
+    get:
+      operationId: getAiAgentRun
+      summary: Get a tenant-scoped AI agent run
+      x-arima-status: implemented
+      parameters:
+        - name: run_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Agent run status and result.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AiAgentRun'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/ErrorResponse'
 components:
   securitySchemes:
     BearerAuth:
@@ -1425,6 +1500,66 @@ components:
           schema:
             $ref: '#/components/schemas/Error'
   schemas:
+    AiAgentRunRequest:
+      type: object
+      additionalProperties: false
+      required: [prompt]
+      properties:
+        prompt:
+          type: string
+          minLength: 1
+          maxLength: 8192
+    AiAgentProposal:
+      type: object
+      additionalProperties: false
+      required: [operation, title, reason, payload, status, execution]
+      properties:
+        operation:
+          type: string
+          enum: [draft_purchase_order, draft_sales_order, request_supplier_advance, draft_stock_transfer]
+        title:
+          type: string
+          maxLength: 160
+        reason:
+          type: string
+          maxLength: 500
+        payload:
+          type: object
+          description: Untrusted planning data only; it is never executed by the agent.
+          additionalProperties: true
+        status:
+          type: string
+          enum: [PENDING_REVIEW]
+        execution:
+          type: string
+          enum: [NOT_EXECUTED]
+    AiAgentRun:
+      type: object
+      additionalProperties: false
+      required: [id, status, provider, model, proposals, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum: [PROCESSING, COMPLETED, FAILED]
+        provider:
+          type: string
+        model:
+          type: string
+        answer:
+          type: [string, 'null']
+        proposals:
+          type: array
+          items:
+            $ref: '#/components/schemas/AiAgentProposal'
+        error_code:
+          type: [string, 'null']
+        created_at:
+          type: string
+        completed_at:
+          type: [string, 'null']
     Health:
       type: object
       required: [status]

@@ -91,6 +91,21 @@ This is the maintained v0.1.0 execution sequence. Deliver complete, auditable bu
 
 **Exit gate:** signed release evidence for exact artifact digests, schema state, security posture, restore results, rollback and operational ownership.
 
+## Scoped AI coordinator addition — proposal-only boundary
+
+The user has explicitly requested a bounded AI coordinator as part of the current implementation continuation. This is not authorization for autonomous ERP posting or a broad multi-agent platform.
+
+- [x] Add a configurable OpenAI-compatible/Ollama provider adapter with bounded timeout, redirect suppression and response-size limit.
+- [x] Add tenant-scoped run persistence, RBAC permissions, RLS, audit events and idempotent run creation.
+- [x] Restrict generated business proposals to an explicit operation allowlist; mark every proposal `PENDING_REVIEW` and `NOT_EXECUTED`.
+- [x] Do not persist raw user prompts; retain a request hash and the tenant-scoped result.
+- [ ] Add read-only ERP context tools one at a time, each with a fixed schema, explicit permission and tenant-scoped SQL/API boundary.
+- [ ] Connect approved proposals to existing ERP draft endpoints and existing approval workflows; never let the model call posting, payment, stock mutation or journal APIs directly.
+- [ ] Add disposable-PostgreSQL RLS-negative, idempotency, audit, provider timeout/failure and browser E2E tests.
+- [ ] Add operator configuration and secret management for the selected provider/model; do not commit API keys or add a mandatory Ollama service to the production stack.
+
+**Current limitation:** the first implementation is a planning/proposal agent. It does not yet read ERP business records, invoke tools, create ERP drafts, or execute approvals. The configured LLM endpoint is an optional external dependency; the ERP API remains usable when it is unavailable.
+
 ## Deferred beyond v0.1.0
 
 Do not block the core business workflow on HCM/payroll, manufacturing/MRP, CRM/campaigns, advanced forecasting, broad AI agents, multi-region, microservices, Kubernetes, a message broker or a frontend stack that is not present in this repository. Revisit only through a scoped requirement and architecture decision after the v0.1.0 release gates.

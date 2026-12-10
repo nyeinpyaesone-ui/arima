@@ -14,6 +14,7 @@
     inventory: ["Inventory", "Stock visibility, low-stock alerts and warehouse operations."],
     procurement: ["Procurement", "Purchase orders, supplier activity and goods receiving."],
     finance: ["Finance", "Invoices, settlements and ledger posting · authenticated accounting workflows."],
+    ai: ["AI Agent", "Controlled ERP assistant · tenant-scoped read-only context and review-only proposals."],
     customers: ["Customers", "Customer directory and account activity."],
     reports: ["Reports", "Operational and financial reporting workspace."],
     settings: ["Workspace settings", "Preview configuration and integration status."]
@@ -31,15 +32,20 @@
     $("#page-subtitle").textContent = copy[1];
     $("#crumb").textContent = copy[0];
     document.querySelectorAll(".nav-item").forEach((item) => item.classList.toggle("active", item.dataset.view === view));
-    const activeScreen = ["procurement", "sales", "finance"].includes(view) ? view + "-view" : null;
+    const activeScreen = ["procurement", "sales", "finance", "ai"].includes(view) ? view + "-view" : null;
     document.querySelectorAll(".content > *").forEach((child) => {
-      if (["procurement-view", "sales-view", "finance-view"].includes(child.id)) child.hidden = child.id !== activeScreen;
+      if (["procurement-view", "sales-view", "finance-view", "ai-view"].includes(child.id)) child.hidden = child.id !== activeScreen;
       else child.hidden = activeScreen !== null;
     });
     $("#sidebar").classList.remove("open");
     if (view === "sales" && accessToken) void refreshSales();
     if (view === "procurement" && accessToken) void refreshProcurement();
     if (view === "finance" && accessToken) void refreshFinance();
+    if (view === "ai") {
+      $("#ai-auth-state").textContent = accessToken ? "Connected · in-memory" : "Not connected";
+      $("#ai-auth-state").className = accessToken ? "auth-state connected" : "auth-state";
+      if (accessToken) void refreshAi();
+    }
   };
   document.querySelectorAll("[data-view]").forEach((item) => item.addEventListener("click", () => navigate(item.dataset.view)));
   document.querySelectorAll("[data-view-link]").forEach((item) => item.addEventListener("click", () => navigate(item.dataset.viewLink)));
@@ -400,7 +406,15 @@
       if (generation !== sessionGeneration || accessToken !== candidate) return;
       accessToken = "";
       $("#sales-token").value = "";
-      $("#procurement-auth-state").textContent = "Not connected";
+      $("#ai-auth-state").textContent = "Not connected";
+    $("#ai-auth-state").className = "auth-state";
+    $("#ai-agent-runs").innerHTML = '<tr><td colspan="5" class="empty-cell">Connect to load AI run history.</td></tr>';
+    $("#ai-agent-result").textContent = "No AI run yet.";
+    $("#ai-agent-message").textContent = "Session disconnected. AI records are cleared from this page.";
+    $("#ai-agent-message").className = "procurement-message";
+    $("#ai-agent-form").reset();
+    clearRequestKey($("#ai-agent-form"));
+    $("#procurement-auth-state").textContent = "Not connected";
       $("#procurement-auth-state").className = "auth-state";
       $("#sales-auth-state").textContent = "Not connected";
       $("#sales-auth-state").className = "auth-state";
@@ -841,6 +855,81 @@
     period_id: financeFormValue(form, "period_id"),
     applied_on: financeFormValue(form, "applied_on")
   }), "Supplier advance application");
+
+
+  function renderAiRun(run) {
+    const proposals = Array.isArray(run.proposals) ? run.proposals : [];
+    const tools = Array.isArray(run.tools_used) ? run.tools_used : [];
+    const answer = typeof run.answer === "string" ? run.answer : "";
+    const proposalHtml = proposals.length ? proposals.map((proposal) =>
+      '<article class="ai-proposal"><b>' + escapeHtml(proposal.title || proposal.operation || "Proposal") + '</b>' +
+      '<p>' + escapeHtml(proposal.reason || "") + '</p><small>' + escapeHtml(proposal.operation || "") +
+      ' · ' + escapeHtml(proposal.status || "PENDING_REVIEW") + ' · ' + escapeHtml(proposal.execution || "NOT_EXECUTED") + '</small>' +
+      '<pre>' + escapeHtml(JSON.stringify(proposal.payload || {}, null, 2)) + '</pre></article>'
+    ).join("") : '<p class="form-hint">No business proposal was produced.</p>';
+    $("#ai-agent-result").innerHTML =
+      '<p>' + escapeHtml(answer || (run.error_code ? "Run failed: " + run.error_code : "No answer returned.")) + '</p>' +
+      '<p class="form-hint">Run ' + escapeHtml(run.id || "") + ' · ' + escapeHtml(run.provider || "") + ' / ' + escapeHtml(run.model || "") +
+      (tools.length ? ' · Tools: ' + escapeHtml(tools.join(", ")) : "") + '</p>' + proposalHtml;
+  }
+
+  async function refreshAi(options = {}) {
+    if (!accessToken) {
+      if (!options.silent) aiAgentMessage("Connect an authorized OIDC session from Sales, Procurement or Finance first.");
+      return;
+    }
+    const generation = sessionGeneration;
+    if (!options.silent) aiAgentMessage("Loading tenant-scoped AI run history…");
+    try {
+      const runs = await procurementRequest("/ai/agent/runs");
+      if (generation !== sessionGeneration || !accessToken) return;
+      const rows = Array.isArray(runs) ? runs : [];
+      $("#ai-agent-runs").innerHTML = rows.length ? rows.map((run) =>
+        '<tr><td><b>' + escapeHtml(String(run.id || "").slice(0, 8)) + '</b></td><td><span class="status ' +
+        (run.status === "COMPLETED" ? "paid" : run.status === "FAILED" ? "review" : "pending") + '">' +
+        escapeHtml(run.status || "UNKNOWN") + '</span></td><td>' + escapeHtml((run.provider || "") + " / " + (run.model || "")) +
+        '</td><td>' + escapeHtml(run.created_at || "—") + '</td><td>' +
+        escapeHtml(Array.isArray(run.tools_used) ? run.tools_used.join(", ") : "") + '</td></tr>'
+      ).join("") : '<tr><td colspan="5" class="empty-cell">No AI runs found.</td></tr>';
+      if (!options.silent) aiAgentMessage("Loaded " + rows.length + " tenant-scoped AI run(s).", "success");
+    } catch (error) {
+      if (generation !== sessionGeneration || !accessToken) return;
+      if (!options.silent) aiAgentMessage("AI history unavailable: " + error.message + ". The run endpoint separately requires ai.agent.read.", "error");
+    }
+  }
+
+  const aiAgentMessage = (message, kind = "info") => {
+    const el = $("#ai-agent-message");
+    el.textContent = message;
+    el.className = "procurement-message " + kind;
+  };
+  $("#ai-refresh").addEventListener("click", () => void refreshAi());
+  $("#ai-agent-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const formElement = event.currentTarget;
+    const submit = formElement.querySelector('[type="submit"]');
+    const body = { prompt: String(new FormData(formElement).get("prompt") || "").trim() };
+    if (!body.prompt) return;
+    const generation = sessionGeneration;
+    submit.disabled = true;
+    aiAgentMessage("Running the configured AI provider. Read-only tool calls are permission-checked by the API…");
+    try {
+      const result = await procurementRequest("/ai/agent/runs", {
+        method: "POST", mutate: true, body, idempotencyKey: requestKeyFor(formElement, body)
+      });
+      if (generation !== sessionGeneration || !accessToken) return;
+      clearRequestKey(formElement);
+      formElement.reset();
+      renderAiRun(result);
+      aiAgentMessage("AI run " + result.status + ". All proposals remain pending review and were not executed.", result.status === "COMPLETED" ? "success" : "error");
+      await refreshAi({ silent: true });
+    } catch (error) {
+      if (generation !== sessionGeneration || !accessToken) return;
+      aiAgentMessage(error.message, "error");
+    } finally {
+      submit.disabled = false;
+    }
+  });
 
   checkApi();
 })();

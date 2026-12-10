@@ -250,6 +250,9 @@ mod tests {
         assert!(html.contains("id=\"sales-return-line\""));
         assert!(html.contains("id=\"purchase-return-source\""));
         assert!(html.contains("id=\"purchase-return-line\""));
+        assert!(html.contains("id=\"ai-view\""));
+        assert!(html.contains("id=\"ai-agent-form\""));
+        assert!(javascript.contains("/ai/agent/runs"));
         assert!(html.contains("id=\"finance-view\""));
         assert!(html.contains("id=\"finance-connect-form\""));
         assert!(html.contains("id=\"finance-sales-invoice-form\""));

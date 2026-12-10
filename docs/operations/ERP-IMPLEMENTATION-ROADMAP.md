@@ -9,6 +9,7 @@ This is the maintained v0.1.0 execution sequence. Deliver complete, auditable bu
 - Runtime and worker roles are separate, non-superuser and NOBYPASSRLS. Tenant context is transaction-scoped; audit and idempotency are part of business transactions.
 - Redis is optional ephemeral coordination/cache only. It is not the financial ledger, durable queue or source of truth.
 - AI/automation must not bypass business policies or participate in authoritative financial commits.
+- The AI planner uses a configured provider behind the Rust API; only fixed-schema, tenant-scoped, permission-checked read tools are allowed. Model output remains untrusted and cannot directly execute ERP writes.
 - Preserve the existing modular monolith and current production runtime until Rust parity, staging recovery and explicit cutover approval.
 - No new infrastructure, branch, CI secret, live migration or production deployment without a demonstrated requirement and authorization.
 
@@ -157,3 +158,14 @@ Implementation and qualification work remains on PR #41 branch `feat/v0-1-nginx-
 - The UI is an authenticated workflow client only. It does not choose tenant identity or accounting mappings and does not replace server-side validation.
 - This is implementation progress, not qualification. The latest exact-head Rust Core and PHP Integration Client workflows (65c467b010d763ae2c445a4a71459e2834352e95) both failed at startup with zero jobs. No Cargo, Clippy, Rust tests, Composer/PHPUnit, Alembic upgrade/downgrade, supplier-advance PostgreSQL integration, concurrency, or browser E2E result is claimed.
 - Still required for this slice: refund/reversal as compensating journals, explicit advance-to-invoice reconciliation reporting, migration and trigger integration tests, concurrent application tests, browser tests for approval separation/idempotent retries/disconnect behavior, and independent accounting review.
+
+
+## AI agent foundation — 2026-12-10
+
+- Added a Rust/Axum AI planning module with Ollama and OpenAI-compatible provider support, bounded request/response sizes, TLS-only remote endpoints, disabled redirects, and configurable timeout.
+- Added tenant-scoped, RLS-protected AI run history with idempotency and audit records. The prompt itself is not persisted.
+- Added one read-only tool: supplier code/name search. It is tenant-scoped, requires the existing `procurement.suppliers.read` permission, caps results at 20, and audits allowed/denied tool use. No arbitrary SQL/HTTP/shell or write tools are registered.
+- Added an AI Agent screen to the authenticated browser workspace. It reuses the existing in-memory OIDC session, supports prompt submission and run history, escapes model output before rendering, and labels every proposal as pending review/not executed.
+- Local Compose defaults to a host-managed Ollama endpoint and model. Compose does not provision or download an LLM; a developer must start the host provider. The provider remains optional and no production AI endpoint or secret is configured.
+- **Qualification outstanding:** Rust Core and PHP jobs continue to report runner `startup_failure` with zero jobs on the current head. No Cargo/Clippy/Rust tests, Alembic migration run, provider connectivity, model-output contract, tenant-permission integration, or browser E2E pass is claimed. The AI slice is not production-ready.
+- Next: restore CI runner startup; run Alembic upgrade/downgrade/re-upgrade; add PostgreSQL tests for AI RLS, idempotency, tool permission denial and cross-tenant isolation; test Ollama/OpenAI-compatible provider contracts; then browser E2E. Add further tools only after permission and ERP domain review.

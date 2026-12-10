@@ -5,12 +5,12 @@
 The Rust API reads these environment variables at runtime:
 
 - `ARIMA_LLM_PROVIDER`: `ollama` or `openai-compatible` (default: `openai-compatible`).
-- `ARIMA_LLM_BASE_URL`: provider base URL, for example `http://ollama:11434/v1` for an internal Ollama service or an HTTPS OpenAI-compatible endpoint.
+- `ARIMA_LLM_BASE_URL`: provider base URL, for example `http://host.docker.internal:11434/v1` for Ollama running on the developer host, or an HTTPS OpenAI-compatible endpoint.
 - `ARIMA_LLM_MODEL`: explicit model identifier; no model is silently selected.
 - `ARIMA_LLM_API_KEY`: optional bearer credential for providers that require it. Keep it in the approved runtime secret store.
 - `ARIMA_LLM_TIMEOUT_SECS`: request timeout in seconds (default 30; clamped to 1–60).
 
-Plain HTTP is accepted only for loopback or the explicitly named local Ollama hosts. Redirects are disabled. Provider errors and response bodies are not copied into logs or error responses. The provider must implement the OpenAI chat-completions request/response shape.
+Plain HTTP is accepted only for loopback or the explicitly named local Ollama hosts. Redirects are disabled. Provider errors and response bodies are not copied into logs or error responses. The provider must implement the OpenAI chat-completions request/response shape. The Dev Container exposes the host gateway name to both API containers; it does not install, start, or download an Ollama model. Install Ollama on the developer host, start `ollama serve`, and pull the configured model before using the agent. The local default is `gemma2:2b`; change the model through the ignored local env file. Remote providers must use HTTPS and their API key must remain server-side.
 
 ## API and permissions
 

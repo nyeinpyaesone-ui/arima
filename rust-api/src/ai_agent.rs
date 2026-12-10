@@ -665,7 +665,7 @@ mod tests {
         {
             IdempotencyResult::Replay(status, body) => {
                 assert_eq!(status, 503);
-                assert_eq!(body["id"], run_id.to_string());
+                assert_eq!(body["id"], json!(run_id));
                 assert_eq!(body["status"], "FAILED");
                 assert_eq!(body["error_code"], "interrupted");
             }

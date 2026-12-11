@@ -75,6 +75,9 @@ jobs:
           grep -q 'readOnlyRootFilesystem: true' "$rendered"
           grep -q 'type: ClusterIP' "$rendered"
           grep -q 'minAvailable: 1' "$rendered"
+          grep -q 'containerPort: 10001' "$rendered"
+          grep -q 'path: /health/live' "$rendered"
+          grep -q 'path: /health/ready' "$rendered"
           if grep -Eiq 'kind: Ingress|type: LoadBalancer|hostNetwork: true|privileged: true' "$rendered"; then
             echo "Public ingress, LoadBalancer, host networking and privileged containers are not allowed in this staging foundation."
             exit 1

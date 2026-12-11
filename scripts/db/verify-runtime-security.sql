@@ -5,24 +5,32 @@
 SELECT 1 / CASE WHEN rolsuper = false AND rolbypassrls = false AND rolcanlogin = true AND rolcreatedb = false AND rolcreaterole = false AND rolinherit = false THEN 1 ELSE 0 END
 FROM pg_roles WHERE rolname = :'runtime_user';
 
-SELECT 1 / CASE WHEN count(*) = 64 THEN 1 ELSE 0 END
-FROM pg_class
-WHERE relkind = 'r'
-  AND relnamespace = 'public'::regnamespace
-  AND relname = ANY (ARRAY[
-    'tenants','users','roles','user_roles','role_permissions','audit_events',
-    'idempotency_keys','user_identities','accounts','accounting_periods',
-    'journal_entries','journal_lines','warehouses','inventory_items',
-    'stock_balances','stock_movements','stock_reservations','suppliers',
-    'purchase_orders','purchase_order_lines','goods_receipts','goods_receipt_lines','operational_documents','customers','sales_orders','sales_order_lines','sales_invoices',
-    'customer_receipts','customer_receipt_allocations','supplier_invoices','supplier_payments',
-    'supplier_payment_allocations','bank_accounts','bank_statement_lines','stock_transfers',
-    'stock_adjustments','stock_transfer_lines','stock_adjustment_lines','sales_invoice_lines','supplier_invoice_lines',
-    'bank_reconciliations','bank_reconciliation_lines','branch_warehouses','branches','units_of_measure','item_uom_conversions','pos_registers','pos_sessions','pos_sales','pos_sale_lines','pos_tenders','pos_cash_movements','sales_shipments','sales_shipment_lines','sales_returns','sales_return_lines','purchase_returns','purchase_return_lines',
-    'employees','attendance_entries','bills_of_material','bill_of_material_lines','work_orders','integration_outbox'
-  ])
-  AND relrowsecurity
-  AND relforcerowsecurity;
+-- Every tenant-owned base table must have both RLS enabled and forced.
+-- Catalog-driven coverage prevents new tenant tables from silently escaping
+-- this qualification (including supplier advances and AI run history).
+DO $$
+DECLARE
+    unprotected_table text;
+BEGIN
+    SELECT c.relname
+      INTO unprotected_table
+      FROM pg_class c
+      JOIN pg_namespace n ON n.oid = c.relnamespace
+      JOIN pg_attribute a ON a.attrelid = c.oid
+     WHERE n.nspname = 'public'
+       AND c.relkind IN ('r', 'p')
+       AND a.attname = 'tenant_id'
+       AND a.attnum > 0
+       AND NOT a.attisdropped
+       AND (NOT c.relrowsecurity OR NOT c.relforcerowsecurity)
+     ORDER BY c.relname
+     LIMIT 1;
+
+    IF unprotected_table IS NOT NULL THEN
+        RAISE EXCEPTION 'tenant-owned table % must ENABLE and FORCE ROW LEVEL SECURITY', unprotected_table;
+    END IF;
+END;
+$$;
 
 SELECT 1 / CASE WHEN
     has_table_privilege(:'runtime_user','public.stock_balances','SELECT')

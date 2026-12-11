@@ -9,5 +9,5 @@ images:
   - name: ghcr.io/nyeinpyaesone-ui/arima-rust-api
     digest: sha256:0000000000000000000000000000000000000000000000000000000000000000
   - name: ghcr.io/nyeinpyaesone-ui/arima-outbox-worker
-    newTag: staging
+    digest: sha256:0000000000000000000000000000000000000000000000000000000000000000
 namespace: arima-staging

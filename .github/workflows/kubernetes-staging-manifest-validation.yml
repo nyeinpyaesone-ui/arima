@@ -66,6 +66,9 @@ jobs:
           set -Eeuo pipefail
           rendered="$RUNNER_TEMP/arima-staging-rendered.yaml"
           grep -q 'name: arima-staging' "$rendered"
+          grep -q 'pod-security.kubernetes.io/enforce: restricted' "$rendered"
+          grep -q 'pod-security.kubernetes.io/audit: restricted' "$rendered"
+          grep -q 'pod-security.kubernetes.io/warn: restricted' "$rendered"
           grep -q 'automountServiceAccountToken: false' "$rendered"
           grep -q 'runAsNonRoot: true' "$rendered"
           grep -q 'allowPrivilegeEscalation: false' "$rendered"

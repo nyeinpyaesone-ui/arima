@@ -21,6 +21,11 @@ Run ./scripts/dev-env-setup.sh. It creates the ignored `.devcontainer/.env` with
 | ARIMA_OIDC_ISSUER | Rust/Python auth | Exact HTTPS issuer URL from the chosen OIDC provider. For Supabase this is SUPABASE_URL/auth/v1. |
 | ARIMA_OIDC_AUDIENCE | Rust/Python auth | Expected JWT audience. Supabase authenticated-user tokens use authenticated. |
 | ARIMA_OIDC_TENANT_CLAIM | Rust/Python auth | Signed tenant UUID claim path. Both runtimes support dotted paths. For the ARIMA Supabase hook use the top-level tenant_id claim emitted after validating app_metadata.active_tenant_id against an active membership. Never source authorization claims from user_metadata. |
+| ARIMA_LLM_PROVIDER | Rust AI agent | `ollama` or `openai-compatible`; local development defaults to host-managed Ollama. |
+| ARIMA_LLM_BASE_URL | Rust AI agent | OpenAI-compatible base URL. Local Compose defaults to `http://host.docker.internal:11434/v1`; remote endpoints must use HTTPS. |
+| ARIMA_LLM_MODEL | Rust AI agent | Explicit model identifier; local development default is `gemma2:2b`. |
+| ARIMA_LLM_API_KEY | Rust AI agent | Optional provider bearer credential. Keep in ignored local env or the approved runtime secret store; never expose to browser or commit. |
+| ARIMA_LLM_TIMEOUT_SECS | Rust AI agent | Provider request timeout; default 30 seconds, bounded to 1–60. |
 | PORT | Rust API / Render | HTTP listen port. Local Dev Container sets 8000; Render injects its service port. |
 | RUST_LOG | Rust API | Tracing filter; local default info. |
 
@@ -28,7 +33,7 @@ The Rust API and legacy Python parity runtime verify OIDC access tokens using as
 
 For the ARIMA Supabase integration, the custom access-token hook reads the trusted admin-controlled app_metadata.active_tenant_id value, verifies that it matches an active row in public.arima_tenant_memberships, and emits the validated UUID as a top-level tenant_id claim. Set ARIMA_OIDC_TENANT_CLAIM=tenant_id. Never configure app_metadata.active_tenant_id as the API's tenant claim: it is the hook's trusted input, not its output. Never use user_metadata or a client-supplied tenant value. The emitted tenant UUID must correspond to an existing ARIMA tenant and issuer/subject identity mapping; otherwise the API correctly rejects the request.
 
-The repository currently has conflicting Supabase project references: .env.example references gjvzghqblfkvdcedyulv, while older operational documentation references cbfuumwdwcnkyrlvryvt. Canonical deployment identity must be confirmed from the approved deployment environment before applying remote migrations, configuring Auth Hooks, or changing project settings. Do not infer the canonical project from connector visibility alone.
+The connected ARIMA Supabase project is gjvzghqblfkvdcedyulv (project name arima, PostgreSQL 17.12, ap-southeast-1), matching .env.example. The older cbfuumwdwcnkyrlvryvt reference is historical. This resolves the connected integration target; the production deployment's issuer and environment mapping must still be checked before production use. The connected project's two source-controlled Supabase migrations are recorded as applied. Do not infer production approval or Auth Dashboard hook activation from connector visibility.
 
 The Rust service does not call Supabase's Data API, so SUPABASE_PUBLISHABLE_KEY and SUPABASE_SECRET_KEY are not required. Never add a secret key to Git, frontend variables, image build arguments, or logs. Supabase secret keys bypass RLS and must remain server-only if another trusted service later needs them.
 
@@ -41,7 +46,7 @@ The tracked `.github/workflows/arima-core-qualification.yml` runs on pushes to `
 1. A disposable Dev Container Compose smoke test creates local-only credentials, validates the Compose model, builds and starts the `app` and PostgreSQL services, runs the in-container bootstrap, and verifies the runtime and migration database roles can connect.
 2. A separate ephemeral GitHub Actions PostgreSQL service runs the Alembic upgrade/downgrade/upgrade lineage, least-privilege grants, outbox worker ACL/recovery tests, Rust formatting/Clippy/tests, non-root API and worker image builds, API readiness/fail-closed auth, Python parity tests and backup/restore smoke.
 
-The tenant-hook and RLS ACL workflows use separate disposable PostgreSQL fixtures. Their success proves only the checked-in SQL/ACL behavior against those fixtures; it does not prove a remote Supabase migration, live project ACL remediation or real Supabase Auth hook activation. A skipped Preview check is not a deployment.
+The tenant-hook and RLS ACL workflows use separate disposable PostgreSQL fixtures. Their success proves only the checked-in SQL/ACL behavior against those fixtures; it does not prove a remote Supabase Auth hook activation or membership provisioning. The new `.github/workflows/supabase-cli-migration-qualification.yml` uses the official `supabase/setup-cli` action (pinned action release, stable CLI v3 line) to apply the complete migration chain to a fresh local Supabase database. It has no hosted-project credentials and never runs `supabase db push --remote`. A skipped Preview check is not a deployment.
 
 Check every result against the current PR head SHA. A push run and a pull-request run are separate events; queued, skipped, startup-failed, stale-head or incomplete runs are not passing qualification. Keep PR validation read-only with `contents: read`. Grant `packages: write` only to a separate trusted image-publishing job after release policy is approved. Core CI must not depend on production database URLs, Supabase service-role keys, Render/Vercel tokens or personal access tokens. The PostgreSQL service is ephemeral and discarded with the hosted runner after the job.
 

@@ -2,9 +2,9 @@ name: Supabase RLS ACL Qualification
 
 on:
   push:
-    branches: [arima, ci/fix-core-qualification-runner]
+    branches: [arima, ci/fix-core-qualification-runner, main]
   pull_request:
-    branches: [arima, ci/fix-core-qualification-runner]
+    branches: [arima, ci/fix-core-qualification-runner, main]
   workflow_dispatch:
 
 permissions:

@@ -1,0 +1,57 @@
+name: PHP Integration Client
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "integrations/php-client/**"
+      - ".github/workflows/php-integration.yml"
+      - "docs/integration/API-CONTRACT.md"
+  push:
+    branches: [main]
+    paths:
+      - "integrations/php-client/**"
+      - ".github/workflows/php-integration.yml"
+      - "docs/integration/API-CONTRACT.md"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: php-integration-${{ github.workflow }}-${{ github.event.pull_request.head.repo.full_name || github.repository }}-${{ github.event.pull_request.head.ref || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  php-client:
+    name: PHP 8.5 Composer and PHPUnit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: integrations/php-client
+    steps:
+      - name: Check out source
+        uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          persist-credentials: false
+
+      - name: Set up PHP
+        uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
+        with:
+          php-version: "8.5"
+          tools: composer:v2
+          coverage: none
+
+      # This is a library package: resolve its compatible dependency graph for
+      # each CI run, then install from the generated lockfile in this job.
+      - name: Resolve compatible dependencies
+        run: composer update --no-install --no-interaction --prefer-dist --no-progress
+
+      - name: Validate Composer manifest and resolved lockfile
+        run: composer validate --strict --no-check-publish
+
+      - name: Install resolved dependencies
+        run: composer install --no-interaction --prefer-dist --no-progress
+
+      - name: Run unit tests
+        run: composer test

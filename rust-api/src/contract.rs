@@ -191,6 +191,41 @@ mod tests {
         assert!(OPENAPI_SPEC.contains("operationId: getReadyHealth"));
         assert!(OPENAPI_SPEC.contains("name: Idempotency-Key"));
         assert!(OPENAPI_SPEC.contains("DecimalString:"));
+        assert!(OPENAPI_SPEC.contains("InvoicePostingRequest:"));
+        assert!(OPENAPI_SPEC.contains("SettlementPostingRequest:"));
+        assert!(OPENAPI_SPEC.contains("ReturnDraftRequest:"));
         assert!(OPENAPI_SPEC.contains("x-arima-status: contract-only"));
+    }
+
+    #[test]
+    fn openapi_spec_covers_registered_routes() {
+        let operations = OPENAPI_SPEC
+            .lines()
+            .filter(|line| line.contains("operationId:"))
+            .count();
+        assert!(
+            operations >= 72,
+            "expected at least 72 declared operations, found {operations}"
+        );
+        for path in [
+            "/health/live",
+            "/api/v1/me",
+            "/api/v1/inventory/stock/balances",
+            "/api/v1/inventory/stock/reconciliation",
+            "/api/v1/pos/sessions/{session_id}/close",
+            "/api/v1/sales/returns",
+            "/api/v1/sales/returns/{id}/post",
+            "/api/v1/procurement/returns",
+            "/api/v1/procurement/returns/{id}/post",
+            "/api/v1/sales/invoices/{invoice_id}/post",
+            "/api/v1/finance/supplier-invoices/{invoice_id}/post",
+            "/api/v1/finance/customer-receipts/{receipt_id}/post",
+            "/api/v1/finance/supplier-payments/{payment_id}/post",
+        ] {
+            assert!(
+                OPENAPI_SPEC.contains(&format!("  {path}:")),
+                "missing OpenAPI path: {path}"
+            );
+        }
     }
 }

@@ -64,6 +64,10 @@ ARIMA_OUTBOX_DATABASE_URL=postgres://arima_outbox_worker:{outbox}@127.0.0.1:{hos
 ARIMA_OIDC_ISSUER=
 ARIMA_OIDC_AUDIENCE=
 ARIMA_OIDC_TENANT_CLAIM=tenant_id
+ARIMA_LLM_PROVIDER=ollama
+ARIMA_LLM_BASE_URL=http://host.docker.internal:11434/v1
+ARIMA_LLM_MODEL=gemma2:2b
+ARIMA_LLM_TIMEOUT_SECS=30
 PORT=8000
 RUST_LOG=info
 """
@@ -171,7 +175,7 @@ if [[ ! -x .venv/bin/python ]]; then
   python3 -m venv .venv
 fi
 .venv/bin/python -m pip install --upgrade pip
-.venv/bin/python -m pip install -r requirements-dev.txt
+.venv/bin/python -m pip install -r requirements.txt ruff pytest
 
 echo "Applying the existing Alembic migration lineage..."
 MIGRATION_DATABASE_URL="$MIGRATION_DATABASE_URL" .venv/bin/alembic upgrade head

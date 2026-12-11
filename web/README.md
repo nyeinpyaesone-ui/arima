@@ -15,10 +15,13 @@ Open `http://localhost:10000/app/`. The page probes the same API's `GET /health/
 
 ## Boundaries
 
-- All dashboard figures, transaction rows, inventory alerts and account labels are static demonstration fixtures.
-- The UI does not create, edit, post, settle or delete ERP records.
+- The overview dashboard figures, transaction rows, inventory alerts and account labels remain static demonstration fixtures.
+- The Procurement screen connects to the Rust API using a user-supplied OIDC access token held in page memory only. It supports supplier creation, single-line purchase-order creation, approval, single-line goods receipt posting, and purchase returns against posted goods-receipt lines. Return posting issues stock from the originating receipt warehouse and enforces the remaining received quantity.
+- The Sales & Fulfillment screen uses the same in-memory OIDC session. It supports customer registration, single-line sales-order creation and confirmation, draft shipment creation and shipment posting. It also supports draft sales returns against posted shipment lines and return posting; the API caps returns at the unreturned source quantity and commits the inbound stock movement atomically.
+- The Finance screen uses the same in-memory OIDC session and reads tenant-scoped invoices, receipts, payments, chart-of-account records and accounting periods. It creates idempotent DRAFT invoices and settlement documents, posts invoices through the existing validated invoice-posting endpoints, and posts receipts/payments with one invoice allocation per submission. The API enforces tenant scope, source status, open-period dates, compatible account types, exact settlement allocation totals, outstanding invoice balances, balanced journals, idempotency and audit in PostgreSQL transactions. Active tenant bank accounts are loaded through the treasury read endpoint; currency compatibility is revalidated by the posting transaction.
+- Connected Procurement, Sales & Fulfillment and Finance screens submit business writes. The overview dashboard and remaining non-workflow screens are still illustrative fixtures.
 - The readiness badge checks the Rust API and its PostgreSQL connection only; it does not imply tenant authentication or business workflow qualification.
-- No authentication token is stored by this preview. Do not expose it to real users or production data.
+- The browser does not persist access tokens in local/session storage or cookies. A production-grade login/session flow is still required before broad end-user rollout.
 - The frontend uses vanilla HTML/CSS/JavaScript; no Node build toolchain or third-party frontend runtime is required.
 
 ## Next integration gates
@@ -26,6 +29,7 @@ Open `http://localhost:10000/app/`. The page probes the same API's `GET /health/
 1. Publish versioned OpenAPI contracts for approved read endpoints.
 2. Add OIDC login and secure session/token handling; never embed service-role credentials in browser code.
 3. Implement tenant-scoped read APIs for dashboard metrics, orders, inventory and receivables.
-4. Replace demo fixtures with typed API clients and explicit loading/empty/error states.
+4. Replace remaining demo fixtures with typed API clients and explicit loading/empty/error states.
 5. Add browser E2E coverage against disposable PostgreSQL and test tenants.
-6. Implement writes only after permission, idempotency, audit, and domain transaction contracts are qualified.
+6. Qualify existing writes with tenant-isolation, idempotency/retry, audit and domain transaction integration tests before enabling broader end-user use.
+7. Qualify finance posting and settlement allocation with PostgreSQL tests for account-type constraints, source traceability, partial/full settlement, over-allocation, duplicate retry, cross-tenant rejection, period closure, journal balance and subledger-to-GL reconciliation.

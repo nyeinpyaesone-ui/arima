@@ -32,6 +32,8 @@ Rust outbox worker (1 replica)
 - Database: dedicated staging PostgreSQL, external to the cluster for the first iteration. It must not share the production database or credentials.
 - Migration: the existing Alembic lineage remains authoritative. Run migrations as a controlled one-off task using the migration identity; never give migration credentials to the API or worker.
 - Network exposure: internal ClusterIP only. Add Ingress/TLS only after the staging hostname, ingress controller and certificate management are selected.
+- Pod admission: `arima-staging` enforces, audits and warns on the Kubernetes Pod Security `restricted` profile via namespace labels. Keep workloads compatible with non-root execution, RuntimeDefault seccomp, no privilege escalation and dropped capabilities.
+- Network isolation: a NetworkPolicy is intentionally not fabricated before the staging CNI, PostgreSQL destination/port, DNS path and approved webhook egress are known. This is a deployment blocker: before applying workloads, define and validate default-deny ingress/egress plus narrowly scoped API/worker and DNS/database/webhook exceptions. Do not use broad `0.0.0.0/0` egress as a substitute.
 - Worker: one replica until receiver-side idempotency and multi-worker fencing/recovery have passed staging tests.
 
 ## 2. Repository artifacts

@@ -67,10 +67,11 @@ jobs:
           supabase db start
           supabase db query --local --file .github/fixtures/supabase-platform-rls-auto-enable.sql
           supabase db query --local "ALTER FUNCTION public.rls_auto_enable() OWNER TO postgres"
+          # Install the test-only foreign-table prerequisite in the exact local
+          # PostgreSQL database used by migration up, before enabling the DDL
+          # event trigger. This fixture must never be applied to hosted Supabase.
+          psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" --set ON_ERROR_STOP=1 --file .github/fixtures/supabase-platform-foreign-table.sql
           supabase db query --local "CREATE EVENT TRIGGER ensure_rls ON ddl_command_end EXECUTE FUNCTION public.rls_auto_enable()"
-          # Supabase CLI's local query target can differ from the migration runner's
-          # database target. Install the prerequisite directly into the local
-          # PostgreSQL instance used by migration up (never the hosted project).
           psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" --set ON_ERROR_STOP=1 <<'SQL'
           DO $verify$
           BEGIN

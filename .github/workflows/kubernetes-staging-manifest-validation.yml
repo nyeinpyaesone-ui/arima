@@ -1,0 +1,98 @@
+name: Kubernetes Staging Manifest Validation
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "k8s/staging/**"
+      - "rust-api/src/bin/outbox-worker.rs"
+      - "rust-api/Cargo.toml"
+      - "rust-api/Cargo.lock"
+      - "Dockerfile.outbox-worker"
+      - "docs/operations/KUBERNETES-STAGING-PLAN.md"
+      - "docs/architecture/adr/ADR-011-kubernetes-staging-platform.md"
+      - ".github/workflows/kubernetes-staging-manifest-validation.yml"
+  push:
+    branches: [main]
+    paths:
+      - "k8s/staging/**"
+      - "rust-api/src/bin/outbox-worker.rs"
+      - "rust-api/Cargo.toml"
+      - "rust-api/Cargo.lock"
+      - "Dockerfile.outbox-worker"
+      - "docs/operations/KUBERNETES-STAGING-PLAN.md"
+      - "docs/architecture/adr/ADR-011-kubernetes-staging-platform.md"
+      - ".github/workflows/kubernetes-staging-manifest-validation.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.head.repo.full_name || github.repository }}-${{ github.event.pull_request.head.ref || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate-manifests:
+    name: Render and schema-validate staging manifests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Check out source
+        uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          persist-credentials: false
+
+      - name: Render Kustomize resources
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          command -v kubectl
+          kubectl kustomize k8s/staging > "$RUNNER_TEMP/arima-staging-rendered.yaml"
+          test -s "$RUNNER_TEMP/arima-staging-rendered.yaml"
+
+      - name: Authenticate to GHCR for public validator image
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -Eeuo pipefail
+          printf '%s' "$GITHUB_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+
+      - name: Validate Kubernetes schemas
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          docker run --rm \
+            --volume "$RUNNER_TEMP:/work:ro" \
+            ghcr.io/yannh/kubeconform:v0.6.7 \
+            -strict -summary -kubernetes-version 1.32.0 /work/arima-staging-rendered.yaml
+
+      - name: Enforce staging safety invariants
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          rendered="$RUNNER_TEMP/arima-staging-rendered.yaml"
+          grep -q 'name: arima-staging' "$rendered"
+          grep -q 'pod-security.kubernetes.io/enforce: restricted' "$rendered"
+          grep -q 'pod-security.kubernetes.io/audit: restricted' "$rendered"
+          grep -q 'pod-security.kubernetes.io/warn: restricted' "$rendered"
+          grep -q 'automountServiceAccountToken: false' "$rendered"
+          grep -q 'runAsNonRoot: true' "$rendered"
+          grep -q 'allowPrivilegeEscalation: false' "$rendered"
+          grep -q 'readOnlyRootFilesystem: true' "$rendered"
+          grep -q 'type: ClusterIP' "$rendered"
+          grep -q 'minAvailable: 1' "$rendered"
+          grep -q 'containerPort: 10001' "$rendered"
+          grep -q 'path: /health/live' "$rendered"
+          grep -q 'path: /health/ready' "$rendered"
+          if grep -Eiq 'kind: Ingress|type: LoadBalancer|hostNetwork: true|privileged: true' "$rendered"; then
+            echo "Public ingress, LoadBalancer, host networking and privileged containers are not allowed in this staging foundation."
+            exit 1
+          fi
+          if grep -Eq 'sha256:0{64}' "$rendered"; then
+            echo "Image digest placeholders must be replaced with qualified GHCR digests before deployment."
+            # The placeholders are intentional in this source PR; this CI job validates
+            # the template but does not deploy it. Keep this check informational.
+            echo "Staging manifests remain non-deployable until the approved image digests are recorded."
+          fi

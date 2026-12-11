@@ -1,5 +1,6 @@
 use std::{env, time::Duration};
 
+use axum::{Json, Router, extract::State, http::StatusCode, routing::get};
 use jsonwebtoken::{Algorithm, EncodingKey, Header, encode};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -12,6 +13,44 @@ use tokio::{
 };
 use tracing::{error, info, warn};
 use uuid::Uuid;
+
+#[derive(Clone)]
+struct HealthState {
+    database: PgPool,
+}
+
+#[derive(Serialize)]
+struct HealthResponse {
+    status: &'static str,
+}
+
+async fn liveness() -> Json<HealthResponse> {
+    Json(HealthResponse { status: "alive" })
+}
+
+async fn readiness(State(state): State<HealthState>) -> (StatusCode, Json<HealthResponse>) {
+    match tokio::time::timeout(
+        Duration::from_secs(2),
+        sqlx::query_scalar::<_, i32>("SELECT 1").fetch_one(&state.database),
+    )
+    .await
+    {
+        Ok(Ok(1)) => (StatusCode::OK, Json(HealthResponse { status: "ready" })),
+        _ => (
+            StatusCode::SERVICE_UNAVAILABLE,
+            Json(HealthResponse {
+                status: "not_ready",
+            }),
+        ),
+    }
+}
+
+fn health_router(database: PgPool) -> Router {
+    Router::new()
+        .route("/health/live", get(liveness))
+        .route("/health/ready", get(readiness))
+        .with_state(HealthState { database })
+}
 
 #[derive(Clone)]
 struct Config {
@@ -423,6 +462,19 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .user_agent(concat!("arima-outbox-worker/", env!("CARGO_PKG_VERSION")))
         .build()?;
 
+    let health_port = env::var("ARIMA_OUTBOX_HEALTH_PORT")
+        .unwrap_or_else(|_| "10001".to_owned())
+        .parse::<u16>()?;
+    let health_listener = tokio::net::TcpListener::bind(("0.0.0.0", health_port)).await?;
+    let health_database = pool.clone();
+    tokio::spawn(async move {
+        if let Err(err) = axum::serve(health_listener, health_router(health_database)).await {
+            error!(error = %err, "outbox worker health server stopped");
+        }
+    });
+
+    info!(health_port, "outbox worker health endpoints listening");
+
     info!(
         event = "worker.started",
         "ARIMA PostgreSQL outbox worker started"
@@ -623,6 +675,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 mod tests {
     use super::*;
     use jsonwebtoken::{DecodingKey, Validation, decode};
+
+    #[tokio::test]
+    async fn worker_liveness_endpoint_reports_alive() {
+        assert_eq!(liveness().await.0.status, "alive");
+    }
 
     #[test]
     fn claim_limit_never_exceeds_available_delivery_slots() {

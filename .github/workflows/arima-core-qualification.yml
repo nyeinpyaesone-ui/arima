@@ -3,6 +3,7 @@ name: ARIMA Rust Core Qualification
 on:
   push:
     branches:
+      - main
       - arima
       - ci/fix-core-qualification-runner
   pull_request:
@@ -13,7 +14,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.head.repo.full_name || github.repository }}-${{ github.event.pull_request.head.ref || github.ref }}
+  group: ${{ github.workflow }}-${{ github.event.pull_request.head.repo.full_name || github.repository }}-${{ github.event.pull_request.head.ref || github.ref }}-${{ github.event_name }}
   cancel-in-progress: true
 
 jobs:

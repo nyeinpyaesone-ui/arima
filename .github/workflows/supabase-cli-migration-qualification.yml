@@ -53,23 +53,32 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          migration="supabase/migrations/20261206000100_harden_rls_auto_enable_acl.sql"
-          backup="${RUNNER_TEMP}/$(basename "$migration")"
-          test -f "$migration"
-          mv "$migration" "$backup"
-          restore_migration() {
-            if [[ -f "$backup" ]]; then
-              mv "$backup" "$migration"
-            fi
+          migrations=(
+            "supabase/migrations/20261206000100_harden_rls_auto_enable_acl.sql"
+            "supabase/migrations/20261210045833_revoke_api_access_to_foreign_table.sql"
+          )
+          backup_dir="${RUNNER_TEMP}/arima-migration-prerequisites"
+          mkdir -p "$backup_dir"
+          restore_migrations() {
+            for migration in "${migrations[@]}"; do
+              backup="$backup_dir/$(basename "$migration")"
+              if [[ -f "$backup" ]]; then
+                mv "$backup" "$migration"
+              fi
+            done
           }
-          trap restore_migration EXIT
+          for migration in "${migrations[@]}"; do
+            test -f "$migration"
+            mv "$migration" "$backup_dir/$(basename "$migration")"
+          done
+          trap restore_migrations EXIT
 
+          # Supabase db start applies migrations immediately. Keep both
+          # platform-dependent migrations out until their local prerequisites
+          # (the RLS helper and public.arima foreign table) are installed.
           supabase db start
           supabase db query --local --file .github/fixtures/supabase-platform-rls-auto-enable.sql
           supabase db query --local "ALTER FUNCTION public.rls_auto_enable() OWNER TO postgres"
-          # Install the test-only foreign-table prerequisite in the exact local
-          # PostgreSQL database used by migration up, before enabling the DDL
-          # event trigger. This fixture must never be applied to hosted Supabase.
           psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" --set ON_ERROR_STOP=1 --file .github/fixtures/supabase-platform-foreign-table.sql
           supabase db query --local "CREATE EVENT TRIGGER ensure_rls ON ddl_command_end EXECUTE FUNCTION public.rls_auto_enable()"
           psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" --set ON_ERROR_STOP=1 <<'SQL'
@@ -82,7 +91,7 @@ jobs:
           $verify$;
           SQL
 
-          mv "$backup" "$migration"
+          restore_migrations
           trap - EXIT
           supabase migration up --db-url "postgresql://postgres:postgres@127.0.0.1:54322/postgres"
 

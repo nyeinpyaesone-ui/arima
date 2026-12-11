@@ -84,7 +84,7 @@ jobs:
 
           mv "$backup" "$migration"
           trap - EXIT
-          supabase migration up --local
+          supabase migration up --db-url "postgresql://postgres:postgres@127.0.0.1:54322/postgres"
 
       - name: Verify local migration history
         run: supabase migration list --local

@@ -19,12 +19,14 @@ BEGIN
       INTO unprotected_table
       FROM pg_class c
       JOIN pg_namespace n ON n.oid = c.relnamespace
-      JOIN pg_attribute a ON a.attrelid = c.oid
-     WHERE n.nspname = 'public'
-       AND c.relkind IN ('r', 'p')
+      LEFT JOIN pg_attribute a
+        ON a.attrelid = c.oid
        AND a.attname = 'tenant_id'
        AND a.attnum > 0
        AND NOT a.attisdropped
+     WHERE n.nspname = 'public'
+       AND c.relkind IN ('r', 'p')
+       AND (a.attname IS NOT NULL OR c.relname = 'tenants')
        AND c.relname <> 'integration_outbox_tenants'
        AND (NOT c.relrowsecurity OR NOT c.relforcerowsecurity)
      ORDER BY c.relname

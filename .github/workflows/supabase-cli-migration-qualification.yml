@@ -68,6 +68,7 @@ jobs:
           supabase db query --local --file .github/fixtures/supabase-platform-rls-auto-enable.sql
           supabase db query --local "ALTER FUNCTION public.rls_auto_enable() OWNER TO postgres"
           supabase db query --local "CREATE EVENT TRIGGER ensure_rls ON ddl_command_end EXECUTE FUNCTION public.rls_auto_enable()"
+          supabase db query --local --file .github/fixtures/supabase-platform-foreign-table.sql
 
           mv "$backup" "$migration"
           trap - EXIT

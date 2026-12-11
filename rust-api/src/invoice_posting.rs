@@ -63,6 +63,101 @@ pub(crate) fn routes() -> Router<AppState> {
         )
 }
 
+// Three-way match a PO-backed supplier invoice at posting time. The PO line row
+// is locked before reading posted invoice consumption so concurrent postings cannot
+// both consume the same received quantity.
+async fn verify_supplier_invoice_three_way_match(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    tenant_id: Uuid,
+    invoice_id: Uuid,
+    purchase_order_id: Uuid,
+) -> Result<(), StatusCode> {
+    let source_lines = sqlx::query(
+        "SELECT DISTINCT purchase_order_line_id FROM supplier_invoice_lines WHERE tenant_id=$1 AND invoice_id=$2 ORDER BY purchase_order_line_id"
+    )
+    .bind(tenant_id)
+    .bind(invoice_id)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+
+    if source_lines.is_empty() {
+        return Err(StatusCode::UNPROCESSABLE_ENTITY);
+    }
+
+    for source in source_lines {
+        let Some(po_line_id) = source
+            .try_get::<Option<Uuid>, _>("purchase_order_line_id")
+            .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?
+        else {
+            // A PO-backed invoice must map every invoice line to a PO line.
+            return Err(StatusCode::UNPROCESSABLE_ENTITY);
+        };
+
+        let po_line = sqlx::query(
+            "SELECT purchase_order_id,item_id,quantity_received::text AS quantity_received,unit_price::text AS unit_price FROM purchase_order_lines WHERE tenant_id=$1 AND id=$2 FOR UPDATE"
+        )
+        .bind(tenant_id)
+        .bind(po_line_id)
+        .fetch_optional(&mut **tx)
+        .await
+        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?
+        .ok_or(StatusCode::UNPROCESSABLE_ENTITY)?;
+
+        if po_line.get::<Uuid, _>("purchase_order_id") != purchase_order_id {
+            return Err(StatusCode::UNPROCESSABLE_ENTITY);
+        }
+
+        let item_id: Uuid = po_line.get("item_id");
+        let ordered_unit_price: String = po_line.get("unit_price");
+        let received_quantity: String = po_line.get("quantity_received");
+
+        let current = sqlx::query(
+            "SELECT COALESCE(SUM(quantity),0)::text AS quantity, COALESCE(bool_and(item_id=$3),false) AS item_matches, COALESCE(bool_and(unit_price=$4::numeric),false) AS price_matches FROM supplier_invoice_lines WHERE tenant_id=$1 AND invoice_id=$2 AND purchase_order_line_id=$5"
+        )
+        .bind(tenant_id)
+        .bind(invoice_id)
+        .bind(item_id)
+        .bind(&ordered_unit_price)
+        .bind(po_line_id)
+        .fetch_one(&mut **tx)
+        .await
+        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+
+        if !current.get::<bool, _>("item_matches") || !current.get::<bool, _>("price_matches") {
+            // No automatic price tolerance is enabled. A variance requires an
+            // explicitly approved PO amendment rather than silent invoice posting.
+            return Err(StatusCode::UNPROCESSABLE_ENTITY);
+        }
+
+        let previously_invoiced = sqlx::query_scalar::<_, String>(
+            "SELECT COALESCE(SUM(line.quantity),0)::text FROM supplier_invoice_lines line JOIN supplier_invoices invoice ON invoice.tenant_id=line.tenant_id AND invoice.id=line.invoice_id WHERE line.tenant_id=$1 AND line.purchase_order_line_id=$2 AND line.invoice_id<>$3 AND invoice.status='POSTED'"
+        )
+        .bind(tenant_id)
+        .bind(po_line_id)
+        .bind(invoice_id)
+        .fetch_one(&mut **tx)
+        .await
+        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+
+        let within_received_quantity = sqlx::query_scalar::<_, bool>(
+            "SELECT $1::numeric > 0 AND $1::numeric <= $2::numeric - $3::numeric",
+        )
+        .bind(current.get::<String, _>("quantity"))
+        .bind(&received_quantity)
+        .bind(&previously_invoiced)
+        .fetch_one(&mut **tx)
+        .await
+        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+
+        if !within_received_quantity {
+            return Err(StatusCode::UNPROCESSABLE_ENTITY);
+        }
+    }
+
+    Ok(())
+}
+
 async fn post_sales_invoice(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -257,6 +352,39 @@ async fn post_invoice(
             "invoice lines must exist and sum exactly to the invoice subtotal",
         );
     }
+    if !sales {
+        let purchase_order_id = sqlx::query_scalar::<_, Option<Uuid>>(
+            "SELECT purchase_order_id FROM supplier_invoices WHERE tenant_id=$1 AND id=$2",
+        )
+        .bind(principal.tenant_id)
+        .bind(invoice_id)
+        .fetch_one(&mut *tx)
+        .await;
+        let purchase_order_id = match purchase_order_id {
+            Ok(value) => value,
+            Err(_) => {
+                return error(
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    "supplier invoice source unavailable",
+                );
+            }
+        };
+        if let Some(purchase_order_id) = purchase_order_id
+            && let Err(status) = verify_supplier_invoice_three_way_match(
+                &mut tx,
+                principal.tenant_id,
+                invoice_id,
+                purchase_order_id,
+            )
+            .await
+        {
+            return error(
+                status,
+                "supplier invoice failed PO, accepted-receipt, item, price or remaining-quantity matching",
+            );
+        }
+    }
+
     if tax_is_positive && input.tax_account_id.is_none() {
         return error(
             StatusCode::UNPROCESSABLE_ENTITY,

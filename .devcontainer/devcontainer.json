@@ -1,21 +1,15 @@
 {
   "name": "ARIMA Operations Platform",
   "dockerComposeFile": "compose.yaml",
-  "service": "app",
+  "service": "app-1",
   "workspaceFolder": "/workspaces/arima",
   "shutdownAction": "stopCompose",
   "initializeCommand": "bash \"${localWorkspaceFolder}/scripts/dev-env-setup.sh\" --generate-env-only",
-  "features": {
-    "ghcr.io/devcontainers/features/rust:1": {
-      "version": "1.100.1",
-      "profile": "minimal",
-      "components": "rustfmt,clippy"
-    }
-  },
-  "forwardPorts": [8000, 5432],
+  "forwardPorts": [8000, "nginx:8080", 5432],
   "portsAttributes": {
     "5432": { "label": "Development PostgreSQL", "onAutoForward": "silent" },
-    "8000": { "label": "ARIMA API", "onAutoForward": "notify" }
+    "8000": { "label": "ARIMA API (direct)", "onAutoForward": "notify" },
+    "8080": { "label": "ARIMA API (Nginx)", "onAutoForward": "notify" }
   },
   "customizations": {
     "vscode": {

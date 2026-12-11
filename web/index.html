@@ -19,6 +19,7 @@
         <button class="nav-item" data-view="inventory"><span>▤</span> Inventory</button>
         <button class="nav-item" data-view="procurement"><span>⇣</span> Procurement</button>
         <button class="nav-item" data-view="finance"><span>◫</span> Finance</button>
+        <button class="nav-item" data-view="ai"><span>✧</span> AI Agent</button>
         <button class="nav-item" data-view="customers"><span>♙</span> Customers</button>
       </nav>
       <p class="nav-label">MANAGEMENT</p>
@@ -56,7 +57,369 @@
         </section>
         <section class="panel table-panel"><div class="panel-head"><div><h2>Recent transactions</h2><p>Latest activity across your workspace</p></div><button class="text-button" data-view-link="sales">View all transactions →</button></div><div class="table-scroll"><table><thead><tr><th>REFERENCE</th><th>CUSTOMER</th><th>DATE</th><th>AMOUNT</th><th>STATUS</th><th></th></tr></thead><tbody id="transactions"><tr><td><b>INV-2026-0128</b></td><td>Golden Land Trading</td><td>06 Dec 2026</td><td class="amount">MMK 1,250,000</td><td><span class="status paid">Paid</span></td><td>•••</td></tr><tr><td><b>POS-2026-0842</b></td><td>Walk-in customer</td><td>06 Dec 2026</td><td class="amount">MMK 485,000</td><td><span class="status paid">Paid</span></td><td>•••</td></tr><tr><td><b>SO-2026-0316</b></td><td>Shwe Pyi Supplies</td><td>05 Dec 2026</td><td class="amount">MMK 3,800,000</td><td><span class="status pending">Pending</span></td><td>•••</td></tr><tr><td><b>PO-2026-0204</b></td><td>Ayeyar Distribution</td><td>05 Dec 2026</td><td class="amount">MMK 2,140,000</td><td><span class="status review">In review</span></td><td>•••</td></tr></tbody></table></div></section>
         <section class="bottom-grid"><article class="panel"><div class="panel-head"><div><h2>Inventory alerts</h2><p>Items requiring attention</p></div><button class="text-button" data-view-link="inventory">View inventory →</button></div><div class="alert-row"><span class="product-icon">📦</span><div><b>Premium Jasmine Rice · 50kg</b><small>SKU-INV-0042 · Yangon warehouse</small></div><span class="stock low">12 left</span></div><div class="alert-row"><span class="product-icon">🧴</span><div><b>Cooking Oil · 5L</b><small>SKU-INV-0018 · Mandalay warehouse</small></div><span class="stock low">8 left</span></div><div class="alert-row"><span class="product-icon">🧃</span><div><b>Drinking Water · 20L</b><small>SKU-INV-0091 · Yangon warehouse</small></div><span class="stock healthy">In stock</span></div></article><article class="panel"><div class="panel-head"><div><h2>Quick actions</h2><p>Common business operations</p></div></div><div class="quick-grid"><button data-action="Create sales order"><span>＋</span><b>New sale</b><small>Record an order</small></button><button data-action="Receive goods"><span>⇣</span><b>Receive goods</b><small>Record procurement</small></button><button data-action="Stock adjustment"><span>▤</span><b>Adjust stock</b><small>Manage inventory</small></button><button data-action="Record payment"><span>◫</span><b>Record payment</b><small>Update finance</small></button></div></article></section>
-        <footer><span>ARIMA v0.1.0 · Browser preview</span><span>Demo data only · PostgreSQL-backed API not yet connected to dashboard records</span></footer>
+        <section id="finance-view" class="procurement-view" hidden>
+          <div class="procurement-heading">
+            <div><div class="eyebrow">ACCOUNTS RECEIVABLE · ACCOUNTS PAYABLE · LEDGER</div><h1>Finance</h1><p>Review tenant-scoped invoices and payment documents from the authoritative PostgreSQL ledger.</p></div>
+            <button class="button secondary" id="finance-refresh" type="button">↻ Refresh records</button>
+          </div>
+          <div class="panel procurement-connect">
+            <div class="panel-head"><div><h2>Secure API connection</h2><p>Use the same authorized ARIMA OIDC access token used by Sales and Procurement. It remains in page memory only.</p></div><span id="finance-auth-state" class="auth-state">Not connected</span></div>
+            <form id="finance-connect-form" class="connect-form">
+              <label class="field grow">Bearer access token<input id="finance-token" type="password" autocomplete="off" placeholder="Paste OIDC access token" required></label>
+              <button class="button primary" type="submit">Connect</button>
+              <button class="button secondary" id="finance-disconnect" type="button">Disconnect</button>
+            </form>
+            <p class="form-hint">Finance records are read and written through tenant-authorized Rust APIs. Draft creation and posting require the corresponding permissions and validated accounting controls.</p>
+          </div>
+          <div class="procurement-grid">
+            <article class="panel procurement-form-panel">
+              <div class="panel-head"><div><h2>Create customer invoice draft</h2><p>Link to a confirmed sales order; source lines must match its customer and currency.</p></div></div>
+              <form id="finance-sales-invoice-form" class="procurement-form">
+                <label class="field">Customer ID<input name="customer_id" required placeholder="Customer UUID"></label>
+                <label class="field">Confirmed sales order ID<input name="sales_order_id" required placeholder="Sales order UUID"></label>
+                <label class="field">Invoice number<input name="invoice_number" maxlength="48" required></label>
+                <div class="form-row"><label class="field">Currency<input name="currency" value="MMK" maxlength="3" required></label><label class="field">Due date<input name="due_date" type="date"></label></div>
+                <div class="form-row"><label class="field">Subtotal<input name="subtotal" inputmode="decimal" placeholder="0.00" required></label><label class="field">Tax amount<input name="tax_amount" inputmode="decimal" value="0" required></label></div>
+                <label class="field">Item ID<input name="item_id" required placeholder="Inventory item UUID"></label>
+                <div class="form-row"><label class="field">Quantity<input name="quantity" inputmode="decimal" required></label><label class="field">Unit price<input name="unit_price" inputmode="decimal" required></label></div>
+                <button class="button primary" type="submit">Save invoice draft</button>
+              </form>
+            </article>
+            <article class="panel procurement-form-panel">
+              <div class="panel-head"><div><h2>Create supplier invoice draft</h2><p>Link to an approved or received purchase order where applicable.</p></div></div>
+              <form id="finance-supplier-invoice-form" class="procurement-form">
+                <label class="field">Supplier ID<input name="supplier_id" required placeholder="Supplier UUID"></label>
+                <label class="field">Purchase order ID<input name="purchase_order_id" placeholder="Optional purchase order UUID"></label>
+                <label class="field">Invoice number<input name="invoice_number" maxlength="48" required></label>
+                <div class="form-row"><label class="field">Currency<input name="currency" value="MMK" maxlength="3" required></label><label class="field">Due date<input name="due_date" type="date"></label></div>
+                <div class="form-row"><label class="field">Subtotal<input name="subtotal" inputmode="decimal" placeholder="0.00" required></label><label class="field">Tax amount<input name="tax_amount" inputmode="decimal" value="0" required></label></div>
+                <label class="field">Item ID<input name="item_id" required placeholder="Inventory item UUID"></label>
+                <div class="form-row"><label class="field">Quantity<input name="quantity" inputmode="decimal" required></label><label class="field">Unit price<input name="unit_price" inputmode="decimal" required></label></div>
+                <button class="button primary" type="submit">Save supplier invoice draft</button>
+              </form>
+            </article>
+          </div>
+          <div class="procurement-grid">
+            <article class="panel procurement-form-panel">
+              <div class="panel-head"><div><h2>Record customer receipt</h2><p>Creates a draft receipt. Allocation and posting are separate controlled actions.</p></div></div>
+              <form id="finance-customer-receipt-form" class="procurement-form">
+                <label class="field">Customer ID<input name="customer_id" required placeholder="Customer UUID"></label>
+                <label class="field">Receipt number<input name="receipt_number" maxlength="48" required></label>
+                <div class="form-row"><label class="field">Currency<input name="currency" value="MMK" maxlength="3" required></label><label class="field">Received on<input name="received_on" type="date" required></label></div>
+                <label class="field">Amount<input name="amount" inputmode="decimal" required></label>
+                <button class="button primary" type="submit">Save receipt draft</button>
+              </form>
+            </article>
+            <article class="panel procurement-form-panel">
+              <div class="panel-head"><div><h2>Record supplier payment</h2><p>Creates a draft payment. Invoice allocation and posting remain separate.</p></div></div>
+              <form id="finance-supplier-payment-form" class="procurement-form">
+                <label class="field">Supplier ID<input name="supplier_id" required placeholder="Supplier UUID"></label>
+                <label class="field">Payment number<input name="payment_number" maxlength="48" required></label>
+                <div class="form-row"><label class="field">Currency<input name="currency" value="MMK" maxlength="3" required></label><label class="field">Paid on<input name="paid_on" type="date" required></label></div>
+                <label class="field">Amount<input name="amount" inputmode="decimal" required></label>
+                <button class="button primary" type="submit">Save payment draft</button>
+              </form>
+            </article>
+          </div>
+          <article class="panel procurement-form-panel">
+            <div class="panel-head"><div><h2>Post finance documents</h2><p>Posting creates a balanced, audited journal. The API validates the open accounting period and account types.</p></div></div>
+            <div class="procurement-grid">
+              <form id="finance-sales-invoice-post-form" class="procurement-form">
+                <h3>Post customer invoice</h3>
+                <label class="field">Draft invoice<select id="finance-sales-invoice-post-id" name="document_id" data-finance-document required><option value="">Connect to load draft invoices</option></select></label>
+                <label class="field">Accounting period<select  id="finance-sales-post-period" name="period_id" data-finance-period required><option value="">Connect to load open periods</option></select></label>
+                <label class="field">Effective date<input name="effective_date" type="date" required></label>
+                <label class="field">Receivables debit account<select id="finance-sales-debit-account" name="debit_account_id" data-finance-account="ASSET" required><option value="">Load accounts</option></select></label>
+                <label class="field">Revenue credit account<select id="finance-sales-credit-account" name="credit_account_id" data-finance-account="REVENUE" required><option value="">Load accounts</option></select></label>
+                <label class="field">Tax liability account (if tax is non-zero)<select id="finance-sales-tax-account" name="tax_account_id" data-finance-account="LIABILITY"><option value="">Select tax account</option></select></label>
+                <button class="button primary" type="submit">Post customer invoice</button>
+              </form>
+              <form id="finance-supplier-invoice-post-form" class="procurement-form">
+                <h3>Post supplier invoice</h3>
+                <label class="field">Draft invoice<select id="finance-supplier-invoice-post-id" name="document_id" data-finance-document required><option value="">Connect to load draft invoices</option></select></label>
+                <label class="field">Accounting period<select  id="finance-supplier-post-period" name="period_id" data-finance-period required><option value="">Connect to load open periods</option></select></label>
+                <label class="field">Effective date<input name="effective_date" type="date" required></label>
+                <label class="field">Expense / inventory debit account<select id="finance-supplier-debit-account" name="debit_account_id" data-finance-account="EXPENSE,ASSET" required><option value="">Load accounts</option></select></label>
+                <label class="field">Payables credit account<select id="finance-supplier-credit-account" name="credit_account_id" data-finance-account="LIABILITY" required><option value="">Load accounts</option></select></label>
+                <label class="field">Tax asset account (if tax is non-zero)<select id="finance-supplier-tax-account" name="tax_account_id" data-finance-account="ASSET"><option value="">Select tax account</option></select></label>
+                <button class="button primary" type="submit">Post supplier invoice</button>
+              </form>
+            </div>
+          </article>
+          <article class="panel procurement-form-panel">
+            <div class="panel-head"><div><h2>Post receipts and supplier payments</h2><p>Each settlement must be fully allocated to posted invoices for the same party and currency. Enter one invoice allocation per submission.</p></div></div>
+            <div class="procurement-grid">
+              <form id="finance-customer-receipt-post-form" class="procurement-form">
+                <h3>Post customer receipt</h3>
+                <label class="field">Draft receipt<select id="finance-customer-receipt-post-id" name="document_id" data-finance-document required><option value="">Connect to load draft receipts</option></select></label>
+                <label class="field">Posted sales invoice<select id="finance-customer-receipt-invoice" name="invoice_id" data-finance-invoice required><option value="">Connect to load posted invoices</option></select></label>
+                <label class="field">Allocation amount<input name="amount" inputmode="decimal" required></label>
+                <label class="field">Accounting period<select  id="finance-receipt-post-period" name="period_id" data-finance-period required><option value="">Connect to load open periods</option></select></label>
+                <label class="field">Bank account<select id="finance-receipt-bank-account" name="bank_account_id" data-finance-bank required><option value="">Connect to load active bank accounts</option></select></label>
+                <label class="field">Receivables control account<select id="finance-receipt-control-account" name="control_account_id" data-finance-account="ASSET" required><option value="">Load accounts</option></select></label>
+                <button class="button primary" type="submit">Post customer receipt</button>
+              </form>
+              <form id="finance-supplier-payment-post-form" class="procurement-form">
+                <h3>Post supplier payment</h3>
+                <label class="field">Draft payment<select id="finance-supplier-payment-post-id" name="document_id" data-finance-document required><option value="">Connect to load draft payments</option></select></label>
+                <label class="field">Posted supplier invoice<select id="finance-supplier-payment-invoice" name="invoice_id" data-finance-invoice required><option value="">Connect to load posted invoices</option></select></label>
+                <label class="field">Allocation amount<input name="amount" inputmode="decimal" required></label>
+                <label class="field">Accounting period<select  id="finance-payment-post-period" name="period_id" data-finance-period required><option value="">Connect to load open periods</option></select></label>
+                <label class="field">Bank account<select id="finance-payment-bank-account" name="bank_account_id" data-finance-bank required><option value="">Connect to load active bank accounts</option></select></label>
+                <label class="field">Payables control account<select id="finance-payment-control-account" name="control_account_id" data-finance-account="LIABILITY" required><option value="">Load accounts</option></select></label>
+                <button class="button primary" type="submit">Post supplier payment</button>
+              </form>
+            </div>
+          </article>
+          <article class="panel procurement-form-panel">
+            <div class="panel-head"><div><h2>Supplier advances</h2><p>Request, independently approve, pay to a configured supplier-advance asset account, and apply against posted supplier invoices.</p></div></div>
+            <div class="procurement-grid">
+              <form id="finance-advance-request-form" class="procurement-form">
+                <h3>Request advance</h3>
+                <label class="field">Supplier<select name="supplier_id" id="finance-advance-supplier" required><option value="">Connect to load suppliers</option></select></label>
+                <label class="field">Advance number<input name="advance_number" maxlength="48" required></label>
+                <div class="form-row"><label class="field">Currency<input name="currency" placeholder="3-letter currency code" minlength="3" maxlength="3" required></label><label class="field">Amount<input name="amount" inputmode="decimal" pattern="[0-9]+(\.[0-9]{1,4})?" required></label></div>
+                <button class="button primary" type="submit">Request supplier advance</button>
+              </form>
+              <form id="finance-advance-pay-form" class="procurement-form">
+                <h3>Pay approved advance</h3>
+                <label class="field">Approved advance<select name="advance_id" id="finance-advance-pay-id" required><option value="">Connect to load approved advances</option></select></label>
+                <label class="field">Bank account<select name="bank_account_id" data-finance-bank required><option value="">Connect to load active banks</option></select></label>
+                <label class="field">Supplier advance asset account<select name="advance_account_id" data-finance-account="ASSET" required><option value="">Connect to load active asset accounts</option></select></label>
+                <label class="field">Accounting period<select name="period_id" data-finance-period required><option value="">Connect to load open periods</option></select></label>
+                <label class="field">Paid on<input name="paid_on" type="date" required></label>
+                <button class="button primary" type="submit">Post advance payment</button>
+              </form>
+              <form id="finance-advance-apply-form" class="procurement-form">
+                <h3>Apply advance to invoice</h3>
+                <label class="field">Paid advance<select name="advance_id" id="finance-advance-apply-id" required><option value="">Connect to load paid advances</option></select></label>
+                <label class="field">Posted supplier invoice<select name="invoice_id" id="finance-advance-invoice-id" required><option value="">Connect to load posted invoices</option></select></label>
+                <label class="field">Application amount<input name="amount" inputmode="decimal" pattern="[0-9]+(\.[0-9]{1,4})?" required></label>
+                <label class="field">Accounting period<select name="period_id" data-finance-period required><option value="">Connect to load open periods</option></select></label>
+                <label class="field">Applied on<input name="applied_on" type="date" required></label>
+                <button class="button primary" type="submit">Apply advance</button>
+              </form>
+            </div>
+            <div class="table-wrap"><table><thead><tr><th>ADVANCE</th><th>SUPPLIER</th><th>AMOUNT</th><th>STATUS</th><th>APPROVAL</th></tr></thead><tbody id="finance-advances"><tr><td colspan="5" class="empty-cell">Connect to load supplier advances.</td></tr></tbody></table></div>
+          </article>
+          <div id="finance-message" class="procurement-message" role="status" aria-live="polite">Connect with an authorized user token to load tenant-scoped finance records.</div>
+          <article class="panel procurement-table-panel">
+            <div class="panel-head"><div><h2>Customer invoices</h2><p>Sales invoices and posting status · amounts remain decimal strings from PostgreSQL.</p></div></div>
+            <div class="table-wrap"><table><thead><tr><th>INVOICE</th><th>CUSTOMER</th><th>CURRENCY</th><th>SUBTOTAL</th><th>TAX</th><th>TOTAL</th><th>STATUS</th></tr></thead><tbody id="finance-sales-invoices"><tr><td colspan="7" class="empty-cell">Connect to load invoices.</td></tr></tbody></table></div>
+          </article>
+          <article class="panel procurement-table-panel">
+            <div class="panel-head"><div><h2>Supplier invoices</h2><p>Accounts payable documents and posting status.</p></div></div>
+            <div class="table-wrap"><table><thead><tr><th>INVOICE</th><th>SUPPLIER</th><th>CURRENCY</th><th>SUBTOTAL</th><th>TAX</th><th>TOTAL</th><th>STATUS</th></tr></thead><tbody id="finance-supplier-invoices"><tr><td colspan="7" class="empty-cell">Connect to load invoices.</td></tr></tbody></table></div>
+          </article>
+          <div class="procurement-grid">
+            <article class="panel procurement-table-panel">
+              <div class="panel-head"><div><h2>Customer receipts</h2><p>Receipt register and settlement state.</p></div></div>
+              <div class="table-wrap"><table><thead><tr><th>RECEIPT</th><th>CUSTOMER</th><th>DATE</th><th>AMOUNT</th><th>STATUS</th></tr></thead><tbody id="finance-customer-receipts"><tr><td colspan="5" class="empty-cell">Connect to load receipts.</td></tr></tbody></table></div>
+            </article>
+            <article class="panel procurement-table-panel">
+              <div class="panel-head"><div><h2>Supplier payments</h2><p>Payment register and settlement state.</p></div></div>
+              <div class="table-wrap"><table><thead><tr><th>PAYMENT</th><th>SUPPLIER</th><th>DATE</th><th>AMOUNT</th><th>STATUS</th></tr></thead><tbody id="finance-supplier-payments"><tr><td colspan="5" class="empty-cell">Connect to load payments.</td></tr></tbody></table></div>
+            </article>
+          </div>
+          <p class="procurement-footnote">Draft entry and controlled posting actions use existing tenant-authorized Rust endpoints. Settlement forms currently support one invoice allocation per posting; multi-invoice allocation and subledger-to-GL reconciliation still require qualification.</p>
+        </section>
+        <section id="sales-view" class="procurement-view" hidden>
+          <div class="procurement-heading">
+            <div><div class="eyebrow">CUSTOMERS · SALES ORDERS · FULFILLMENT</div><h1>Sales & Fulfillment</h1><p>Register customers, create and confirm sales orders, then issue warehouse stock through posted shipments.</p></div>
+            <button class="button secondary" id="sales-refresh" type="button">↻ Refresh records</button>
+          </div>
+          <div class="panel procurement-connect">
+            <div class="panel-head"><div><h2>Secure API connection</h2><p>Use an authorized ARIMA OIDC access token. It stays in page memory and is sent only to this origin.</p></div><span id="sales-auth-state" class="auth-state">Not connected</span></div>
+            <form id="sales-connect-form" class="connect-form">
+              <label class="field grow">Bearer access token<input id="sales-token" type="password" autocomplete="off" placeholder="Paste OIDC access token" required></label>
+              <button class="button primary" type="submit">Connect</button>
+              <button class="button secondary" id="sales-disconnect" type="button">Disconnect</button>
+            </form>
+            <p class="form-hint">The same in-memory session is shared with Procurement. Disconnecting clears the token and tenant data from this page.</p>
+          </div>
+          <div id="sales-message" class="procurement-message" role="status" aria-live="polite">Connect with an authorized user token to load tenant-scoped sales records.</div>
+          <div class="procurement-grid">
+            <article class="panel">
+              <div class="panel-head"><div><h2>Register customer</h2><p>Create a customer under the authenticated tenant.</p></div></div>
+              <form id="customer-form" class="form-grid">
+                <label class="field">Customer code<input name="code" maxlength="40" required></label>
+                <label class="field">Customer name<input name="name" maxlength="180" required></label>
+                <label class="field">Email<input name="email" type="email" maxlength="254"></label>
+                <label class="field">Phone<input name="phone" maxlength="50"></label>
+                <label class="field">Credit limit<input name="credit_limit" inputmode="decimal" value="0" pattern="[0-9]+(\.[0-9]{1,4})?" required></label>
+                <label class="field">Currency<input name="currency" value="MMK" minlength="3" maxlength="3" required></label>
+                <button class="button primary form-submit" type="submit">Create customer</button>
+              </form>
+            </article>
+            <article class="panel">
+              <div class="panel-head"><div><h2>Create sales order</h2><p>Draft an order with an active customer and inventory item.</p></div></div>
+              <form id="sales-order-form" class="form-grid">
+                <label class="field field-wide">Customer<select name="customer_id" id="sales-customer" required><option value="">Connect to load customers</option></select></label>
+                <label class="field">Order number<input name="order_number" maxlength="48" required></label>
+                <label class="field">Currency<input name="currency" value="MMK" minlength="3" maxlength="3" required></label>
+                <label class="field field-wide">Inventory item<select name="item_id" id="sales-item" required><option value="">Connect to load items</option></select></label>
+                <label class="field">Quantity<input name="quantity" inputmode="decimal" pattern="[0-9]+(\.[0-9]{1,4})?" required></label>
+                <label class="field">Unit price<input name="unit_price" inputmode="decimal" pattern="[0-9]+(\.[0-9]{1,4})?" required></label>
+                <label class="field">Discount amount<input name="discount_amount" inputmode="decimal" value="0" pattern="[0-9]+(\.[0-9]{1,4})?"></label>
+                <label class="field field-wide">Line description<input name="description" maxlength="240"></label>
+                <button class="button primary form-submit" type="submit">Create draft order</button>
+              </form>
+            </article>
+          </div>
+          <article class="panel procurement-table-panel">
+            <div class="panel-head"><div><h2>Sales orders</h2><p>Confirm draft orders before creating a shipment.</p></div></div>
+            <div class="table-wrap"><table><thead><tr><th>ORDER</th><th>CUSTOMER</th><th>LINES</th><th>STATUS</th><th>CREATED</th><th>ACTION</th></tr></thead><tbody id="sales-orders"><tr><td colspan="6" class="empty-cell">Connect to load sales orders.</td></tr></tbody></table></div>
+          </article>
+          <div class="procurement-grid">
+            <article class="panel">
+              <div class="panel-head"><div><h2>Create shipment</h2><p>Choose a confirmed order and fulfill its remaining order-line quantity.</p></div></div>
+              <form id="shipment-form" class="form-grid">
+                <label class="field field-wide">Confirmed sales order<select name="sales_order_id" id="shipment-order" required><option value="">Connect to load orders</option></select></label>
+                <label class="field field-wide">Order line<select name="sales_order_line_id" id="shipment-line" required><option value="">Choose an order first</option></select></label>
+                <label class="field field-wide">Warehouse<select name="warehouse_id" id="shipment-warehouse" required><option value="">Connect to load warehouses</option></select></label>
+                <label class="field">Shipment number<input name="shipment_number" maxlength="48" required></label>
+                <label class="field">Quantity<input name="quantity" inputmode="decimal" pattern="[0-9]+(\.[0-9]{1,4})?" required></label>
+                <button class="button primary form-submit" type="submit">Create draft shipment</button>
+              </form>
+            </article>
+            <article class="panel procurement-table-panel">
+              <div class="panel-head"><div><h2>Shipment register</h2><p>Posting a shipment creates outbound stock movements.</p></div></div>
+              <div class="table-wrap"><table><thead><tr><th>SHIPMENT</th><th>ORDER</th><th>STATUS</th><th>POSTED</th><th>ACTION</th></tr></thead><tbody id="sales-shipments"><tr><td colspan="5" class="empty-cell">Connect to load shipments.</td></tr></tbody></table></div>
+            </article>
+          </div>
+          <div class="procurement-grid">
+            <article class="panel">
+              <div class="panel-head"><div><h2>Create sales return</h2><p>Reference a posted shipment and its original shipment line. Quantity is capped against prior posted returns.</p></div></div>
+              <form id="sales-return-form" class="form-grid">
+                <label class="field field-wide">Posted shipment<select id="sales-return-source" name="source_id" required><option value="">Connect to load posted shipments</option></select></label>
+                <label class="field">Return number<input name="return_number" required maxlength="48"></label>
+                <label class="field">Reason<input name="reason" required maxlength="255"></label>
+                <label class="field field-wide">Shipment line<select id="sales-return-line" name="source_line_id" required><option value="">Choose a shipment first</option></select></label>
+                <label class="field">Return quantity<input name="quantity" inputmode="decimal" required></label>
+                <button class="button primary form-submit" type="submit">Create sales return draft</button>
+              </form>
+            </article>
+            <article class="panel procurement-table-panel">
+              <div class="panel-head"><div><h2>Sales returns</h2><p>Post eligible drafts to receive returned stock.</p></div></div>
+              <div class="table-wrap"><table><thead><tr><th>RETURN</th><th>SHIPMENT</th><th>STATUS</th><th>ACTION</th></tr></thead><tbody id="sales-returns"><tr><td colspan="4" class="empty-cell">Connect to load returns.</td></tr></tbody></table></div>
+            </article>
+          </div>
+          <p class="procurement-footnote">Posting a shipment is an inventory-affecting transaction. It requires a confirmed order, tenant-scoped warehouse and sufficient available stock; the Rust API enforces these rules transactionally.</p>
+        </section>
+        <section id="procurement-view" class="procurement-view" hidden>
+          <div class="procurement-heading">
+            <div><div class="eyebrow">PURCHASING · GOODS RECEIPT</div><h1>Procurement</h1><p>Manage suppliers, draft and approve purchase orders, and post goods receipts into inventory.</p></div>
+            <button class="button secondary" id="procurement-refresh" type="button">↻ Refresh records</button>
+          </div>
+          <div class="panel procurement-connect">
+            <div class="panel-head"><div><h2>Secure API connection</h2><p>Use an authorized ARIMA OIDC access token. The token stays in memory and is never saved in browser storage.</p></div><span id="procurement-auth-state" class="auth-state">Not connected</span></div>
+            <form id="procurement-connect-form" class="connect-form">
+              <label class="field grow">Bearer access token<input id="procurement-token" type="password" autocomplete="off" placeholder="Paste OIDC access token" required></label>
+              <button class="button primary" type="submit">Connect</button>
+              <button class="button secondary" id="procurement-disconnect" type="button">Disconnect</button>
+            </form>
+            <p class="form-hint">The API verifies signature, issuer, audience, tenant membership and permissions. The browser does not select or override the tenant.</p>
+          </div>
+          <div id="procurement-message" class="procurement-message" role="status" aria-live="polite">Connect with an authorized user token to load tenant-scoped records.</div>
+          <div class="procurement-grid">
+            <article class="panel">
+              <div class="panel-head"><div><h2>Register supplier</h2><p>Create a supplier in the active tenant.</p></div></div>
+              <form id="supplier-form" class="form-grid">
+                <label class="field">Supplier code<input name="code" maxlength="40" required></label>
+                <label class="field">Supplier name<input name="name" maxlength="180" required></label>
+                <label class="field">Email<input name="email" type="email" maxlength="254"></label>
+                <label class="field">Tax identifier<input name="tax_identifier" maxlength="80"></label>
+                <button class="button primary form-submit" type="submit">Create supplier</button>
+              </form>
+            </article>
+            <article class="panel">
+              <div class="panel-head"><div><h2>Create purchase order</h2><p>One item line per submission; order starts as DRAFT.</p></div></div>
+              <form id="purchase-order-form" class="form-grid">
+                <label class="field">Supplier<select name="supplier_id" id="po-supplier" required><option value="">Load suppliers first</option></select></label>
+                <label class="field">Order number<input name="order_number" maxlength="48" required></label>
+                <label class="field">Item<select name="item_id" id="po-item" required><option value="">Load inventory items first</option></select></label>
+                <label class="field">Currency<select name="currency"><option value="MMK">MMK</option><option value="USD">USD</option><option value="THB">THB</option></select></label>
+                <label class="field">Quantity<input name="quantity" inputmode="decimal" pattern="[0-9]+([.][0-9]+)?" placeholder="e.g. 100" required></label>
+                <label class="field">Unit price<input name="unit_price" inputmode="decimal" pattern="[0-9]+([.][0-9]+)?" placeholder="e.g. 2500.00" required></label>
+                <label class="field field-wide">Line description<input name="description" maxlength="255" placeholder="Optional item description"></label>
+                <button class="button primary form-submit" type="submit">Create draft order</button>
+              </form>
+            </article>
+          </div>
+          <article class="panel procurement-table-panel">
+            <div class="panel-head"><div><h2>Purchase orders</h2><p>Review order status and approve eligible drafts.</p></div></div>
+            <div class="table-scroll"><table><thead><tr><th>ORDER</th><th>SUPPLIER</th><th>CURRENCY</th><th>STATUS</th><th>CREATED</th><th>ACTION</th></tr></thead><tbody id="purchase-orders"><tr><td colspan="6" class="empty-cell">Connect to load purchase orders.</td></tr></tbody></table></div>
+          </article>
+          <div class="procurement-grid">
+            <article class="panel">
+              <div class="panel-head"><div><h2>Post goods receipt</h2><p>Receive against an approved order; stock movement and audit commit together.</p></div></div>
+              <form id="goods-receipt-form" class="form-grid">
+                <label class="field field-wide">Approved purchase order<select name="purchase_order_id" id="receipt-order" required><option value="">No eligible orders loaded</option></select></label>
+                <label class="field field-wide">Purchase order line<select name="purchase_order_line_id" id="receipt-line" required><option value="">Choose an order first</option></select></label>
+                <label class="field">Receiving warehouse<select name="warehouse_id" id="receipt-warehouse" required><option value="">Load warehouses first</option></select></label>
+                <label class="field">Receipt number<input name="receipt_number" maxlength="48" required></label>
+                <label class="field">Received quantity<input name="quantity" inputmode="decimal" pattern="[0-9]+([.][0-9]+)?" required></label>
+                <button class="button primary form-submit" type="submit">Post goods receipt</button>
+              </form>
+            </article>
+            <article class="panel">
+              <div class="panel-head"><div><h2>Suppliers</h2><p>Tenant-scoped supplier directory.</p></div></div>
+              <div class="table-scroll"><table><thead><tr><th>CODE</th><th>SUPPLIER</th><th>EMAIL</th><th>STATUS</th></tr></thead><tbody id="suppliers"><tr><td colspan="4" class="empty-cell">Connect to load suppliers.</td></tr></tbody></table></div>
+            </article>
+          </div>
+          <article class="panel procurement-table-panel">
+            <div class="panel-head"><div><h2>Goods receipts</h2><p>Posted receipts linked to purchase orders.</p></div></div>
+            <div class="table-scroll"><table><thead><tr><th>RECEIPT</th><th>PURCHASE ORDER</th><th>STATUS</th><th>RECEIVED</th></tr></thead><tbody id="goods-receipts"><tr><td colspan="4" class="empty-cell">Connect to load goods receipts.</td></tr></tbody></table></div>
+          </article>
+          <div class="procurement-grid">
+            <article class="panel">
+              <div class="panel-head"><div><h2>Create purchase return</h2><p>Reference a posted goods receipt and its original receipt line. Posting issues stock from the source warehouse.</p></div></div>
+              <form id="purchase-return-form" class="form-grid">
+                <label class="field field-wide">Posted goods receipt<select id="purchase-return-source" name="source_id" required><option value="">Connect to load posted goods receipts</option></select></label>
+                <label class="field">Return number<input name="return_number" required maxlength="48"></label>
+                <label class="field">Reason<input name="reason" required maxlength="500"></label>
+                <label class="field field-wide">Goods receipt line<select id="purchase-return-line" name="source_line_id" required><option value="">Choose a goods receipt first</option></select></label>
+                <label class="field">Return quantity<input name="quantity" inputmode="decimal" required></label>
+                <button class="button primary form-submit" type="submit">Create purchase return draft</button>
+              </form>
+            </article>
+            <article class="panel procurement-table-panel">
+              <div class="panel-head"><div><h2>Purchase returns</h2><p>Post eligible drafts to issue returned stock.</p></div></div>
+              <div class="table-wrap"><table><thead><tr><th>RETURN</th><th>GOODS RECEIPT</th><th>STATUS</th><th>ACTION</th></tr></thead><tbody id="purchase-returns"><tr><td colspan="4" class="empty-cell">Connect to load returns.</td></tr></tbody></table></div>
+            </article>
+          </div>
+          <p class="procurement-footnote">Business writes require an idempotency key and are committed by the Rust API in PostgreSQL. Failed authorization or validation never falls back to demo data.</p>
+        </section>
+        <section id="ai-view" class="procurement-view" hidden>
+          <div class="procurement-heading">
+            <div><div class="eyebrow">AI ASSISTANT · CONTROLLED ERP CONTEXT</div><h1>AI Agent</h1><p>Ask operational questions and prepare review-only proposals. Business actions are never executed by the agent.</p></div>
+            <button class="button secondary" id="ai-refresh" type="button">↻ Refresh history</button>
+          </div>
+          <div class="panel procurement-connect">
+            <div class="panel-head"><div><h2>Secure session</h2><p>Use the same in-memory OIDC session connected from Sales, Procurement or Finance. No token is stored by this screen.</p></div><span id="ai-auth-state" class="auth-state">Not connected</span></div>
+            <p class="form-hint">The agent requires <code>ai.agent.use</code>. Run history requires <code>ai.agent.read</code>. Supplier lookup additionally requires <code>procurement.suppliers.read</code>.</p>
+          </div>
+          <div id="ai-agent-message" class="procurement-message" role="status" aria-live="polite">Connect an authorized OIDC session from Sales, Procurement or Finance to use the AI agent.</div>
+          <div class="procurement-grid">
+            <article class="panel">
+              <div class="panel-head"><div><h2>Ask the ERP assistant</h2><p>Answers use configured model service. Supplier lookup is the only enabled ERP tool.</p></div></div>
+              <form id="ai-agent-form" class="form-grid">
+                <label class="field field-wide">Your request<textarea id="ai-agent-prompt" name="prompt" rows="6" maxlength="8192" required placeholder="Example: Find the supplier named Acme and help me prepare a purchase-order request."></textarea></label>
+                <button class="button primary form-submit" type="submit">Run AI assistant</button>
+              </form>
+            </article>
+            <article class="panel procurement-table-panel">
+              <div class="panel-head"><div><h2>Latest response</h2><p>Proposals remain pending human review.</p></div></div>
+              <div id="ai-agent-result" class="ai-output" aria-live="polite">No AI run yet.</div>
+            </article>
+          </div>
+          <article class="panel procurement-table-panel">
+            <div class="panel-head"><div><h2>Recent AI runs</h2><p>Tenant-scoped history · latest 50 records.</p></div></div>
+            <div class="table-scroll"><table><thead><tr><th>RUN</th><th>STATUS</th><th>PROVIDER / MODEL</th><th>CREATED</th><th>TOOLS</th></tr></thead><tbody id="ai-agent-runs"><tr><td colspan="5" class="empty-cell">Connect to load AI run history.</td></tr></tbody></table></div>
+          </article>
+          <p class="procurement-footnote">Safety boundary: the agent can only search supplier code/name (maximum 20 matches) when separately authorized. It cannot create purchase orders, post journals, approve payments, alter inventory, or call arbitrary APIs, SQL or shell commands.</p>
+        </section>
+        <footer><span>ARIMA v0.1.0 · Browser preview</span><span>Dashboard figures remain illustrative · Procurement uses authenticated PostgreSQL-backed APIs</span></footer>
       </section>
     </main>
   </div>

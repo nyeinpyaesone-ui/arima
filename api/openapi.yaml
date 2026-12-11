@@ -92,10 +92,10 @@ paths:
       responses:
         '200':
           description: Successful response.
-  /accounting/accounts:
+  /api/v1/accounting/accounts:
     get:
       operationId: getAccountingAccounts
-      summary: GET /accounting/accounts
+      summary: GET /api/v1/accounting/accounts
       x-arima-status: implemented
       responses:
         '200':
@@ -104,10 +104,10 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
-  /accounting/accounts/{account_id}/activity:
+  /api/v1/accounting/accounts/{account_id}/activity:
     get:
       operationId: getAccountingAccountsAccountIdActivity
-      summary: GET /accounting/accounts/{account_id}/activity
+      summary: GET /api/v1/accounting/accounts/{account_id}/activity
       x-arima-status: implemented
       parameters:
         - name: account_id
@@ -123,10 +123,10 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
-  /accounting/journals:
+  /api/v1/accounting/journals:
     get:
       operationId: getAccountingJournals
-      summary: GET /accounting/journals
+      summary: GET /api/v1/accounting/journals
       x-arima-status: implemented
       responses:
         '200':
@@ -135,10 +135,10 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
-  /accounting/journals/{journal_id}:
+  /api/v1/accounting/journals/{journal_id}:
     get:
       operationId: getAccountingJournalsJournalId
-      summary: GET /accounting/journals/{journal_id}
+      summary: GET /api/v1/accounting/journals/{journal_id}
       x-arima-status: implemented
       parameters:
         - name: journal_id
@@ -154,10 +154,10 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
-  /accounting/journals/{journal_id}/post:
+  /api/v1/accounting/journals/{journal_id}/post:
     post:
       operationId: postAccountingJournalsJournalIdPost
-      summary: POST /accounting/journals/{journal_id}/post
+      summary: POST /api/v1/accounting/journals/{journal_id}/post
       x-arima-status: implemented
       parameters:
         - name: journal_id
@@ -173,10 +173,10 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
-  /accounting/periods:
+  /api/v1/accounting/periods:
     get:
       operationId: getAccountingPeriods
-      summary: GET /accounting/periods
+      summary: GET /api/v1/accounting/periods
       x-arima-status: implemented
       responses:
         '200':
@@ -185,10 +185,10 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
-  /accounting/periods/{period_id}/close:
+  /api/v1/accounting/periods/{period_id}/close:
     post:
       operationId: postAccountingPeriodsPeriodIdClose
-      summary: POST /accounting/periods/{period_id}/close
+      summary: POST /api/v1/accounting/periods/{period_id}/close
       x-arima-status: implemented
       parameters:
         - name: period_id
@@ -204,10 +204,10 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
-  /accounting/reports/balance-sheet:
+  /api/v1/accounting/reports/balance-sheet:
     get:
       operationId: getAccountingReportsBalanceSheet
-      summary: GET /accounting/reports/balance-sheet
+      summary: GET /api/v1/accounting/reports/balance-sheet
       x-arima-status: implemented
       responses:
         '200':
@@ -216,10 +216,10 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
-  /accounting/reports/income-statement:
+  /api/v1/accounting/reports/income-statement:
     get:
       operationId: getAccountingReportsIncomeStatement
-      summary: GET /accounting/reports/income-statement
+      summary: GET /api/v1/accounting/reports/income-statement
       x-arima-status: implemented
       responses:
         '200':
@@ -228,10 +228,10 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
-  /accounting/reports/trial-balance:
+  /api/v1/accounting/reports/trial-balance:
     get:
       operationId: getAccountingReportsTrialBalance
-      summary: GET /accounting/reports/trial-balance
+      summary: GET /api/v1/accounting/reports/trial-balance
       x-arima-status: implemented
       responses:
         '200':
@@ -279,10 +279,10 @@ paths:
       responses:
         '200':
           description: Successful response.
-  /crm/customers:
+  /api/v1/crm/customers:
     get:
       operationId: getCrmCustomers
-      summary: GET /crm/customers
+      summary: GET /api/v1/crm/customers
       x-arima-status: implemented
       responses:
         '200':
@@ -291,10 +291,10 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
-  /finance/customer-receipts:
+  /api/v1/finance/customer-receipts:
     get:
       operationId: getFinanceCustomerReceipts
-      summary: GET /finance/customer-receipts
+      summary: GET /api/v1/finance/customer-receipts
       x-arima-status: implemented
       responses:
         '200':
@@ -303,10 +303,33 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
-  /finance/customer-receipts/{receipt_id}/post:
+    post:
+      operationId: createCustomerReceipt
+      summary: Create a DRAFT customer receipt
+      x-arima-status: implemented
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CustomerReceiptDraftRequest'
+      responses:
+        '201':
+          description: Draft document created.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/ErrorResponse'
+        '422':
+          $ref: '#/components/responses/ErrorResponse'
+  /api/v1/finance/customer-receipts/{receipt_id}/post:
     post:
       operationId: postFinanceCustomerReceiptsReceiptIdPost
-      summary: POST /finance/customer-receipts/{receipt_id}/post
+      summary: POST /api/v1/finance/customer-receipts/{receipt_id}/post
       x-arima-status: implemented
       parameters:
         - name: receipt_id
@@ -315,6 +338,13 @@ paths:
           schema:
             type: string
             format: uuid
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SettlementPostingRequest'
       responses:
         '200':
           description: Successful response.
@@ -322,10 +352,10 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
-  /finance/payables:
+  /api/v1/finance/payables:
     get:
       operationId: getFinancePayables
-      summary: GET /finance/payables
+      summary: GET /api/v1/finance/payables
       x-arima-status: implemented
       responses:
         '200':
@@ -334,10 +364,10 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
-  /finance/receivables:
+  /api/v1/finance/receivables:
     get:
       operationId: getFinanceReceivables
-      summary: GET /finance/receivables
+      summary: GET /api/v1/finance/receivables
       x-arima-status: implemented
       responses:
         '200':
@@ -346,10 +376,10 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
-  /finance/reports/payables-aging:
+  /api/v1/finance/reports/payables-aging:
     get:
       operationId: getFinanceReportsPayablesAging
-      summary: GET /finance/reports/payables-aging
+      summary: GET /api/v1/finance/reports/payables-aging
       x-arima-status: implemented
       responses:
         '200':
@@ -358,10 +388,10 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
-  /finance/reports/posting-integrity:
+  /api/v1/finance/reports/posting-integrity:
     get:
       operationId: getFinanceReportsPostingIntegrity
-      summary: GET /finance/reports/posting-integrity
+      summary: GET /api/v1/finance/reports/posting-integrity
       x-arima-status: implemented
       responses:
         '200':
@@ -370,10 +400,10 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
-  /finance/reports/receivables-aging:
+  /api/v1/finance/reports/receivables-aging:
     get:
       operationId: getFinanceReportsReceivablesAging
-      summary: GET /finance/reports/receivables-aging
+      summary: GET /api/v1/finance/reports/receivables-aging
       x-arima-status: implemented
       responses:
         '200':
@@ -382,10 +412,10 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
-  /finance/supplier-invoices:
+  /api/v1/finance/supplier-invoices:
     get:
       operationId: getFinanceSupplierInvoices
-      summary: GET /finance/supplier-invoices
+      summary: GET /api/v1/finance/supplier-invoices
       x-arima-status: implemented
       responses:
         '200':
@@ -394,10 +424,33 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
-  /finance/supplier-invoices/{invoice_id}/post:
+    post:
+      operationId: createSupplierInvoice
+      summary: Create a DRAFT supplier invoice
+      x-arima-status: implemented
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SupplierInvoiceDraftRequest'
+      responses:
+        '201':
+          description: Draft document created.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/ErrorResponse'
+        '422':
+          $ref: '#/components/responses/ErrorResponse'
+  /api/v1/finance/supplier-invoices/{invoice_id}/post:
     post:
       operationId: postFinanceSupplierInvoicesInvoiceIdPost
-      summary: POST /finance/supplier-invoices/{invoice_id}/post
+      summary: POST /api/v1/finance/supplier-invoices/{invoice_id}/post
       x-arima-status: implemented
       parameters:
         - name: invoice_id
@@ -406,6 +459,13 @@ paths:
           schema:
             type: string
             format: uuid
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InvoicePostingRequest'
       responses:
         '200':
           description: Successful response.
@@ -413,10 +473,10 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
-  /finance/supplier-payments:
+  /api/v1/finance/supplier-payments:
     get:
       operationId: getFinanceSupplierPayments
-      summary: GET /finance/supplier-payments
+      summary: GET /api/v1/finance/supplier-payments
       x-arima-status: implemented
       responses:
         '200':
@@ -425,10 +485,33 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
-  /finance/supplier-payments/{payment_id}/post:
+    post:
+      operationId: createSupplierPayment
+      summary: Create a DRAFT supplier payment
+      x-arima-status: implemented
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SupplierPaymentDraftRequest'
+      responses:
+        '201':
+          description: Draft document created.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/ErrorResponse'
+        '422':
+          $ref: '#/components/responses/ErrorResponse'
+  /api/v1/finance/supplier-payments/{payment_id}/post:
     post:
       operationId: postFinanceSupplierPaymentsPaymentIdPost
-      summary: POST /finance/supplier-payments/{payment_id}/post
+      summary: POST /api/v1/finance/supplier-payments/{payment_id}/post
       x-arima-status: implemented
       parameters:
         - name: payment_id
@@ -437,6 +520,13 @@ paths:
           schema:
             type: string
             format: uuid
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SettlementPostingRequest'
       responses:
         '200':
           description: Successful response.
@@ -444,10 +534,121 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
-  /fulfillment/shipments:
+  /api/v1/finance/supplier-advances:
+    get:
+      operationId: listSupplierAdvances
+      summary: List tenant-scoped supplier advances
+      x-arima-status: implemented
+      responses:
+        '200':
+          description: Supplier advances.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    post:
+      operationId: createSupplierAdvance
+      summary: Request a supplier advance
+      x-arima-status: implemented
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SupplierAdvanceDraftRequest'
+      responses:
+        '201':
+          description: Advance request created.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/ErrorResponse'
+  /api/v1/finance/supplier-advances/{advance_id}/approve:
+    post:
+      operationId: approveSupplierAdvance
+      summary: Approve an advance requested by another user
+      x-arima-status: implemented
+      parameters:
+        - name: advance_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: Advance approved.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/ErrorResponse'
+  /api/v1/finance/supplier-advances/{advance_id}/pay:
+    post:
+      operationId: paySupplierAdvance
+      summary: Pay an approved advance and post the asset/bank journal
+      x-arima-status: implemented
+      parameters:
+        - name: advance_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SupplierAdvancePayRequest'
+      responses:
+        '200':
+          description: Advance paid and journal posted.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/ErrorResponse'
+  /api/v1/finance/supplier-advances/{advance_id}/apply:
+    post:
+      operationId: applySupplierAdvance
+      summary: Apply a paid advance to a posted supplier invoice
+      x-arima-status: implemented
+      parameters:
+        - name: advance_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SupplierAdvanceApplyRequest'
+      responses:
+        '201':
+          description: Advance applied and journal posted.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/ErrorResponse'
+  /api/v1/fulfillment/shipments:
     get:
       operationId: getFulfillmentShipments
-      summary: GET /fulfillment/shipments
+      summary: GET /api/v1/fulfillment/shipments
       x-arima-status: implemented
       responses:
         '200':
@@ -456,10 +657,10 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
-  /integrations/outbox:
+  /api/v1/integrations/outbox:
     get:
       operationId: getIntegrationsOutbox
-      summary: GET /integrations/outbox
+      summary: GET /api/v1/integrations/outbox
       x-arima-status: implemented
       responses:
         '200':
@@ -468,10 +669,10 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
-  /inventory/items:
+  /api/v1/inventory/items:
     get:
       operationId: getInventoryItems
-      summary: GET /inventory/items
+      summary: GET /api/v1/inventory/items
       x-arima-status: implemented
       responses:
         '200':
@@ -480,10 +681,10 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
-  /inventory/stock/adjustments:
+  /api/v1/inventory/stock/adjustments:
     get:
       operationId: getInventoryStockAdjustments
-      summary: GET /inventory/stock/adjustments
+      summary: GET /api/v1/inventory/stock/adjustments
       x-arima-status: implemented
       responses:
         '200':
@@ -492,10 +693,10 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
-  /inventory/stock/adjustments/{id}/post:
+  /api/v1/inventory/stock/adjustments/{id}/post:
     post:
       operationId: postInventoryStockAdjustmentsIdPost
-      summary: POST /inventory/stock/adjustments/{id}/post
+      summary: POST /api/v1/inventory/stock/adjustments/{id}/post
       x-arima-status: implemented
       parameters:
         - name: id
@@ -511,10 +712,10 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
-  /inventory/stock/balances:
+  /api/v1/inventory/stock/balances:
     get:
       operationId: getInventoryStockBalances
-      summary: GET /inventory/stock/balances
+      summary: GET /api/v1/inventory/stock/balances
       x-arima-status: implemented
       responses:
         '200':
@@ -523,10 +724,10 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
-  /inventory/stock/issues:
+  /api/v1/inventory/stock/issues:
     post:
       operationId: postInventoryStockIssues
-      summary: POST /inventory/stock/issues
+      summary: POST /api/v1/inventory/stock/issues
       x-arima-status: implemented
       responses:
         '200':
@@ -535,10 +736,10 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
-  /inventory/stock/movements:
+  /api/v1/inventory/stock/movements:
     get:
       operationId: getInventoryStockMovements
-      summary: GET /inventory/stock/movements
+      summary: GET /api/v1/inventory/stock/movements
       x-arima-status: implemented
       responses:
         '200':
@@ -547,10 +748,10 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
-  /inventory/stock/receipts:
+  /api/v1/inventory/stock/receipts:
     post:
       operationId: postInventoryStockReceipts
-      summary: POST /inventory/stock/receipts
+      summary: POST /api/v1/inventory/stock/receipts
       x-arima-status: implemented
       responses:
         '200':
@@ -559,10 +760,10 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
-  /inventory/stock/reservations:
+  /api/v1/inventory/stock/reservations:
     post:
       operationId: postInventoryStockReservations
-      summary: POST /inventory/stock/reservations
+      summary: POST /api/v1/inventory/stock/reservations
       x-arima-status: implemented
       responses:
         '200':
@@ -571,10 +772,10 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
-  /inventory/stock/reservations/{id}/consume:
+  /api/v1/inventory/stock/reservations/{id}/consume:
     post:
       operationId: postInventoryStockReservationsIdConsume
-      summary: POST /inventory/stock/reservations/{id}/consume
+      summary: POST /api/v1/inventory/stock/reservations/{id}/consume
       x-arima-status: implemented
       parameters:
         - name: id
@@ -590,10 +791,10 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
-  /inventory/stock/reservations/{id}/release:
+  /api/v1/inventory/stock/reservations/{id}/release:
     post:
       operationId: postInventoryStockReservationsIdRelease
-      summary: POST /inventory/stock/reservations/{id}/release
+      summary: POST /api/v1/inventory/stock/reservations/{id}/release
       x-arima-status: implemented
       parameters:
         - name: id
@@ -609,10 +810,10 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
-  /inventory/stock/transfers:
+  /api/v1/inventory/stock/transfers:
     get:
       operationId: getInventoryStockTransfers
-      summary: GET /inventory/stock/transfers
+      summary: GET /api/v1/inventory/stock/transfers
       x-arima-status: implemented
       responses:
         '200':
@@ -621,10 +822,10 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
-  /inventory/stock/transfers/{id}/post:
+  /api/v1/inventory/stock/transfers/{id}/post:
     post:
       operationId: postInventoryStockTransfersIdPost
-      summary: POST /inventory/stock/transfers/{id}/post
+      summary: POST /api/v1/inventory/stock/transfers/{id}/post
       x-arima-status: implemented
       parameters:
         - name: id
@@ -640,10 +841,10 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
-  /inventory/transfers:
+  /api/v1/inventory/transfers:
     get:
       operationId: getInventoryTransfers
-      summary: GET /inventory/transfers
+      summary: GET /api/v1/inventory/transfers
       x-arima-status: implemented
       responses:
         '200':
@@ -652,10 +853,10 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
-  /inventory/uom:
+  /api/v1/inventory/uom:
     get:
       operationId: getInventoryUom
-      summary: GET /inventory/uom
+      summary: GET /api/v1/inventory/uom
       x-arima-status: implemented
       responses:
         '200':
@@ -664,10 +865,10 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
-  /inventory/uom/conversions:
+  /api/v1/inventory/uom/conversions:
     get:
       operationId: getInventoryUomConversions
-      summary: GET /inventory/uom/conversions
+      summary: GET /api/v1/inventory/uom/conversions
       x-arima-status: implemented
       responses:
         '200':
@@ -676,10 +877,10 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
-  /inventory/warehouses:
+  /api/v1/inventory/warehouses:
     get:
       operationId: getInventoryWarehouses
-      summary: GET /inventory/warehouses
+      summary: GET /api/v1/inventory/warehouses
       x-arima-status: implemented
       responses:
         '200':
@@ -688,10 +889,10 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
-  /manufacturing/boms:
+  /api/v1/manufacturing/boms:
     get:
       operationId: getManufacturingBoms
-      summary: GET /manufacturing/boms
+      summary: GET /api/v1/manufacturing/boms
       x-arima-status: implemented
       responses:
         '200':
@@ -700,10 +901,10 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
-  /manufacturing/work-orders:
+  /api/v1/manufacturing/work-orders:
     get:
       operationId: getManufacturingWorkOrders
-      summary: GET /manufacturing/work-orders
+      summary: GET /api/v1/manufacturing/work-orders
       x-arima-status: implemented
       responses:
         '200':
@@ -712,10 +913,10 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
-  /organization/branches:
+  /api/v1/organization/branches:
     get:
       operationId: getOrganizationBranches
-      summary: GET /organization/branches
+      summary: GET /api/v1/organization/branches
       x-arima-status: implemented
       responses:
         '200':
@@ -724,10 +925,10 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
-  /people/attendance:
+  /api/v1/people/attendance:
     get:
       operationId: getPeopleAttendance
-      summary: GET /people/attendance
+      summary: GET /api/v1/people/attendance
       x-arima-status: implemented
       responses:
         '200':
@@ -736,10 +937,10 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
-  /people/employees:
+  /api/v1/people/employees:
     get:
       operationId: getPeopleEmployees
-      summary: GET /people/employees
+      summary: GET /api/v1/people/employees
       x-arima-status: implemented
       responses:
         '200':
@@ -748,10 +949,10 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
-  /pos/registers:
+  /api/v1/pos/registers:
     get:
       operationId: getPosRegisters
-      summary: GET /pos/registers
+      summary: GET /api/v1/pos/registers
       x-arima-status: implemented
       responses:
         '200':
@@ -760,10 +961,10 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
-  /pos/sales:
+  /api/v1/pos/sales:
     get:
       operationId: getPosSales
-      summary: GET /pos/sales
+      summary: GET /api/v1/pos/sales
       x-arima-status: implemented
       responses:
         '200':
@@ -772,10 +973,10 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
-  /pos/sessions:
+  /api/v1/pos/sessions:
     get:
       operationId: getPosSessions
-      summary: GET /pos/sessions
+      summary: GET /api/v1/pos/sessions
       x-arima-status: implemented
       responses:
         '200':
@@ -784,10 +985,10 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
-  /pos/sessions/{session_id}/cash-movements:
+  /api/v1/pos/sessions/{session_id}/cash-movements:
     post:
       operationId: postPosSessionsSessionIdCashMovements
-      summary: POST /pos/sessions/{session_id}/cash-movements
+      summary: POST /api/v1/pos/sessions/{session_id}/cash-movements
       x-arima-status: implemented
       parameters:
         - name: session_id
@@ -803,10 +1004,10 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
-  /pos/sessions/{session_id}/close:
+  /api/v1/pos/sessions/{session_id}/close:
     post:
       operationId: postPosSessionsSessionIdClose
-      summary: POST /pos/sessions/{session_id}/close
+      summary: POST /api/v1/pos/sessions/{session_id}/close
       x-arima-status: implemented
       parameters:
         - name: session_id
@@ -822,10 +1023,10 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
-  /pos/tenders/{tender_id}/accept:
+  /api/v1/pos/tenders/{tender_id}/accept:
     post:
       operationId: postPosTendersTenderIdAccept
-      summary: POST /pos/tenders/{tender_id}/accept
+      summary: POST /api/v1/pos/tenders/{tender_id}/accept
       x-arima-status: implemented
       parameters:
         - name: tender_id
@@ -841,10 +1042,10 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
-  /procurement/goods-receipts:
+  /api/v1/procurement/goods-receipts:
     get:
       operationId: getProcurementGoodsReceipts
-      summary: GET /procurement/goods-receipts
+      summary: GET /api/v1/procurement/goods-receipts
       x-arima-status: implemented
       responses:
         '200':
@@ -853,10 +1054,10 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
-  /procurement/purchase-orders:
+  /api/v1/procurement/purchase-orders:
     get:
       operationId: getProcurementPurchaseOrders
-      summary: GET /procurement/purchase-orders
+      summary: GET /api/v1/procurement/purchase-orders
       x-arima-status: implemented
       responses:
         '200':
@@ -865,10 +1066,31 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
-  /procurement/purchase-orders/{id}/approve:
+  /api/v1/procurement/purchase-orders/{id}:
+    get:
+      operationId: getProcurementPurchaseOrder
+      summary: GET /api/v1/procurement/purchase-orders/{id}
+      x-arima-status: implemented
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Purchase order with its lines.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: Purchase order not found for the tenant.
+  /api/v1/procurement/purchase-orders/{id}/approve:
     post:
       operationId: postProcurementPurchaseOrdersIdApprove
-      summary: POST /procurement/purchase-orders/{id}/approve
+      summary: POST /api/v1/procurement/purchase-orders/{id}/approve
       x-arima-status: implemented
       parameters:
         - name: id
@@ -884,10 +1106,10 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
-  /procurement/returns:
+  /api/v1/procurement/returns:
     get:
       operationId: getProcurementReturns
-      summary: GET /procurement/returns
+      summary: GET /api/v1/procurement/returns
       x-arima-status: implemented
       responses:
         '200':
@@ -896,10 +1118,33 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
-  /procurement/suppliers:
+    post:
+      operationId: createPurchaseReturn
+      summary: Create a DRAFT purchase return
+      x-arima-status: implemented
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReturnDraftRequest'
+      responses:
+        '201':
+          description: Draft document created.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/ErrorResponse'
+        '422':
+          $ref: '#/components/responses/ErrorResponse'
+  /api/v1/procurement/suppliers:
     get:
       operationId: getProcurementSuppliers
-      summary: GET /procurement/suppliers
+      summary: GET /api/v1/procurement/suppliers
       x-arima-status: implemented
       responses:
         '200':
@@ -908,10 +1153,10 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
-  /sales/invoices:
+  /api/v1/sales/invoices:
     get:
       operationId: getSalesInvoices
-      summary: GET /sales/invoices
+      summary: GET /api/v1/sales/invoices
       x-arima-status: implemented
       responses:
         '200':
@@ -920,10 +1165,33 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
-  /sales/invoices/{invoice_id}/post:
+    post:
+      operationId: createSalesInvoice
+      summary: Create a DRAFT customer invoice
+      x-arima-status: implemented
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SalesInvoiceDraftRequest'
+      responses:
+        '201':
+          description: Draft document created.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/ErrorResponse'
+        '422':
+          $ref: '#/components/responses/ErrorResponse'
+  /api/v1/sales/invoices/{invoice_id}/post:
     post:
       operationId: postSalesInvoicesInvoiceIdPost
-      summary: POST /sales/invoices/{invoice_id}/post
+      summary: POST /api/v1/sales/invoices/{invoice_id}/post
       x-arima-status: implemented
       parameters:
         - name: invoice_id
@@ -932,6 +1200,13 @@ paths:
           schema:
             type: string
             format: uuid
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InvoicePostingRequest'
       responses:
         '200':
           description: Successful response.
@@ -939,10 +1214,10 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
-  /sales/orders:
+  /api/v1/sales/orders:
     get:
       operationId: getSalesOrders
-      summary: GET /sales/orders
+      summary: GET /api/v1/sales/orders
       x-arima-status: implemented
       responses:
         '200':
@@ -951,10 +1226,10 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
-  /sales/returns:
+  /api/v1/sales/returns:
     get:
       operationId: getSalesReturns
-      summary: GET /sales/returns
+      summary: GET /api/v1/sales/returns
       x-arima-status: implemented
       responses:
         '200':
@@ -963,10 +1238,33 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
-  /treasury/bank-accounts:
+    post:
+      operationId: createSalesReturn
+      summary: Create a DRAFT sales return
+      x-arima-status: implemented
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReturnDraftRequest'
+      responses:
+        '201':
+          description: Draft document created.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/ErrorResponse'
+        '422':
+          $ref: '#/components/responses/ErrorResponse'
+  /api/v1/treasury/bank-accounts:
     get:
       operationId: getTreasuryBankAccounts
-      summary: GET /treasury/bank-accounts
+      summary: GET /api/v1/treasury/bank-accounts
       x-arima-status: implemented
       responses:
         '200':
@@ -975,10 +1273,10 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
-  /treasury/bank-accounts/{bank_account_id}/ledger-account:
+  /api/v1/treasury/bank-accounts/{bank_account_id}/ledger-account:
     put:
       operationId: putTreasuryBankAccountsBankAccountIdLedgerAccount
-      summary: PUT /treasury/bank-accounts/{bank_account_id}/ledger-account
+      summary: PUT /api/v1/treasury/bank-accounts/{bank_account_id}/ledger-account
       x-arima-status: implemented
       parameters:
         - name: bank_account_id
@@ -994,10 +1292,10 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
-  /treasury/bank-reconciliations:
+  /api/v1/treasury/bank-reconciliations:
     post:
       operationId: postTreasuryBankReconciliations
-      summary: POST /treasury/bank-reconciliations
+      summary: POST /api/v1/treasury/bank-reconciliations
       x-arima-status: implemented
       responses:
         '200':
@@ -1006,10 +1304,10 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
-  /treasury/bank-statements/lines:
+  /api/v1/treasury/bank-statements/lines:
     get:
       operationId: getTreasuryBankStatementsLines
-      summary: GET /treasury/bank-statements/lines
+      summary: GET /api/v1/treasury/bank-statements/lines
       x-arima-status: implemented
       responses:
         '200':
@@ -1018,10 +1316,10 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
-  /treasury/documents:
+  /api/v1/treasury/documents:
     get:
       operationId: getTreasuryDocuments
-      summary: GET /treasury/documents
+      summary: GET /api/v1/treasury/documents
       x-arima-status: implemented
       responses:
         '200':
@@ -1031,6 +1329,148 @@ paths:
         '403':
           $ref: '#/components/responses/Forbidden'
 
+  /api/v1/sales/returns/{id}/post:
+    post:
+      operationId: postSalesReturn
+      summary: Post a sales return and receive returned stock
+      x-arima-status: implemented
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: Return status, stock movements, audit and idempotency records are committed; no financial journal is created.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/ErrorResponse'
+        '422':
+          $ref: '#/components/responses/ErrorResponse'
+  /api/v1/procurement/returns/{id}/post:
+    post:
+      operationId: postPurchaseReturn
+      summary: Post a purchase return and issue returned stock
+      x-arima-status: implemented
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: Return status, stock movements, audit and idempotency records are committed; no financial journal is created.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/ErrorResponse'
+        '422':
+          $ref: '#/components/responses/ErrorResponse'
+  /api/v1/inventory/stock/reconciliation:
+    get:
+      operationId: getInventoryStockReconciliation
+      summary: Compare stock balance projections with movement and reservation ledgers
+      x-arima-status: implemented
+      responses:
+        '200':
+          description: Reconciliation result. A clean result has status RECONCILED and an empty discrepancies array.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StockReconciliationReport'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '503':
+          $ref: '#/components/responses/ErrorResponse'
+
+  /api/v1/ai/agent/runs:
+    get:
+      operationId: listAiAgentRuns
+      summary: List the current tenant's AI agent runs
+      x-arima-status: implemented
+      responses:
+        '200':
+          description: Recent tenant-scoped runs.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/AiAgentRun'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    post:
+      operationId: createAiAgentRun
+      summary: Run the bounded ERP planning agent
+      description: Sends the prompt to the configured OpenAI-compatible or Ollama provider. The agent may return allowlisted business-action proposals, but never executes ERP mutations.
+      x-arima-status: implemented
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AiAgentRunRequest'
+      responses:
+        '200':
+          description: Agent run completed; proposals remain unexecuted and require normal ERP review.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AiAgentRun'
+        '400':
+          $ref: '#/components/responses/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/ErrorResponse'
+        '502':
+          $ref: '#/components/responses/ErrorResponse'
+        '503':
+          $ref: '#/components/responses/ErrorResponse'
+  /api/v1/ai/agent/runs/{run_id}:
+    get:
+      operationId: getAiAgentRun
+      summary: Get a tenant-scoped AI agent run
+      x-arima-status: implemented
+      parameters:
+        - name: run_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Agent run status and result.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AiAgentRun'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/ErrorResponse'
 components:
   securitySchemes:
     BearerAuth:
@@ -1081,6 +1521,72 @@ components:
           schema:
             $ref: '#/components/schemas/Error'
   schemas:
+    AiAgentRunRequest:
+      type: object
+      additionalProperties: false
+      required: [prompt]
+      properties:
+        prompt:
+          type: string
+          minLength: 1
+          maxLength: 8192
+    AiAgentProposal:
+      type: object
+      additionalProperties: false
+      required: [operation, title, reason, payload, status, execution]
+      properties:
+        operation:
+          type: string
+          enum: [draft_purchase_order, draft_sales_order, request_supplier_advance, draft_stock_transfer]
+        title:
+          type: string
+          maxLength: 160
+        reason:
+          type: string
+          maxLength: 500
+        payload:
+          type: object
+          description: Untrusted planning data only; it is never executed by the agent.
+          additionalProperties: true
+        status:
+          type: string
+          enum: [PENDING_REVIEW]
+        execution:
+          type: string
+          enum: [NOT_EXECUTED]
+    AiAgentRun:
+      type: object
+      additionalProperties: false
+      required: [id, status]
+      properties:
+        id:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum: [PROCESSING, COMPLETED, FAILED]
+        provider:
+          type: string
+        model:
+          type: string
+        answer:
+          type: [string, 'null']
+        proposals:
+          type: array
+          items:
+            $ref: '#/components/schemas/AiAgentProposal'
+        tools_used:
+          type: array
+          maxItems: 1
+          items:
+            type: string
+            enum: [procurement.search_suppliers]
+        error_code:
+          type: [string, 'null']
+        created_at:
+          type: string
+        completed_at:
+          type: [string, 'null']
     Health:
       type: object
       required: [status]
@@ -1144,6 +1650,291 @@ components:
           type: string
         opening_balance:
           $ref: '#/components/schemas/DecimalString'
+    SalesInvoiceDraftRequest:
+      type: object
+      additionalProperties: false
+      required: [customer_id, invoice_number, subtotal, lines]
+      properties:
+        customer_id:
+          type: string
+          format: uuid
+        sales_order_id:
+          type: [string, 'null']
+          format: uuid
+        invoice_number:
+          type: string
+          minLength: 1
+          maxLength: 48
+        currency:
+          type: string
+          minLength: 3
+          maxLength: 3
+        subtotal:
+          $ref: '#/components/schemas/DecimalString'
+        tax_amount:
+          $ref: '#/components/schemas/DecimalString'
+        due_date:
+          type: [string, 'null']
+          format: date
+        lines:
+          type: array
+          minItems: 1
+          maxItems: 500
+          items:
+            $ref: '#/components/schemas/InvoiceLine'
+    SupplierInvoiceDraftRequest:
+      type: object
+      additionalProperties: false
+      required: [supplier_id, invoice_number, subtotal, lines]
+      properties:
+        supplier_id:
+          type: string
+          format: uuid
+        purchase_order_id:
+          type: [string, 'null']
+          format: uuid
+        invoice_number:
+          type: string
+          minLength: 1
+          maxLength: 48
+        currency:
+          type: string
+          minLength: 3
+          maxLength: 3
+        subtotal:
+          $ref: '#/components/schemas/DecimalString'
+        tax_amount:
+          $ref: '#/components/schemas/DecimalString'
+        due_date:
+          type: [string, 'null']
+          format: date
+        lines:
+          type: array
+          minItems: 1
+          maxItems: 500
+          items:
+            $ref: '#/components/schemas/InvoiceLine'
+    InvoiceLine:
+      type: object
+      additionalProperties: false
+      required: [item_id, quantity, unit_price]
+      properties:
+        item_id:
+          type: string
+          format: uuid
+        purchase_order_line_id:
+          type: [string, 'null']
+          format: uuid
+        description:
+          type: [string, 'null']
+          maxLength: 255
+        quantity:
+          $ref: '#/components/schemas/DecimalString'
+        unit_price:
+          $ref: '#/components/schemas/DecimalString'
+    CustomerReceiptDraftRequest:
+      type: object
+      additionalProperties: false
+      required: [customer_id, receipt_number, amount, received_on]
+      properties:
+        customer_id:
+          type: string
+          format: uuid
+        receipt_number:
+          type: string
+          minLength: 1
+          maxLength: 48
+        currency:
+          type: string
+          minLength: 3
+          maxLength: 3
+        amount:
+          $ref: '#/components/schemas/DecimalString'
+        received_on:
+          type: string
+          format: date
+    SupplierPaymentDraftRequest:
+      type: object
+      additionalProperties: false
+      required: [supplier_id, payment_number, amount, paid_on]
+      properties:
+        supplier_id:
+          type: string
+          format: uuid
+        payment_number:
+          type: string
+          minLength: 1
+          maxLength: 48
+        currency:
+          type: string
+          minLength: 3
+          maxLength: 3
+        amount:
+          $ref: '#/components/schemas/DecimalString'
+        paid_on:
+          type: string
+          format: date
+    SupplierAdvanceDraftRequest:
+      type: object
+      additionalProperties: false
+      required: [supplier_id, advance_number, currency, amount]
+      properties:
+        supplier_id:
+          type: string
+          format: uuid
+        advance_number:
+          type: string
+          minLength: 1
+          maxLength: 48
+        currency:
+          type: string
+          minLength: 3
+          maxLength: 3
+        amount:
+          $ref: '#/components/schemas/DecimalString'
+    SupplierAdvancePayRequest:
+      type: object
+      additionalProperties: false
+      required: [bank_account_id, advance_account_id, period_id, paid_on]
+      properties:
+        bank_account_id:
+          type: string
+          format: uuid
+        advance_account_id:
+          type: string
+          format: uuid
+        period_id:
+          type: string
+          format: uuid
+        paid_on:
+          type: string
+          format: date
+    SupplierAdvanceApplyRequest:
+      type: object
+      additionalProperties: false
+      required: [invoice_id, amount, period_id, applied_on]
+      properties:
+        invoice_id:
+          type: string
+          format: uuid
+        amount:
+          $ref: '#/components/schemas/DecimalString'
+        period_id:
+          type: string
+          format: uuid
+        applied_on:
+          type: string
+          format: date
+    InvoicePostingRequest:
+      type: object
+      additionalProperties: false
+      required: [period_id, effective_date, debit_account_id, credit_account_id]
+      properties:
+        period_id:
+          type: string
+          format: uuid
+        effective_date:
+          type: string
+          format: date
+        debit_account_id:
+          type: string
+          format: uuid
+        credit_account_id:
+          type: string
+          format: uuid
+        tax_account_id:
+          type: [string, 'null']
+          format: uuid
+    SettlementPostingRequest:
+      type: object
+      additionalProperties: false
+      required: [bank_account_id, control_account_id, period_id, allocations]
+      properties:
+        bank_account_id:
+          type: string
+          format: uuid
+        control_account_id:
+          type: string
+          format: uuid
+        period_id:
+          type: string
+          format: uuid
+        allocations:
+          type: array
+          minItems: 1
+          maxItems: 500
+          items:
+            type: object
+            additionalProperties: false
+            required: [invoice_id, amount]
+            properties:
+              invoice_id:
+                type: string
+                format: uuid
+              amount:
+                $ref: '#/components/schemas/DecimalString'
+    ReturnDraftRequest:
+      type: object
+      additionalProperties: false
+      required: [source_id, return_number, reason, lines]
+      properties:
+        source_id:
+          type: string
+          format: uuid
+        return_number:
+          type: string
+          minLength: 1
+          maxLength: 48
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 255
+        lines:
+          type: array
+          minItems: 1
+          maxItems: 500
+          items:
+            type: object
+            additionalProperties: false
+            required: [source_line_id, quantity]
+            properties:
+              source_line_id:
+                type: string
+                format: uuid
+              quantity:
+                $ref: '#/components/schemas/DecimalString'
+    StockReconciliationReport:
+      type: object
+      additionalProperties: false
+      required: [status, discrepancy_count, discrepancies]
+      properties:
+        status:
+          type: string
+          enum: [RECONCILED, DRIFT_DETECTED]
+        discrepancy_count:
+          type: integer
+          minimum: 0
+        discrepancies:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [warehouse_id, item_id, balance_on_hand, ledger_on_hand, balance_reserved, active_reserved]
+            properties:
+              warehouse_id:
+                type: string
+                format: uuid
+              item_id:
+                type: string
+                format: uuid
+              balance_on_hand:
+                $ref: '#/components/schemas/DecimalString'
+              ledger_on_hand:
+                $ref: '#/components/schemas/DecimalString'
+              balance_reserved:
+                $ref: '#/components/schemas/DecimalString'
+              active_reserved:
+                $ref: '#/components/schemas/DecimalString'
     AccountPage:
       type: object
       required: [items, next_cursor]

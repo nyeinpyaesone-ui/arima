@@ -44,6 +44,32 @@ fn key(headers: &HeaderMap) -> Result<&str, StatusCode> {
         .ok_or(StatusCode::BAD_REQUEST)
 }
 
+fn positive_decimal(value: &str) -> bool {
+    if value.is_empty() || value.starts_with('-') || value.starts_with('+') {
+        return false;
+    }
+
+    let mut parts = value.split('.');
+    let whole = parts.next().unwrap_or_default();
+    let fraction = parts.next();
+
+    if parts.next().is_some()
+        || whole.is_empty()
+        || whole.len() > 16
+        || !whole.bytes().all(|byte| byte.is_ascii_digit())
+        || fraction.is_some_and(|digits| {
+            digits.is_empty()
+                || digits.len() > 4
+                || !digits.bytes().all(|byte| byte.is_ascii_digit())
+        })
+    {
+        return false;
+    }
+
+    whole.bytes().any(|byte| byte != b'0')
+        || fraction.is_some_and(|digits| digits.bytes().any(|byte| byte != b'0'))
+}
+
 async fn begin(
     pool: &PgPool,
     tenant: Uuid,
@@ -143,13 +169,10 @@ async fn post_settlement(
     };
     if input.allocations.is_empty()
         || input.allocations.len() > 500
-        || input.allocations.iter().any(|a| {
-            a.amount.is_empty()
-                || a.amount.starts_with('-')
-                || a.amount.starts_with('+')
-                || a.amount.contains('e')
-                || a.amount.contains('E')
-        })
+        || input
+            .allocations
+            .iter()
+            .any(|allocation| !positive_decimal(&allocation.amount))
     {
         return error(
             StatusCode::BAD_REQUEST,
@@ -303,22 +326,6 @@ async fn post_settlement(
     }
 
     for allocation in &input.allocations {
-        if !allocation
-            .amount
-            .bytes()
-            .all(|b| b.is_ascii_digit() || b == b'.')
-            || allocation.amount.matches('.').count() > 1
-            || allocation
-                .amount
-                .split('.')
-                .any(|part| part.is_empty() || part.len() > 16)
-            || allocation.amount.ends_with('.')
-        {
-            return error(
-                StatusCode::BAD_REQUEST,
-                "allocation amounts must be positive fixed-precision decimals",
-            );
-        }
         let invoice_sql = format!(
             "SELECT total_amount::text,currency,status,{invoice_party_col} AS party_id FROM {invoice_table} WHERE tenant_id=$1 AND id=$2 FOR UPDATE"
         );
@@ -497,4 +504,25 @@ async fn post_settlement(
         return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
     }
     (StatusCode::OK, Json(body)).into_response()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::positive_decimal;
+
+    #[test]
+    fn settlement_allocations_match_numeric_20_4_storage_precision() {
+        assert!(positive_decimal("1"));
+        assert!(positive_decimal("1250.2500"));
+        assert!(positive_decimal("0.0001"));
+        assert!(!positive_decimal("0"));
+        assert!(!positive_decimal("0.0000"));
+        assert!(!positive_decimal("1.00001"));
+        assert!(!positive_decimal("1e3"));
+        assert!(!positive_decimal("-1.00"));
+        assert!(!positive_decimal("+1.00"));
+        assert!(!positive_decimal(".25"));
+        assert!(!positive_decimal("1."));
+        assert!(!positive_decimal("12345678901234567"));
+    }
 }

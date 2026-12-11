@@ -674,6 +674,11 @@ mod tests {
     use super::*;
     use jsonwebtoken::{DecodingKey, Validation, decode};
 
+    #[tokio::test]
+    async fn worker_liveness_endpoint_reports_alive() {
+        assert_eq!(liveness().await.0.status, "alive");
+    }
+
     #[test]
     fn claim_limit_never_exceeds_available_delivery_slots() {
         assert_eq!(available_claim_limit(100, 8, 0), 8);

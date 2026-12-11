@@ -176,3 +176,11 @@ Implementation and qualification work remains on PR #41 branch `feat/v0-1-nginx-
 - Authenticated AI create/list/detail requests recover up to 25 tenant-local runs older than five minutes using `FOR UPDATE SKIP LOCKED`. Each recovered run becomes `FAILED/interrupted`, its original idempotency response becomes replayable with HTTP 503, and an audit event is committed in the same transaction.
 - Added a PostgreSQL-backed Rust test covering recovery, audit creation and idempotent replay. The Rust Core and migration workflows now assert Alembic head `0025_ai_run_recovery`.
 - Implementation is committed on PR #41's existing branch. The Rust Core and PHP workflows again failed with `startup_failure` and zero jobs on the preceding head; no Rust compile/test or Composer/PHPUnit result is available. The new migration and recovery test are therefore implemented but not yet qualified.
+
+## Post-merge security hardening — PR #49 (2026-12-11)
+
+- Added forward-only Alembic revision `0026_supplier_advances_force_rls` to force RLS on `supplier_advances` and `supplier_advance_allocations`; the applied `0023_supplier_advances` revision is unchanged.
+- Expanded `scripts/db/verify-runtime-security.sql` from 64 to 67 expected tenant-owned tables, adding both supplier-advance tables and `ai_agent_runs`. The verifier continues to require RLS enabled and forced for every expected table.
+- Changed the AI provider response reader to consume bounded response chunks and reject any body exceeding 1 MiB before appending the over-limit chunk. Added a boundary/overflow unit test.
+- PR #49 exact-head Tenant Hook and RLS ACL fixture workflows passed. The Alembic migration qualification is running; the Rust Core workflow failed at startup before creating jobs. No Rust compile/test, Clippy, or Alembic lineage pass is claimed until the corresponding exact-head jobs complete.
+- No hosted or production migration, secret/configuration change, deployment or runtime cutover was performed.

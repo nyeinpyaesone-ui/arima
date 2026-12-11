@@ -67,11 +67,17 @@ SELECT
     NOT has_table_privilege('arima_outbox_worker','public.integration_outbox_tenants','SELECT') AS worker_cannot_read_tenant_registry,
     NOT has_table_privilege('arima_outbox_worker','public.integration_outbox_tenants','INSERT') AS worker_cannot_insert_tenant_registry,
     NOT has_table_privilege('arima_outbox_worker','public.integration_outbox_tenants','UPDATE') AS worker_cannot_update_tenant_registry,
-    NOT has_table_privilege('arima_outbox_worker','public.integration_outbox_tenants','DELETE') AS worker_cannot_delete_tenant_registry,
+    NOT has_table_privilege('arima_outbox_worker','public.integration_outbox_tenants','DELETE')
+    AND NOT has_table_privilege('arima_outbox_worker','public.integration_outbox_tenants','TRUNCATE')
+    AND NOT has_table_privilege('arima_outbox_worker','public.integration_outbox_tenants','REFERENCES')
+    AND NOT has_table_privilege('arima_outbox_worker','public.integration_outbox_tenants','TRIGGER') AS worker_cannot_delete_tenant_registry,
     NOT has_table_privilege(:'runtime_user','public.integration_outbox_tenants','SELECT') AS runtime_cannot_read_tenant_registry,
     NOT has_table_privilege(:'runtime_user','public.integration_outbox_tenants','INSERT') AS runtime_cannot_insert_tenant_registry,
     NOT has_table_privilege(:'runtime_user','public.integration_outbox_tenants','UPDATE') AS runtime_cannot_update_tenant_registry,
-    NOT has_table_privilege(:'runtime_user','public.integration_outbox_tenants','DELETE') AS runtime_cannot_delete_tenant_registry,
+    NOT has_table_privilege(:'runtime_user','public.integration_outbox_tenants','DELETE')
+    AND NOT has_table_privilege(:'runtime_user','public.integration_outbox_tenants','TRUNCATE')
+    AND NOT has_table_privilege(:'runtime_user','public.integration_outbox_tenants','REFERENCES')
+    AND NOT has_table_privilege(:'runtime_user','public.integration_outbox_tenants','TRIGGER') AS runtime_cannot_delete_tenant_registry,
     NOT EXISTS (
         SELECT 1
         FROM pg_catalog.pg_class AS registry
@@ -103,10 +109,16 @@ SELECT 1 / CASE WHEN
     AND NOT has_table_privilege('arima_outbox_worker','public.integration_outbox_tenants','INSERT')
     AND NOT has_table_privilege('arima_outbox_worker','public.integration_outbox_tenants','UPDATE')
     AND NOT has_table_privilege('arima_outbox_worker','public.integration_outbox_tenants','DELETE')
+    AND NOT has_table_privilege('arima_outbox_worker','public.integration_outbox_tenants','TRUNCATE')
+    AND NOT has_table_privilege('arima_outbox_worker','public.integration_outbox_tenants','REFERENCES')
+    AND NOT has_table_privilege('arima_outbox_worker','public.integration_outbox_tenants','TRIGGER')
     AND NOT has_table_privilege(:'runtime_user','public.integration_outbox_tenants','SELECT')
     AND NOT has_table_privilege(:'runtime_user','public.integration_outbox_tenants','INSERT')
     AND NOT has_table_privilege(:'runtime_user','public.integration_outbox_tenants','UPDATE')
     AND NOT has_table_privilege(:'runtime_user','public.integration_outbox_tenants','DELETE')
+    AND NOT has_table_privilege(:'runtime_user','public.integration_outbox_tenants','TRUNCATE')
+    AND NOT has_table_privilege(:'runtime_user','public.integration_outbox_tenants','REFERENCES')
+    AND NOT has_table_privilege(:'runtime_user','public.integration_outbox_tenants','TRIGGER')
     AND NOT EXISTS (
         SELECT 1
         FROM pg_catalog.pg_class AS registry

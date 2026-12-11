@@ -52,6 +52,7 @@ fn health_router(database: PgPool) -> Router {
         .with_state(HealthState { database })
 }
 
+#[derive(Clone)]
 struct Config {
     database_url: String,
     webhook_url: String,

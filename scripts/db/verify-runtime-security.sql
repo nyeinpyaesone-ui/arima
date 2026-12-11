@@ -8,6 +8,9 @@ FROM pg_roles WHERE rolname = :'runtime_user';
 -- Every tenant-owned base table must have both RLS enabled and forced.
 -- Catalog-driven coverage prevents new tenant tables from silently escaping
 -- this qualification (including supplier advances and AI run history).
+-- The outbox tenant registry is global worker metadata, not tenant-owned business
+-- data. It is intentionally accessed only by SECURITY DEFINER routines; direct
+-- ACLs for PUBLIC, the runtime role, and the worker role are checked separately.
 DO $$
 DECLARE
     unprotected_table text;
@@ -22,6 +25,7 @@ BEGIN
        AND a.attname = 'tenant_id'
        AND a.attnum > 0
        AND NOT a.attisdropped
+       AND c.relname <> 'integration_outbox_tenants'
        AND (NOT c.relrowsecurity OR NOT c.relforcerowsecurity)
      ORDER BY c.relname
      LIMIT 1;
@@ -61,7 +65,26 @@ SELECT
     NOT has_table_privilege('arima_outbox_worker','public.integration_outbox','SELECT') AS worker_cannot_read_outbox,
     NOT has_table_privilege('arima_outbox_worker','public.integration_outbox','UPDATE') AS worker_cannot_update_outbox,
     NOT has_table_privilege('arima_outbox_worker','public.integration_outbox_tenants','SELECT') AS worker_cannot_read_tenant_registry,
+    NOT has_table_privilege('arima_outbox_worker','public.integration_outbox_tenants','INSERT') AS worker_cannot_insert_tenant_registry,
+    NOT has_table_privilege('arima_outbox_worker','public.integration_outbox_tenants','UPDATE') AS worker_cannot_update_tenant_registry,
+    NOT has_table_privilege('arima_outbox_worker','public.integration_outbox_tenants','DELETE') AS worker_cannot_delete_tenant_registry,
     NOT has_table_privilege(:'runtime_user','public.integration_outbox_tenants','SELECT') AS runtime_cannot_read_tenant_registry,
+    NOT has_table_privilege(:'runtime_user','public.integration_outbox_tenants','INSERT') AS runtime_cannot_insert_tenant_registry,
+    NOT has_table_privilege(:'runtime_user','public.integration_outbox_tenants','UPDATE') AS runtime_cannot_update_tenant_registry,
+    NOT has_table_privilege(:'runtime_user','public.integration_outbox_tenants','DELETE') AS runtime_cannot_delete_tenant_registry,
+    NOT EXISTS (
+        SELECT 1
+        FROM pg_catalog.pg_class AS registry
+        CROSS JOIN LATERAL aclexplode(
+            COALESCE(registry.relacl, acldefault('r', registry.relowner))
+        ) AS registry_acl
+        WHERE registry.oid = 'public.integration_outbox_tenants'::regclass
+          AND registry_acl.grantee = 0
+          AND registry_acl.privilege_type IN (
+              'SELECT', 'INSERT', 'UPDATE', 'DELETE',
+              'TRUNCATE', 'REFERENCES', 'TRIGGER'
+          )
+    ) AS public_cannot_access_tenant_registry,
     has_function_privilege('arima_outbox_worker','public.arima_outbox_tenant_ids()','EXECUTE') AS worker_can_list_tenants,
     has_function_privilege('arima_outbox_worker','public.arima_outbox_claim(uuid,integer,integer,integer)','EXECUTE') AS worker_can_claim,
     has_function_privilege('arima_outbox_worker','public.arima_outbox_ack(uuid,uuid,uuid)','EXECUTE') AS worker_can_ack,
@@ -77,7 +100,26 @@ SELECT 1 / CASE WHEN
     AND NOT has_table_privilege('arima_outbox_worker','public.integration_outbox','SELECT')
     AND NOT has_table_privilege('arima_outbox_worker','public.integration_outbox','UPDATE')
     AND NOT has_table_privilege('arima_outbox_worker','public.integration_outbox_tenants','SELECT')
+    AND NOT has_table_privilege('arima_outbox_worker','public.integration_outbox_tenants','INSERT')
+    AND NOT has_table_privilege('arima_outbox_worker','public.integration_outbox_tenants','UPDATE')
+    AND NOT has_table_privilege('arima_outbox_worker','public.integration_outbox_tenants','DELETE')
     AND NOT has_table_privilege(:'runtime_user','public.integration_outbox_tenants','SELECT')
+    AND NOT has_table_privilege(:'runtime_user','public.integration_outbox_tenants','INSERT')
+    AND NOT has_table_privilege(:'runtime_user','public.integration_outbox_tenants','UPDATE')
+    AND NOT has_table_privilege(:'runtime_user','public.integration_outbox_tenants','DELETE')
+    AND NOT EXISTS (
+        SELECT 1
+        FROM pg_catalog.pg_class AS registry
+        CROSS JOIN LATERAL aclexplode(
+            COALESCE(registry.relacl, acldefault('r', registry.relowner))
+        ) AS registry_acl
+        WHERE registry.oid = 'public.integration_outbox_tenants'::regclass
+          AND registry_acl.grantee = 0
+          AND registry_acl.privilege_type IN (
+              'SELECT', 'INSERT', 'UPDATE', 'DELETE',
+              'TRUNCATE', 'REFERENCES', 'TRIGGER'
+          )
+    )
     AND has_function_privilege('arima_outbox_worker','public.arima_outbox_tenant_ids()','EXECUTE')
     AND has_function_privilege('arima_outbox_worker','public.arima_outbox_claim(uuid,integer,integer,integer)','EXECUTE')
     AND has_function_privilege('arima_outbox_worker','public.arima_outbox_ack(uuid,uuid,uuid)','EXECUTE')

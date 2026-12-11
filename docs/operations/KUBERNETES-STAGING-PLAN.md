@@ -82,6 +82,8 @@ The API ConfigMap contains non-secret settings: `PORT=10000`, `RUST_LOG=info`, s
 
 Worker non-secret settings are bounded: poll interval 1000 ms, batch size 20, lease 60 seconds, max attempts 10, base retry delay 2 seconds, max retry delay 900 seconds, max in-flight 8. Tune only with measured staging results.
 
+Worker health contract: `ARIMA_OUTBOX_HEALTH_PORT=10001`; `/health/live` reports process liveness and `/health/ready` performs a bounded PostgreSQL `SELECT 1` readiness check. Kubernetes startup, liveness and readiness probes target these endpoints. A failed database readiness check removes the worker from readiness without conflating it with process liveness.
+
 The deployment manifests intentionally reference Secrets and ConfigMaps by name; they do not create Secret objects or embed secret values.
 
 ## 5. Build and publish

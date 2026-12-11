@@ -108,7 +108,7 @@ jobs:
           engine = create_engine(os.environ["MIGRATION_DATABASE_URL"])
           with engine.connect() as connection:
               revision = connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
-          if revision != "0025_ai_run_recovery":
+          if revision != "0026_supplier_advances_force_rls":
               raise SystemExit(f"unexpected Alembic head after upgrade: {revision}")
           print(f"initial Alembic upgrade reached {revision}")
           PY
@@ -121,7 +121,7 @@ jobs:
           engine = create_engine(os.environ["MIGRATION_DATABASE_URL"])
           with engine.connect() as connection:
               revision = connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
-          if revision != "0025_ai_run_recovery":
+          if revision != "0026_supplier_advances_force_rls":
               raise SystemExit(f"unexpected Alembic head after re-upgrade: {revision}")
           print(f"downgrade/re-upgrade reached {revision}")
           PY

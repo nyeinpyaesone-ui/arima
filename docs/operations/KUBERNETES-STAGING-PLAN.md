@@ -123,7 +123,7 @@ No image-publishing or cluster-deployment workflow is enabled by this plan yet; 
 | Database | Staging-only endpoint; Alembic lineage and RLS/grants verified | Production endpoint, owner/BYPASSRLS runtime, competing migration history |
 | Identity | Staging OIDC issuer/JWKS/audience and tenant mapping verified | Production issuer/credentials or untrusted tenant source |
 | ERP integrity | Cross-domain tests, transaction/idempotency/concurrency and audit checks pass | Unbalanced journal, tenant leak, stock invariant violation or duplicate posting |
-| Worker | Receiver verifies signature and deduplicates; retries, lease fencing and recovery pass | Duplicate side effect, unsigned/unverified event, stuck lease or unreviewed dead letter |
+| Worker | Receiver verifies signature and deduplicates; retries, lease fencing and recovery pass; startup/liveness/readiness probes pass, with `/health/ready` confirming PostgreSQL reachability | Duplicate side effect, unsigned/unverified event, stuck lease, failing health endpoint or unreviewed dead letter |
 | Operations | Logs/metrics/alerts, backup restore, rollback and on-call runbook verified | No recovery evidence or no accountable operator |
 | Approval | Platform, security and domain/accounting approvers sign exact release record | Any missing approval |
 

@@ -1,3 +1,6 @@
+mod ai_agent;
+mod ai_provider;
+mod ai_tools;
 mod auth;
 mod commerce;
 mod contract;
@@ -18,6 +21,7 @@ mod pos_close;
 mod procurement;
 mod settlement;
 mod stock_ops;
+mod supplier_advances;
 mod treasury;
 
 use std::{env, net::SocketAddr};
@@ -155,9 +159,11 @@ fn app(state: AppState) -> Router {
         .nest(
             "/api/v1",
             Router::new()
+                .merge(ai_agent::routes())
                 .merge(finance::routes())
                 .merge(invoice_posting::routes())
                 .merge(settlement::routes())
+                .merge(supplier_advances::routes())
                 .merge(inventory::routes())
                 .merge(procurement::routes())
                 .merge(operations::routes())
@@ -234,6 +240,67 @@ mod tests {
         assert!(html.contains("./styles.css"));
         assert!(html.contains("./app.js"));
         assert!(html.contains("id=\"api-state\""));
+        assert!(html.contains("id=\"procurement-view\""));
+        assert!(html.contains("id=\"procurement-connect-form\""));
+        assert!(html.contains("id=\"sales-view\""));
+        assert!(html.contains("id=\"sales-connect-form\""));
+        assert!(html.contains("id=\"sales-return-form\""));
+        assert!(html.contains("id=\"purchase-return-form\""));
+        assert!(html.contains("id=\"sales-return-source\""));
+        assert!(html.contains("id=\"sales-return-line\""));
+        assert!(html.contains("id=\"purchase-return-source\""));
+        assert!(html.contains("id=\"purchase-return-line\""));
+        assert!(html.contains("id=\"ai-view\""));
+        assert!(html.contains("id=\"ai-agent-form\""));
+        assert!(javascript.contains("/ai/agent/runs"));
+        assert!(html.contains("id=\"finance-view\""));
+        assert!(html.contains("id=\"finance-connect-form\""));
+        assert!(html.contains("id=\"finance-sales-invoice-form\""));
+        assert!(html.contains("id=\"finance-supplier-invoice-form\""));
+        assert!(html.contains("id=\"finance-customer-receipt-form\""));
+        assert!(html.contains("id=\"finance-supplier-payment-form\""));
+        assert!(html.contains("id=\"finance-sales-invoice-post-form\""));
+        assert!(html.contains("id=\"finance-supplier-invoice-post-form\""));
+        assert!(html.contains("id=\"finance-customer-receipt-post-form\""));
+        assert!(html.contains("id=\"finance-supplier-payment-post-form\""));
+        assert!(html.contains("id=\"finance-sales-invoice-post-id\""));
+        assert!(html.contains("id=\"finance-supplier-invoice-post-id\""));
+        assert!(html.contains("id=\"finance-customer-receipt-post-id\""));
+        assert!(html.contains("id=\"finance-supplier-payment-post-id\""));
+        assert!(html.contains("id=\"finance-customer-receipt-invoice\""));
+        assert!(html.contains("id=\"finance-supplier-payment-invoice\""));
+        assert!(html.contains("id=\"sales-disconnect\""));
+        assert!(html.contains("id=\"customer-form\""));
+        assert!(html.contains("id=\"sales-order-form\""));
+        assert!(html.contains("id=\"shipment-form\""));
+        assert!(javascript.contains("/sales/orders"));
+        assert!(javascript.contains("/fulfillment/shipments"));
+        assert!(javascript.contains("/sales/returns"));
+        assert!(javascript.contains("/procurement/returns"));
+        assert!(javascript.contains("bindReturnDraftForm"));
+        assert!(javascript.contains("loadSalesReturnLines"));
+        assert!(javascript.contains("loadPurchaseReturnLines"));
+        assert!(javascript.contains("salesShipmentCache = shipments"));
+        assert!(javascript.contains("goodsReceiptCache = receipts"));
+        assert!(javascript.contains("/sales/invoices"));
+        assert!(javascript.contains("/finance/customer-receipts"));
+        assert!(javascript.contains("/finance/supplier-payments"));
+        assert!(javascript.contains("bindFinanceDraftForm"));
+        assert!(javascript.contains("bindFinancePostingForm"));
+        assert!(javascript.contains("Reconnect to load tenant options"));
+        assert!(javascript.contains("#finance-customer-receipt-post-form"));
+        assert!(javascript.contains("/accounting/accounts"));
+        assert!(javascript.contains("/accounting/periods"));
+        assert!(javascript.contains("/treasury/bank-accounts"));
+        assert!(javascript.contains("finance-sales-invoice-post-id"));
+        assert!(javascript.contains("finance-customer-receipt-invoice"));
+        assert!(javascript.contains("data-finance-document"));
+        assert!(javascript.contains("data-finance-bank"));
+        assert!(javascript.contains("allocations: [{ invoice_id"));
+        assert!(javascript.contains("Idempotency-Key") || javascript.contains("idempotencyKey"));
+        assert!(javascript.contains("/finance/supplier-invoices"));
+        assert!(javascript.contains("/procurement/goods-receipts"));
+        assert!(javascript.contains("Idempotency-Key"));
         assert!(css.contains(".app-shell"));
         assert!(javascript.contains("/health/ready"));
     }

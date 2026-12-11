@@ -2,9 +2,9 @@ name: Supabase Tenant Hook Qualification
 
 on:
   push:
-    branches: [arima]
+    branches: [arima, main]
   pull_request:
-    branches: [arima]
+    branches: [arima, main]
   workflow_dispatch:
 
 permissions:

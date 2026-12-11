@@ -21,6 +21,11 @@ Run ./scripts/dev-env-setup.sh. It creates the ignored `.devcontainer/.env` with
 | ARIMA_OIDC_ISSUER | Rust/Python auth | Exact HTTPS issuer URL from the chosen OIDC provider. For Supabase this is SUPABASE_URL/auth/v1. |
 | ARIMA_OIDC_AUDIENCE | Rust/Python auth | Expected JWT audience. Supabase authenticated-user tokens use authenticated. |
 | ARIMA_OIDC_TENANT_CLAIM | Rust/Python auth | Signed tenant UUID claim path. Both runtimes support dotted paths. For the ARIMA Supabase hook use the top-level tenant_id claim emitted after validating app_metadata.active_tenant_id against an active membership. Never source authorization claims from user_metadata. |
+| ARIMA_LLM_PROVIDER | Rust AI agent | `ollama` or `openai-compatible`; local development defaults to host-managed Ollama. |
+| ARIMA_LLM_BASE_URL | Rust AI agent | OpenAI-compatible base URL. Local Compose defaults to `http://host.docker.internal:11434/v1`; remote endpoints must use HTTPS. |
+| ARIMA_LLM_MODEL | Rust AI agent | Explicit model identifier; local development default is `gemma2:2b`. |
+| ARIMA_LLM_API_KEY | Rust AI agent | Optional provider bearer credential. Keep in ignored local env or the approved runtime secret store; never expose to browser or commit. |
+| ARIMA_LLM_TIMEOUT_SECS | Rust AI agent | Provider request timeout; default 30 seconds, bounded to 1–60. |
 | PORT | Rust API / Render | HTTP listen port. Local Dev Container sets 8000; Render injects its service port. |
 | RUST_LOG | Rust API | Tracing filter; local default info. |
 

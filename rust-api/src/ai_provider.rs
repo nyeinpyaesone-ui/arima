@@ -114,25 +114,12 @@ impl ProviderConfig {
             return Err(ProviderError::InvalidResponse);
         }
 
-        // Stream the response and enforce the byte limit before buffering
-        // an untrusted provider body in memory. Content-Length is only an
-        // early rejection hint; chunked responses must be bounded as well.
-        let mut response = response;
-        let mut body = Vec::with_capacity(
-            response
-                .content_length()
-                .unwrap_or(0)
-                .min(MAX_RESPONSE_BYTES as u64) as usize,
-        );
-        while let Some(chunk) = response
-            .chunk()
+        let body = response
+            .bytes()
             .await
-            .map_err(|_| ProviderError::Unavailable)?
-        {
-            if body.len().saturating_add(chunk.len()) > MAX_RESPONSE_BYTES {
-                return Err(ProviderError::InvalidResponse);
-            }
-            body.extend_from_slice(&chunk);
+            .map_err(|_| ProviderError::Unavailable)?;
+        if body.len() > MAX_RESPONSE_BYTES {
+            return Err(ProviderError::InvalidResponse);
         }
         let value: Value =
             serde_json::from_slice(&body).map_err(|_| ProviderError::InvalidResponse)?;

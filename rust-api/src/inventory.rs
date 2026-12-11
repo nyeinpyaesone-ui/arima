@@ -50,10 +50,14 @@ struct ReservationInput {
 fn error(status: StatusCode, detail: &'static str) -> (StatusCode, Json<Value>) {
     (status, Json(json!({"detail":detail})))
 }
+fn valid_idempotency_key(value: &str) -> bool {
+    (8..=200).contains(&value.trim().len())
+}
+
 fn key(h: &HeaderMap) -> Result<&str, StatusCode> {
     h.get("idempotency-key")
         .and_then(|v| v.to_str().ok())
-        .filter(|v| !v.trim().is_empty())
+        .filter(|v| valid_idempotency_key(v))
         .ok_or(StatusCode::BAD_REQUEST)
 }
 async fn begin_tenant(
@@ -89,6 +93,10 @@ pub(crate) fn routes() -> Router<AppState> {
             post(consume_reservation),
         )
         .route("/inventory/stock/balances", get(list_balances))
+        .route(
+            "/inventory/stock/reconciliation",
+            get(reconcile_stock_balances),
+        )
         .route("/inventory/stock/movements", get(list_movements))
 }
 
@@ -685,6 +693,86 @@ async fn list_movements(State(s): State<AppState>, h: HeaderMap) -> impl IntoRes
     match rows{Ok(v)=>Json(Value::Array(v.iter().map(|r|json!({"id":r.get::<Uuid,_>("id"),"warehouse_id":r.get::<Uuid,_>("warehouse_id"),"item_id":r.get::<Uuid,_>("item_id"),"movement_type":r.get::<String,_>("movement_type"),"direction":r.get::<String,_>("direction"),"quantity":r.get::<String,_>("quantity"),"occurred_at":r.get::<String,_>("occurred_at")})).collect())).into_response(),Err(_)=>error(StatusCode::SERVICE_UNAVAILABLE,"database unavailable").into_response()}
 }
 
+async fn reconcile_stock_balances(State(s): State<AppState>, h: HeaderMap) -> impl IntoResponse {
+    let Some(pool) = s.database else {
+        return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable").into_response();
+    };
+    let principal = match domain::authorize(&h, &pool, "inventory.stock.read").await {
+        Ok(value) => value,
+        Err(status) => return error(status, "authorization failed").into_response(),
+    };
+    let mut tx = match begin_tenant(&pool, principal.tenant_id).await {
+        Ok(value) => value,
+        Err(status) => return error(status, "database unavailable").into_response(),
+    };
+    if let Err(status) = domain::authorize_in_transaction(&h, &mut tx, "inventory.stock.read").await
+    {
+        return error(status, "authorization failed").into_response();
+    }
+    let rows = sqlx::query(
+        "WITH movement_totals AS (
+            SELECT tenant_id,warehouse_id,item_id,
+                   SUM(CASE WHEN direction='IN' THEN quantity ELSE -quantity END) AS on_hand
+            FROM stock_movements WHERE tenant_id=$1
+            GROUP BY tenant_id,warehouse_id,item_id
+        ), reservation_totals AS (
+            SELECT tenant_id,warehouse_id,item_id,
+                   SUM(quantity) FILTER (WHERE status='ACTIVE') AS reserved
+            FROM stock_reservations WHERE tenant_id=$1
+            GROUP BY tenant_id,warehouse_id,item_id
+        ), balance_keys AS (
+            SELECT tenant_id,warehouse_id,item_id FROM stock_balances WHERE tenant_id=$1
+            UNION
+            SELECT tenant_id,warehouse_id,item_id FROM movement_totals
+            UNION
+            SELECT tenant_id,warehouse_id,item_id FROM reservation_totals
+        )
+        SELECT k.warehouse_id,k.item_id,
+               COALESCE(b.quantity_on_hand,0)::text AS balance_on_hand,
+               COALESCE(m.on_hand,0)::text AS ledger_on_hand,
+               COALESCE(b.quantity_reserved,0)::text AS balance_reserved,
+               COALESCE(r.reserved,0)::text AS active_reserved
+        FROM balance_keys k
+        LEFT JOIN stock_balances b USING (tenant_id,warehouse_id,item_id)
+        LEFT JOIN movement_totals m USING (tenant_id,warehouse_id,item_id)
+        LEFT JOIN reservation_totals r USING (tenant_id,warehouse_id,item_id)
+        WHERE COALESCE(b.quantity_on_hand,0) <> COALESCE(m.on_hand,0)
+           OR COALESCE(b.quantity_reserved,0) <> COALESCE(r.reserved,0)
+        ORDER BY k.warehouse_id,k.item_id",
+    )
+    .bind(principal.tenant_id)
+    .fetch_all(&mut *tx)
+    .await;
+    match rows {
+        Ok(rows) => {
+            let discrepancies = rows
+                .iter()
+                .map(|row| {
+                    json!({
+                        "warehouse_id": row.get::<Uuid, _>("warehouse_id"),
+                        "item_id": row.get::<Uuid, _>("item_id"),
+                        "balance_on_hand": row.get::<String, _>("balance_on_hand"),
+                        "ledger_on_hand": row.get::<String, _>("ledger_on_hand"),
+                        "balance_reserved": row.get::<String, _>("balance_reserved"),
+                        "active_reserved": row.get::<String, _>("active_reserved")
+                    })
+                })
+                .collect::<Vec<_>>();
+            Json(json!({
+                "status": if discrepancies.is_empty() { "RECONCILED" } else { "DRIFT_DETECTED" },
+                "discrepancy_count": discrepancies.len(),
+                "discrepancies": discrepancies
+            }))
+            .into_response()
+        }
+        Err(_) => error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "stock reconciliation query failed",
+        )
+        .into_response(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -766,5 +854,20 @@ mod tests {
         let remaining=sqlx::query_scalar::<_,String>("SELECT quantity_on_hand::text FROM stock_balances WHERE tenant_id=$1 AND warehouse_id=$2 AND item_id=$3")
             .bind(tenant).bind(warehouse).bind(item).fetch_one(&pool).await.unwrap();
         assert_eq!(remaining, "3.0000");
+    }
+}
+
+#[cfg(test)]
+mod idempotency_key_tests {
+    use super::valid_idempotency_key;
+
+    #[test]
+    fn idempotency_keys_must_be_between_8_and_200_characters() {
+        assert!(!valid_idempotency_key(""));
+        assert!(!valid_idempotency_key("short"));
+        assert!(valid_idempotency_key("valid-key"));
+        assert!(valid_idempotency_key(&"x".repeat(200)));
+        assert!(!valid_idempotency_key(&"x".repeat(201)));
+        assert!(!valid_idempotency_key("        "));
     }
 }

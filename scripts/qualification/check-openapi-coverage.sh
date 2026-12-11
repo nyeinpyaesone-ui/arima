@@ -18,11 +18,20 @@ for source in (root / "rust-api/src").rglob("*.rs"):
     ):
         routes.add((path, method))
 
+def candidate_spec_paths(path):
+    # OpenAPI forbids a trailing slash; the Rust preview route uses /app/.
+    if path == "/app/":
+        return ["/app"]
+    # Business routers are mounted by main.rs under /api/v1; service routes
+    # (/health/*, /app/*, /api/*) and the root are registered at the top level.
+    if path == "/" or path.startswith(("/health/", "/app/", "/api/")):
+        return [path]
+    return [path, f"/api/v1{path}"]
+
 missing = []
 for path, method in sorted(routes):
-    # OpenAPI forbids a trailing slash; the Rust preview route uses /app/.
-    spec_path = "/app" if path == "/app/" else path
-    if f"  {spec_path}:" not in spec:
+    candidates = candidate_spec_paths(path)
+    if not any(f"  {candidate}:" in spec for candidate in candidates):
         missing.append(f"{method} {path}")
 
 operations = spec.count("operationId:")

@@ -176,3 +176,13 @@ Implementation and qualification work remains on PR #41 branch `feat/v0-1-nginx-
 - Authenticated AI create/list/detail requests recover up to 25 tenant-local runs older than five minutes using `FOR UPDATE SKIP LOCKED`. Each recovered run becomes `FAILED/interrupted`, its original idempotency response becomes replayable with HTTP 503, and an audit event is committed in the same transaction.
 - Added a PostgreSQL-backed Rust test covering recovery, audit creation and idempotent replay. The Rust Core and migration workflows now assert Alembic head `0025_ai_run_recovery`.
 - Implementation is committed on PR #41's existing branch. The Rust Core and PHP workflows again failed with `startup_failure` and zero jobs on the preceding head; no Rust compile/test or Composer/PHPUnit result is available. The new migration and recovery test are therefore implemented but not yet qualified.
+
+
+## Consolidated post-merge security qualification — PR #51 (2026-12-12)
+
+- Add Alembic revision `0026_supplier_advances_force_rls` to force RLS on supplier advances and their allocations without rewriting an applied revision.
+- Qualify tenant RLS through catalog discovery, explicitly including `public.tenants` (whose tenant key is `id`) and preserving the separately verified outbox tenant-registry boundary.
+- Enforce the 1 MiB AI provider response limit while consuming chunks, rejecting an over-limit chunk before appending it; include the exact-boundary and overflow unit test.
+- Restore the recorded Supabase foreign-table migration as a guarded source reconstruction, add a forward-only tenant-hook ACL correction, and qualify both against disposable local PostgreSQL fixtures. Do not replay the already-recorded foreign-table migration against the connected hosted project.
+- These changes are consolidated source work, not a release approval. Exact-head Rust/PostgreSQL and Supabase qualification must pass again after this combined commit; independent security, ERP-domain and accounting review remains required.
+- No hosted database, Auth hook activation, secret, deployment or production runtime was changed.

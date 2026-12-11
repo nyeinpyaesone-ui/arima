@@ -71,8 +71,15 @@ jobs:
           # Supabase CLI's local query target can differ from the migration runner's
           # database target. Install the prerequisite directly into the local
           # PostgreSQL instance used by migration up (never the hosted project).
-          psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" --set ON_ERROR_STOP=1 --file .github/fixtures/supabase-platform-foreign-table.sql
-          psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" --set ON_ERROR_STOP=1 --tuples-only --no-align --command "DO \\$verify\\$ BEGIN IF NOT EXISTS (SELECT 1 FROM information_schema.foreign_tables WHERE foreign_table_schema='public' AND foreign_table_name='arima') THEN RAISE EXCEPTION 'local public.arima foreign-table fixture was not installed'; END IF; END; \\$verify\\$"
+          psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" --set ON_ERROR_STOP=1 <<'SQL'
+          DO $verify$
+          BEGIN
+            IF NOT EXISTS (SELECT 1 FROM information_schema.foreign_tables WHERE foreign_table_schema = 'public' AND foreign_table_name = 'arima') THEN
+              RAISE EXCEPTION 'local public.arima foreign-table fixture was not installed';
+            END IF;
+          END;
+          $verify$;
+          SQL
 
           mv "$backup" "$migration"
           trap - EXIT

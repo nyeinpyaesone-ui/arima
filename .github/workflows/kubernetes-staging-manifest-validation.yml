@@ -5,6 +5,10 @@ on:
     branches: [main]
     paths:
       - "k8s/staging/**"
+      - "rust-api/src/bin/outbox-worker.rs"
+      - "rust-api/Cargo.toml"
+      - "rust-api/Cargo.lock"
+      - "Dockerfile.outbox-worker"
       - "docs/operations/KUBERNETES-STAGING-PLAN.md"
       - "docs/architecture/adr/ADR-011-kubernetes-staging-platform.md"
       - ".github/workflows/kubernetes-staging-manifest-validation.yml"
@@ -12,6 +16,10 @@ on:
     branches: [main]
     paths:
       - "k8s/staging/**"
+      - "rust-api/src/bin/outbox-worker.rs"
+      - "rust-api/Cargo.toml"
+      - "rust-api/Cargo.lock"
+      - "Dockerfile.outbox-worker"
       - "docs/operations/KUBERNETES-STAGING-PLAN.md"
       - "docs/architecture/adr/ADR-011-kubernetes-staging-platform.md"
       - ".github/workflows/kubernetes-staging-manifest-validation.yml"

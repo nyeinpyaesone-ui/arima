@@ -68,7 +68,11 @@ jobs:
           supabase db query --local --file .github/fixtures/supabase-platform-rls-auto-enable.sql
           supabase db query --local "ALTER FUNCTION public.rls_auto_enable() OWNER TO postgres"
           supabase db query --local "CREATE EVENT TRIGGER ensure_rls ON ddl_command_end EXECUTE FUNCTION public.rls_auto_enable()"
-          supabase db query --local --file .github/fixtures/supabase-platform-foreign-table.sql
+          # Supabase CLI's local query target can differ from the migration runner's
+          # database target. Install the prerequisite directly into the local
+          # PostgreSQL instance used by migration up (never the hosted project).
+          psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" --set ON_ERROR_STOP=1 --file .github/fixtures/supabase-platform-foreign-table.sql
+          psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" --set ON_ERROR_STOP=1 --tuples-only --no-align --command "SELECT CASE WHEN EXISTS (SELECT 1 FROM information_schema.foreign_tables WHERE foreign_table_schema='public' AND foreign_table_name='arima') THEN 'foreign-table fixture ready' ELSE 1/0::text END"
 
           mv "$backup" "$migration"
           trap - EXIT

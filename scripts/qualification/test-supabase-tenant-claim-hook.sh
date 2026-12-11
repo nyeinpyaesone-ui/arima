@@ -3,10 +3,12 @@ set -Eeuo pipefail
 
 ROOT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)"
 MIGRATION="$ROOT_DIR/supabase/migrations/20261201181859_arima_tenant_claim_hook.sql"
+MIGRATION_SERVICE_ROLE_ACL="$ROOT_DIR/supabase/migrations/20261212000000_revoke_service_role_tenant_hook_execute.sql"
 SQL_TEST="$ROOT_DIR/supabase/tests/database/arima_tenant_claim_hook.test.sql"
 
 [[ -f "$MIGRATION" ]] || { echo "Tenant-claim hook migration is missing." >&2; exit 1; }
 [[ -f "$SQL_TEST" ]] || { echo "Tenant-claim hook SQL test is missing." >&2; exit 1; }
+[[ -f "$MIGRATION_SERVICE_ROLE_ACL" ]] || { echo "Tenant-hook service-role ACL migration is missing." >&2; exit 1; }
 
 : "${ARIMA_DB_NAME:?ARIMA_DB_NAME is required}"
 : "${ARIMA_DB_ADMIN_URL:?ARIMA_DB_ADMIN_URL is required}"
@@ -101,6 +103,9 @@ SQL
 roles_created=1
 
 psql "$fixture_url" -v ON_ERROR_STOP=1 -f "$MIGRATION"
+# Reproduce the explicit Supabase platform grant observed on the hosted function.
+psql "$fixture_url" -v ON_ERROR_STOP=1 -c "GRANT EXECUTE ON FUNCTION public.custom_access_token_hook(jsonb) TO service_role"
+psql "$fixture_url" -v ON_ERROR_STOP=1 -f "$MIGRATION_SERVICE_ROLE_ACL"
 psql "$fixture_url" -v ON_ERROR_STOP=1 -f "$SQL_TEST"
 
 echo "Supabase tenant-claim hook migration and fail-closed SQL tests passed on disposable PostgreSQL."

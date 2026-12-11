@@ -1,6 +1,6 @@
 -- Supabase-side projection of ARIMA tenant membership.
 -- Provisioning is performed only by a trusted server/admin workflow; never by clients.
--- This migration is source-controlled only. It is not applied to any remote project.
+-- This migration creates the hook and membership projection; Auth hook activation is a separate configuration step.
 
 create table public.arima_tenant_memberships (
     auth_user_id uuid not null references auth.users (id) on delete cascade,

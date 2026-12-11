@@ -1,0 +1,114 @@
+name: OpenCode
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: Sign-in implementation to exercise
+        type: choice
+        options:
+          - action
+          - inline
+          - both
+        default: action
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  sign-in:
+    name: OpenCode OIDC sign-in (composite action)
+    if: ${{ inputs.mode != 'inline' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Check out source
+        uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          persist-credentials: false
+
+      - name: Sign in to OpenCode
+        uses: ./.github/actions/setup-opencode
+        with:
+          client-id: ${{ vars.OPENCODE_OIDC_CLIENT_ID }}
+
+      - name: Verify OpenCode API key
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          [ -n "${OPENCODE_API_KEY:-}" ] || {
+            echo "OPENCODE_API_KEY was not exported by setup-opencode" >&2
+            exit 1
+          }
+
+  # Inline equivalent of ./.github/actions/setup-opencode. Kept as a reference
+  # implementation; prefer the composite action in new workflows.
+  sign-in-inline:
+    name: OpenCode OIDC sign-in (inline)
+    if: ${{ inputs.mode == 'inline' || inputs.mode == 'both' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      id-token: write
+    steps:
+      - name: Sign in to OpenCode
+        shell: bash
+        env:
+          AUDIENCE: https://opencode.ai/console
+          OPENCODE_OIDC_CLIENT_ID: ${{ vars.OPENCODE_OIDC_CLIENT_ID }}
+        run: |
+          set -Eeuo pipefail
+
+          : "${ACTIONS_ID_TOKEN_REQUEST_TOKEN:?grant id-token: write to this job}"
+          : "${ACTIONS_ID_TOKEN_REQUEST_URL:?grant id-token: write to this job}"
+          : "${OPENCODE_OIDC_CLIENT_ID:?set the OPENCODE_OIDC_CLIENT_ID repository variable}"
+
+          curl_opts=(
+            --fail --silent --show-error
+            --proto '=https' --tlsv1.2
+            --retry 3 --retry-delay 2 --retry-connrefused
+          )
+
+          oidc="$(
+            curl "${curl_opts[@]}" \
+              --get --data-urlencode "audience=$AUDIENCE" \
+              --oauth2-bearer "$ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+              "$ACTIONS_ID_TOKEN_REQUEST_URL" | jq -er .value
+          )"
+          echo "::add-mask::$oidc"
+
+          # Pass the JWT and client ID through curl's stdin config so they never
+          # appear in the process argument list.
+          token="$(
+            curl "${curl_opts[@]}" \
+              https://opencode.ai/console/auth/oauth/token --config - <<EOF | jq -er .access_token
+          header "Content-Type: application/x-www-form-urlencoded"
+          data "grant_type=urn:ietf:params:oauth:grant-type:token-exchange"
+          data "subject_token_type=urn:ietf:params:oauth:token-type:jwt"
+          data-urlencode "client_id=$OPENCODE_OIDC_CLIENT_ID"
+          data-urlencode "subject_token=$oidc"
+          EOF
+          )"
+
+          [ -n "$token" ] || {
+            echo "OpenCode token exchange returned an empty access_token" >&2
+            exit 1
+          }
+          echo "::add-mask::$token"
+          printf 'OPENCODE_API_KEY=%s\n' "$token" >> "$GITHUB_ENV"
+
+      - name: Verify OpenCode API key
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          [ -n "${OPENCODE_API_KEY:-}" ] || {
+            echo "OPENCODE_API_KEY was not exported by the inline sign-in" >&2
+            exit 1
+          }

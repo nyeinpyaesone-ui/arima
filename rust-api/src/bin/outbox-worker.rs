@@ -1,7 +1,7 @@
 use std::{env, time::Duration};
 
-use jsonwebtoken::{Algorithm, EncodingKey, Header, encode};
 use axum::{Json, Router, extract::State, http::StatusCode, routing::get};
+use jsonwebtoken::{Algorithm, EncodingKey, Header, encode};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};

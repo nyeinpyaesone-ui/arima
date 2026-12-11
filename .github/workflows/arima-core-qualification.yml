@@ -6,7 +6,7 @@ on:
       - arima
       - ci/fix-core-qualification-runner
   pull_request:
-    branches: [arima]
+    branches: [arima, main]
   workflow_dispatch:
 
 permissions:
@@ -17,6 +17,34 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  rust-compile:
+    name: Rust compile and release build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Check out source
+        uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          persist-credentials: false
+
+      - name: Install pinned Rust toolchain
+        uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # stable
+        with:
+          toolchain: 1.100.1
+          components: rustfmt, clippy
+
+      - name: Validate locked Cargo metadata
+        run: cargo metadata --manifest-path rust-api/Cargo.toml --locked --no-deps --format-version 1
+
+      - name: Check Rust formatting
+        run: cargo fmt --manifest-path rust-api/Cargo.toml --all -- --check
+
+      - name: Compile all targets and features
+        run: cargo check --manifest-path rust-api/Cargo.toml --locked --all-targets --all-features
+
+      - name: Build optimized Rust API binary
+        run: cargo build --manifest-path rust-api/Cargo.toml --locked --release
+
   rust-core-qualification:
     name: Rust and PostgreSQL qualification
     runs-on: ubuntu-24.04
@@ -113,17 +141,17 @@ jobs:
           PY
           compose=(docker compose --project-name arima-devcontainer-smoke --env-file .devcontainer/.env --file .devcontainer/compose.yaml)
           "${compose[@]}" config --quiet
-          "${compose[@]}" up --detach --build app db
-          "${compose[@]}" exec -T app bash -lc 'command -v pg_isready && command -v psql && pg_isready -h db -p 5432 -U "$ARIMA_DB_ADMIN_USER" -d "$ARIMA_DB_NAME"'
+          "${compose[@]}" up --detach --build app-1 db
+          "${compose[@]}" exec -T app-1 bash -lc 'command -v pg_isready && command -v psql && pg_isready -h db -p 5432 -U "$ARIMA_DB_ADMIN_USER" -d "$ARIMA_DB_NAME"'
           # The GitHub runner checkout is mounted into a container whose vscode
           # UID differs from the host UID. Match ownership for the smoke setup;
           # the always-run cleanup restores the runner's ownership before later jobs.
           host_uid="$(id -u)"
           host_gid="$(id -g)"
-          "${compose[@]}" exec -T --user root -e HOST_UID="$host_uid" -e HOST_GID="$host_gid" app bash -lc 'chown -R vscode:vscode /workspaces/arima && chown "$HOST_UID:$HOST_GID" /workspaces/arima/.devcontainer/.env'
-          "${compose[@]}" exec -T app bash scripts/dev-env-setup.sh --in-container --skip-rust-checks
-          "${compose[@]}" exec -T app bash -c 'PGPASSWORD="$ARIMA_DB_RUNTIME_PASSWORD" psql --host db --port 5432 --username "$ARIMA_DB_RUNTIME_USER" --dbname "$ARIMA_DB_NAME" -v ON_ERROR_STOP=1 -c "SELECT 1"'
-          "${compose[@]}" exec -T app bash -c 'PGPASSWORD="$ARIMA_DB_MIGRATOR_PASSWORD" psql --host db --port 5432 --username "$ARIMA_DB_MIGRATOR_USER" --dbname "$ARIMA_DB_NAME" -v ON_ERROR_STOP=1 -c "SELECT 1"'
+          "${compose[@]}" exec -T --user root -e HOST_UID="$host_uid" -e HOST_GID="$host_gid" app-1 bash -lc 'chown -R vscode:vscode /workspaces/arima && chown "$HOST_UID:$HOST_GID" /workspaces/arima/.devcontainer/.env'
+          "${compose[@]}" exec -T app-1 bash scripts/dev-env-setup.sh --in-container --skip-rust-checks
+          "${compose[@]}" exec -T app-1 bash -c 'PGPASSWORD="$ARIMA_DB_RUNTIME_PASSWORD" psql --host db --port 5432 --username "$ARIMA_DB_RUNTIME_USER" --dbname "$ARIMA_DB_NAME" -v ON_ERROR_STOP=1 -c "SELECT 1"'
+          "${compose[@]}" exec -T app-1 bash -c 'PGPASSWORD="$ARIMA_DB_MIGRATOR_PASSWORD" psql --host db --port 5432 --username "$ARIMA_DB_MIGRATOR_USER" --dbname "$ARIMA_DB_NAME" -v ON_ERROR_STOP=1 -c "SELECT 1"'
 
       - name: Stop Dev Container smoke services
         if: always()
@@ -147,10 +175,10 @@ jobs:
         shell: bash
         run: |
           set -Eeuo pipefail
-          python -m pip install --disable-pip-version-check -r requirements-dev.txt
+          python -m pip install --disable-pip-version-check -r requirements.txt pytest ruff
           alembic upgrade head
           revision="$(psql --host 127.0.0.1 --username postgres --dbname arima_ci --no-psqlrc --tuples-only --no-align --command 'SELECT version_num FROM alembic_version')"
-          test "$revision" = "0020_outbox_worker"
+          test "$revision" = "0025_ai_run_recovery"
 
           # Exercise the 0020 registry backfill with events that predate the
           # worker trigger. Two tenants must both be registered on upgrade.
@@ -213,7 +241,7 @@ jobs:
           alembic downgrade 0018_fin_doc_immutable
           alembic upgrade head
           revision="$(psql --host 127.0.0.1 --username postgres --dbname arima_ci --no-psqlrc --tuples-only --no-align --command 'SELECT version_num FROM alembic_version')"
-          test "$revision" = "0020_outbox_worker"
+          test "$revision" = "0025_ai_run_recovery"
           echo "Alembic upgrade/backfill/downgrade/upgrade qualified at $revision"
 
       - name: Apply and verify least-privilege runtime grants

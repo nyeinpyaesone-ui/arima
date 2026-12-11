@@ -59,11 +59,15 @@ fn error(status: StatusCode, detail: &'static str) -> (StatusCode, Json<Value>) 
     (status, Json(json!({"detail": detail})))
 }
 
+fn valid_idempotency_key(value: &str) -> bool {
+    (8..=200).contains(&value.trim().len())
+}
+
 fn idempotency_key(headers: &HeaderMap) -> Result<&str, StatusCode> {
     headers
         .get("idempotency-key")
         .and_then(|value| value.to_str().ok())
-        .filter(|value| !value.trim().is_empty())
+        .filter(|value| valid_idempotency_key(value))
         .ok_or(StatusCode::BAD_REQUEST)
 }
 
@@ -99,6 +103,7 @@ pub(crate) fn routes() -> Router<AppState> {
             "/procurement/purchase-orders",
             get(list_purchase_orders).post(create_purchase_order),
         )
+        .route("/procurement/purchase-orders/{id}", get(get_purchase_order))
         .route(
             "/procurement/purchase-orders/{id}/approve",
             post(approve_purchase_order),
@@ -154,10 +159,30 @@ async fn create_supplier(
         Ok(value) => value,
         Err(status) => return error(status, "Idempotency-Key required").into_response(),
     };
-    if input.code.trim().is_empty() || input.name.trim().is_empty() {
+    let code_length = input.code.trim().chars().count();
+    if code_length == 0 || code_length > 40 {
         return error(
             StatusCode::BAD_REQUEST,
-            "supplier code and name are required",
+            "supplier code must be 1..=40 characters",
+        )
+        .into_response();
+    }
+    let name_length = input.name.trim().chars().count();
+    if name_length == 0 || name_length > 180 {
+        return error(
+            StatusCode::BAD_REQUEST,
+            "supplier name must be 1..=180 characters",
+        )
+        .into_response();
+    }
+    if input
+        .tax_identifier
+        .as_ref()
+        .is_some_and(|value| value.chars().count() > 80)
+    {
+        return error(
+            StatusCode::BAD_REQUEST,
+            "supplier tax identifier must be at most 80 characters",
         )
         .into_response();
     }
@@ -240,7 +265,16 @@ async fn create_purchase_order(
         Ok(value) => value,
         Err(status) => return error(status, "Idempotency-Key required").into_response(),
     };
-    if input.order_number.trim().is_empty() || input.lines.is_empty() || input.lines.len() > 500 {
+    if input.order_number.trim().is_empty()
+        || input.order_number.trim().chars().count() > 48
+        || input.lines.is_empty()
+        || input.lines.len() > 500
+        || input.lines.iter().any(|line| {
+            line.description
+                .as_ref()
+                .is_some_and(|value| value.chars().count() > 255)
+        })
+    {
         return error(
             StatusCode::BAD_REQUEST,
             "order number and 1..=500 lines are required",
@@ -376,6 +410,81 @@ async fn list_purchase_orders(
     }
 }
 
+async fn get_purchase_order(
+    Path(order_id): Path<Uuid>,
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> impl IntoResponse {
+    let Some(pool) = state.database else {
+        return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable").into_response();
+    };
+    let principal =
+        match domain::authorize(&headers, &pool, "procurement.purchase_orders.read").await {
+            Ok(value) => value,
+            Err(status) => return error(status, "authorization failed").into_response(),
+        };
+    let mut tx = match begin_tenant(&pool, principal.tenant_id).await {
+        Ok(value) => value,
+        Err(status) => return error(status, "database unavailable").into_response(),
+    };
+    let principal = match authorized(&headers, &mut tx, "procurement.purchase_orders.read").await {
+        Ok(value) => value,
+        Err(status) => return error(status, "authorization failed").into_response(),
+    };
+    let order = sqlx::query(
+        "SELECT id,order_number,supplier_id,currency,status,created_at::text
+         FROM purchase_orders WHERE tenant_id=$1 AND id=$2",
+    )
+    .bind(principal.tenant_id)
+    .bind(order_id)
+    .fetch_optional(&mut *tx)
+    .await;
+    let order = match order {
+        Ok(Some(value)) => value,
+        Ok(None) => {
+            return error(StatusCode::NOT_FOUND, "purchase order not found").into_response();
+        }
+        Err(_) => {
+            return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable").into_response();
+        }
+    };
+    let lines = sqlx::query(
+        "SELECT id,line_number,item_id,COALESCE(description,'') AS description,
+                quantity_ordered::text,quantity_received::text,unit_price::text
+         FROM purchase_order_lines
+         WHERE tenant_id=$1 AND purchase_order_id=$2
+         ORDER BY line_number",
+    )
+    .bind(principal.tenant_id)
+    .bind(order_id)
+    .fetch_all(&mut *tx)
+    .await;
+    let lines = match lines {
+        Ok(rows) => rows,
+        Err(_) => {
+            return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable").into_response();
+        }
+    };
+    Json(json!({
+        "id": order.get::<Uuid, _>("id"),
+        "order_number": order.get::<String, _>("order_number"),
+        "supplier_id": order.get::<Uuid, _>("supplier_id"),
+        "currency": order.get::<String, _>("currency"),
+        "status": order.get::<String, _>("status"),
+        "created_at": order.get::<String, _>("created_at"),
+        "lines": lines.iter().map(|line| json!({
+            "id": line.get::<Uuid, _>("id"),
+            "line_number": line.get::<i32, _>("line_number"),
+            "item_id": line.get::<Uuid, _>("item_id"),
+            "description": line.get::<String, _>("description"),
+            "quantity_ordered": line.get::<String, _>("quantity_ordered"),
+            "quantity_received": line.get::<String, _>("quantity_received"),
+            "unit_price": line.get::<String, _>("unit_price")
+        })).collect::<Vec<_>>()
+    }))
+    .into_response()
+}
+
 async fn approve_purchase_order(
     Path(order_id): Path<Uuid>,
     State(state): State<AppState>,
@@ -477,7 +586,11 @@ async fn post_goods_receipt(
         Ok(value) => value,
         Err(status) => return error(status, "Idempotency-Key required").into_response(),
     };
-    if input.receipt_number.trim().is_empty() || input.lines.is_empty() || input.lines.len() > 500 {
+    if input.receipt_number.trim().is_empty()
+        || input.receipt_number.trim().chars().count() > 48
+        || input.lines.is_empty()
+        || input.lines.len() > 500
+    {
         return error(
             StatusCode::BAD_REQUEST,
             "receipt number and 1..=500 lines are required",
@@ -657,14 +770,29 @@ async fn list_goods_receipts(
         Ok(value) => value,
         Err(status) => return error(status, "authorization failed").into_response(),
     };
-    let rows = sqlx::query("SELECT id,receipt_number,purchase_order_id,status,received_at::text FROM goods_receipts WHERE tenant_id=$1 ORDER BY received_at DESC LIMIT 500")
+    let rows = sqlx::query("SELECT gr.id,gr.receipt_number,gr.purchase_order_id,gr.status,gr.received_at::text,COALESCE((SELECT jsonb_agg(jsonb_build_object('id',gl.id,'item_id',gl.item_id,'quantity',gl.quantity::text,'warehouse_id',gl.warehouse_id) ORDER BY gl.id) FROM goods_receipt_lines gl WHERE gl.tenant_id=gr.tenant_id AND gl.goods_receipt_id=gr.id),'[]'::jsonb) AS lines FROM goods_receipts gr WHERE gr.tenant_id=$1 ORDER BY gr.received_at DESC LIMIT 500")
         .bind(principal.tenant_id).fetch_all(&mut *tx).await;
     match rows {
         Ok(rows) => Json(Value::Array(rows.iter().map(|row| json!({
             "id":row.get::<Uuid,_>("id"), "receipt_number":row.get::<String,_>("receipt_number"),
             "purchase_order_id":row.get::<Uuid,_>("purchase_order_id"), "status":row.get::<String,_>("status"),
-            "received_at":row.get::<String,_>("received_at")
+            "received_at":row.get::<String,_>("received_at"), "lines":row.get::<Value,_>("lines")
         })).collect())).into_response(),
         Err(_) => error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable").into_response(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::valid_idempotency_key;
+
+    #[test]
+    fn idempotency_keys_must_be_between_8_and_200_characters() {
+        assert!(!valid_idempotency_key(""));
+        assert!(!valid_idempotency_key("short"));
+        assert!(valid_idempotency_key("valid-key"));
+        assert!(valid_idempotency_key(&"x".repeat(200)));
+        assert!(!valid_idempotency_key(&"x".repeat(201)));
+        assert!(!valid_idempotency_key("        "));
     }
 }

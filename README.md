@@ -40,6 +40,7 @@ Python references in the current repository are migration-only unless a specific
 - Financial and inventory writes must be tenant-scoped, permission-checked, idempotent, and audited in the same transaction.
 - Posted journals, stock movements, and audit records must remain immutable.
 - Redis, if introduced, is for cache/coordination—not financial truth.
+- The bounded AI planner is an optional Rust API capability; its configured LLM provider is not an ERP source of truth and cannot execute business writes.
 - AI integrations must not bypass business policy or authoritative commits.
 - No production credentials or secrets belong in Git.
 

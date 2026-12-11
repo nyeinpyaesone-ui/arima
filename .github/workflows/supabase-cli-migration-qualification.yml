@@ -67,11 +67,30 @@ jobs:
           supabase db start
           supabase db query --local --file .github/fixtures/supabase-platform-rls-auto-enable.sql
           supabase db query --local "ALTER FUNCTION public.rls_auto_enable() OWNER TO postgres"
+
+          # This test-only stand-in models the Supabase-managed foreign table
+          # required by the already-recorded revocation migration. Never apply
+          # this fixture to the hosted project.
+          psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" --set ON_ERROR_STOP=1 --file .github/fixtures/supabase-platform-foreign-table.sql
+          psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" --set ON_ERROR_STOP=1 <<'SQL'
+          DO $verify$
+          BEGIN
+            IF NOT EXISTS (
+              SELECT 1
+              FROM information_schema.foreign_tables
+              WHERE foreign_table_schema = 'public'
+                AND foreign_table_name = 'arima'
+            ) THEN
+              RAISE EXCEPTION 'local public.arima foreign-table fixture was not installed';
+            END IF;
+          END;
+          $verify$;
+          SQL
           supabase db query --local "CREATE EVENT TRIGGER ensure_rls ON ddl_command_end EXECUTE FUNCTION public.rls_auto_enable()"
 
           mv "$backup" "$migration"
           trap - EXIT
-          supabase migration up --local
+          supabase migration up --db-url "postgresql://postgres:postgres@127.0.0.1:54322/postgres"
 
       - name: Verify local migration history
         run: supabase migration list --local

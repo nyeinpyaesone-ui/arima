@@ -15,7 +15,6 @@ use tracing::{error, info, warn};
 use uuid::Uuid;
 
 #[derive(Clone)]
-#[derive(Clone)]
 struct HealthState {
     database: PgPool,
 }
@@ -39,7 +38,9 @@ async fn readiness(State(state): State<HealthState>) -> (StatusCode, Json<Health
         Ok(Ok(1)) => (StatusCode::OK, Json(HealthResponse { status: "ready" })),
         _ => (
             StatusCode::SERVICE_UNAVAILABLE,
-            Json(HealthResponse { status: "not_ready" }),
+            Json(HealthResponse {
+                status: "not_ready",
+            }),
         ),
     }
 }

@@ -29,10 +29,14 @@ jobs:
           persist-credentials: false
 
       - name: Install pinned Rust toolchain
-        uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # stable
-        with:
-          toolchain: 1.100.1
-          components: rustfmt, clippy
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          rustup toolchain install 1.100.1 --profile minimal --component rustfmt --component clippy
+          rustup default 1.100.1
+          rustc --version --verbose
+          cargo --version
+          rustup component list --installed
 
       - name: Validate locked Cargo metadata
         run: cargo metadata --manifest-path rust-api/Cargo.toml --locked --no-deps --format-version 1
@@ -80,10 +84,14 @@ jobs:
           persist-credentials: false
 
       - name: Install pinned Rust toolchain
-        uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # stable
-        with:
-          toolchain: 1.100.1
-          components: rustfmt, clippy
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          rustup toolchain install 1.100.1 --profile minimal --component rustfmt --component clippy
+          rustup default 1.100.1
+          rustc --version --verbose
+          cargo --version
+          rustup component list --installed
 
       - name: Provision isolated non-superuser database role
         env:

@@ -35,6 +35,14 @@ fn endpoint_url(base: &str) -> Result<Url, ProviderError> {
     Ok(endpoint)
 }
 
+fn append_bounded_chunk(body: &mut Vec<u8>, chunk: &[u8]) -> Result<(), ProviderError> {
+    if chunk.len() > MAX_RESPONSE_BYTES.saturating_sub(body.len()) {
+        return Err(ProviderError::InvalidResponse);
+    }
+    body.extend_from_slice(chunk);
+    Ok(())
+}
+
 pub struct ProviderConfig {
     pub provider: String,
     pub model: String,
@@ -114,12 +122,18 @@ impl ProviderConfig {
             return Err(ProviderError::InvalidResponse);
         }
 
-        let body = response
-            .bytes()
+        let mut response = response;
+        let capacity = response
+            .content_length()
+            .unwrap_or(0)
+            .min(MAX_RESPONSE_BYTES as u64) as usize;
+        let mut body = Vec::with_capacity(capacity);
+        while let Some(chunk) = response
+            .chunk()
             .await
-            .map_err(|_| ProviderError::Unavailable)?;
-        if body.len() > MAX_RESPONSE_BYTES {
-            return Err(ProviderError::InvalidResponse);
+            .map_err(|_| ProviderError::Unavailable)?
+        {
+            append_bounded_chunk(&mut body, &chunk)?;
         }
         let value: Value =
             serde_json::from_slice(&body).map_err(|_| ProviderError::InvalidResponse)?;
@@ -136,6 +150,19 @@ impl ProviderConfig {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn response_body_limit_is_enforced_incrementally() {
+        let mut body = Vec::new();
+        append_bounded_chunk(&mut body, &vec![b'a'; MAX_RESPONSE_BYTES - 1]).unwrap();
+        append_bounded_chunk(&mut body, b"b").unwrap();
+        assert_eq!(body.len(), MAX_RESPONSE_BYTES);
+        assert!(matches!(
+            append_bounded_chunk(&mut body, b"c"),
+            Err(ProviderError::InvalidResponse)
+        ));
+        assert_eq!(body.len(), MAX_RESPONSE_BYTES);
+    }
 
     #[test]
     fn endpoint_rejects_non_tls_remote_providers_and_credentials() {

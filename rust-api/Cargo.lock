@@ -22,7 +22,6 @@ name = "arima-api"
 version = "0.1.0"
 dependencies = [
  "axum",
- "tower",
  "jsonwebtoken",
  "reqwest",
  "serde",
@@ -30,6 +29,7 @@ dependencies = [
  "sha2",
  "sqlx",
  "tokio",
+ "tower",
  "tracing",
  "tracing-subscriber",
  "uuid",

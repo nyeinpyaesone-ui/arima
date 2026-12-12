@@ -20,7 +20,7 @@ def route_calls(source: str):
         if marker < 0:
             return
         opening = marker + len(".route")
-        depth = 0
+        depth = 1
         in_string = False
         escaped = False
         body_start = opening + 1

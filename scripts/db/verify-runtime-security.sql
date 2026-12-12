@@ -153,3 +153,104 @@ SELECT 1 / CASE WHEN EXISTS (
       AND rolcreaterole = false
       AND rolinherit = false
 ) THEN 1 ELSE 0 END;
+
+-- Effective role membership and ownership checks close privilege-escalation
+-- paths that rol* attribute checks alone cannot detect. MEMBER catches direct
+-- and indirect membership; SET explicitly checks whether SET ROLE is possible.
+DO $$
+DECLARE
+    runtime_oid oid;
+    privileged_role text;
+    owned_object text;
+BEGIN
+    SELECT oid INTO runtime_oid
+      FROM pg_catalog.pg_roles
+     WHERE rolname = :'runtime_user';
+
+    IF runtime_oid IS NULL THEN
+        RAISE EXCEPTION 'runtime role % does not exist', :'runtime_user';
+    END IF;
+
+    SELECT r.rolname
+      INTO privileged_role
+      FROM pg_catalog.pg_roles r
+     WHERE r.oid <> runtime_oid
+       AND (
+           r.rolsuper
+           OR r.rolbypassrls
+           OR r.rolcreaterole
+           OR r.rolcreatedb
+           OR r.rolname IN (
+               'pg_read_all_data',
+               'pg_write_all_data',
+               'pg_read_server_files',
+               'pg_write_server_files',
+               'pg_execute_server_program',
+               'pg_signal_backend'
+           )
+       )
+       AND (
+           pg_catalog.pg_has_role(runtime_oid, r.oid, 'MEMBER')
+           OR pg_catalog.pg_has_role(runtime_oid, r.oid, 'SET')
+       )
+     ORDER BY r.rolname
+     LIMIT 1;
+
+    IF privileged_role IS NOT NULL THEN
+        RAISE EXCEPTION 'runtime role % has effective membership in privileged role %',
+            :'runtime_user', privileged_role;
+    END IF;
+
+    SELECT format('%I.%I', n.nspname, c.relname)
+      INTO owned_object
+      FROM pg_catalog.pg_class c
+      JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+     WHERE n.nspname NOT IN ('pg_catalog', 'information_schema')
+       AND c.relowner = runtime_oid
+     ORDER BY n.nspname, c.relname
+     LIMIT 1;
+
+    IF owned_object IS NOT NULL THEN
+        RAISE EXCEPTION 'runtime role % owns protected relation %',
+            :'runtime_user', owned_object;
+    END IF;
+
+    SELECT format('schema %I', n.nspname)
+      INTO owned_object
+      FROM pg_catalog.pg_namespace n
+     WHERE n.nspname NOT IN ('pg_catalog', 'information_schema')
+       AND n.nspowner = runtime_oid
+     ORDER BY n.nspname
+     LIMIT 1;
+
+    IF owned_object IS NOT NULL THEN
+        RAISE EXCEPTION 'runtime role % owns %', :'runtime_user', owned_object;
+    END IF;
+
+    SELECT format('%I.%I', n.nspname, p.proname)
+      INTO owned_object
+      FROM pg_catalog.pg_proc p
+      JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace
+     WHERE n.nspname NOT IN ('pg_catalog', 'information_schema')
+       AND p.proowner = runtime_oid
+     ORDER BY n.nspname, p.proname
+     LIMIT 1;
+
+    IF owned_object IS NOT NULL THEN
+        RAISE EXCEPTION 'runtime role % owns routine %',
+            :'runtime_user', owned_object;
+    END IF;
+END;
+$$;
+
+-- Table-level REVOKE does not cancel separately granted column privileges.
+-- Reject column-level write grants on append-only or derived inventory tables.
+SELECT 1 / CASE WHEN
+    NOT has_any_column_privilege(:'runtime_user','public.audit_events','UPDATE')
+    AND NOT has_any_column_privilege(:'runtime_user','public.audit_events','DELETE')
+    AND NOT has_any_column_privilege(:'runtime_user','public.stock_movements','UPDATE')
+    AND NOT has_any_column_privilege(:'runtime_user','public.stock_movements','DELETE')
+    AND NOT has_any_column_privilege(:'runtime_user','public.stock_balances','INSERT')
+    AND NOT has_any_column_privilege(:'runtime_user','public.stock_balances','UPDATE')
+    AND NOT has_any_column_privilege(:'runtime_user','public.stock_balances','DELETE')
+THEN 1 ELSE 0 END;

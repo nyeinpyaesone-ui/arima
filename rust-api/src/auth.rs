@@ -49,8 +49,7 @@ OTPUfvmZQwEhVNSWVgcQxQ==
 const TEST_OIDC_JWKS: &str = r#"{"keys":[{"kty":"RSA","kid":"rotated-key","use":"sig","alg":"RS256","n":"oJVEB41xkxZu5cFMn1eOHteCAEcJJbr5BVmA10Oy5r5lvFVrmgQzv3lKD9oguUXFVNo0401y6nzjcnmzMfckgPEYIOaGvBlEiJLcJaAA70REHUD-goFwkz3jfTVYgNJkB-4Y2Py1rCHBeHl2Nb_kmKxfQsCZJwZ0p9r0r6qkksqPvWvRNA-6rKLvfHTeVje7SXN2gZzQWIA_ll0OQpgNtRToBK3VsYpGhIOD-84f_Ze26kRPZ0Vb7Os47wtPauHF2a82gmpyJW3AbqPjSCt4osn0p8EWPtBEv3GWbI9g-M7NiEX0xrd9hYTGuO14Detgg4QOlxDAboow4BQJfQ9lBw","e":"AQAB"}]}"#;
 
 #[cfg(test)]
-pub(crate) static TEST_AUTH_ENV_LOCK: tokio::sync::Mutex<()> =
-    tokio::sync::Mutex::const_new(());
+pub(crate) static TEST_AUTH_ENV_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 #[cfg(test)]
 pub(crate) async fn signed_test_oidc_token(
@@ -81,7 +80,9 @@ pub(crate) async fn signed_test_oidc_token(
     let listener = TcpListener::bind("127.0.0.1:0")
         .await
         .expect("bind isolated JWKS test server");
-    let address = listener.local_addr().expect("read JWKS test server address");
+    let address = listener
+        .local_addr()
+        .expect("read JWKS test server address");
     let issuer = format!("http://127.0.0.1:{}/issuer", address.port());
     let jwks_url = format!("http://127.0.0.1:{}/jwks", address.port());
     let jwks = TEST_OIDC_JWKS.to_owned();
@@ -110,8 +111,7 @@ pub(crate) async fn signed_test_oidc_token(
         issuer.clone(),
         CachedJwks {
             expires_at: tokio::time::Instant::now() + JWKS_TTL,
-            set: serde_json::from_str(r#"{"keys":[]}"#)
-                .expect("parse empty JWKS cache fixture"),
+            set: serde_json::from_str(r#"{"keys":[]}"#).expect("parse empty JWKS cache fixture"),
         },
     );
     let claims = Claims {

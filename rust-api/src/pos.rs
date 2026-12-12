@@ -580,8 +580,8 @@ mod tests {
         use tower::ServiceExt;
 
         let _guard = crate::auth::TEST_AUTH_ENV_LOCK.lock().await;
-        let admin_url = env::var("ARIMA_DB_ADMIN_URL")
-            .expect("isolated PostgreSQL admin URL is required");
+        let admin_url =
+            env::var("ARIMA_DB_ADMIN_URL").expect("isolated PostgreSQL admin URL is required");
         let runtime_url = env::var("RUST_DATABASE_URL")
             .or_else(|_| env::var("DATABASE_URL"))
             .expect("non-owner runtime database URL is required");
@@ -599,8 +599,7 @@ mod tests {
         let tenant = Uuid::new_v4();
         let user = Uuid::new_v4();
         let subject = format!("pos-http-subject-{user}");
-        let (token, issuer, server) =
-            crate::auth::signed_test_oidc_token(tenant, &subject).await;
+        let (token, issuer, server) = crate::auth::signed_test_oidc_token(tenant, &subject).await;
         sqlx::query("INSERT INTO tenants(id,name,slug) VALUES($1,'POS signed auth test',$2)")
             .bind(tenant)
             .bind(format!("pos-signed-auth-{tenant}"))

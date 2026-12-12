@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Repository-wide instructions for every coding, research, review and release agent working in ARIMA. Read this file before acting. The detailed project lifecycle, all 22 engineering areas, code-review procedure and MVP v0.1.0 release gates are defined in [the Engineering Playbook](docs/development/ENGINEERING-PLAYBOOK.md).
+Repository-wide instructions for every coding, research, review and release agent working in ARIMA. Read this file before acting. The detailed project lifecycle, all 23 engineering areas, code-review procedure and MVP v0.1.0 release gates are defined in [the Engineering Playbook](docs/development/ENGINEERING-PLAYBOOK.md).
 
 ## 1. Authority and project goal
 

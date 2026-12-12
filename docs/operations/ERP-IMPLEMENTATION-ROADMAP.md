@@ -186,3 +186,12 @@ Implementation and qualification work remains on PR #41 branch `feat/v0-1-nginx-
 - Restore the recorded Supabase foreign-table migration as a guarded source reconstruction, add a forward-only tenant-hook ACL correction, and qualify both against disposable local PostgreSQL fixtures. Do not replay the already-recorded foreign-table migration against the connected hosted project.
 - These changes are consolidated source work, not a release approval. Exact-head Rust/PostgreSQL and Supabase qualification must pass again after this combined commit; independent security, ERP-domain and accounting review remains required.
 - No hosted database, Auth hook activation, secret, deployment or production runtime was changed.
+
+
+## AR/AP aging query optimization — isolated work branch
+
+- Refactored receivables and payables aging into one PostgreSQL statement. Posted settlements and, for AP only, posted/effective supplier advances are aggregated once per invoice; invoice details and currency summaries derive from the same open-item result.
+- Replaced the timestamp-to-date column cast with a timezone-equivalent exclusive next-day cutoff so the tenant/status/created_at partial indexes can be considered by PostgreSQL without changing the session-timezone date boundary.
+- Added forward-only Alembic revision `0027_aging_report_indexes`, following the supplier-advance forced-RLS revision `0026_supplier_advances_force_rls`. The new partial indexes are built concurrently; no applied migration was edited.
+- Added disposable PostgreSQL coverage for posted, draft, future-dated and cross-tenant settlement allocations, AP advance applications, aging buckets, and the inclusive as-of-day cutoff. Query-plan/representative-volume benchmarking remains a separate qualification gate.
+- Work is isolated on `work/issue-52-aging-query`; no hosted migration has been applied.

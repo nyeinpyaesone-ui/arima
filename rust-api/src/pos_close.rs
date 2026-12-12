@@ -871,6 +871,4 @@ mod tests {
         }
         admin.close().await;
         runtime.close().await;
-    }
-
-}
+    }}

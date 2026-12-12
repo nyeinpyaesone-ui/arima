@@ -2920,7 +2920,9 @@ components:
         tax_identifier:
           type: [string, 'null']
         credit_limit:
-          $ref: '#/components/schemas/DecimalString'
+          anyOf:
+            - $ref: '#/components/schemas/DecimalString'
+            - type: 'null'
         currency:
           type: [string, 'null']
     OperationalDocumentCreateRequest:
@@ -2931,16 +2933,18 @@ components:
         document_number:
           type: 'string'
         party_id:
-          type: 'string'
+          type: [string, 'null']
           format: 'uuid'
         source_warehouse_id:
-          type: 'string'
+          type: [string, 'null']
           format: 'uuid'
         target_warehouse_id:
-          type: 'string'
+          type: [string, 'null']
           format: 'uuid'
         amount:
-          $ref: '#/components/schemas/DecimalString'
+          anyOf:
+            - $ref: '#/components/schemas/DecimalString'
+            - type: 'null'
         currency:
           type: 'string'
           default: 'MMK'
@@ -2989,9 +2993,14 @@ components:
         base_uom:
           type: 'string'
         reorder_point:
-          $ref: '#/components/schemas/DecimalString'
+          anyOf:
+            - $ref: '#/components/schemas/DecimalString'
+            - type: 'null'
         safety_stock:
-          $ref: '#/components/schemas/DecimalString'
+          anyOf:
+            - $ref: '#/components/schemas/DecimalString'
+            - type: 'null'
+
     AdjustmentLineCreateRequest:
       type: 'object'
       additionalProperties: false
@@ -3006,7 +3015,10 @@ components:
         quantity:
           $ref: '#/components/schemas/DecimalString'
         unit_cost:
-          $ref: '#/components/schemas/DecimalString'
+          anyOf:
+            - $ref: '#/components/schemas/DecimalString'
+            - type: 'null'
+
     StockAdjustmentCreateRequest:
       type: 'object'
       additionalProperties: false
@@ -3137,11 +3149,12 @@ components:
         planned_quantity:
           $ref: '#/components/schemas/DecimalString'
         planned_start:
-          type: 'string'
+          type: [string, 'null']
           format: 'date'
         planned_end:
-          type: 'string'
+          type: [string, 'null']
           format: 'date'
+
     BranchCreateRequest:
       type: 'object'
       additionalProperties: false
@@ -3168,7 +3181,7 @@ components:
           type: 'string'
           format: 'date-time'
         clock_out_at:
-          type: 'string'
+          type: [string, 'null']
           format: 'date-time'
         note:
           type: [string, 'null']
@@ -3223,7 +3236,10 @@ components:
         unit_price:
           $ref: '#/components/schemas/DecimalString'
         discount_amount:
-          $ref: '#/components/schemas/DecimalString'
+          anyOf:
+            - $ref: '#/components/schemas/DecimalString'
+            - type: 'null'
+
     PosSaleCreateRequest:
       type: 'object'
       additionalProperties: false
@@ -3233,14 +3249,16 @@ components:
           type: 'string'
           format: 'uuid'
         customer_id:
-          type: 'string'
+          type: [string, 'null']
           format: 'uuid'
         sale_number:
           type: 'string'
         currency:
           type: [string, 'null']
         tax_amount:
-          $ref: '#/components/schemas/DecimalString'
+          anyOf:
+            - $ref: '#/components/schemas/DecimalString'
+            - type: 'null'
         lines:
           type: 'array'
           minItems: 1
@@ -3355,7 +3373,10 @@ components:
         unit_price:
           $ref: '#/components/schemas/DecimalString'
         discount_amount:
-          $ref: '#/components/schemas/DecimalString'
+          anyOf:
+            - $ref: '#/components/schemas/DecimalString'
+            - type: 'null'
+
     SalesOrderCreateRequest:
       type: 'object'
       additionalProperties: false

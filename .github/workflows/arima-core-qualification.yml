@@ -6,6 +6,7 @@ on:
       - arima
       - ci/fix-core-qualification-runner
       - main
+      - work/issue-54-inventory-qualification
   pull_request:
     branches: [arima, main]
   merge_group:

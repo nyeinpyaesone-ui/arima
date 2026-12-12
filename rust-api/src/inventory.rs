@@ -855,6 +855,254 @@ mod tests {
             .bind(tenant).bind(warehouse).bind(item).fetch_one(&pool).await.unwrap();
         assert_eq!(remaining, "3.0000");
     }
+
+    #[tokio::test]
+    async fn reservation_lifecycle_is_tenant_scoped_and_updates_balance_with_runtime_role() {
+        let admin_url =
+            env::var("ARIMA_DB_ADMIN_URL").expect("isolated PostgreSQL admin URL is required");
+        let runtime_url = env::var("RUST_DATABASE_URL")
+            .or_else(|_| env::var("DATABASE_URL"))
+            .expect("non-owner runtime database URL is required");
+        let admin = PgPoolOptions::new()
+            .max_connections(2)
+            .connect(&admin_url)
+            .await
+            .expect("connect as isolated fixture administrator");
+        let runtime = PgPoolOptions::new()
+            .max_connections(4)
+            .connect(&runtime_url)
+            .await
+            .expect("connect as non-owner runtime role");
+
+        let tenant = Uuid::new_v4();
+        let user = Uuid::new_v4();
+        let warehouse = Uuid::new_v4();
+        let item = Uuid::new_v4();
+        let first_reservation = Uuid::new_v4();
+        let second_reservation = Uuid::new_v4();
+
+        sqlx::query("INSERT INTO tenants(id,name,slug) VALUES($1,'Reservation lifecycle test',$2)")
+            .bind(tenant)
+            .bind(format!("reservation-lifecycle-{tenant}"))
+            .execute(&admin)
+            .await
+            .expect("create isolated tenant");
+        sqlx::query("INSERT INTO users(id,tenant_id,email,password_hash,display_name) VALUES($1,$2,$3,'test-only','Reservation test')")
+            .bind(user)
+            .bind(tenant)
+            .bind(format!("{user}@example.test"))
+            .execute(&admin)
+            .await
+            .expect("create reservation actor");
+        sqlx::query("INSERT INTO warehouses(id,tenant_id,code,name) VALUES($1,$2,'RESERVE','Reservation warehouse')")
+            .bind(warehouse)
+            .bind(tenant)
+            .execute(&admin)
+            .await
+            .expect("create warehouse");
+        sqlx::query("INSERT INTO inventory_items(id,tenant_id,sku,name,base_uom) VALUES($1,$2,$3,'Reservation item','EA')")
+            .bind(item)
+            .bind(tenant)
+            .bind(format!("RES-{item}"))
+            .execute(&admin)
+            .await
+            .expect("create item");
+
+        let mut seed = admin.begin().await.expect("begin stock seed transaction");
+        sqlx::query("SELECT set_config('app.tenant_id',$1,true)")
+            .bind(tenant.to_string())
+            .execute(&mut *seed)
+            .await
+            .expect("set fixture tenant context");
+        sqlx::query("INSERT INTO stock_movements(id,tenant_id,warehouse_id,item_id,movement_type,direction,quantity,created_by) VALUES($1,$2,$3,$4,'RECEIPT','IN',10,$5)")
+            .bind(Uuid::new_v4())
+            .bind(tenant)
+            .bind(warehouse)
+            .bind(item)
+            .bind(user)
+            .execute(&mut *seed)
+            .await
+            .expect("seed ten units of stock");
+        seed.commit().await.expect("commit stock seed");
+
+        let mut reserve = runtime.begin().await.expect("begin runtime reservation");
+        sqlx::query("SELECT set_config('app.tenant_id',$1,true)")
+            .bind(tenant.to_string())
+            .execute(&mut *reserve)
+            .await
+            .expect("set runtime tenant context");
+        sqlx::query("INSERT INTO stock_reservations(id,tenant_id,warehouse_id,item_id,reference_type,reference_id,quantity,status,created_by) VALUES($1,$2,$3,$4,'QUALIFICATION',$5,4,'ACTIVE',$6)")
+            .bind(first_reservation)
+            .bind(tenant)
+            .bind(warehouse)
+            .bind(item)
+            .bind(format!("reserve-{first_reservation}"))
+            .bind(user)
+            .execute(&mut *reserve)
+            .await
+            .expect("runtime role creates active reservation");
+        let reserved: String = sqlx::query_scalar(
+            "SELECT quantity_reserved::text FROM stock_balances WHERE tenant_id=$1 AND warehouse_id=$2 AND item_id=$3",
+        )
+        .bind(tenant)
+        .bind(warehouse)
+        .bind(item)
+        .fetch_one(&mut *reserve)
+        .await
+        .expect("read trigger-maintained reserved balance");
+        assert_eq!(reserved, "4.0000");
+        reserve.commit().await.expect("commit active reservation");
+
+        let mut release = runtime.begin().await.expect("begin reservation release");
+        sqlx::query("SELECT set_config('app.tenant_id',$1,true)")
+            .bind(tenant.to_string())
+            .execute(&mut *release)
+            .await
+            .expect("set release tenant context");
+        sqlx::query("UPDATE stock_reservations SET status='RELEASED',updated_at=now() WHERE tenant_id=$1 AND id=$2")
+            .bind(tenant)
+            .bind(first_reservation)
+            .execute(&mut *release)
+            .await
+            .expect("release active reservation");
+        let reserved: String = sqlx::query_scalar(
+            "SELECT quantity_reserved::text FROM stock_balances WHERE tenant_id=$1 AND warehouse_id=$2 AND item_id=$3",
+        )
+        .bind(tenant)
+        .bind(warehouse)
+        .bind(item)
+        .fetch_one(&mut *release)
+        .await
+        .expect("read released balance");
+        assert_eq!(reserved, "0.0000");
+        release.commit().await.expect("commit reservation release");
+
+        let mut consume = runtime
+            .begin()
+            .await
+            .expect("begin reservation consumption");
+        sqlx::query("SELECT set_config('app.tenant_id',$1,true)")
+            .bind(tenant.to_string())
+            .execute(&mut *consume)
+            .await
+            .expect("set consumption tenant context");
+        sqlx::query("INSERT INTO stock_reservations(id,tenant_id,warehouse_id,item_id,reference_type,reference_id,quantity,status,created_by) VALUES($1,$2,$3,$4,'QUALIFICATION',$5,3,'ACTIVE',$6)")
+            .bind(second_reservation)
+            .bind(tenant)
+            .bind(warehouse)
+            .bind(item)
+            .bind(format!("consume-{second_reservation}"))
+            .bind(user)
+            .execute(&mut *consume)
+            .await
+            .expect("create second active reservation");
+        sqlx::query("INSERT INTO stock_movements(id,tenant_id,warehouse_id,item_id,movement_type,direction,quantity,created_by) VALUES($1,$2,$3,$4,'RESERVATION_CONSUMPTION','OUT',3,$5)")
+            .bind(Uuid::new_v4())
+            .bind(tenant)
+            .bind(warehouse)
+            .bind(item)
+            .bind(user)
+            .execute(&mut *consume)
+            .await
+            .expect("write reservation-consumption stock movement");
+        sqlx::query("UPDATE stock_reservations SET status='CONSUMED',updated_at=now() WHERE tenant_id=$1 AND id=$2")
+            .bind(tenant)
+            .bind(second_reservation)
+            .execute(&mut *consume)
+            .await
+            .expect("consume active reservation");
+        let reserved: String = sqlx::query_scalar(
+            "SELECT quantity_reserved::text FROM stock_balances WHERE tenant_id=$1 AND warehouse_id=$2 AND item_id=$3",
+        )
+        .bind(tenant)
+        .bind(warehouse)
+        .bind(item)
+        .fetch_one(&mut *consume)
+        .await
+        .expect("read consumed balance");
+        assert_eq!(reserved, "0.0000");
+        let visible_other_tenants: i64 =
+            sqlx::query_scalar("SELECT count(*) FROM stock_reservations WHERE tenant_id <> $1")
+                .bind(tenant)
+                .fetch_one(&mut *consume)
+                .await
+                .expect("verify RLS hides other tenants");
+        assert_eq!(visible_other_tenants, 0);
+        consume
+            .commit()
+            .await
+            .expect("commit reservation consumption");
+
+        let mut invalid = runtime.begin().await.expect("begin invalid transition");
+        sqlx::query("SELECT set_config('app.tenant_id',$1,true)")
+            .bind(tenant.to_string())
+            .execute(&mut *invalid)
+            .await
+            .expect("set invalid-transition tenant context");
+        let invalid_transition = sqlx::query(
+            "UPDATE stock_reservations SET status='ACTIVE',updated_at=now() WHERE tenant_id=$1 AND id=$2",
+        )
+        .bind(tenant)
+        .bind(first_reservation)
+        .execute(&mut *invalid)
+        .await;
+        assert!(
+            invalid_transition.is_err(),
+            "released reservations cannot be reactivated"
+        );
+        invalid
+            .rollback()
+            .await
+            .expect("rollback invalid transition");
+
+        let mut over_reserve = runtime.begin().await.expect("begin over-reservation");
+        sqlx::query("SELECT set_config('app.tenant_id',$1,true)")
+            .bind(tenant.to_string())
+            .execute(&mut *over_reserve)
+            .await
+            .expect("set over-reservation tenant context");
+        let rejected = sqlx::query("INSERT INTO stock_reservations(id,tenant_id,warehouse_id,item_id,reference_type,reference_id,quantity,status,created_by) VALUES($1,$2,$3,$4,'QUALIFICATION',$5,11,'ACTIVE',$6)")
+            .bind(Uuid::new_v4())
+            .bind(tenant)
+            .bind(warehouse)
+            .bind(item)
+            .bind(format!("over-{tenant}"))
+            .bind(user)
+            .execute(&mut *over_reserve)
+            .await;
+        assert!(rejected.is_err(), "reservation cannot exceed on-hand stock");
+        over_reserve
+            .rollback()
+            .await
+            .expect("rollback over-reservation");
+
+        let mut final_check = runtime.begin().await.expect("begin final RLS check");
+        sqlx::query("SELECT set_config('app.tenant_id',$1,true)")
+            .bind(tenant.to_string())
+            .execute(&mut *final_check)
+            .await
+            .expect("set final tenant context");
+        let final_balances = sqlx::query(
+            "SELECT quantity_on_hand::text, quantity_reserved::text FROM stock_balances WHERE tenant_id=$1 AND warehouse_id=$2 AND item_id=$3",
+        )
+        .bind(tenant)
+        .bind(warehouse)
+        .bind(item)
+        .fetch_one(&mut *final_check)
+        .await
+        .expect("read final balances under RLS");
+        assert_eq!(
+            final_balances.get::<String, _>("quantity_on_hand"),
+            "7.0000"
+        );
+        assert_eq!(
+            final_balances.get::<String, _>("quantity_reserved"),
+            "0.0000"
+        );
+        final_check.commit().await.expect("commit final RLS check");
+        admin.close().await;
+        runtime.close().await;
+    }
 }
 
 #[cfg(test)]

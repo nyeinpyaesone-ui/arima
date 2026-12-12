@@ -572,6 +572,7 @@ async fn create_cash_movement(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use sqlx::postgres::PgPoolOptions;
 
     #[test]
     fn manual_tender_acceptance_requires_verified_non_cash_settlement() {
@@ -679,7 +680,7 @@ mod tests {
         )
         .bind(branch)
         .bind(tenant)
-        .bind(format!("POS-CLOSE-{branch}"))
+        .bind(format!("PC-{branch}"))
         .execute(&admin)
         .await
         .expect("create branch");
@@ -688,7 +689,7 @@ mod tests {
         )
         .bind(warehouse)
         .bind(tenant)
-        .bind(format!("POS-CLOSE-{warehouse}"))
+        .bind(format!("PC-{warehouse}"))
         .execute(&admin)
         .await
         .expect("create warehouse");
@@ -706,7 +707,7 @@ mod tests {
             .bind(tenant)
             .bind(branch)
             .bind(warehouse)
-            .bind(format!("POS-CLOSE-{register}"))
+            .bind(format!("PC-{register}"))
             .execute(&admin)
             .await
             .expect("create POS register");
@@ -722,7 +723,7 @@ mod tests {
             .bind(sale)
             .bind(tenant)
             .bind(session)
-            .bind(format!("POS-CLOSE-{sale}"))
+            .bind(format!("PC-{sale}"))
             .bind(user)
             .execute(&admin)
             .await
@@ -819,7 +820,7 @@ mod tests {
             .bind(blocked_sale)
             .bind(tenant)
             .bind(blocked_session)
-            .bind(format!("POS-CLOSE-DRAFT-{blocked_sale}"))
+            .bind(format!("PC-D-{blocked_sale}"))
             .bind(user)
             .execute(&admin)
             .await

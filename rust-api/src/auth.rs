@@ -91,7 +91,7 @@ pub(crate) async fn signed_test_oidc_token(
         let mut request = [0u8; 2048];
         let _ = socket.read(&mut request).await.expect("read JWKS request");
         let response = format!(
-            "HTTP/1.1 200 OK\\r\\ncontent-type: application/json\\r\\ncontent-length: {}\\r\\nconnection: close\\r\\n\\r\\n{}",
+            "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{}",
             jwks.len(),
             jwks
         );

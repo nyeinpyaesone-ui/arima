@@ -10,7 +10,7 @@
 
 ## Engineering and development
 
-- [Engineering playbook — 22 engineering areas, code review, sprint model and MVP release gates](development/ENGINEERING-PLAYBOOK.md)
+- [Engineering playbook — 23 engineering areas, code review, sprint model and MVP release gates](development/ENGINEERING-PLAYBOOK.md)
 - [Developer guide](development/DEVELOPER-GUIDE.md)
 - [Coding standards](development/CODING-STANDARDS.md)
 

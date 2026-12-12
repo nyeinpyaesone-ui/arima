@@ -40,6 +40,18 @@ bash scripts/qualification/check-openapi-coverage.sh
 - Python test configuration is in `pyproject.toml`: pytest discovers `tests/`, runs quiet, and DB tests skip unless `DATABASE_URL` or `RUST_DATABASE_URL` is set; Ruff uses Python 3.12 and 100-character lines.
 - CI qualification is defined in `.github/workflows/arima-core-qualification.yml`; focused Supabase, RLS and PHP checks have separate workflows. Verify results against the exact commit SHA—startup failures, skipped jobs, stale-head runs, or queued runs are not passing evidence.
 
+## MVP v0.1.0 delivery and Git integration
+
+- Treat `docs/operations/ERP-IMPLEMENTATION-ROADMAP.md` as the canonical v0.1.0 scope and execution sequence; `README.md` is the project overview. Keep this file as concise, enforceable agent guidance. Resolve contradictions by inspecting implementation, CI and the roadmap; do not invent scope or claim documentation proves implementation.
+- Deliver complete, auditable business workflows in dependency order. A route, schema, UI screen, module, passing unit test or merged PR alone does not establish domain completion or release readiness.
+- Treat every open PR as a candidate contribution, not a merge queue. Inspect exact base/head SHAs, full file diff, commit ancestry, migration/API-contract impact, review threads and exact-head CI before selecting an integration strategy.
+- Prefer normal PR integration when a branch is coherent and qualified. Use `git cherry-pick -x` only for reviewed, self-contained commits that are safe to transplant. Rebase only when the branch owner/workflow permits rewriting history. Never blindly merge or cherry-pick an entire PR, force-push shared branches, or create duplicate PRs for the same work.
+- Keep Alembic history immutable: never cherry-pick edits to already-applied revisions or modify an applied migration. Recover only forward-compatible source changes and add a new forward migration when required.
+- Qualify the exact proposed commit SHA, not an earlier workflow run or moving branch label. Record the command, environment, SHA and outcome. Pending, skipped, failed, startup-failed, zero-job or stale-head checks are not passing evidence.
+- For affected workflows require PostgreSQL-backed business tests, tenant-isolation/RLS checks using a non-owner, non-superuser `NOBYPASSRLS` runtime role, idempotency/rollback/concurrency checks, and OpenAPI request/response alignment. Run locked Rust fmt, Clippy and tests plus relevant integration/qualification scripts.
+- Use these delivery states precisely: `IMPLEMENTED`, `TESTED`, `INDEPENDENTLY_REVIEWED`, `STAGING_QUALIFIED`, `RELEASE_APPROVED`. Never infer a later state from an earlier one.
+- Preserve the Python/FastAPI compatibility runtime until Rust parity, independent security/domain review, staging, backup/restore, rollback and explicit cutover approval are evidenced. Do not create infrastructure, change secrets/environments, apply live migrations or deploy without explicit authorization.
+
 ## Non-negotiable data and release constraints
 
 - Runtime and worker database roles must be non-superuser, `NOBYPASSRLS`, and must not own protected business tables. Use transaction-local tenant context (`set_config('app.tenant_id', ...)`); never persist tenant state on pooled sessions.

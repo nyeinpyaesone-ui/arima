@@ -1,71 +1,129 @@
 # AGENTS.md
 
-Compact repo guidance. Detailed rules live in `README*`, `docs/`, and the global workspace standards (`~/.config/opencode/AGENTS.md`).
+Repository-wide instructions for every coding, research, review and release agent working in ARIMA. Read this file before acting. The detailed project lifecycle, all 23 engineering areas, code-review procedure and MVP v0.1.0 release gates are defined in [the Engineering Playbook](docs/development/ENGINEERING-PLAYBOOK.md).
 
-## Architecture
+## 1. Authority and project goal
 
-- Rust (Axum, crate/package `arima-api` in `rust-api/`) is the canonical backend; the toolchain is pinned by `rust-toolchain.toml` (channel 1.100.1, with rustfmt and clippy components).
-- Modules intentionally stay under `rust-api/src/`; the outbox worker binary lives at `rust-api/src/bin/outbox-worker.rs`.
-- The target Rust layout (`api/`, `identity/`, `domains/<context>/`, `infrastructure/postgres/`, `integrations/`, `workers/`, `observability/`) is defined in `docs/architecture/repository-structure.md`; do not create empty directories or move modules solely to make the tree resemble this target.
-- `app/` (Python/FastAPI) is the compatibility and behavioral-parity reference until cutover gates pass (reviewed Rust image, verified `/health/ready`, independent Rust/PostgreSQL/security review, staging, backup/restore, explicit approval). The root `Dockerfile` stays on Python during parity work.
-- Modular monolith only: no services, broker, K8s, or frontend tree without an accepted ADR; keep domain/application rules, HTTP transport, persistence, and external adapters separated; ADRs are append-only in spirit (supersede by a new ADR).
-- PostgreSQL is authoritative. `migrations/` (Alembic) is the single schema lineage; never rename or reorder applied revisions, do not introduce SQLx migrations in parallel, and never edit an applied migration (add a forward correction).
-- `supabase/` is Supabase project config, source-controlled tenant-hook auth SQL, and DB tests; the remote Supabase project is separate; the local tenant hook is disabled.
-- `web/` is a dependency-free browser preview, served by the Rust API at `/app/`.
-- `api/openapi.yaml` is the OpenAPI contract. Every registered route needs a spec path; `scripts/qualification/check-openapi-coverage.sh` verifies path presence (requires `python3`).
-- New behavior goes into the owning module and shared domain primitives; do not register duplicate routes or copy domain logic into another module.
+- Repository: `nyeinpyaesone-ui/arima`; release target: MVP `v0.1.0`; integration branch: `main`.
+- Follow the source-of-truth order in the Engineering Playbook. Accepted ADRs govern architecture decisions; the implementation roadmap governs business-slice sequence; this file governs mandatory agent behavior.
+- Verify the actual code, migrations, tests, workflow runs and deployment configuration. A README, roadmap, issue, PR description or agent assertion is not proof of implementation.
+- Rust/Axum/Tokio is the target backend and `rust-api/` is the canonical Rust crate. `app/` remains the Python/FastAPI compatibility and behavioral-parity reference until all Rust cutover gates pass.
+- PostgreSQL is authoritative for business and financial state. Alembic under `migrations/` is the only schema migration lineage during the transition; SQLx is the Rust data-access layer, not a competing migration system.
+- The current `web/` directory is a dependency-free preview using demo fixtures; do not claim a production React frontend exists unless a real frontend source tree and authenticated workflows are verified.
+- Keep a modular monolith. No microservices, broker, Kubernetes, Redis dependency, frontend framework, paid hosting or new production resource without a demonstrated need, accepted ADR and explicit authorization.
 
-## Commands
+## 2. Mandatory task workflow
 
-Dependency-sensitive steps use `--locked`; clippy denies warnings.
+1. Read this file, [Engineering Playbook](docs/development/ENGINEERING-PLAYBOOK.md), relevant ADRs, the applicable roadmap slice, coding standards and environment/API contracts.
+2. Inspect current branch, `git status --short`, `git diff`, `git diff --cached`, exact base/head SHAs, relevant PR history and existing tests.
+3. Read the full changed files and relevant callers, SQL, migrations, route registration, configuration and tests. Inspect untracked files.
+4. Search for existing patterns and verify uncertain library/API behavior against pinned dependencies and authoritative docs.
+5. Propose the smallest scoped implementation; identify affected data, API, tenant/security, operational and rollback boundaries.
+6. Implement the behavior and its tests together. Keep HTTP handlers thin; enforce invariants in domain/application/database layers.
+7. Run relevant commands and capture exact command, environment, SHA and outcome. Do not claim unrun commands.
+8. Review the complete diff for correctness, secrets, generated files, accidental scope and docs consistency.
+9. Commit to the existing task branch/PR when one exists. Do not create duplicate branches or PRs for the same work.
+10. Verify all required CI checks against the final exact commit SHA. Re-run after every code change.
 
-Rust:
-- fmt: `cargo fmt --manifest-path rust-api/Cargo.toml --all -- --check`
-- clippy: `cargo clippy --manifest-path rust-api/Cargo.toml --locked --all-targets --all-features -- -D warnings`
-- tests: with `RUST_DATABASE_URL` (handler tests) and `ARIMA_DB_ADMIN_URL` (DB-backed unit tests) set to reachable PostgreSQL URLs: `cargo test --manifest-path rust-api/Cargo.toml --locked --all-targets --all-features`
-- single test (substring filter): `cargo test --manifest-path rust-api/Cargo.toml --locked contract::tests::pagination_accepts_bounded_request`
-- locked metadata: `cargo metadata --manifest-path rust-api/Cargo.toml --locked --no-deps --format-version 1`
-- release build: `cargo build --manifest-path rust-api/Cargo.toml --locked --release --bin arima-api`
-- outbox worker release build: `cargo build --manifest-path rust-api/Cargo.toml --locked --release --bin outbox-worker`
-- OpenAPI coverage: `bash scripts/qualification/check-openapi-coverage.sh`
+If required context, permission, tool access, runner evidence or acceptance criteria are missing, report the blocker. Do not guess, bypass gates or claim success.
 
-## Local stack
+## 3. Repository map and architecture boundaries
 
-- Requires Docker Engine and Compose v2 on the Docker host; bootstrap creates `.devcontainer/.env`.
-- host bootstrap: `bash scripts/dev-env-setup.sh --generate-env-only`
-- inside the Dev Container: `bash scripts/dev-env-setup.sh --in-container`
-- `bash scripts/arima-rust.sh <command>`; commands: setup, build, check, run, start, up, logs, down. `check` runs fmt, clippy, and DB-backed tests.
-- Do not delete `.devcontainer/.env` while retaining the PostgreSQL volume; setup fails closed.
-- Local topology: two Rust API instances behind Nginx (least-connections, passive failover, bounded retry); API direct at `127.0.0.1:8000`, Nginx at `127.0.0.1:8080`; both instances share the PostgreSQL database (no per-process state); do not remove the `arima-postgres-data` volume to reset.
-- The outbox worker is opt-in via the `outbox` Compose profile and is not started by the default workspace; it requires `ARIMA_OUTBOX_DATABASE_URL`, `ARIMA_OUTBOX_WEBHOOK_URL` (HTTPS except loopback) and `ARIMA_OUTBOX_WEBHOOK_SECRET` (>= 32 characters).
+- `rust-api/`: canonical Rust 2024/Axum/Tokio API crate; toolchain pinned by root `rust-toolchain.toml` (1.100.1); lockfile at `rust-api/Cargo.lock`.
+- `app/`: retained Python/FastAPI compatibility and parity reference.
+- `migrations/`: authoritative Alembic migration history. Never rewrite, rename or reorder a revision applied to a shared environment; add a forward correction.
+- `api/openapi.yaml`: API contract; currently declares OpenAPI 3.1.0. Do not upgrade its version without validating the entire parser/generator/client toolchain.
+- `supabase/`: project config, source-controlled SQL and local/disposable qualification; remote project operations are separate and require authorization.
+- `scripts/`, `scripts/qualification/`, `.github/workflows/`: local setup, reusable qualification and CI.
+- `.devcontainer/`: isolated local development topology.
+- `web/`: dependency-free browser preview, not a separate frontend build.
+- `docs/architecture/adr/`: accepted decisions; supersede decisions through a new ADR rather than silently rewriting history.
+- `docs/development/`, `docs/integration/`, `docs/operations/`: developer rules, contracts and operational procedures.
 
-## Python parity
+The current crate intentionally keeps Rust modules under `rust-api/src/*.rs`. Do not create empty target directories or reorganize modules solely to match a conceptual diagram. Preserve route contracts and imports when refactoring.
 
-- Use the `.venv` created by bootstrap; pyproject sets ruff line-length 100, target py312; pytest testpaths `tests`, addopts `-q`; DB-backed tests skip unless `DATABASE_URL` or `RUST_DATABASE_URL` is set.
-- `.venv/bin/ruff check app migrations tests`
-- `.venv/bin/pytest`
+Business routers are declared without the `/api/v1` prefix and nested under `/api/v1` in `main.rs`. Service routes (`/`, `/health/*`, `/app/*`, `/api/v1/me`) are top-level. The preview is registered at `/app/`; OpenAPI documents `/app`.
 
-## Route mounting
+## 4. Local environment and commands
 
-- Version REST resources under `/api/v1`. Business routes are declared without the `/api/v1` prefix in `.route(...)` across `rust-api/src/*.rs`, but `main.rs` nests all business routers under `/api/v1` (`Router::nest("/api/v1", ...)`). Service routes (`/`, `/health/*`, `/app/*`, `/api/v1/me`) are top-level; the preview route is registered as `/app/` while the spec path is `/app` (no trailing slash).
-- `api/openapi.yaml` documents business paths with the `/api/v1` prefix; the coverage script accepts either the unprefixed or the `/api/v1`-prefixed candidate for business routes.
+Requires a Docker-compatible `docker` CLI and Compose v2 (Docker Engine or compatible Podman setup).
 
-## Environment
+- Host credential bootstrap: `bash scripts/dev-env-setup.sh --generate-env-only`
+- In Dev Container: `bash scripts/dev-env-setup.sh --in-container`
+- Host full bootstrap: `bash scripts/dev-env-setup.sh`
+- Compose helper: `bash scripts/arima-rust.sh <setup|build|check|run|start|up|logs|down>`
+- Local direct API port: 8000; Nginx: 8080; preview: `http://localhost:8080/app/`.
+- Keep `.devcontainer/.env` paired with its `arima-postgres-data` volume. If the volume remains but credentials are missing, restore the matching credentials; do not generate replacements or delete the volume.
+- Outbox worker is opt-in via Compose profile `outbox`; it requires `ARIMA_OUTBOX_WEBHOOK_URL` and `ARIMA_OUTBOX_WEBHOOK_SECRET` (minimum 32 characters). Keep the secret in an approved secret manager, never Git or `.devcontainer/.env`.
 
-- DB connections: `RUST_DATABASE_URL` (or legacy `DATABASE_URL`) for the Rust API; `MIGRATION_DATABASE_URL` for Alembic; `ARIMA_OUTBOX_DATABASE_URL` for the outbox worker. The Rust API requires one of the first two and reads `PORT` for the bind (default 10000).
-- OIDC: issuer from `SUPABASE_URL` or `ARIMA_OIDC_ISSUER`; audience `authenticated` (or `ARIMA_OIDC_AUDIENCE`); tenant claim `tenant_id` (or `ARIMA_OIDC_TENANT_CLAIM`). The API can start without OIDC, but protected requests fail closed.
-- The Supabase tenant-claim hook (disabled locally) requires a trusted admin provisioning service to write `public.arima_tenant_memberships` and set `auth.users.raw_app_meta_data.active_tenant_id`; memberships are keyed by `(auth_user_id, tenant_id)` and only `status = 'active'` may be selected; never use `user_metadata`; missing, malformed, suspended, revoked, or unknown membership fails token issuance closed. The hook emits only the `tenant_id` claim (as a UUID); permissions are resolved from the API's own database after issuer, subject and tenant verification.
+Run from repository root; Cargo dependency-sensitive commands must use `--locked`:
 
-## Testing
+```bash
+cargo metadata --manifest-path rust-api/Cargo.toml --locked --no-deps --format-version 1
+cargo fmt --manifest-path rust-api/Cargo.toml --all -- --check
+cargo clippy --manifest-path rust-api/Cargo.toml --locked --all-targets --all-features -- -D warnings
+cargo test --manifest-path rust-api/Cargo.toml --locked --all-targets --all-features
+cargo build --manifest-path rust-api/Cargo.toml --locked --release --bin arima-api
+cargo build --manifest-path rust-api/Cargo.toml --locked --release --bin outbox-worker
+bash scripts/qualification/check-openapi-coverage.sh
+.venv/bin/ruff check app migrations tests
+.venv/bin/pytest
+```
 
-- Rust tests need a reachable PostgreSQL: DB-backed unit tests use `ARIMA_DB_ADMIN_URL`; the outbox integration test uses `ARIMA_DB_ADMIN_URL` and `ARIMA_OUTBOX_DATABASE_URL`; `GET /health/ready` requires a successful `SELECT 1`, `GET /health/live` does not.
-- A passing Rust health/auth slice test is not evidence of full backend parity; parity is the Python suite plus CI PostgreSQL-backed readiness and Dev Container Compose smoke tests.
-- Qualification entrypoints: `scripts/qualification/` (Rust/PostgreSQL, recovery, nginx, outbox worker, Supabase RLS/tenant hook, OpenAPI coverage), wired by `.github/workflows/`.
-- PRs must record scope, affected contracts, migration impact, exact validation commands/results, tenant/security impact, rollback approach and remaining gaps.
+Database-backed tests require reachable isolated PostgreSQL. Handler tests use `RUST_DATABASE_URL`; DB-backed unit tests use `ARIMA_DB_ADMIN_URL`; outbox integration tests also require `ARIMA_OUTBOX_DATABASE_URL`. Python DB tests may skip if no DB URL is configured. A skipped test is not a pass. Never point local/CI qualification at production.
 
-## Constraints
+## 5. Environment and secret rules
 
-- Financial and inventory writes must be tenant-scoped, permission-checked, idempotent, and audited in the same transaction; posted journals, stock movements, and audit records must remain immutable.
-- Establish tenant context transaction-locally via `set_config('app.tenant_id', ...)`; do not use session-persistent tenant state with pooled connections.
-- Outbox delivery is at-least-once: the destination must deduplicate on the `Idempotency-Key` / `X-Arima-Event-Id`; keep webhook credentials in the secret manager (`ARIMA_OUTBOX_WEBHOOK_SECRET`, at least 32 characters), never in `.devcontainer/.env`.
-- The outbox worker is an independent Rust process; it reads only through the narrowly granted `arima_outbox_*` database functions and signs a short-lived HS256 JWT in `X-Arima-Delivery-Token`; it delivers at most eight events concurrently and its lease must exceed the 10-second HTTP request timeout.
+- Rust API: `RUST_DATABASE_URL` (or legacy `DATABASE_URL`); Alembic: `MIGRATION_DATABASE_URL`; outbox worker: `ARIMA_OUTBOX_DATABASE_URL`.
+- OIDC issuer is configured through `SUPABASE_URL` or `ARIMA_OIDC_ISSUER`; audience defaults to `authenticated`; tenant claim defaults to `tenant_id`. Protected requests must fail closed without valid issuer/audience/JWKS and trusted tenant mapping.
+- Separate local admin, migration-owner, runtime and worker database identities. The API never receives admin or migration-owner credentials.
+- Never commit secrets, tokens, local env files, production dumps or customer data. Never place credentials in PR/issue/Notion content, logs, browser bundles or image build arguments.
+- Do not create or mutate hosted resources, secrets, environments, database schemas, Auth hooks or deployments without explicit authorization. Check free-tier/plan eligibility before proposing resource creation.
+
+## 6. Non-negotiable data and security invariants
+
+- Runtime and worker roles are non-superuser, `NOBYPASSRLS`, and do not own protected business tables. Verify these properties in PostgreSQL tests using the actual runtime identity.
+- Enforce tenant isolation in application authorization and PostgreSQL RLS. Missing tenant context denies access. Set tenant context transaction-locally (for example `set_config('app.tenant_id', ..., true)`); never store it in pooled session state.
+- Never trust client-supplied tenant ID, role, permission, approval status, payment settlement status, stock availability or journal totals.
+- Sensitive business/financial writes are tenant-scoped, permission-checked and atomic. Audit and idempotency records commit in the same transaction. Posted journals, settlements, stock movements and audit history are immutable; corrections use explicit reversals/adjustments.
+- Use exact decimal/NUMERIC arithmetic for money and quantities; define currency, UOM and rounding policies. Never use floating point for ledger or stock values.
+- Never hold a DB transaction across a network call. Outbox delivery is at-least-once; receivers deduplicate using stable event ID/idempotency key.
+- AI/model/plugin output is untrusted. AI may read only authorized, tenant-scoped data and propose work; it cannot approve itself or autonomously post journals, settle payments, move stock or bypass existing domain workflows.
+
+## 7. Testing, CI and code review
+
+- A unit test or route-presence check does not prove database, tenant, concurrency, API or end-to-end correctness. Follow the layered test strategy in the playbook.
+- Verify migration upgrade/downgrade/re-upgrade against disposable PostgreSQL; test RLS-negative and concurrency cases with a non-owner runtime role.
+- Every required CI workflow must finish on the exact proposed PR head SHA. Queued, skipped, cancelled, startup-failed, zero-job, stale-head and timed-out checks are not passing.
+- Keep PR validation read-only and use least-privilege workflow permissions. Pin third-party actions to verified full commit SHAs or an approved immutable lockfile mechanism. Never expose secrets to untrusted PR code.
+- Apply the mandatory review procedure in the Engineering Playbook: determine scope from working tree/commit/branch/PR, inspect full changed files and context, flag only verified introduced defects, state realistic trigger conditions and impact, use severity accurately, and provide actionable fixes. No flattery or style-only nitpicks.
+- Every PR states scope, changed behavior, affected contracts, migration impact, exact validation commands/results, tenant/security impact, rollback/forward-recovery plan and remaining gaps.
+- Never approve or merge based only on a green badge, source presence, an old SHA, a draft PR or skipped checks. Independent security/domain/accounting review is required where the release gate calls for it.
+
+## 8. Git, PR and project-management discipline
+
+- Treat each open PR as a candidate contribution, not a merge queue. Inspect exact base/head SHAs, ancestry, complete diff, unique commits, migration/API impact, review threads and exact-head checks before deciding integrate, rebase, cherry-pick or retire.
+- Prefer the existing PR when coherent. Use `git cherry-pick -x` only for reviewed self-contained commits. Rebase only when permitted by branch ownership. Never blindly merge/cherry-pick, force-push shared branches, or duplicate work.
+- Preserve useful commits before retiring a branch. Never delete a branch solely because its PR is old.
+- GitHub is the implementation/review evidence; Linear is prioritized execution ownership/dependencies; Notion is durable decisions and synthesized status. Keep one source of truth for each kind of record; do not copy secrets.
+- Status vocabulary is controlled: `PLANNED`, `IMPLEMENTED`, `TESTED`, `INDEPENDENTLY_REVIEWED`, `STAGING_QUALIFIED`, `RELEASE_APPROVED`, `PRODUCTION_DEPLOYED`, `BLOCKED`. Never infer a later state from an earlier one.
+
+## 9. Release and production boundary
+
+- MVP release gates are conjunctive: platform/CI; database/security; procurement/inventory; sales/fulfillment; POS/finance; integration/recovery; staging/release evidence; explicit cutover approval.
+- Release artifacts must identify source SHA, immutable image digest, schema revision, lockfiles, test evidence, SBOM/provenance, review approvals and rollback/forward-recovery plan.
+- Promote the exact artifact digest that passed staging. Do not rebuild a different image for production.
+- Keep the current Python production runtime until Rust parity, independent security/domain/accounting review, staging, backup/restore, rollback and explicit production approval are evidenced.
+- No remote migration, production secret/config change, service creation, deployment or runtime cutover without explicit user authorization.
+
+## 10. Required reporting
+
+At completion, report only what the tools and tests verified:
+
+1. Files/commits/PR changed, with exact branch and SHA.
+2. Commands and checks that actually passed.
+3. Failures, skipped checks, unavailable tools and unverified claims.
+4. Remaining blockers, owner/dependency and next safe action.
+5. Whether the result is merely implemented, tested, independently reviewed, staging-qualified or release-approved.
+
+Do not claim MVP completion, merge readiness, security compliance, successful deployment or production readiness without the corresponding evidence and approvals.

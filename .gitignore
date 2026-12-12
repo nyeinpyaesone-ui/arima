@@ -27,3 +27,7 @@ build/
 .vscode/
 .idea/
 .DS_Store
+
+# SSH keys (never commit private keys)
+/arima
+/arima.pub

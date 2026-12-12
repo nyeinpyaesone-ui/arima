@@ -3,10 +3,13 @@ name: ARIMA Rust Core Qualification
 on:
   push:
     branches:
+      - main
       - arima
       - ci/fix-core-qualification-runner
   pull_request:
     branches: [arima, main]
+  merge_group:
+    types: [checks_requested]
   workflow_dispatch:
 
 permissions:

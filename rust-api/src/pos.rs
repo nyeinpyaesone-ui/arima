@@ -763,7 +763,11 @@ mod tests {
         .execute(&admin)
         .await
         .expect("grant POS tender permission");
-        assert_eq!(permission.rows_affected(), 1, "POS tender permission must exist");
+        assert_eq!(
+            permission.rows_affected(),
+            1,
+            "POS tender permission must exist"
+        );
 
         async fn side_effect_counts(pool: &sqlx::PgPool, tenant: Uuid) -> (i64, i64, i64) {
             let row = sqlx::query(

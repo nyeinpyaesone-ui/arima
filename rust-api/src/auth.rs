@@ -127,13 +127,12 @@ pub(crate) async fn signed_test_oidc_token(
     let token = encode(
         &header,
         &claims,
-        &EncodingKey::from_rsa_pem(TEST_OIDC_TEST_OIDC_PRIVATE_KEY.as_bytes())
+        &EncodingKey::from_rsa_pem(TEST_OIDC_PRIVATE_KEY.as_bytes())
             .expect("parse isolated test signing key"),
     )
     .expect("sign isolated OIDC test token");
     (token, issuer, server)
 }
-
 
 fn trusted_issuer_url(value: &str) -> bool {
     value.starts_with("https://")

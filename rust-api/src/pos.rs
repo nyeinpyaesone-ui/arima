@@ -576,8 +576,7 @@ mod tests {
     async fn non_cash_tender_preflight_does_not_write_postgres_state() {
         use std::env;
 
-        let url = env::var("ARIMA_DB_ADMIN_URL")
-            .expect("isolated admin database URL is required");
+        let url = env::var("ARIMA_DB_ADMIN_URL").expect("isolated admin database URL is required");
         let pool = sqlx::postgres::PgPoolOptions::new()
             .max_connections(2)
             .connect(&url)
@@ -596,7 +595,7 @@ mod tests {
                 "SELECT
                     (SELECT count(*) FROM idempotency_keys WHERE tenant_id=$1) AS idempotency_count,
                     (SELECT count(*) FROM pos_tenders WHERE tenant_id=$1) AS tender_count,
-                    (SELECT count(*) FROM audit_events WHERE tenant_id=$1) AS audit_count"
+                    (SELECT count(*) FROM audit_events WHERE tenant_id=$1) AS audit_count",
             )
             .bind(tenant)
             .fetch_one(pool)

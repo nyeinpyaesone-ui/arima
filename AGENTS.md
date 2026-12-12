@@ -12,7 +12,7 @@ Compact repo guidance. Detailed rules live in `README*`, `docs/`, and the global
 - PostgreSQL is authoritative. `migrations/` (Alembic) is the single schema lineage; never rename or reorder applied revisions, do not introduce SQLx migrations in parallel, and never edit an applied migration (add a forward correction).
 - `supabase/` is Supabase project config, source-controlled tenant-hook auth SQL, and DB tests; the remote Supabase project is separate; the local tenant hook is disabled.
 - `web/` is a dependency-free browser preview, served by the Rust API at `/app/`.
-- `api/openapi.yaml` is the OpenAPI contract. Every registered route needs a spec path; `scripts/qualification/check-openapi-coverage.sh` verifies path presence (requires `python3`).
+- `api/openapi.yaml` is the OpenAPI contract. Every registered HTTP method must have a matching path and operation; `scripts/qualification/check-openapi-coverage.sh` checks Rust route-to-OpenAPI method coverage, including `/api/v1` router mounting (requires `python3`). This gate does not prove request/response schema or runtime behavior parity; keep those contracts and tests aligned separately.
 - New behavior goes into the owning module and shared domain primitives; do not register duplicate routes or copy domain logic into another module.
 
 ## Commands

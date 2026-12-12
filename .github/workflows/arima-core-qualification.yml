@@ -5,8 +5,11 @@ on:
     branches:
       - arima
       - ci/fix-core-qualification-runner
+      - main
   pull_request:
     branches: [arima, main]
+  merge_group:
+    types: [checks_requested]
   workflow_dispatch:
 
 permissions:
@@ -28,10 +31,14 @@ jobs:
           persist-credentials: false
 
       - name: Install pinned Rust toolchain
-        uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # stable
-        with:
-          toolchain: 1.100.1
-          components: rustfmt, clippy
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          rustup toolchain install 1.100.1 --profile minimal --component rustfmt --component clippy
+          rustup default 1.100.1
+          rustc --version --verbose
+          cargo --version
+          rustup component list --installed
 
       - name: Validate locked Cargo metadata
         run: cargo metadata --manifest-path rust-api/Cargo.toml --locked --no-deps --format-version 1
@@ -41,6 +48,8 @@ jobs:
 
       - name: Compile all targets and features
         run: cargo check --manifest-path rust-api/Cargo.toml --locked --all-targets --all-features
+      - name: Run Clippy with warnings denied
+        run: cargo clippy --manifest-path rust-api/Cargo.toml --locked --all-targets --all-features -- -D warnings
 
       - name: Build optimized Rust API binary
         run: cargo build --manifest-path rust-api/Cargo.toml --locked --release
@@ -79,10 +88,14 @@ jobs:
           persist-credentials: false
 
       - name: Install pinned Rust toolchain
-        uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # stable
-        with:
-          toolchain: 1.100.1
-          components: rustfmt, clippy
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          rustup toolchain install 1.100.1 --profile minimal --component rustfmt --component clippy
+          rustup default 1.100.1
+          rustc --version --verbose
+          cargo --version
+          rustup component list --installed
 
       - name: Provision isolated non-superuser database role
         env:
@@ -178,7 +191,7 @@ jobs:
           python -m pip install --disable-pip-version-check -r requirements.txt pytest ruff
           alembic upgrade head
           revision="$(psql --host 127.0.0.1 --username postgres --dbname arima_ci --no-psqlrc --tuples-only --no-align --command 'SELECT version_num FROM alembic_version')"
-          test "$revision" = "0025_ai_run_recovery"
+          test "$revision" = "0026_supplier_advances_force_rls"
 
           # Exercise the 0020 registry backfill with events that predate the
           # worker trigger. Two tenants must both be registered on upgrade.
@@ -241,7 +254,7 @@ jobs:
           alembic downgrade 0018_fin_doc_immutable
           alembic upgrade head
           revision="$(psql --host 127.0.0.1 --username postgres --dbname arima_ci --no-psqlrc --tuples-only --no-align --command 'SELECT version_num FROM alembic_version')"
-          test "$revision" = "0025_ai_run_recovery"
+          test "$revision" = "0026_supplier_advances_force_rls"
           echo "Alembic upgrade/backfill/downgrade/upgrade qualified at $revision"
 
       - name: Apply and verify least-privilege runtime grants
@@ -264,6 +277,10 @@ jobs:
       - name: Run Rust qualification
         shell: bash
         run: bash scripts/qualification/run-rust-qualification.sh
+
+      - name: Verify Rust routes against the OpenAPI contract
+        shell: bash
+        run: bash scripts/qualification/check-openapi-coverage.sh
 
       - name: Qualify Rust API startup, readiness, and fail-closed auth
         shell: bash

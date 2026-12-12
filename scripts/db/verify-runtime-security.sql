@@ -5,24 +5,38 @@
 SELECT 1 / CASE WHEN rolsuper = false AND rolbypassrls = false AND rolcanlogin = true AND rolcreatedb = false AND rolcreaterole = false AND rolinherit = false THEN 1 ELSE 0 END
 FROM pg_roles WHERE rolname = :'runtime_user';
 
-SELECT 1 / CASE WHEN count(*) = 64 THEN 1 ELSE 0 END
-FROM pg_class
-WHERE relkind = 'r'
-  AND relnamespace = 'public'::regnamespace
-  AND relname = ANY (ARRAY[
-    'tenants','users','roles','user_roles','role_permissions','audit_events',
-    'idempotency_keys','user_identities','accounts','accounting_periods',
-    'journal_entries','journal_lines','warehouses','inventory_items',
-    'stock_balances','stock_movements','stock_reservations','suppliers',
-    'purchase_orders','purchase_order_lines','goods_receipts','goods_receipt_lines','operational_documents','customers','sales_orders','sales_order_lines','sales_invoices',
-    'customer_receipts','customer_receipt_allocations','supplier_invoices','supplier_payments',
-    'supplier_payment_allocations','bank_accounts','bank_statement_lines','stock_transfers',
-    'stock_adjustments','stock_transfer_lines','stock_adjustment_lines','sales_invoice_lines','supplier_invoice_lines',
-    'bank_reconciliations','bank_reconciliation_lines','branch_warehouses','branches','units_of_measure','item_uom_conversions','pos_registers','pos_sessions','pos_sales','pos_sale_lines','pos_tenders','pos_cash_movements','sales_shipments','sales_shipment_lines','sales_returns','sales_return_lines','purchase_returns','purchase_return_lines',
-    'employees','attendance_entries','bills_of_material','bill_of_material_lines','work_orders','integration_outbox'
-  ])
-  AND relrowsecurity
-  AND relforcerowsecurity;
+-- Every tenant-owned base table must have both RLS enabled and forced.
+-- Catalog-driven coverage prevents new tenant tables from silently escaping
+-- this qualification (including supplier advances and AI run history).
+-- The outbox tenant registry is global worker metadata, not tenant-owned business
+-- data. It is intentionally accessed only by SECURITY DEFINER routines; direct
+-- ACLs for PUBLIC, the runtime role, and the worker role are checked separately.
+DO $$
+DECLARE
+    unprotected_table text;
+BEGIN
+    SELECT c.relname
+      INTO unprotected_table
+      FROM pg_class c
+      JOIN pg_namespace n ON n.oid = c.relnamespace
+      LEFT JOIN pg_attribute a
+        ON a.attrelid = c.oid
+       AND a.attname = 'tenant_id'
+       AND a.attnum > 0
+       AND NOT a.attisdropped
+     WHERE n.nspname = 'public'
+       AND c.relkind IN ('r', 'p')
+       AND (a.attname IS NOT NULL OR c.relname = 'tenants')
+       AND c.relname <> 'integration_outbox_tenants'
+       AND (NOT c.relrowsecurity OR NOT c.relforcerowsecurity)
+     ORDER BY c.relname
+     LIMIT 1;
+
+    IF unprotected_table IS NOT NULL THEN
+        RAISE EXCEPTION 'tenant-owned table % must ENABLE and FORCE ROW LEVEL SECURITY', unprotected_table;
+    END IF;
+END;
+$$;
 
 SELECT 1 / CASE WHEN
     has_table_privilege(:'runtime_user','public.stock_balances','SELECT')
@@ -53,7 +67,32 @@ SELECT
     NOT has_table_privilege('arima_outbox_worker','public.integration_outbox','SELECT') AS worker_cannot_read_outbox,
     NOT has_table_privilege('arima_outbox_worker','public.integration_outbox','UPDATE') AS worker_cannot_update_outbox,
     NOT has_table_privilege('arima_outbox_worker','public.integration_outbox_tenants','SELECT') AS worker_cannot_read_tenant_registry,
+    NOT has_table_privilege('arima_outbox_worker','public.integration_outbox_tenants','INSERT') AS worker_cannot_insert_tenant_registry,
+    NOT has_table_privilege('arima_outbox_worker','public.integration_outbox_tenants','UPDATE') AS worker_cannot_update_tenant_registry,
+    NOT has_table_privilege('arima_outbox_worker','public.integration_outbox_tenants','DELETE')
+    AND NOT has_table_privilege('arima_outbox_worker','public.integration_outbox_tenants','TRUNCATE')
+    AND NOT has_table_privilege('arima_outbox_worker','public.integration_outbox_tenants','REFERENCES')
+    AND NOT has_table_privilege('arima_outbox_worker','public.integration_outbox_tenants','TRIGGER') AS worker_cannot_delete_tenant_registry,
     NOT has_table_privilege(:'runtime_user','public.integration_outbox_tenants','SELECT') AS runtime_cannot_read_tenant_registry,
+    NOT has_table_privilege(:'runtime_user','public.integration_outbox_tenants','INSERT') AS runtime_cannot_insert_tenant_registry,
+    NOT has_table_privilege(:'runtime_user','public.integration_outbox_tenants','UPDATE') AS runtime_cannot_update_tenant_registry,
+    NOT has_table_privilege(:'runtime_user','public.integration_outbox_tenants','DELETE')
+    AND NOT has_table_privilege(:'runtime_user','public.integration_outbox_tenants','TRUNCATE')
+    AND NOT has_table_privilege(:'runtime_user','public.integration_outbox_tenants','REFERENCES')
+    AND NOT has_table_privilege(:'runtime_user','public.integration_outbox_tenants','TRIGGER') AS runtime_cannot_delete_tenant_registry,
+    NOT EXISTS (
+        SELECT 1
+        FROM pg_catalog.pg_class AS registry
+        CROSS JOIN LATERAL aclexplode(
+            COALESCE(registry.relacl, acldefault('r', registry.relowner))
+        ) AS registry_acl
+        WHERE registry.oid = 'public.integration_outbox_tenants'::regclass
+          AND registry_acl.grantee = 0
+          AND registry_acl.privilege_type IN (
+              'SELECT', 'INSERT', 'UPDATE', 'DELETE',
+              'TRUNCATE', 'REFERENCES', 'TRIGGER'
+          )
+    ) AS public_cannot_access_tenant_registry,
     has_function_privilege('arima_outbox_worker','public.arima_outbox_tenant_ids()','EXECUTE') AS worker_can_list_tenants,
     has_function_privilege('arima_outbox_worker','public.arima_outbox_claim(uuid,integer,integer,integer)','EXECUTE') AS worker_can_claim,
     has_function_privilege('arima_outbox_worker','public.arima_outbox_ack(uuid,uuid,uuid)','EXECUTE') AS worker_can_ack,
@@ -69,7 +108,32 @@ SELECT 1 / CASE WHEN
     AND NOT has_table_privilege('arima_outbox_worker','public.integration_outbox','SELECT')
     AND NOT has_table_privilege('arima_outbox_worker','public.integration_outbox','UPDATE')
     AND NOT has_table_privilege('arima_outbox_worker','public.integration_outbox_tenants','SELECT')
+    AND NOT has_table_privilege('arima_outbox_worker','public.integration_outbox_tenants','INSERT')
+    AND NOT has_table_privilege('arima_outbox_worker','public.integration_outbox_tenants','UPDATE')
+    AND NOT has_table_privilege('arima_outbox_worker','public.integration_outbox_tenants','DELETE')
+    AND NOT has_table_privilege('arima_outbox_worker','public.integration_outbox_tenants','TRUNCATE')
+    AND NOT has_table_privilege('arima_outbox_worker','public.integration_outbox_tenants','REFERENCES')
+    AND NOT has_table_privilege('arima_outbox_worker','public.integration_outbox_tenants','TRIGGER')
     AND NOT has_table_privilege(:'runtime_user','public.integration_outbox_tenants','SELECT')
+    AND NOT has_table_privilege(:'runtime_user','public.integration_outbox_tenants','INSERT')
+    AND NOT has_table_privilege(:'runtime_user','public.integration_outbox_tenants','UPDATE')
+    AND NOT has_table_privilege(:'runtime_user','public.integration_outbox_tenants','DELETE')
+    AND NOT has_table_privilege(:'runtime_user','public.integration_outbox_tenants','TRUNCATE')
+    AND NOT has_table_privilege(:'runtime_user','public.integration_outbox_tenants','REFERENCES')
+    AND NOT has_table_privilege(:'runtime_user','public.integration_outbox_tenants','TRIGGER')
+    AND NOT EXISTS (
+        SELECT 1
+        FROM pg_catalog.pg_class AS registry
+        CROSS JOIN LATERAL aclexplode(
+            COALESCE(registry.relacl, acldefault('r', registry.relowner))
+        ) AS registry_acl
+        WHERE registry.oid = 'public.integration_outbox_tenants'::regclass
+          AND registry_acl.grantee = 0
+          AND registry_acl.privilege_type IN (
+              'SELECT', 'INSERT', 'UPDATE', 'DELETE',
+              'TRUNCATE', 'REFERENCES', 'TRIGGER'
+          )
+    )
     AND has_function_privilege('arima_outbox_worker','public.arima_outbox_tenant_ids()','EXECUTE')
     AND has_function_privilege('arima_outbox_worker','public.arima_outbox_claim(uuid,integer,integer,integer)','EXECUTE')
     AND has_function_privilege('arima_outbox_worker','public.arima_outbox_ack(uuid,uuid,uuid)','EXECUTE')
@@ -89,3 +153,123 @@ SELECT 1 / CASE WHEN EXISTS (
       AND rolcreaterole = false
       AND rolinherit = false
 ) THEN 1 ELSE 0 END;
+
+-- Effective role membership and ownership checks close privilege-escalation
+SELECT set_config('arima.runtime_user', :'runtime_user', false);
+
+-- paths that rol* attribute checks alone cannot detect. MEMBER catches direct
+-- and indirect membership; SET explicitly checks whether SET ROLE is possible.
+DO $$
+DECLARE
+    runtime_oid oid;
+    privileged_role text;
+    owned_object text;
+BEGIN
+    SELECT oid INTO runtime_oid
+      FROM pg_catalog.pg_roles
+     WHERE rolname = current_setting('arima.runtime_user');
+
+    IF runtime_oid IS NULL THEN
+        RAISE EXCEPTION 'runtime role % does not exist', current_setting('arima.runtime_user');
+    END IF;
+
+    SELECT r.rolname
+      INTO privileged_role
+      FROM pg_catalog.pg_roles r
+     WHERE r.oid <> runtime_oid
+       AND (
+           r.rolsuper
+           OR r.rolbypassrls
+           OR r.rolcreaterole
+           OR r.rolcreatedb
+           OR r.rolname IN (
+               'pg_read_all_data',
+               'pg_write_all_data',
+               'pg_read_server_files',
+               'pg_write_server_files',
+               'pg_execute_server_program',
+               'pg_signal_backend'
+           )
+           OR r.rolname = 'arima_outbox_worker'
+           OR EXISTS (
+               SELECT 1 FROM pg_catalog.pg_class c
+               WHERE c.relowner = r.oid
+                 AND c.relnamespace IN (
+                     SELECT n.oid FROM pg_catalog.pg_namespace n
+                     WHERE n.nspname NOT IN ('pg_catalog', 'information_schema')
+                 )
+           )
+           OR EXISTS (
+               SELECT 1 FROM pg_catalog.pg_namespace n
+               WHERE n.nspowner = r.oid
+                 AND n.nspname NOT IN ('pg_catalog', 'information_schema')
+           )
+           OR EXISTS (
+               SELECT 1 FROM pg_catalog.pg_proc p
+               JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace
+               WHERE p.proowner = r.oid
+                 AND n.nspname NOT IN ('pg_catalog', 'information_schema')
+           )
+       )
+       AND (
+           pg_catalog.pg_has_role(runtime_oid, r.oid, 'MEMBER')
+           OR pg_catalog.pg_has_role(runtime_oid, r.oid, 'SET')
+       )
+     ORDER BY r.rolname
+     LIMIT 1;
+
+    IF privileged_role IS NOT NULL THEN
+        RAISE EXCEPTION 'runtime role % has effective membership in privileged role %',
+            current_setting('arima.runtime_user'), privileged_role;
+    END IF;
+
+    SELECT format('%I.%I', n.nspname, c.relname)
+      INTO owned_object
+      FROM pg_catalog.pg_class c
+      JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+     WHERE n.nspname NOT IN ('pg_catalog', 'information_schema')
+       AND c.relowner = runtime_oid
+     ORDER BY n.nspname, c.relname
+     LIMIT 1;
+
+    IF owned_object IS NOT NULL THEN
+        RAISE EXCEPTION 'runtime role % owns protected relation %',
+            current_setting('arima.runtime_user'), owned_object;
+    END IF;
+
+    SELECT format('schema %I', n.nspname)
+      INTO owned_object
+      FROM pg_catalog.pg_namespace n
+     WHERE n.nspname NOT IN ('pg_catalog', 'information_schema')
+       AND n.nspowner = runtime_oid
+     ORDER BY n.nspname
+     LIMIT 1;
+
+    IF owned_object IS NOT NULL THEN
+        RAISE EXCEPTION 'runtime role % owns %', current_setting('arima.runtime_user'), owned_object;
+    END IF;
+
+    SELECT format('%I.%I', n.nspname, p.proname)
+      INTO owned_object
+      FROM pg_catalog.pg_proc p
+      JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace
+     WHERE n.nspname NOT IN ('pg_catalog', 'information_schema')
+       AND p.proowner = runtime_oid
+     ORDER BY n.nspname, p.proname
+     LIMIT 1;
+
+    IF owned_object IS NOT NULL THEN
+        RAISE EXCEPTION 'runtime role % owns routine %',
+            current_setting('arima.runtime_user'), owned_object;
+    END IF;
+END;
+$$;
+
+-- Table-level REVOKE does not cancel separately granted column privileges.
+-- Reject column-level write grants on append-only or derived inventory tables.
+SELECT 1 / CASE WHEN
+    NOT has_any_column_privilege(:'runtime_user','public.audit_events','UPDATE')
+    AND NOT has_any_column_privilege(:'runtime_user','public.stock_movements','UPDATE')
+    AND NOT has_any_column_privilege(:'runtime_user','public.stock_balances','INSERT')
+    AND NOT has_any_column_privilege(:'runtime_user','public.stock_balances','UPDATE')
+THEN 1 ELSE 0 END;

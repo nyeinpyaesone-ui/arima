@@ -15,6 +15,124 @@ use uuid::Uuid;
 
 const JWKS_TTL: Duration = Duration::from_secs(300);
 const MAX_TOKEN_BYTES: usize = 16_384;
+#[cfg(test)]
+const TEST_OIDC_PRIVATE_KEY: &str = r#"-----BEGIN PRIVATE KEY-----
+MIIEvAIBADANBgkqhkiG9w0BAQEFAASCBKYwggSiAgEAAoIBAQCglUQHjXGTFm7l
+wUyfV44e14IARwkluvkFWYDXQ7LmvmW8VWuaBDO/eUoP2iC5RcVU2jTjTXLqfONy
+ebMx9ySA8Rgg5oa8GUSIktwloADvREQdQP6CgXCTPeN9NViA0mQH7hjY/LWsIcF4
+eXY1v+SYrF9CwJknBnSn2vSvqqSSyo+9a9E0D7qsou98dN5WN7tJc3aBnNBYgD+W
+XQ5CmA21FOgErdWxikaEg4P7zh/9l7bqRE9nRVvs6zjvC09q4cXZrzaCanIlbcBu
+o+NIK3iiyfSnwRY+0ES/cZZsj2D4zs2IRfTGt32FhMa47XgN62CDhA6XEMBuijDg
+FAl9D2UHAgMBAAECggEAA3mQrDD0kl6Ce4LQMy09lm4AyGymJLVzHONqxfOeFAR7
+4YUp/y13yP0TfoTY8czGPAKcJxvfWqwo2o/G4WFwLwsqObW3iuGEQIFf/79g/WCu
+bRIoSrFMkpgm7tqg7WM7DpfSBRctXcGBPXiEpsz/pUykUtyRcHqXBTle03snCUSh
+2+hDlOqhRdEzyoEeJEtdLOG9Wz+ZTBH9P6KMNzzJ6ftIEBSFyQCINJ+qKU6p8Cpr
+Xtfc4o479SSMlZZHdYyjg6/wfSNd9O8Gb2f1bFG24ovXlh/6Y2+fDArW3wmoOzIe
+3rhS3R67S01rr//MY9mJ+wMTLLMG4FeUGh2+k0fhqQKBgQDWIOmGu6LmrbcMXHKn
+7QV0A3tyAZWe7z55Ee8LKJeteymIOFFBM3N19Ffz8P726U4C4C5owtmmKmfceROf
++ugmvOITAjzd/NQ/asbB2ky4xZ2L3D0KRr2K3mAfJfOgr8UwEFHs71WyeTmOMTTH
+Vs3H69hsLL3Xd8oFVym9vjzd8wKBgQC/++nDAOA6pcjLmz3PA9OCH+eiFUZ5fyli
+4iUNu9jt+QDAqRfnYMw70YfkgA117J1HxJoRkUiWeNZynuSs3+ffOOiLmMrPV45X
+JKCo/AQKmRUvMobGnTvhy7/24A5W8pU8rKEAgKo4IWYvnlwXZbc8d8j/D4uGrXlg
+C0aACv5dnQKBgCmocYZCzuht92SyP6Qn2p29Z7DAWil3hgHr2UOkfA3GHkhgHH7A
+0b+q78mHozLKJOEuWBkNf2ZybY5ZB9Zh6/RNXvYvw0O0wl4sGcrw+2gfGg1xpXZw
+WMPBi5XDvmgOiiBVrHqZ/WQhbW8aZ5g4bQRt/8bb1Xsr1OPBF1/QuOq9AoGAVvcP
+GhVwfUCR56FH61mJWv2G2MYYaXrvzWoxbLo19v5/l8ZBHL+dZE9y5lAXSN7JFDR7
+sg+EuRy9z6goYCMBDv3hYTLyU+AOi2z9Fe8rCX30ua+Cm7+n242HRJaUCFDUx2pP
+eEHQWaLPfiyW/MZHra15MAjjpDs6qwYQhnn0ZYUCgYAZ/Ndwc+zh8ZNJhwhHvqQR
+2X94qsITNZR8Zoy+8z2tjfC25s9Z7lTOgJI4OvU3dpJsXp7YxLBbecKni65fzupK
+86SNhztMT7ddQwmNLrrY9uHoTgOKn7LTE1TY7T9jaJzbZT7Urp3x5Eip/StaZDoQ
+OTPUfvmZQwEhVNSWVgcQxQ==
+-----END PRIVATE KEY-----"#;
+
+#[cfg(test)]
+const TEST_OIDC_JWKS: &str = r#"{"keys":[{"kty":"RSA","kid":"rotated-key","use":"sig","alg":"RS256","n":"oJVEB41xkxZu5cFMn1eOHteCAEcJJbr5BVmA10Oy5r5lvFVrmgQzv3lKD9oguUXFVNo0401y6nzjcnmzMfckgPEYIOaGvBlEiJLcJaAA70REHUD-goFwkz3jfTVYgNJkB-4Y2Py1rCHBeHl2Nb_kmKxfQsCZJwZ0p9r0r6qkksqPvWvRNA-6rKLvfHTeVje7SXN2gZzQWIA_ll0OQpgNtRToBK3VsYpGhIOD-84f_Ze26kRPZ0Vb7Os47wtPauHF2a82gmpyJW3AbqPjSCt4osn0p8EWPtBEv3GWbI9g-M7NiEX0xrd9hYTGuO14Detgg4QOlxDAboow4BQJfQ9lBw","e":"AQAB"}]}"#;
+
+#[cfg(test)]
+pub(crate) static TEST_AUTH_ENV_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+#[cfg(test)]
+pub(crate) async fn signed_test_oidc_token(
+    tenant_id: Uuid,
+    subject: &str,
+) -> (String, String, tokio::task::JoinHandle<()>) {
+    use jsonwebtoken::{Algorithm, EncodingKey, Header, encode};
+    use serde::Serialize;
+    use tokio::{
+        io::{AsyncReadExt, AsyncWriteExt},
+        net::TcpListener,
+    };
+
+    #[derive(Serialize)]
+    struct Claims {
+        iss: String,
+        aud: String,
+        exp: u64,
+        iat: u64,
+        sub: String,
+        tenant_id: String,
+    }
+
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .expect("system clock must be after Unix epoch")
+        .as_secs();
+    let listener = TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("bind isolated JWKS test server");
+    let address = listener
+        .local_addr()
+        .expect("read JWKS test server address");
+    let issuer = format!("http://127.0.0.1:{}/issuer", address.port());
+    let jwks_url = format!("http://127.0.0.1:{}/jwks", address.port());
+    let jwks = TEST_OIDC_JWKS.to_owned();
+    let server = tokio::spawn(async move {
+        let (mut socket, _) = listener.accept().await.expect("accept JWKS request");
+        let mut request = [0u8; 2048];
+        let _ = socket.read(&mut request).await.expect("read JWKS request");
+        let response = format!(
+            "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{}",
+            jwks.len(),
+            jwks
+        );
+        socket
+            .write_all(response.as_bytes())
+            .await
+            .expect("write JWKS response");
+    });
+    unsafe {
+        env::set_var("ARIMA_TEST_ALLOW_HTTP", "1");
+        env::set_var("ARIMA_OIDC_ISSUER", &issuer);
+        env::set_var("ARIMA_OIDC_AUDIENCE", "arima-test");
+        env::set_var("ARIMA_OIDC_TENANT_CLAIM", "tenant_id");
+        env::set_var("SUPABASE_JWKS_URL", &jwks_url);
+    }
+    cache().write().await.insert(
+        issuer.clone(),
+        CachedJwks {
+            expires_at: tokio::time::Instant::now() + JWKS_TTL,
+            set: serde_json::from_str(r#"{"keys":[]}"#).expect("parse empty JWKS cache fixture"),
+        },
+    );
+    let claims = Claims {
+        iss: issuer.clone(),
+        aud: "arima-test".to_owned(),
+        exp: now + 300,
+        iat: now,
+        sub: subject.to_owned(),
+        tenant_id: tenant_id.to_string(),
+    };
+    let mut header = Header::new(Algorithm::RS256);
+    header.kid = Some("rotated-key".to_owned());
+    let token = encode(
+        &header,
+        &claims,
+        &EncodingKey::from_rsa_pem(TEST_OIDC_PRIVATE_KEY.as_bytes())
+            .expect("parse isolated test signing key"),
+    )
+    .expect("sign isolated OIDC test token");
+    (token, issuer, server)
+}
 
 fn trusted_issuer_url(value: &str) -> bool {
     value.starts_with("https://")
@@ -412,35 +530,6 @@ mod tests {
             net::TcpListener,
         };
 
-        static ENV_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
-        const PRIVATE_KEY: &str = r#"-----BEGIN PRIVATE KEY-----
-MIIEvAIBADANBgkqhkiG9w0BAQEFAASCBKYwggSiAgEAAoIBAQCglUQHjXGTFm7l
-wUyfV44e14IARwkluvkFWYDXQ7LmvmW8VWuaBDO/eUoP2iC5RcVU2jTjTXLqfONy
-ebMx9ySA8Rgg5oa8GUSIktwloADvREQdQP6CgXCTPeN9NViA0mQH7hjY/LWsIcF4
-eXY1v+SYrF9CwJknBnSn2vSvqqSSyo+9a9E0D7qsou98dN5WN7tJc3aBnNBYgD+W
-XQ5CmA21FOgErdWxikaEg4P7zh/9l7bqRE9nRVvs6zjvC09q4cXZrzaCanIlbcBu
-o+NIK3iiyfSnwRY+0ES/cZZsj2D4zs2IRfTGt32FhMa47XgN62CDhA6XEMBuijDg
-FAl9D2UHAgMBAAECggEAA3mQrDD0kl6Ce4LQMy09lm4AyGymJLVzHONqxfOeFAR7
-4YUp/y13yP0TfoTY8czGPAKcJxvfWqwo2o/G4WFwLwsqObW3iuGEQIFf/79g/WCu
-bRIoSrFMkpgm7tqg7WM7DpfSBRctXcGBPXiEpsz/pUykUtyRcHqXBTle03snCUSh
-2+hDlOqhRdEzyoEeJEtdLOG9Wz+ZTBH9P6KMNzzJ6ftIEBSFyQCINJ+qKU6p8Cpr
-Xtfc4o479SSMlZZHdYyjg6/wfSNd9O8Gb2f1bFG24ovXlh/6Y2+fDArW3wmoOzIe
-3rhS3R67S01rr//MY9mJ+wMTLLMG4FeUGh2+k0fhqQKBgQDWIOmGu6LmrbcMXHKn
-7QV0A3tyAZWe7z55Ee8LKJeteymIOFFBM3N19Ffz8P726U4C4C5owtmmKmfceROf
-+ugmvOITAjzd/NQ/asbB2ky4xZ2L3D0KRr2K3mAfJfOgr8UwEFHs71WyeTmOMTTH
-Vs3H69hsLL3Xd8oFVym9vjzd8wKBgQC/++nDAOA6pcjLmz3PA9OCH+eiFUZ5fyli
-4iUNu9jt+QDAqRfnYMw70YfkgA117J1HxJoRkUiWeNZynuSs3+ffOOiLmMrPV45X
-JKCo/AQKmRUvMobGnTvhy7/24A5W8pU8rKEAgKo4IWYvnlwXZbc8d8j/D4uGrXlg
-C0aACv5dnQKBgCmocYZCzuht92SyP6Qn2p29Z7DAWil3hgHr2UOkfA3GHkhgHH7A
-0b+q78mHozLKJOEuWBkNf2ZybY5ZB9Zh6/RNXvYvw0O0wl4sGcrw+2gfGg1xpXZw
-WMPBi5XDvmgOiiBVrHqZ/WQhbW8aZ5g4bQRt/8bb1Xsr1OPBF1/QuOq9AoGAVvcP
-GhVwfUCR56FH61mJWv2G2MYYaXrvzWoxbLo19v5/l8ZBHL+dZE9y5lAXSN7JFDR7
-sg+EuRy9z6goYCMBDv3hYTLyU+AOi2z9Fe8rCX30ua+Cm7+n242HRJaUCFDUx2pP
-eEHQWaLPfiyW/MZHra15MAjjpDs6qwYQhnn0ZYUCgYAZ/Ndwc+zh8ZNJhwhHvqQR
-2X94qsITNZR8Zoy+8z2tjfC25s9Z7lTOgJI4OvU3dpJsXp7YxLBbecKni65fzupK
-86SNhztMT7ddQwmNLrrY9uHoTgOKn7LTE1TY7T9jaJzbZT7Urp3x5Eip/StaZDoQ
-OTPUfvmZQwEhVNSWVgcQxQ==
------END PRIVATE KEY-----"#;
         #[derive(Serialize)]
         struct Claims {
             iss: String,
@@ -451,7 +540,7 @@ OTPUfvmZQwEhVNSWVgcQxQ==
             tenant_id: String,
         }
 
-        let _guard = ENV_LOCK.lock().await;
+        let _guard = TEST_AUTH_ENV_LOCK.lock().await;
         let tenant = Uuid::new_v4();
         let now = SystemTime::now()
             .duration_since(UNIX_EPOCH)
@@ -461,7 +550,8 @@ OTPUfvmZQwEhVNSWVgcQxQ==
         let address = listener.local_addr().unwrap();
         let issuer = format!("http://127.0.0.1:{}/issuer", address.port());
         let jwks_url = format!("http://127.0.0.1:{}/jwks", address.port());
-        let jwks = r#"{"keys":[{"kty":"RSA","kid":"rotated-key","use":"sig","alg":"RS256","n":"oJVEB41xkxZu5cFMn1eOHteCAEcJJbr5BVmA10Oy5r5lvFVrmgQzv3lKD9oguUXFVNo0401y6nzjcnmzMfckgPEYIOaGvBlEiJLcJaAA70REHUD-goFwkz3jfTVYgNJkB-4Y2Py1rCHBeHl2Nb_kmKxfQsCZJwZ0p9r0r6qkksqPvWvRNA-6rKLvfHTeVje7SXN2gZzQWIA_ll0OQpgNtRToBK3VsYpGhIOD-84f_Ze26kRPZ0Vb7Os47wtPauHF2a82gmpyJW3AbqPjSCt4osn0p8EWPtBEv3GWbI9g-M7NiEX0xrd9hYTGuO14Detgg4QOlxDAboow4BQJfQ9lBw","e":"AQAB"}]}"#;
+        let jwks = TEST_OIDC_JWKS;
+
         let server = tokio::spawn(async move {
             let (mut socket, _) = listener.accept().await.unwrap();
             let mut request = [0u8; 2048];
@@ -501,7 +591,7 @@ OTPUfvmZQwEhVNSWVgcQxQ==
         let token = encode(
             &header,
             &claims,
-            &EncodingKey::from_rsa_pem(PRIVATE_KEY.as_bytes()).unwrap(),
+            &EncodingKey::from_rsa_pem(TEST_OIDC_PRIVATE_KEY.as_bytes()).unwrap(),
         )
         .unwrap();
         let verified = verified_claims(&token).await.unwrap();
@@ -516,7 +606,7 @@ OTPUfvmZQwEhVNSWVgcQxQ==
         let expired_token = encode(
             &header,
             &expired,
-            &EncodingKey::from_rsa_pem(PRIVATE_KEY.as_bytes()).unwrap(),
+            &EncodingKey::from_rsa_pem(TEST_OIDC_PRIVATE_KEY.as_bytes()).unwrap(),
         )
         .unwrap();
         assert!(matches!(
@@ -534,7 +624,7 @@ OTPUfvmZQwEhVNSWVgcQxQ==
         let wrong_audience_token = encode(
             &header,
             &wrong_audience,
-            &EncodingKey::from_rsa_pem(PRIVATE_KEY.as_bytes()).unwrap(),
+            &EncodingKey::from_rsa_pem(TEST_OIDC_PRIVATE_KEY.as_bytes()).unwrap(),
         )
         .unwrap();
         assert!(matches!(
@@ -552,7 +642,7 @@ OTPUfvmZQwEhVNSWVgcQxQ==
         let wrong_issuer_token = encode(
             &header,
             &wrong_issuer,
-            &EncodingKey::from_rsa_pem(PRIVATE_KEY.as_bytes()).unwrap(),
+            &EncodingKey::from_rsa_pem(TEST_OIDC_PRIVATE_KEY.as_bytes()).unwrap(),
         )
         .unwrap();
         assert!(matches!(
@@ -570,7 +660,7 @@ OTPUfvmZQwEhVNSWVgcQxQ==
         let future_iat_token = encode(
             &header,
             &future_iat,
-            &EncodingKey::from_rsa_pem(PRIVATE_KEY.as_bytes()).unwrap(),
+            &EncodingKey::from_rsa_pem(TEST_OIDC_PRIVATE_KEY.as_bytes()).unwrap(),
         )
         .unwrap();
         assert!(matches!(

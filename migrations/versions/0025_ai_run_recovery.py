@@ -1,7 +1,7 @@
 """Link AI runs to idempotency records and recover interrupted requests."""
 
-import sqlalchemy as sa
 from alembic import op
+import sqlalchemy as sa
 
 revision = "0025_ai_run_recovery"
 down_revision = "0024_ai_agent_runs"

@@ -93,6 +93,31 @@ paths:
         '200':
           description: Successful response.
   /api/v1/accounting/accounts:
+    post:
+      operationId: createAccountingAccount
+      summary: Create a ledger account
+      x-arima-status: implemented
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AccountCreateRequest'
+      responses:
+        '201':
+          description: Resource created successfully.
+        '400':
+          $ref: '#/components/responses/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/ErrorResponse'
+        '503':
+          $ref: '#/components/responses/ErrorResponse'
     get:
       operationId: getAccountingAccounts
       summary: GET /api/v1/accounting/accounts
@@ -124,6 +149,31 @@ paths:
         '403':
           $ref: '#/components/responses/Forbidden'
   /api/v1/accounting/journals:
+    post:
+      operationId: createAccountingJournal
+      summary: Create a draft general-ledger journal
+      x-arima-status: implemented
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/JournalCreateRequest'
+      responses:
+        '201':
+          description: Resource created successfully.
+        '400':
+          $ref: '#/components/responses/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/ErrorResponse'
+        '503':
+          $ref: '#/components/responses/ErrorResponse'
     get:
       operationId: getAccountingJournals
       summary: GET /api/v1/accounting/journals
@@ -174,6 +224,31 @@ paths:
         '403':
           $ref: '#/components/responses/Forbidden'
   /api/v1/accounting/periods:
+    post:
+      operationId: createAccountingPeriod
+      summary: Create an accounting period
+      x-arima-status: implemented
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AccountingPeriodCreateRequest'
+      responses:
+        '201':
+          description: Resource created successfully.
+        '400':
+          $ref: '#/components/responses/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/ErrorResponse'
+        '503':
+          $ref: '#/components/responses/ErrorResponse'
     get:
       operationId: getAccountingPeriods
       summary: GET /api/v1/accounting/periods
@@ -280,6 +355,31 @@ paths:
         '200':
           description: Successful response.
   /api/v1/crm/customers:
+    post:
+      operationId: createCustomer
+      summary: Create a CRM customer
+      x-arima-status: implemented
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CustomerCreateRequest'
+      responses:
+        '201':
+          description: Resource created successfully.
+        '400':
+          $ref: '#/components/responses/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/ErrorResponse'
+        '503':
+          $ref: '#/components/responses/ErrorResponse'
     get:
       operationId: getCrmCustomers
       summary: GET /api/v1/crm/customers
@@ -353,6 +453,31 @@ paths:
         '403':
           $ref: '#/components/responses/Forbidden'
   /api/v1/finance/payables:
+    post:
+      operationId: createPayable
+      summary: Create a payable document
+      x-arima-status: implemented
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OperationalDocumentCreateRequest'
+      responses:
+        '201':
+          description: Resource created successfully.
+        '400':
+          $ref: '#/components/responses/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/ErrorResponse'
+        '503':
+          $ref: '#/components/responses/ErrorResponse'
     get:
       operationId: getFinancePayables
       summary: GET /api/v1/finance/payables
@@ -365,6 +490,31 @@ paths:
         '403':
           $ref: '#/components/responses/Forbidden'
   /api/v1/finance/receivables:
+    post:
+      operationId: createReceivable
+      summary: Create a receivable document
+      x-arima-status: implemented
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OperationalDocumentCreateRequest'
+      responses:
+        '201':
+          description: Resource created successfully.
+        '400':
+          $ref: '#/components/responses/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/ErrorResponse'
+        '503':
+          $ref: '#/components/responses/ErrorResponse'
     get:
       operationId: getFinanceReceivables
       summary: GET /api/v1/finance/receivables
@@ -646,6 +796,31 @@ paths:
         '409':
           $ref: '#/components/responses/ErrorResponse'
   /api/v1/fulfillment/shipments:
+    post:
+      operationId: createShipment
+      summary: Create a draft shipment
+      x-arima-status: implemented
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ShipmentCreateRequest'
+      responses:
+        '201':
+          description: Resource created successfully.
+        '400':
+          $ref: '#/components/responses/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/ErrorResponse'
+        '503':
+          $ref: '#/components/responses/ErrorResponse'
     get:
       operationId: getFulfillmentShipments
       summary: GET /api/v1/fulfillment/shipments
@@ -670,6 +845,31 @@ paths:
         '403':
           $ref: '#/components/responses/Forbidden'
   /api/v1/inventory/items:
+    post:
+      operationId: createInventoryItem
+      summary: Create an inventory item
+      x-arima-status: implemented
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ItemCreateRequest'
+      responses:
+        '201':
+          description: Resource created successfully.
+        '400':
+          $ref: '#/components/responses/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/ErrorResponse'
+        '503':
+          $ref: '#/components/responses/ErrorResponse'
     get:
       operationId: getInventoryItems
       summary: GET /api/v1/inventory/items
@@ -682,6 +882,31 @@ paths:
         '403':
           $ref: '#/components/responses/Forbidden'
   /api/v1/inventory/stock/adjustments:
+    post:
+      operationId: createStockAdjustment
+      summary: Create a stock adjustment
+      x-arima-status: implemented
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StockAdjustmentCreateRequest'
+      responses:
+        '201':
+          description: Resource created successfully.
+        '400':
+          $ref: '#/components/responses/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/ErrorResponse'
+        '503':
+          $ref: '#/components/responses/ErrorResponse'
     get:
       operationId: getInventoryStockAdjustments
       summary: GET /api/v1/inventory/stock/adjustments
@@ -811,6 +1036,31 @@ paths:
         '403':
           $ref: '#/components/responses/Forbidden'
   /api/v1/inventory/stock/transfers:
+    post:
+      operationId: createStockTransfer
+      summary: Create a stock transfer
+      x-arima-status: implemented
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StockTransferCreateRequest'
+      responses:
+        '201':
+          description: Resource created successfully.
+        '400':
+          $ref: '#/components/responses/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/ErrorResponse'
+        '503':
+          $ref: '#/components/responses/ErrorResponse'
     get:
       operationId: getInventoryStockTransfers
       summary: GET /api/v1/inventory/stock/transfers
@@ -842,6 +1092,31 @@ paths:
         '403':
           $ref: '#/components/responses/Forbidden'
   /api/v1/inventory/transfers:
+    post:
+      operationId: createWarehouseTransferDocument
+      summary: Create a warehouse transfer document
+      x-arima-status: implemented
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OperationalDocumentCreateRequest'
+      responses:
+        '201':
+          description: Resource created successfully.
+        '400':
+          $ref: '#/components/responses/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/ErrorResponse'
+        '503':
+          $ref: '#/components/responses/ErrorResponse'
     get:
       operationId: getInventoryTransfers
       summary: GET /api/v1/inventory/transfers
@@ -854,6 +1129,31 @@ paths:
         '403':
           $ref: '#/components/responses/Forbidden'
   /api/v1/inventory/uom:
+    post:
+      operationId: createUnitOfMeasure
+      summary: Create a unit of measure
+      x-arima-status: implemented
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UomCreateRequest'
+      responses:
+        '201':
+          description: Resource created successfully.
+        '400':
+          $ref: '#/components/responses/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/ErrorResponse'
+        '503':
+          $ref: '#/components/responses/ErrorResponse'
     get:
       operationId: getInventoryUom
       summary: GET /api/v1/inventory/uom
@@ -866,6 +1166,31 @@ paths:
         '403':
           $ref: '#/components/responses/Forbidden'
   /api/v1/inventory/uom/conversions:
+    post:
+      operationId: createUnitConversion
+      summary: Create an item unit conversion
+      x-arima-status: implemented
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UomConversionCreateRequest'
+      responses:
+        '201':
+          description: Resource created successfully.
+        '400':
+          $ref: '#/components/responses/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/ErrorResponse'
+        '503':
+          $ref: '#/components/responses/ErrorResponse'
     get:
       operationId: getInventoryUomConversions
       summary: GET /api/v1/inventory/uom/conversions
@@ -878,6 +1203,31 @@ paths:
         '403':
           $ref: '#/components/responses/Forbidden'
   /api/v1/inventory/warehouses:
+    post:
+      operationId: createWarehouse
+      summary: Create a warehouse
+      x-arima-status: implemented
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WarehouseCreateRequest'
+      responses:
+        '201':
+          description: Resource created successfully.
+        '400':
+          $ref: '#/components/responses/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/ErrorResponse'
+        '503':
+          $ref: '#/components/responses/ErrorResponse'
     get:
       operationId: getInventoryWarehouses
       summary: GET /api/v1/inventory/warehouses
@@ -890,6 +1240,31 @@ paths:
         '403':
           $ref: '#/components/responses/Forbidden'
   /api/v1/manufacturing/boms:
+    post:
+      operationId: createBillOfMaterials
+      summary: Create a bill of materials
+      x-arima-status: implemented
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BomCreateRequest'
+      responses:
+        '201':
+          description: Resource created successfully.
+        '400':
+          $ref: '#/components/responses/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/ErrorResponse'
+        '503':
+          $ref: '#/components/responses/ErrorResponse'
     get:
       operationId: getManufacturingBoms
       summary: GET /api/v1/manufacturing/boms
@@ -902,6 +1277,31 @@ paths:
         '403':
           $ref: '#/components/responses/Forbidden'
   /api/v1/manufacturing/work-orders:
+    post:
+      operationId: createWorkOrder
+      summary: Create a manufacturing work order
+      x-arima-status: implemented
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WorkOrderCreateRequest'
+      responses:
+        '201':
+          description: Resource created successfully.
+        '400':
+          $ref: '#/components/responses/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/ErrorResponse'
+        '503':
+          $ref: '#/components/responses/ErrorResponse'
     get:
       operationId: getManufacturingWorkOrders
       summary: GET /api/v1/manufacturing/work-orders
@@ -914,6 +1314,31 @@ paths:
         '403':
           $ref: '#/components/responses/Forbidden'
   /api/v1/organization/branches:
+    post:
+      operationId: createBranch
+      summary: Create an organization branch
+      x-arima-status: implemented
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BranchCreateRequest'
+      responses:
+        '201':
+          description: Resource created successfully.
+        '400':
+          $ref: '#/components/responses/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/ErrorResponse'
+        '503':
+          $ref: '#/components/responses/ErrorResponse'
     get:
       operationId: getOrganizationBranches
       summary: GET /api/v1/organization/branches
@@ -926,6 +1351,31 @@ paths:
         '403':
           $ref: '#/components/responses/Forbidden'
   /api/v1/people/attendance:
+    post:
+      operationId: recordAttendance
+      summary: Record employee attendance
+      x-arima-status: implemented
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AttendanceCreateRequest'
+      responses:
+        '201':
+          description: Resource created successfully.
+        '400':
+          $ref: '#/components/responses/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/ErrorResponse'
+        '503':
+          $ref: '#/components/responses/ErrorResponse'
     get:
       operationId: getPeopleAttendance
       summary: GET /api/v1/people/attendance
@@ -938,6 +1388,31 @@ paths:
         '403':
           $ref: '#/components/responses/Forbidden'
   /api/v1/people/employees:
+    post:
+      operationId: createEmployee
+      summary: Create an employee
+      x-arima-status: implemented
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EmployeeCreateRequest'
+      responses:
+        '201':
+          description: Resource created successfully.
+        '400':
+          $ref: '#/components/responses/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/ErrorResponse'
+        '503':
+          $ref: '#/components/responses/ErrorResponse'
     get:
       operationId: getPeopleEmployees
       summary: GET /api/v1/people/employees
@@ -950,6 +1425,31 @@ paths:
         '403':
           $ref: '#/components/responses/Forbidden'
   /api/v1/pos/registers:
+    post:
+      operationId: createPosRegister
+      summary: Create a POS register
+      x-arima-status: implemented
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PosRegisterCreateRequest'
+      responses:
+        '201':
+          description: Resource created successfully.
+        '400':
+          $ref: '#/components/responses/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/ErrorResponse'
+        '503':
+          $ref: '#/components/responses/ErrorResponse'
     get:
       operationId: getPosRegisters
       summary: GET /api/v1/pos/registers
@@ -962,6 +1462,31 @@ paths:
         '403':
           $ref: '#/components/responses/Forbidden'
   /api/v1/pos/sales:
+    post:
+      operationId: createPosSale
+      summary: Create a draft POS sale
+      x-arima-status: implemented
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PosSaleCreateRequest'
+      responses:
+        '201':
+          description: Resource created successfully.
+        '400':
+          $ref: '#/components/responses/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/ErrorResponse'
+        '503':
+          $ref: '#/components/responses/ErrorResponse'
     get:
       operationId: getPosSales
       summary: GET /api/v1/pos/sales
@@ -974,6 +1499,31 @@ paths:
         '403':
           $ref: '#/components/responses/Forbidden'
   /api/v1/pos/sessions:
+    post:
+      operationId: openPosSession
+      summary: Open a POS register session
+      x-arima-status: implemented
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PosSessionCreateRequest'
+      responses:
+        '201':
+          description: Resource created successfully.
+        '400':
+          $ref: '#/components/responses/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/ErrorResponse'
+        '503':
+          $ref: '#/components/responses/ErrorResponse'
     get:
       operationId: getPosSessions
       summary: GET /api/v1/pos/sessions
@@ -1043,6 +1593,31 @@ paths:
         '403':
           $ref: '#/components/responses/Forbidden'
   /api/v1/procurement/goods-receipts:
+    post:
+      operationId: postGoodsReceipt
+      summary: Post a goods receipt
+      x-arima-status: implemented
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GoodsReceiptCreateRequest'
+      responses:
+        '201':
+          description: Resource created successfully.
+        '400':
+          $ref: '#/components/responses/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/ErrorResponse'
+        '503':
+          $ref: '#/components/responses/ErrorResponse'
     get:
       operationId: getProcurementGoodsReceipts
       summary: GET /api/v1/procurement/goods-receipts
@@ -1055,6 +1630,31 @@ paths:
         '403':
           $ref: '#/components/responses/Forbidden'
   /api/v1/procurement/purchase-orders:
+    post:
+      operationId: createPurchaseOrder
+      summary: Create a draft purchase order
+      x-arima-status: implemented
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PurchaseOrderCreateRequest'
+      responses:
+        '201':
+          description: Resource created successfully.
+        '400':
+          $ref: '#/components/responses/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/ErrorResponse'
+        '503':
+          $ref: '#/components/responses/ErrorResponse'
     get:
       operationId: getProcurementPurchaseOrders
       summary: GET /api/v1/procurement/purchase-orders
@@ -1142,6 +1742,31 @@ paths:
         '422':
           $ref: '#/components/responses/ErrorResponse'
   /api/v1/procurement/suppliers:
+    post:
+      operationId: createSupplier
+      summary: Create a supplier
+      x-arima-status: implemented
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SupplierCreateRequest'
+      responses:
+        '201':
+          description: Resource created successfully.
+        '400':
+          $ref: '#/components/responses/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/ErrorResponse'
+        '503':
+          $ref: '#/components/responses/ErrorResponse'
     get:
       operationId: getProcurementSuppliers
       summary: GET /api/v1/procurement/suppliers
@@ -1215,6 +1840,31 @@ paths:
         '403':
           $ref: '#/components/responses/Forbidden'
   /api/v1/sales/orders:
+    post:
+      operationId: createSalesOrder
+      summary: Create a draft sales order
+      x-arima-status: implemented
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SalesOrderCreateRequest'
+      responses:
+        '201':
+          description: Resource created successfully.
+        '400':
+          $ref: '#/components/responses/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/ErrorResponse'
+        '503':
+          $ref: '#/components/responses/ErrorResponse'
     get:
       operationId: getSalesOrders
       summary: GET /api/v1/sales/orders
@@ -1262,6 +1912,31 @@ paths:
         '422':
           $ref: '#/components/responses/ErrorResponse'
   /api/v1/treasury/bank-accounts:
+    post:
+      operationId: createBankAccount
+      summary: Create a bank account
+      x-arima-status: implemented
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BankAccountCreateRequest'
+      responses:
+        '201':
+          description: Resource created successfully.
+        '400':
+          $ref: '#/components/responses/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/ErrorResponse'
+        '503':
+          $ref: '#/components/responses/ErrorResponse'
     get:
       operationId: getTreasuryBankAccounts
       summary: GET /api/v1/treasury/bank-accounts
@@ -1305,6 +1980,31 @@ paths:
         '403':
           $ref: '#/components/responses/Forbidden'
   /api/v1/treasury/bank-statements/lines:
+    post:
+      operationId: importBankStatementLines
+      summary: Import bank statement lines
+      x-arima-status: implemented
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StatementImportCreateRequest'
+      responses:
+        '201':
+          description: Resource created successfully.
+        '400':
+          $ref: '#/components/responses/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/ErrorResponse'
+        '503':
+          $ref: '#/components/responses/ErrorResponse'
     get:
       operationId: getTreasuryBankStatementsLines
       summary: GET /api/v1/treasury/bank-statements/lines
@@ -1317,6 +2017,31 @@ paths:
         '403':
           $ref: '#/components/responses/Forbidden'
   /api/v1/treasury/documents:
+    post:
+      operationId: createTreasuryDocument
+      summary: Create a treasury document
+      x-arima-status: implemented
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OperationalDocumentCreateRequest'
+      responses:
+        '201':
+          description: Resource created successfully.
+        '400':
+          $ref: '#/components/responses/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/ErrorResponse'
+        '503':
+          $ref: '#/components/responses/ErrorResponse'
     get:
       operationId: getTreasuryDocuments
       summary: GET /api/v1/treasury/documents
@@ -1471,6 +2196,175 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/ErrorResponse'
+  /api/v1/fulfillment/shipments/{id}/post:
+    post:
+      operationId: postShipment
+      summary: Post a draft shipment
+      x-arima-status: implemented
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: State transition completed successfully.
+        '400':
+          $ref: '#/components/responses/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/ErrorResponse'
+        '503':
+          $ref: '#/components/responses/ErrorResponse'
+  /api/v1/manufacturing/boms/{id}/activate:
+    post:
+      operationId: activateBillOfMaterials
+      summary: Activate a bill of materials
+      x-arima-status: implemented
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: State transition completed successfully.
+        '400':
+          $ref: '#/components/responses/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/ErrorResponse'
+        '503':
+          $ref: '#/components/responses/ErrorResponse'
+  /api/v1/manufacturing/work-orders/{id}/release:
+    post:
+      operationId: releaseWorkOrder
+      summary: Release a manufacturing work order
+      x-arima-status: implemented
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: State transition completed successfully.
+        '400':
+          $ref: '#/components/responses/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/ErrorResponse'
+        '503':
+          $ref: '#/components/responses/ErrorResponse'
+  /api/v1/organization/branches/{branch_id}/warehouses/{warehouse_id}:
+    post:
+      operationId: assignWarehouseToBranch
+      summary: Assign a warehouse to a branch
+      x-arima-status: implemented
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - name: branch_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: warehouse_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: State transition completed successfully.
+        '400':
+          $ref: '#/components/responses/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/ErrorResponse'
+        '503':
+          $ref: '#/components/responses/ErrorResponse'
+  /api/v1/pos/sales/{sale_id}/tenders:
+    post:
+      operationId: createPosSaleTender
+      summary: Create a POS sale tender; only CASH is enabled in v0.1.0
+      x-arima-status: implemented
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - name: sale_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PosTenderCreateRequest'
+      responses:
+        '201':
+          description: Resource created successfully.
+        '400':
+          $ref: '#/components/responses/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/ErrorResponse'
+        '503':
+          $ref: '#/components/responses/ErrorResponse'
+  /api/v1/sales/orders/{id}/confirm:
+    post:
+      operationId: confirmSalesOrder
+      summary: Confirm a draft sales order
+      x-arima-status: implemented
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: State transition completed successfully.
+        '400':
+          $ref: '#/components/responses/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/ErrorResponse'
+        '503':
+          $ref: '#/components/responses/ErrorResponse'
+
 components:
   securitySchemes:
     BearerAuth:
@@ -1947,3 +2841,581 @@ components:
         next_cursor:
           type: [string, 'null']
           maxLength: 200
+    AccountCreateRequest:
+      type: 'object'
+      additionalProperties: false
+      required: [code, name, account_type, normal_balance]
+      properties:
+        code:
+          type: 'string'
+        name:
+          type: 'string'
+        account_type:
+          type: 'string'
+        normal_balance:
+          type: 'string'
+          enum: [DEBIT, CREDIT]
+    JournalLineCreateRequest:
+      type: 'object'
+      additionalProperties: false
+      required: [account_id, debit, credit]
+      properties:
+        account_id:
+          type: 'string'
+          format: 'uuid'
+        description:
+          type: [string, 'null']
+        debit:
+          $ref: '#/components/schemas/DecimalString'
+        credit:
+          $ref: '#/components/schemas/DecimalString'
+    JournalCreateRequest:
+      type: 'object'
+      additionalProperties: false
+      required: [period_id, journal_number, effective_date, description, lines]
+      properties:
+        period_id:
+          type: 'string'
+          format: 'uuid'
+        journal_number:
+          type: 'string'
+        effective_date:
+          type: 'string'
+          format: 'date'
+        description:
+          type: 'string'
+        currency:
+          type: [string, 'null']
+        lines:
+          type: 'array'
+          minItems: 1
+          items:
+            $ref: '#/components/schemas/JournalLineCreateRequest'
+    AccountingPeriodCreateRequest:
+      type: 'object'
+      additionalProperties: false
+      required: [name, starts_on, ends_on]
+      properties:
+        name:
+          type: 'string'
+        starts_on:
+          type: 'string'
+          format: 'date'
+        ends_on:
+          type: 'string'
+          format: 'date'
+    CustomerCreateRequest:
+      type: 'object'
+      additionalProperties: false
+      required: [code, name]
+      properties:
+        code:
+          type: 'string'
+        name:
+          type: 'string'
+        email:
+          type: [string, 'null']
+        phone:
+          type: [string, 'null']
+        tax_identifier:
+          type: [string, 'null']
+        credit_limit:
+          $ref: '#/components/schemas/DecimalString'
+        currency:
+          type: [string, 'null']
+    OperationalDocumentCreateRequest:
+      type: 'object'
+      additionalProperties: false
+      required: [document_number]
+      properties:
+        document_number:
+          type: 'string'
+        party_id:
+          type: 'string'
+          format: 'uuid'
+        source_warehouse_id:
+          type: 'string'
+          format: 'uuid'
+        target_warehouse_id:
+          type: 'string'
+          format: 'uuid'
+        amount:
+          $ref: '#/components/schemas/DecimalString'
+        currency:
+          type: 'string'
+          default: 'MMK'
+          minLength: 3
+          maxLength: 3
+        payload:
+          type: 'object'
+          additionalProperties: true
+    ShipmentLineCreateRequest:
+      type: 'object'
+      additionalProperties: false
+      required: [sales_order_line_id, quantity]
+      properties:
+        sales_order_line_id:
+          type: 'string'
+          format: 'uuid'
+        quantity:
+          $ref: '#/components/schemas/DecimalString'
+    ShipmentCreateRequest:
+      type: 'object'
+      additionalProperties: false
+      required: [sales_order_id, warehouse_id, shipment_number, lines]
+      properties:
+        sales_order_id:
+          type: 'string'
+          format: 'uuid'
+        warehouse_id:
+          type: 'string'
+          format: 'uuid'
+        shipment_number:
+          type: 'string'
+        lines:
+          type: 'array'
+          minItems: 1
+          items:
+            $ref: '#/components/schemas/ShipmentLineCreateRequest'
+    ItemCreateRequest:
+      type: 'object'
+      additionalProperties: false
+      required: [sku, name, base_uom]
+      properties:
+        sku:
+          type: 'string'
+        name:
+          type: 'string'
+        base_uom:
+          type: 'string'
+        reorder_point:
+          $ref: '#/components/schemas/DecimalString'
+        safety_stock:
+          $ref: '#/components/schemas/DecimalString'
+    AdjustmentLineCreateRequest:
+      type: 'object'
+      additionalProperties: false
+      required: [item_id, direction, quantity]
+      properties:
+        item_id:
+          type: 'string'
+          format: 'uuid'
+        direction:
+          type: 'string'
+          enum: [IN, OUT]
+        quantity:
+          $ref: '#/components/schemas/DecimalString'
+        unit_cost:
+          $ref: '#/components/schemas/DecimalString'
+    StockAdjustmentCreateRequest:
+      type: 'object'
+      additionalProperties: false
+      required: [adjustment_number, warehouse_id, reason, lines]
+      properties:
+        adjustment_number:
+          type: 'string'
+        warehouse_id:
+          type: 'string'
+          format: 'uuid'
+        reason:
+          type: 'string'
+        lines:
+          type: 'array'
+          minItems: 1
+          items:
+            $ref: '#/components/schemas/AdjustmentLineCreateRequest'
+    TransferLineCreateRequest:
+      type: 'object'
+      additionalProperties: false
+      required: [item_id, quantity]
+      properties:
+        item_id:
+          type: 'string'
+          format: 'uuid'
+        quantity:
+          $ref: '#/components/schemas/DecimalString'
+    StockTransferCreateRequest:
+      type: 'object'
+      additionalProperties: false
+      required: [transfer_number, source_warehouse_id, target_warehouse_id, lines]
+      properties:
+        transfer_number:
+          type: 'string'
+        source_warehouse_id:
+          type: 'string'
+          format: 'uuid'
+        target_warehouse_id:
+          type: 'string'
+          format: 'uuid'
+        lines:
+          type: 'array'
+          minItems: 1
+          items:
+            $ref: '#/components/schemas/TransferLineCreateRequest'
+    UomCreateRequest:
+      type: 'object'
+      additionalProperties: false
+      required: [code, name, dimension]
+      properties:
+        code:
+          type: 'string'
+        name:
+          type: 'string'
+        dimension:
+          type: 'string'
+    UomConversionCreateRequest:
+      type: 'object'
+      additionalProperties: false
+      required: [item_id, from_uom_id, to_uom_id, factor]
+      properties:
+        item_id:
+          type: 'string'
+          format: 'uuid'
+        from_uom_id:
+          type: 'string'
+          format: 'uuid'
+        to_uom_id:
+          type: 'string'
+          format: 'uuid'
+        factor:
+          $ref: '#/components/schemas/DecimalString'
+    WarehouseCreateRequest:
+      type: 'object'
+      additionalProperties: false
+      required: [code, name]
+      properties:
+        code:
+          type: 'string'
+        name:
+          type: 'string'
+        location:
+          type: [string, 'null']
+    BomLineCreateRequest:
+      type: 'object'
+      additionalProperties: false
+      required: [component_item_id, quantity]
+      properties:
+        component_item_id:
+          type: 'string'
+          format: 'uuid'
+        quantity:
+          $ref: '#/components/schemas/DecimalString'
+        scrap_percent:
+          $ref: '#/components/schemas/DecimalString'
+    BomCreateRequest:
+      type: 'object'
+      additionalProperties: false
+      required: [code, name, output_item_id, output_quantity, lines]
+      properties:
+        code:
+          type: 'string'
+        name:
+          type: 'string'
+        output_item_id:
+          type: 'string'
+          format: 'uuid'
+        output_quantity:
+          $ref: '#/components/schemas/DecimalString'
+        lines:
+          type: 'array'
+          minItems: 1
+          items:
+            $ref: '#/components/schemas/BomLineCreateRequest'
+    WorkOrderCreateRequest:
+      type: 'object'
+      additionalProperties: false
+      required: [order_number, bom_id, output_item_id, planned_quantity]
+      properties:
+        order_number:
+          type: 'string'
+        bom_id:
+          type: 'string'
+          format: 'uuid'
+        output_item_id:
+          type: 'string'
+          format: 'uuid'
+        planned_quantity:
+          $ref: '#/components/schemas/DecimalString'
+        planned_start:
+          type: 'string'
+          format: 'date'
+        planned_end:
+          type: 'string'
+          format: 'date'
+    BranchCreateRequest:
+      type: 'object'
+      additionalProperties: false
+      required: [code, name]
+      properties:
+        code:
+          type: 'string'
+        name:
+          type: 'string'
+        address:
+          type: [string, 'null']
+    AttendanceCreateRequest:
+      type: 'object'
+      additionalProperties: false
+      required: [employee_id, work_date, clock_in_at]
+      properties:
+        employee_id:
+          type: 'string'
+          format: 'uuid'
+        work_date:
+          type: 'string'
+          format: 'date'
+        clock_in_at:
+          type: 'string'
+          format: 'date-time'
+        clock_out_at:
+          type: 'string'
+          format: 'date-time'
+        note:
+          type: [string, 'null']
+    EmployeeCreateRequest:
+      type: 'object'
+      additionalProperties: false
+      required: [employee_number, first_name, hire_date]
+      properties:
+        employee_number:
+          type: 'string'
+        first_name:
+          type: 'string'
+        last_name:
+          type: 'string'
+          default: ''
+        email:
+          type: [string, 'null']
+        phone:
+          type: [string, 'null']
+        department:
+          type: [string, 'null']
+        job_title:
+          type: [string, 'null']
+        hire_date:
+          type: 'string'
+          format: 'date'
+    PosRegisterCreateRequest:
+      type: 'object'
+      additionalProperties: false
+      required: [branch_id, warehouse_id, code, name]
+      properties:
+        branch_id:
+          type: 'string'
+          format: 'uuid'
+        warehouse_id:
+          type: 'string'
+          format: 'uuid'
+        code:
+          type: 'string'
+        name:
+          type: 'string'
+    PosSaleLineCreateRequest:
+      type: 'object'
+      additionalProperties: false
+      required: [item_id, quantity, unit_price]
+      properties:
+        item_id:
+          type: 'string'
+          format: 'uuid'
+        quantity:
+          $ref: '#/components/schemas/DecimalString'
+        unit_price:
+          $ref: '#/components/schemas/DecimalString'
+        discount_amount:
+          $ref: '#/components/schemas/DecimalString'
+    PosSaleCreateRequest:
+      type: 'object'
+      additionalProperties: false
+      required: [session_id, sale_number, lines]
+      properties:
+        session_id:
+          type: 'string'
+          format: 'uuid'
+        customer_id:
+          type: 'string'
+          format: 'uuid'
+        sale_number:
+          type: 'string'
+        currency:
+          type: [string, 'null']
+        tax_amount:
+          $ref: '#/components/schemas/DecimalString'
+        lines:
+          type: 'array'
+          minItems: 1
+          items:
+            $ref: '#/components/schemas/PosSaleLineCreateRequest'
+    PosTenderCreateRequest:
+      type: 'object'
+      additionalProperties: false
+      required: [tender_type, amount]
+      properties:
+        tender_type:
+          type: 'string'
+          enum: [CASH, CARD, BANK_TRANSFER, MOBILE_PAYMENT, OTHER]
+        amount:
+          $ref: '#/components/schemas/DecimalString'
+        reference:
+          type: [string, 'null']
+    PosSessionCreateRequest:
+      type: 'object'
+      additionalProperties: false
+      required: [register_id, opening_float]
+      properties:
+        register_id:
+          type: 'string'
+          format: 'uuid'
+        opening_float:
+          $ref: '#/components/schemas/DecimalString'
+    GoodsReceiptLineCreateRequest:
+      type: 'object'
+      additionalProperties: false
+      required: [purchase_order_line_id, warehouse_id, quantity]
+      properties:
+        purchase_order_line_id:
+          type: 'string'
+          format: 'uuid'
+        warehouse_id:
+          type: 'string'
+          format: 'uuid'
+        quantity:
+          $ref: '#/components/schemas/DecimalString'
+    GoodsReceiptCreateRequest:
+      type: 'object'
+      additionalProperties: false
+      required: [purchase_order_id, receipt_number, lines]
+      properties:
+        purchase_order_id:
+          type: 'string'
+          format: 'uuid'
+        receipt_number:
+          type: 'string'
+        lines:
+          type: 'array'
+          minItems: 1
+          items:
+            $ref: '#/components/schemas/GoodsReceiptLineCreateRequest'
+    PurchaseOrderLineCreateRequest:
+      type: 'object'
+      additionalProperties: false
+      required: [item_id, quantity, unit_price]
+      properties:
+        item_id:
+          type: 'string'
+          format: 'uuid'
+        description:
+          type: [string, 'null']
+        quantity:
+          $ref: '#/components/schemas/DecimalString'
+        unit_price:
+          $ref: '#/components/schemas/DecimalString'
+    PurchaseOrderCreateRequest:
+      type: 'object'
+      additionalProperties: false
+      required: [supplier_id, order_number, lines]
+      properties:
+        supplier_id:
+          type: 'string'
+          format: 'uuid'
+        order_number:
+          type: 'string'
+        currency:
+          type: [string, 'null']
+        lines:
+          type: 'array'
+          minItems: 1
+          items:
+            $ref: '#/components/schemas/PurchaseOrderLineCreateRequest'
+    SupplierCreateRequest:
+      type: 'object'
+      additionalProperties: false
+      required: [code, name]
+      properties:
+        code:
+          type: 'string'
+        name:
+          type: 'string'
+        email:
+          type: [string, 'null']
+        tax_identifier:
+          type: [string, 'null']
+    SalesOrderLineCreateRequest:
+      type: 'object'
+      additionalProperties: false
+      required: [item_id, quantity, unit_price]
+      properties:
+        item_id:
+          type: 'string'
+          format: 'uuid'
+        description:
+          type: [string, 'null']
+        quantity:
+          $ref: '#/components/schemas/DecimalString'
+        unit_price:
+          $ref: '#/components/schemas/DecimalString'
+        discount_amount:
+          $ref: '#/components/schemas/DecimalString'
+    SalesOrderCreateRequest:
+      type: 'object'
+      additionalProperties: false
+      required: [customer_id, order_number, lines]
+      properties:
+        customer_id:
+          type: 'string'
+          format: 'uuid'
+        order_number:
+          type: 'string'
+        currency:
+          type: [string, 'null']
+        notes:
+          type: [string, 'null']
+        lines:
+          type: 'array'
+          minItems: 1
+          items:
+            $ref: '#/components/schemas/SalesOrderLineCreateRequest'
+    BankAccountCreateRequest:
+      type: 'object'
+      additionalProperties: false
+      required: [code, name, bank_name, account_reference]
+      properties:
+        code:
+          type: 'string'
+        name:
+          type: 'string'
+        bank_name:
+          type: 'string'
+        account_reference:
+          type: 'string'
+        currency:
+          type: [string, 'null']
+    StatementLineCreateRequest:
+      type: 'object'
+      additionalProperties: false
+      required: [external_reference, transaction_date, amount, currency]
+      properties:
+        external_reference:
+          type: 'string'
+        transaction_date:
+          type: 'string'
+          format: 'date'
+        description:
+          type: [string, 'null']
+        amount:
+          $ref: '#/components/schemas/DecimalString'
+        currency:
+          type: 'string'
+    StatementImportCreateRequest:
+      type: 'object'
+      additionalProperties: false
+      required: [bank_account_id, lines]
+      properties:
+        bank_account_id:
+          type: 'string'
+          format: 'uuid'
+        lines:
+          type: 'array'
+          minItems: 1
+          items:
+            $ref: '#/components/schemas/StatementLineCreateRequest'

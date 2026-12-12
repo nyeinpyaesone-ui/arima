@@ -120,11 +120,24 @@ spec_operations = parse_openapi_operations(spec)
 missing = []
 for path, method in sorted(registered):
     candidates = candidate_spec_paths(path)
-    matched = next((candidate for candidate in candidates if candidate in spec_operations), None)
-    if matched is None:
+    matched = next(
+        (
+            candidate
+            for candidate in candidates
+            if method in spec_operations.get(candidate, set())
+        ),
+        None,
+    )
+    if matched is not None:
+        continue
+    documented = next(
+        (candidate for candidate in candidates if candidate in spec_operations),
+        None,
+    )
+    if documented is None:
         missing.append(f"{method.upper()} {path} (path missing)")
-    elif method not in spec_operations[matched]:
-        missing.append(f"{method.upper()} {path} (operation missing at {matched})")
+    else:
+        missing.append(f"{method.upper()} {path} (operation missing at {documented})")
 
 if missing:
     for item in missing:

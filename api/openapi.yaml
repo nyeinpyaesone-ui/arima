@@ -812,7 +812,11 @@ paths:
         '201':
           description: Resource created successfully.
         '400':
-          $ref: '#/components/responses/ErrorResponse'
+          description: Invalid shipment input; the handler returns a detail-only error object.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DetailError'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -2168,9 +2172,19 @@ paths:
         '409':
           $ref: '#/components/responses/ErrorResponse'
         '502':
-          $ref: '#/components/responses/ErrorResponse'
+          description: Provider failure; the run is finalized and its identifier is returned for recovery.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AiAgentFailedRun'
         '503':
-          $ref: '#/components/responses/ErrorResponse'
+          description: Provider configuration may finalize a failed run; infrastructure/finalization failures return a detail-only error.
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: '#/components/schemas/AiAgentFailedRun'
+                  - $ref: '#/components/schemas/DetailError'
   /api/v1/ai/agent/runs/{run_id}:
     get:
       operationId: getAiAgentRun
@@ -2491,6 +2505,39 @@ components:
         status:
           type: string
           enum: [live, ready]
+    DetailError:
+      type: object
+      additionalProperties: false
+      required: [detail]
+      properties:
+        detail:
+          type: string
+    AiAgentFailedRun:
+      type: object
+      additionalProperties: false
+      required: [id, status, provider, model, proposals, tools_used, error_code]
+      properties:
+        id:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum: [FAILED]
+        provider:
+          type: string
+        model:
+          type: string
+        proposals:
+          type: array
+          maxItems: 0
+          items: {}
+        tools_used:
+          type: array
+          maxItems: 0
+          items: {}
+        error_code:
+          type: string
+          enum: [provider_configuration, provider_unavailable, invalid_provider_response, invalid_model_output]
     Error:
       type: object
       required: [type, title, status, code]

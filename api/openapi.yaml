@@ -973,6 +973,49 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+  /api/v1/pos/sales/{sale_id}/tenders:
+    post:
+      operationId: createPosSaleTender
+      summary: Create a cash tender for a draft POS sale
+      description: Non-cash tenders are disabled in v0.1.0 until verified provider settlement and reversal flows are implemented.
+      x-arima-status: implemented
+      parameters:
+        - name: sale_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [tender_type, amount]
+              properties:
+                tender_type:
+                  type: string
+                  description: Supported tender types; only CASH is accepted in v0.1.0. Other valid types return 409 until provider settlement and reversal flows are implemented.
+                  enum: [CASH, CARD, BANK_TRANSFER, MOBILE_PAYMENT, OTHER]
+                amount:
+                  $ref: '#/components/schemas/DecimalString'
+                reference:
+                  type: [string, 'null']
+      responses:
+        '201':
+          description: Cash tender created in pending state.
+        '400':
+          $ref: '#/components/responses/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          description: Non-cash tender, non-draft sale or conflicting request rejected.
+          $ref: '#/components/responses/ErrorResponse'
   /api/v1/pos/sessions:
     get:
       operationId: getPosSessions

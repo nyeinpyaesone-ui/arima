@@ -600,8 +600,8 @@ mod tests {
         use tower::ServiceExt;
 
         let _guard = crate::auth::TEST_AUTH_ENV_LOCK.lock().await;
-        let admin_url = env::var("ARIMA_DB_ADMIN_URL")
-            .expect("isolated PostgreSQL admin URL is required");
+        let admin_url =
+            env::var("ARIMA_DB_ADMIN_URL").expect("isolated PostgreSQL admin URL is required");
         let runtime_url = env::var("RUST_DATABASE_URL")
             .or_else(|_| env::var("DATABASE_URL"))
             .expect("non-owner runtime database URL is required");
@@ -625,8 +625,7 @@ mod tests {
         let session = Uuid::new_v4();
         let sale = Uuid::new_v4();
         let subject = format!("pos-close-subject-{user}");
-        let (token, issuer, server) =
-            crate::auth::signed_test_oidc_token(tenant, &subject).await;
+        let (token, issuer, server) = crate::auth::signed_test_oidc_token(tenant, &subject).await;
 
         sqlx::query("INSERT INTO tenants(id,name,slug) VALUES($1,'POS close test',$2)")
             .bind(tenant)
@@ -675,27 +674,33 @@ mod tests {
         .expect("grant session close permission");
         assert_eq!(permission.rows_affected(), 1, "close permission must exist");
 
-        sqlx::query("INSERT INTO branches(id,tenant_id,code,name) VALUES($1,$2,$3,'POS close branch')")
-            .bind(branch)
-            .bind(tenant)
-            .bind(format!("POS-CLOSE-{branch}"))
-            .execute(&admin)
-            .await
-            .expect("create branch");
-        sqlx::query("INSERT INTO warehouses(id,tenant_id,code,name) VALUES($1,$2,$3,'POS close warehouse')")
-            .bind(warehouse)
-            .bind(tenant)
-            .bind(format!("POS-CLOSE-{warehouse}"))
-            .execute(&admin)
-            .await
-            .expect("create warehouse");
-        sqlx::query("INSERT INTO branch_warehouses(tenant_id,branch_id,warehouse_id) VALUES($1,$2,$3)")
-            .bind(tenant)
-            .bind(branch)
-            .bind(warehouse)
-            .execute(&admin)
-            .await
-            .expect("assign warehouse to branch");
+        sqlx::query(
+            "INSERT INTO branches(id,tenant_id,code,name) VALUES($1,$2,$3,'POS close branch')",
+        )
+        .bind(branch)
+        .bind(tenant)
+        .bind(format!("POS-CLOSE-{branch}"))
+        .execute(&admin)
+        .await
+        .expect("create branch");
+        sqlx::query(
+            "INSERT INTO warehouses(id,tenant_id,code,name) VALUES($1,$2,$3,'POS close warehouse')",
+        )
+        .bind(warehouse)
+        .bind(tenant)
+        .bind(format!("POS-CLOSE-{warehouse}"))
+        .execute(&admin)
+        .await
+        .expect("create warehouse");
+        sqlx::query(
+            "INSERT INTO branch_warehouses(tenant_id,branch_id,warehouse_id) VALUES($1,$2,$3)",
+        )
+        .bind(tenant)
+        .bind(branch)
+        .bind(warehouse)
+        .execute(&admin)
+        .await
+        .expect("assign warehouse to branch");
         sqlx::query("INSERT INTO pos_registers(id,tenant_id,branch_id,warehouse_id,code,name) VALUES($1,$2,$3,$4,$5,'POS close register')")
             .bind(register)
             .bind(tenant)
@@ -794,7 +799,11 @@ mod tests {
             )
             .await
             .expect("dispatch replayed POS close request");
-        assert_eq!(replay.status(), StatusCode::OK, "same-key close must replay");
+        assert_eq!(
+            replay.status(),
+            StatusCode::OK,
+            "same-key close must replay"
+        );
 
         let blocked_session = Uuid::new_v4();
         let blocked_sale = Uuid::new_v4();

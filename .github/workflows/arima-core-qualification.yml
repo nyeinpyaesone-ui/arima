@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - main
+      - work/issue-54-inventory-qualification
   pull_request:
     branches: [main]
   merge_group:

@@ -573,6 +573,83 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn unauthenticated_http_tender_requests_do_not_write_postgres_state() {
+        use axum::{body::Body, http::Request};
+        use std::env;
+        use tower::ServiceExt;
+
+        let url = env::var("ARIMA_DB_ADMIN_URL")
+            .expect("isolated admin database URL is required");
+        let pool = sqlx::postgres::PgPoolOptions::new()
+            .max_connections(2)
+            .connect(&url)
+            .await
+            .expect("connect to isolated PostgreSQL");
+        let tenant = Uuid::new_v4();
+        sqlx::query("INSERT INTO tenants(id,name,slug) VALUES($1,'POS HTTP auth test',$2)")
+            .bind(tenant)
+            .bind(format!("pos-http-auth-{tenant}"))
+            .execute(&pool)
+            .await
+            .expect("create isolated tenant fixture");
+
+        async fn side_effect_counts(pool: &PgPool, tenant: Uuid) -> (i64, i64, i64) {
+            let row = sqlx::query(
+                "SELECT
+                    (SELECT count(*) FROM idempotency_keys WHERE tenant_id=$1) AS idempotency_count,
+                    (SELECT count(*) FROM pos_tenders WHERE tenant_id=$1) AS tender_count,
+                    (SELECT count(*) FROM audit_events WHERE tenant_id=$1) AS audit_count",
+            )
+            .bind(tenant)
+            .fetch_one(pool)
+            .await
+            .expect("read POS side-effect counts");
+            (
+                row.get::<i64, _>("idempotency_count"),
+                row.get::<i64, _>("tender_count"),
+                row.get::<i64, _>("audit_count"),
+            )
+        }
+
+        let before = side_effect_counts(&pool, tenant).await;
+        let app = routes().with_state(AppState {
+            database: Some(pool.clone()),
+        });
+        for authorization in [None, Some("Bearer not-a-valid-jwt")] {
+            let mut request = Request::builder()
+                .method("POST")
+                .uri(format!("/pos/sales/{}/tenders", Uuid::new_v4()))
+                .header("content-type", "application/json")
+                .header("idempotency-key", "pos-http-auth-test-001");
+            if let Some(value) = authorization {
+                request = request.header("authorization", value);
+            }
+            let response = app
+                .clone()
+                .oneshot(
+                    request
+                        .body(Body::from(
+                            r#"{"tender_type":"CARD","amount":"10.00","reference":null}"#,
+                        ))
+                        .expect("build POS tender request"),
+                )
+                .await
+                .expect("dispatch POS tender request");
+            assert_eq!(
+                response.status(),
+                StatusCode::UNAUTHORIZED,
+                "requests without a valid bearer token must fail closed"
+            );
+        }
+        let after = side_effect_counts(&pool, tenant).await;
+        assert_eq!(
+            after, before,
+            "unauthenticated HTTP requests must not create idempotency, tender, or audit rows"
+        );
+        pool.close().await;
+    }
+
+    #[tokio::test]
     async fn non_cash_tender_preflight_does_not_write_postgres_state() {
         use std::env;
 

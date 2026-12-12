@@ -694,8 +694,9 @@ mod tests {
         .await
         .expect("create warehouse");
         sqlx::query(
-            "INSERT INTO branch_warehouses(tenant_id,branch_id,warehouse_id) VALUES($1,$2,$3)",
+            "INSERT INTO branch_warehouses(id,tenant_id,branch_id,warehouse_id) VALUES($1,$2,$3,$4)",
         )
+        .bind(Uuid::new_v4())
         .bind(tenant)
         .bind(branch)
         .bind(warehouse)

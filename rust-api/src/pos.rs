@@ -58,6 +58,9 @@ fn key(h: &HeaderMap) -> Result<&str, StatusCode> {
         .filter(|v| (8..=200).contains(&v.trim().len()))
         .ok_or(StatusCode::BAD_REQUEST)
 }
+fn cash_tender_creation_enabled(tender_type: &str) -> bool {
+    tender_type == "CASH"
+}
 fn decimal(v: &str, positive: bool) -> bool {
     if v.is_empty() || v.starts_with('-') || v.starts_with('+') {
         return false;
@@ -475,6 +478,12 @@ async fn add_tender(
             "valid tender type and positive amount required",
         );
     }
+    if !cash_tender_creation_enabled(&i.tender_type) {
+        return error(
+            StatusCode::CONFLICT,
+            "non-cash tenders are disabled until verified provider settlement is implemented",
+        );
+    }
     let mut tx = match begin(&pool, p.tenant_id).await {
         Ok(v) => v,
         Err(c) => return error(c, "database unavailable"),
@@ -544,5 +553,14 @@ mod tests {
         assert!(!decimal("0", true));
         assert!(!decimal("-1.00", false));
         assert!(!decimal("1.00000", false));
+    }
+
+    #[test]
+    fn v010_tender_creation_is_cash_only_until_provider_settlement_exists() {
+        assert!(cash_tender_creation_enabled("CASH"));
+        assert!(!cash_tender_creation_enabled("CARD"));
+        assert!(!cash_tender_creation_enabled("BANK_TRANSFER"));
+        assert!(!cash_tender_creation_enabled("MOBILE_PAYMENT"));
+        assert!(!cash_tender_creation_enabled("OTHER"));
     }
 }

@@ -190,6 +190,25 @@ BEGIN
                'pg_execute_server_program',
                'pg_signal_backend'
            )
+           OR EXISTS (
+               SELECT 1 FROM pg_catalog.pg_class c
+               WHERE c.relowner = r.oid
+                 AND c.relnamespace IN (
+                     SELECT n.oid FROM pg_catalog.pg_namespace n
+                     WHERE n.nspname NOT IN ('pg_catalog', 'information_schema')
+                 )
+           )
+           OR EXISTS (
+               SELECT 1 FROM pg_catalog.pg_namespace n
+               WHERE n.nspowner = r.oid
+                 AND n.nspname NOT IN ('pg_catalog', 'information_schema')
+           )
+           OR EXISTS (
+               SELECT 1 FROM pg_catalog.pg_proc p
+               JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace
+               WHERE p.proowner = r.oid
+                 AND n.nspname NOT IN ('pg_catalog', 'information_schema')
+           )
        )
        AND (
            pg_catalog.pg_has_role(runtime_oid, r.oid, 'MEMBER')

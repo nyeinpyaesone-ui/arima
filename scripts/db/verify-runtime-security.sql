@@ -190,6 +190,7 @@ BEGIN
                'pg_execute_server_program',
                'pg_signal_backend'
            )
+           OR r.rolname = 'arima_outbox_worker'
            OR EXISTS (
                SELECT 1 FROM pg_catalog.pg_class c
                WHERE c.relowner = r.oid

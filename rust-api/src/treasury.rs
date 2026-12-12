@@ -461,6 +461,40 @@ fn balance_value(value: &str) -> bool {
         })
 }
 
+fn has_duplicate_reconciliation_ids(matches: &[ReconciliationMatch]) -> bool {
+    let mut statement_ids = HashSet::with_capacity(matches.len());
+    let mut journal_ids = HashSet::with_capacity(matches.len());
+    matches.iter().any(|entry| {
+        !statement_ids.insert(entry.statement_line_id) || !journal_ids.insert(entry.journal_line_id)
+    })
+}
+
+fn ledger_balance_query(inclusive_end: bool) -> String {
+    let date_operator = if inclusive_end { "<=" } else { "<" };
+    format!(
+        "SELECT COALESCE(SUM(jl.debit-jl.credit),0)::text \
+         FROM journal_lines jl \
+         JOIN journal_entries je ON je.tenant_id=jl.tenant_id AND je.id=jl.journal_id \
+         WHERE jl.tenant_id=$1 AND jl.account_id=$2 AND je.status='POSTED' \
+           AND je.effective_date {date_operator} $3::date AND je.currency=$4"
+    )
+}
+
+fn signed_ledger_amount_match_query() -> &'static str {
+    "SELECT $1::numeric = $2::numeric - $3::numeric"
+}
+
+fn reconciliation_balances_match_query() -> &'static str {
+    "SELECT $1::numeric=$2::numeric AND $3::numeric=$4::numeric"
+}
+
+fn statement_roll_forward_query() -> &'static str {
+    "SELECT $1::numeric + COALESCE(SUM(amount),0) = $2::numeric \
+     FROM bank_statement_lines \
+     WHERE tenant_id=$3 AND bank_account_id=$4 \
+       AND transaction_date BETWEEN $5::date AND $6::date"
+}
+
 async fn create_reconciliation(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -493,11 +527,7 @@ async fn create_reconciliation(
     }
 
     input.matches.sort_by_key(|entry| entry.statement_line_id);
-    let mut statement_ids = HashSet::with_capacity(input.matches.len());
-    let mut journal_ids = HashSet::with_capacity(input.matches.len());
-    if input.matches.iter().any(|entry| {
-        !statement_ids.insert(entry.statement_line_id) || !journal_ids.insert(entry.journal_line_id)
-    }) {
+    if has_duplicate_reconciliation_ids(&input.matches) {
         return error(
             StatusCode::BAD_REQUEST,
             "duplicate statement or journal line matches are not allowed",
@@ -729,13 +759,12 @@ async fn create_reconciliation(
                 "ledger and statement dates or currencies do not match",
             );
         }
-        let exact_amount =
-            sqlx::query_scalar::<_, bool>("SELECT $1::numeric = $2::numeric - $3::numeric")
-                .bind(statement_amount)
-                .bind(journal.get::<String, _>("debit"))
-                .bind(journal.get::<String, _>("credit"))
-                .fetch_one(&mut *tx)
-                .await;
+        let exact_amount = sqlx::query_scalar::<_, bool>(signed_ledger_amount_match_query())
+            .bind(statement_amount)
+            .bind(journal.get::<String, _>("debit"))
+            .bind(journal.get::<String, _>("credit"))
+            .fetch_one(&mut *tx)
+            .await;
         if !matches!(exact_amount, Ok(true)) {
             return error(
                 StatusCode::CONFLICT,
@@ -794,32 +823,22 @@ async fn create_reconciliation(
         }
     }
 
-    let opening_ledger = sqlx::query_scalar::<_, String>(
-        "SELECT COALESCE(SUM(jl.debit-jl.credit),0)::text \
-         FROM journal_lines jl \
-         JOIN journal_entries je ON je.tenant_id=jl.tenant_id AND je.id=jl.journal_id \
-         WHERE jl.tenant_id=$1 AND jl.account_id=$2 AND je.status='POSTED' \
-           AND je.effective_date < $3::date AND je.currency=$4",
-    )
-    .bind(principal.tenant_id)
-    .bind(ledger_account_id)
-    .bind(&input.statement_start)
-    .bind(&bank_currency)
-    .fetch_one(&mut *tx)
-    .await;
-    let closing_ledger = sqlx::query_scalar::<_, String>(
-        "SELECT COALESCE(SUM(jl.debit-jl.credit),0)::text \
-         FROM journal_lines jl \
-         JOIN journal_entries je ON je.tenant_id=jl.tenant_id AND je.id=jl.journal_id \
-         WHERE jl.tenant_id=$1 AND jl.account_id=$2 AND je.status='POSTED' \
-           AND je.effective_date <= $3::date AND je.currency=$4",
-    )
-    .bind(principal.tenant_id)
-    .bind(ledger_account_id)
-    .bind(&input.statement_end)
-    .bind(&bank_currency)
-    .fetch_one(&mut *tx)
-    .await;
+    let opening_balance_query = ledger_balance_query(false);
+    let opening_ledger = sqlx::query_scalar::<_, String>(&opening_balance_query)
+        .bind(principal.tenant_id)
+        .bind(ledger_account_id)
+        .bind(&input.statement_start)
+        .bind(&bank_currency)
+        .fetch_one(&mut *tx)
+        .await;
+    let closing_balance_query = ledger_balance_query(true);
+    let closing_ledger = sqlx::query_scalar::<_, String>(&closing_balance_query)
+        .bind(principal.tenant_id)
+        .bind(ledger_account_id)
+        .bind(&input.statement_end)
+        .bind(&bank_currency)
+        .fetch_one(&mut *tx)
+        .await;
     let (opening_ledger, closing_ledger) = match (opening_ledger, closing_ledger) {
         (Ok(opening), Ok(closing)) => (opening, closing),
         _ => {
@@ -829,14 +848,13 @@ async fn create_reconciliation(
             );
         }
     };
-    let balances_match =
-        sqlx::query_scalar::<_, bool>("SELECT $1::numeric=$2::numeric AND $3::numeric=$4::numeric")
-            .bind(&input.opening_balance)
-            .bind(opening_ledger)
-            .bind(&input.closing_balance)
-            .bind(closing_ledger)
-            .fetch_one(&mut *tx)
-            .await;
+    let balances_match = sqlx::query_scalar::<_, bool>(reconciliation_balances_match_query())
+        .bind(&input.opening_balance)
+        .bind(opening_ledger)
+        .bind(&input.closing_balance)
+        .bind(closing_ledger)
+        .fetch_one(&mut *tx)
+        .await;
     if !matches!(balances_match, Ok(true)) {
         return error(
             StatusCode::CONFLICT,
@@ -844,20 +862,15 @@ async fn create_reconciliation(
         );
     }
 
-    let statement_roll_forward = sqlx::query_scalar::<_, bool>(
-        "SELECT $1::numeric + COALESCE(SUM(amount),0) = $2::numeric \
-         FROM bank_statement_lines \
-         WHERE tenant_id=$3 AND bank_account_id=$4 \
-           AND transaction_date BETWEEN $5::date AND $6::date",
-    )
-    .bind(&input.opening_balance)
-    .bind(&input.closing_balance)
-    .bind(principal.tenant_id)
-    .bind(input.bank_account_id)
-    .bind(&input.statement_start)
-    .bind(&input.statement_end)
-    .fetch_one(&mut *tx)
-    .await;
+    let statement_roll_forward = sqlx::query_scalar::<_, bool>(statement_roll_forward_query())
+        .bind(&input.opening_balance)
+        .bind(&input.closing_balance)
+        .bind(principal.tenant_id)
+        .bind(input.bank_account_id)
+        .bind(&input.statement_start)
+        .bind(&input.statement_end)
+        .fetch_one(&mut *tx)
+        .await;
     if !matches!(statement_roll_forward, Ok(true)) {
         return error(
             StatusCode::CONFLICT,
@@ -925,6 +938,42 @@ mod reconciliation_tests {
     use super::*;
 
     #[test]
+    fn reconciliation_matches_reject_duplicate_statement_or_journal_lines() {
+        let statement = Uuid::new_v4();
+        let journal = Uuid::new_v4();
+        assert!(!has_duplicate_reconciliation_ids(&[
+            ReconciliationMatch {
+                statement_line_id: statement,
+                journal_line_id: journal,
+            },
+            ReconciliationMatch {
+                statement_line_id: Uuid::new_v4(),
+                journal_line_id: Uuid::new_v4(),
+            },
+        ]));
+        assert!(has_duplicate_reconciliation_ids(&[
+            ReconciliationMatch {
+                statement_line_id: statement,
+                journal_line_id: Uuid::new_v4(),
+            },
+            ReconciliationMatch {
+                statement_line_id: statement,
+                journal_line_id: Uuid::new_v4(),
+            },
+        ]));
+        assert!(has_duplicate_reconciliation_ids(&[
+            ReconciliationMatch {
+                statement_line_id: Uuid::new_v4(),
+                journal_line_id: journal,
+            },
+            ReconciliationMatch {
+                statement_line_id: Uuid::new_v4(),
+                journal_line_id: journal,
+            },
+        ]));
+    }
+
+    #[test]
     fn reconciliation_balance_parser_accepts_zero_and_signed_decimal_values() {
         assert!(balance_value("0"));
         assert!(balance_value("0.0000"));
@@ -933,6 +982,198 @@ mod reconciliation_tests {
         assert!(!balance_value("1.00000"));
         assert!(!balance_value("1e3"));
         assert!(!balance_value(""));
+    }
+
+    #[tokio::test]
+    async fn bank_reconciliation_ledger_and_statement_invariants_match_posted_postgres_data() {
+        use sqlx::postgres::PgPoolOptions;
+        use std::env;
+
+        let url =
+            env::var("ARIMA_DB_ADMIN_URL").expect("isolated PostgreSQL admin URL is required");
+        let pool = PgPoolOptions::new()
+            .max_connections(1)
+            .connect(&url)
+            .await
+            .expect("connect to isolated PostgreSQL");
+        let mut tx = pool.begin().await.expect("begin reconciliation fixture");
+        for statement in [
+            "CREATE TEMP TABLE journal_entries (id uuid, tenant_id uuid, status text, effective_date date, currency text)",
+            "CREATE TEMP TABLE journal_lines (id uuid, tenant_id uuid, journal_id uuid, account_id uuid, debit numeric(20,4), credit numeric(20,4))",
+            "CREATE TEMP TABLE bank_statement_lines (id uuid, tenant_id uuid, bank_account_id uuid, transaction_date date, amount numeric(20,4))",
+        ] {
+            sqlx::query(statement)
+                .execute(&mut *tx)
+                .await
+                .expect("create disposable reconciliation table");
+        }
+
+        let tenant = Uuid::new_v4();
+        let other_tenant = Uuid::new_v4();
+        let account = Uuid::new_v4();
+        let bank_account = Uuid::new_v4();
+        let opening_journal = Uuid::new_v4();
+        let period_journal = Uuid::new_v4();
+        let draft_journal = Uuid::new_v4();
+        let other_tenant_journal = Uuid::new_v4();
+        let wrong_currency_journal = Uuid::new_v4();
+
+        for (journal_id, journal_tenant, status, date, currency) in [
+            (opening_journal, tenant, "POSTED", "2026-11-30", "USD"),
+            (period_journal, tenant, "POSTED", "2026-12-15", "USD"),
+            (draft_journal, tenant, "DRAFT", "2026-12-20", "USD"),
+            (
+                other_tenant_journal,
+                other_tenant,
+                "POSTED",
+                "2026-12-20",
+                "USD",
+            ),
+            (
+                wrong_currency_journal,
+                tenant,
+                "POSTED",
+                "2026-12-20",
+                "EUR",
+            ),
+        ] {
+            sqlx::query("INSERT INTO journal_entries(id,tenant_id,status,effective_date,currency) VALUES($1,$2,$3,$4::date,$5)")
+                .bind(journal_id)
+                .bind(journal_tenant)
+                .bind(status)
+                .bind(date)
+                .bind(currency)
+                .execute(&mut *tx)
+                .await
+                .expect("insert journal header fixture");
+        }
+        for (journal_id, journal_tenant, debit, credit) in [
+            (opening_journal, tenant, "1000.0000", "0.0000"),
+            (period_journal, tenant, "250.0000", "0.0000"),
+            (draft_journal, tenant, "999.0000", "0.0000"),
+            (other_tenant_journal, other_tenant, "5000.0000", "0.0000"),
+            (wrong_currency_journal, tenant, "3000.0000", "0.0000"),
+        ] {
+            sqlx::query("INSERT INTO journal_lines(id,tenant_id,journal_id,account_id,debit,credit) VALUES($1,$2,$3,$4,$5::numeric,$6::numeric)")
+                .bind(Uuid::new_v4())
+                .bind(journal_tenant)
+                .bind(journal_id)
+                .bind(account)
+                .bind(debit)
+                .bind(credit)
+                .execute(&mut *tx)
+                .await
+                .expect("insert journal line fixture");
+        }
+
+        for (statement_tenant, statement_bank, date, amount) in [
+            (tenant, bank_account, "2026-12-15", "250.0000"),
+            (tenant, bank_account, "2026-11-15", "50.0000"),
+            (tenant, bank_account, "2027-01-01", "700.0000"),
+            (tenant, Uuid::new_v4(), "2026-12-15", "800.0000"),
+            (other_tenant, bank_account, "2026-12-15", "900.0000"),
+        ] {
+            sqlx::query("INSERT INTO bank_statement_lines(id,tenant_id,bank_account_id,transaction_date,amount) VALUES($1,$2,$3,$4::date,$5::numeric)")
+                .bind(Uuid::new_v4())
+                .bind(statement_tenant)
+                .bind(statement_bank)
+                .bind(date)
+                .bind(amount)
+                .execute(&mut *tx)
+                .await
+                .expect("insert bank statement fixture");
+        }
+
+        let opening = sqlx::query_scalar::<_, String>(&ledger_balance_query(false))
+            .bind(tenant)
+            .bind(account)
+            .bind("2026-12-01")
+            .bind("USD")
+            .fetch_one(&mut *tx)
+            .await
+            .expect("calculate opening ledger balance");
+        let closing = sqlx::query_scalar::<_, String>(&ledger_balance_query(true))
+            .bind(tenant)
+            .bind(account)
+            .bind("2026-12-31")
+            .bind("USD")
+            .fetch_one(&mut *tx)
+            .await
+            .expect("calculate closing ledger balance");
+        assert_eq!(opening, "1000.0000");
+        assert_eq!(closing, "1250.0000");
+
+        let balances_match = sqlx::query_scalar::<_, bool>(reconciliation_balances_match_query())
+            .bind("1000.0000")
+            .bind(&opening)
+            .bind("1250.0000")
+            .bind(&closing)
+            .fetch_one(&mut *tx)
+            .await
+            .expect("compare statement and ledger balances");
+        assert!(balances_match);
+        let wrong_balances = sqlx::query_scalar::<_, bool>(reconciliation_balances_match_query())
+            .bind("1000.0000")
+            .bind(&opening)
+            .bind("1251.0000")
+            .bind(&closing)
+            .fetch_one(&mut *tx)
+            .await
+            .expect("reject mismatched statement closing balance");
+        assert!(!wrong_balances);
+
+        let statement_rolls_forward = sqlx::query_scalar::<_, bool>(statement_roll_forward_query())
+            .bind("1000.0000")
+            .bind("1250.0000")
+            .bind(tenant)
+            .bind(bank_account)
+            .bind("2026-12-01")
+            .bind("2026-12-31")
+            .fetch_one(&mut *tx)
+            .await
+            .expect("calculate statement roll-forward");
+        assert!(statement_rolls_forward);
+        let wrong_roll_forward = sqlx::query_scalar::<_, bool>(statement_roll_forward_query())
+            .bind("1000.0000")
+            .bind("1251.0000")
+            .bind(tenant)
+            .bind(bank_account)
+            .bind("2026-12-01")
+            .bind("2026-12-31")
+            .fetch_one(&mut *tx)
+            .await
+            .expect("reject incorrect statement roll-forward");
+        assert!(!wrong_roll_forward);
+
+        let positive_match = sqlx::query_scalar::<_, bool>(signed_ledger_amount_match_query())
+            .bind("250.0000")
+            .bind("250.0000")
+            .bind("0.0000")
+            .fetch_one(&mut *tx)
+            .await
+            .expect("match positive ledger movement");
+        let negative_match = sqlx::query_scalar::<_, bool>(signed_ledger_amount_match_query())
+            .bind("-50.0000")
+            .bind("0.0000")
+            .bind("50.0000")
+            .fetch_one(&mut *tx)
+            .await
+            .expect("match negative ledger movement");
+        let amount_mismatch = sqlx::query_scalar::<_, bool>(signed_ledger_amount_match_query())
+            .bind("251.0000")
+            .bind("250.0000")
+            .bind("0.0000")
+            .fetch_one(&mut *tx)
+            .await
+            .expect("reject mismatched ledger movement");
+        assert!(positive_match);
+        assert!(negative_match);
+        assert!(!amount_mismatch);
+
+        tx.rollback()
+            .await
+            .expect("rollback disposable reconciliation fixture");
+        pool.close().await;
     }
 }
 

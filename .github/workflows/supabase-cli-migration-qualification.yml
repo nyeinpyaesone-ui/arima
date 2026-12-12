@@ -53,25 +53,48 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          migration="supabase/migrations/20261206000100_harden_rls_auto_enable_acl.sql"
-          backup="${RUNNER_TEMP}/$(basename "$migration")"
-          test -f "$migration"
-          mv "$migration" "$backup"
-          restore_migration() {
-            if [[ -f "$backup" ]]; then
-              mv "$backup" "$migration"
-            fi
+          migrations=(
+            "supabase/migrations/20261206000100_harden_rls_auto_enable_acl.sql"
+            "supabase/migrations/20261210045833_revoke_api_access_to_foreign_table.sql"
+            "supabase/migrations/20261212000000_revoke_service_role_tenant_hook_execute.sql"
+          )
+          backup_dir="${RUNNER_TEMP}/arima-migration-prerequisites"
+          mkdir -p "$backup_dir"
+          restore_migrations() {
+            for migration in "${migrations[@]}"; do
+              backup="$backup_dir/$(basename "$migration")"
+              if [[ -f "$backup" ]]; then
+                mv "$backup" "$migration"
+              fi
+            done
           }
-          trap restore_migration EXIT
+          for migration in "${migrations[@]}"; do
+            test -f "$migration"
+            mv "$migration" "$backup_dir/$(basename "$migration")"
+          done
+          trap restore_migrations EXIT
 
+          # Supabase db start applies migrations immediately. Keep both
+          # platform-dependent migrations out until their local prerequisites
+          # (the RLS helper and public.arima foreign table) are installed.
           supabase db start
           supabase db query --local --file .github/fixtures/supabase-platform-rls-auto-enable.sql
           supabase db query --local "ALTER FUNCTION public.rls_auto_enable() OWNER TO postgres"
+          psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" --set ON_ERROR_STOP=1 --file .github/fixtures/supabase-platform-foreign-table.sql
           supabase db query --local "CREATE EVENT TRIGGER ensure_rls ON ddl_command_end EXECUTE FUNCTION public.rls_auto_enable()"
+          psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" --set ON_ERROR_STOP=1 <<'SQL'
+          DO $verify$
+          BEGIN
+            IF NOT EXISTS (SELECT 1 FROM information_schema.foreign_tables WHERE foreign_table_schema = 'public' AND foreign_table_name = 'arima') THEN
+              RAISE EXCEPTION 'local public.arima foreign-table fixture was not installed';
+            END IF;
+          END;
+          $verify$;
+          SQL
 
-          mv "$backup" "$migration"
+          restore_migrations
           trap - EXIT
-          supabase migration up --local
+          supabase migration up --db-url "postgresql://postgres:postgres@127.0.0.1:54322/postgres"
 
       - name: Verify local migration history
         run: supabase migration list --local
@@ -108,7 +131,7 @@ jobs:
           engine = create_engine(os.environ["MIGRATION_DATABASE_URL"])
           with engine.connect() as connection:
               revision = connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
-          if revision != "0025_ai_run_recovery":
+          if revision != "0026_supplier_advances_force_rls":
               raise SystemExit(f"unexpected Alembic head after upgrade: {revision}")
           print(f"initial Alembic upgrade reached {revision}")
           PY
@@ -121,7 +144,7 @@ jobs:
           engine = create_engine(os.environ["MIGRATION_DATABASE_URL"])
           with engine.connect() as connection:
               revision = connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
-          if revision != "0025_ai_run_recovery":
+          if revision != "0026_supplier_advances_force_rls":
               raise SystemExit(f"unexpected Alembic head after re-upgrade: {revision}")
           print(f"downgrade/re-upgrade reached {revision}")
           PY

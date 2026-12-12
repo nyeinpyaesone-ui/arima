@@ -233,7 +233,7 @@ fn delivery_token(event: &Event, secret: &str) -> Result<String, jsonwebtoken::e
     encode(
         &Header::new(Algorithm::HS256),
         &claims,
-        &EncodingKey::from_secret(secret.as_bytes()),
+        &EncodingKey::from_secret(secret.as_bytes())?,
     )
 }
 
@@ -674,7 +674,7 @@ mod tests {
         let token = delivery_token(&event, secret).expect("token must be signed");
         let claims = decode::<DeliveryClaims>(
             &token,
-            &DecodingKey::from_secret(secret.as_bytes()),
+            &DecodingKey::from_secret(secret.as_bytes()).expect("valid test secret"),
             &Validation::new(Algorithm::HS256),
         );
         assert!(claims.is_ok());

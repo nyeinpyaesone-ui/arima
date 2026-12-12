@@ -260,7 +260,7 @@ async fn post_invoice(
     let invoice_sql = format!(
         "SELECT currency,subtotal::text,tax_amount::text,total_amount::text,status,posted_journal_id FROM {table} WHERE tenant_id=$1 AND id=$2 FOR UPDATE"
     );
-    let invoice = sqlx::query(&invoice_sql)
+    let invoice = sqlx::query(sqlx::AssertSqlSafe(invoice_sql.as_str()))
         .bind(principal.tenant_id)
         .bind(invoice_id)
         .fetch_optional(&mut *tx)
@@ -328,7 +328,7 @@ async fn post_invoice(
     let line_totals_sql = format!(
         "SELECT COUNT(*)::bigint AS line_count, COALESCE(SUM(line_total), 0)::text AS line_total FROM {line_table} WHERE tenant_id=$1 AND invoice_id=$2"
     );
-    let line_totals = sqlx::query(&line_totals_sql)
+    let line_totals = sqlx::query(sqlx::AssertSqlSafe(line_totals_sql.as_str()))
         .bind(principal.tenant_id)
         .bind(invoice_id)
         .fetch_one(&mut *tx)
@@ -510,7 +510,7 @@ async fn post_invoice(
     let update_sql = format!(
         "UPDATE {table} SET status='POSTED',posted_journal_id=$3 WHERE tenant_id=$1 AND id=$2 AND status='DRAFT'"
     );
-    if !sqlx::query(&update_sql)
+    if !sqlx::query(sqlx::AssertSqlSafe(update_sql.as_str()))
         .bind(principal.tenant_id)
         .bind(invoice_id)
         .bind(journal_id)

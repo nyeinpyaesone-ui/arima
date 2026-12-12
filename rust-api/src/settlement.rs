@@ -224,7 +224,7 @@ async fn post_settlement(
     let header_sql = format!(
         "SELECT {party_col} AS party_id,currency,amount::text,status,{date_col}::text AS effective_date,posted_journal_id FROM {table} WHERE tenant_id=$1 AND id=$2 FOR UPDATE"
     );
-    let header = sqlx::query(&header_sql)
+    let header = sqlx::query(sqlx::AssertSqlSafe(header_sql.as_str()))
         .bind(principal.tenant_id)
         .bind(document_id)
         .fetch_optional(&mut *tx)
@@ -329,7 +329,7 @@ async fn post_settlement(
         let invoice_sql = format!(
             "SELECT total_amount::text,currency,status,{invoice_party_col} AS party_id FROM {invoice_table} WHERE tenant_id=$1 AND id=$2 FOR UPDATE"
         );
-        let invoice = sqlx::query(&invoice_sql)
+        let invoice = sqlx::query(sqlx::AssertSqlSafe(invoice_sql.as_str()))
             .bind(principal.tenant_id)
             .bind(allocation.invoice_id)
             .fetch_optional(&mut *tx)
@@ -444,7 +444,7 @@ async fn post_settlement(
         let insert = format!(
             "INSERT INTO {alloc_table}(id,tenant_id,{alloc_doc_col},invoice_id,amount) VALUES($1,$2,$3,$4,$5::numeric)"
         );
-        if sqlx::query(&insert)
+        if sqlx::query(sqlx::AssertSqlSafe(insert.as_str()))
             .bind(Uuid::new_v4())
             .bind(principal.tenant_id)
             .bind(document_id)
@@ -460,7 +460,7 @@ async fn post_settlement(
     let update = format!(
         "UPDATE {table} SET status='POSTED',bank_account_id=$3,posted_journal_id=$4 WHERE tenant_id=$1 AND id=$2 AND status='DRAFT'"
     );
-    if !sqlx::query(&update)
+    if !sqlx::query(sqlx::AssertSqlSafe(update.as_str()))
         .bind(principal.tenant_id)
         .bind(document_id)
         .bind(input.bank_account_id)

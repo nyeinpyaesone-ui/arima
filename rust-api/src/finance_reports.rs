@@ -122,7 +122,7 @@ async fn aging_report(
            WHERE a.tenant_id=i.tenant_id AND a.invoice_id=i.id AND s.status='POSTED' AND s.{settlement_date_column} <= COALESCE($2::date,CURRENT_DATE)),0) + {advance_allocations} \
          ORDER BY i.currency,i.due_date NULLS LAST,i.invoice_number"
     );
-    let details = match sqlx::query(&detail_sql)
+    let details = match sqlx::query(sqlx::AssertSqlSafe(detail_sql.as_str()))
         .bind(principal.tenant_id)
         .bind(query.as_of.as_deref())
         .fetch_all(&mut *tx)
@@ -157,7 +157,7 @@ async fn aging_report(
          COALESCE(SUM(outstanding) FILTER (WHERE days_overdue > 90),0)::text AS over_90 \
          FROM open_items GROUP BY currency ORDER BY currency"
     );
-    let summaries = match sqlx::query(&summary_sql)
+    let summaries = match sqlx::query(sqlx::AssertSqlSafe(summary_sql.as_str()))
         .bind(principal.tenant_id)
         .bind(query.as_of.as_deref())
         .fetch_all(&mut *tx)

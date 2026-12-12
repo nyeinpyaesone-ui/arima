@@ -494,7 +494,7 @@ async fn create_return(
     } else {
         "goods_receipts"
     };
-    let source = sqlx::query(&format!(
+    let source = sqlx::query(sqlx::AssertSqlSafe(format!(
         "SELECT id,status,{} FROM {} WHERE tenant_id=$1 AND id=$2 FOR UPDATE",
         if is_sales {
             "sales_order_id"
@@ -502,7 +502,7 @@ async fn create_return(
             "purchase_order_id"
         },
         source_table
-    ))
+    )))
     .bind(p.tenant_id)
     .bind(i.source_id)
     .fetch_optional(&mut *tx)
@@ -701,9 +701,9 @@ async fn post_return(
     } else {
         "goods_receipts"
     };
-    let header = sqlx::query(&format!(
+    let header = sqlx::query(sqlx::AssertSqlSafe(format!(
         "SELECT {source_col},status FROM {table} WHERE tenant_id=$1 AND id=$2 FOR UPDATE"
-    ))
+    )))
     .bind(p.tenant_id)
     .bind(id)
     .fetch_optional(&mut *tx)
@@ -715,9 +715,9 @@ async fn post_return(
         return error(StatusCode::CONFLICT, "only draft returns can be posted");
     };
     let source_id: Uuid = hdr.get(source_col);
-    let source = sqlx::query(&format!(
+    let source = sqlx::query(sqlx::AssertSqlSafe(format!(
         "SELECT * FROM {source_table} WHERE tenant_id=$1 AND id=$2 FOR UPDATE"
-    ))
+    )))
     .bind(p.tenant_id)
     .bind(source_id)
     .fetch_optional(&mut *tx)
@@ -728,9 +728,9 @@ async fn post_return(
     if src.get::<String, _>("status") != "POSTED" {
         return error(StatusCode::CONFLICT, "source document is not posted");
     };
-    let lines = sqlx::query(&format!(
+    let lines = sqlx::query(sqlx::AssertSqlSafe(format!(
         "SELECT * FROM {line_table} WHERE tenant_id=$1 AND return_id=$2 ORDER BY id FOR UPDATE"
-    ))
+    )))
     .bind(p.tenant_id)
     .bind(id)
     .fetch_all(&mut *tx)
@@ -759,7 +759,7 @@ async fn post_return(
         } else {
             ("goods_receipt_lines", "quantity", "goods_receipt_id", None)
         };
-        let original=sqlx::query(&format!("SELECT quantity::text,item_id{} FROM {} WHERE tenant_id=$1 AND id=$2 AND {}=$3 FOR UPDATE",if is_sales{""}else{",warehouse_id"},source_lines_table,ref_col))
+        let original=sqlx::query(sqlx::AssertSqlSafe(format!("SELECT quantity::text,item_id{} FROM {} WHERE tenant_id=$1 AND id=$2 AND {}=$3 FOR UPDATE",if is_sales{""}else{",warehouse_id"},source_lines_table,ref_col)))
     .bind(p.tenant_id).bind(source_line_id).bind(source_id).fetch_optional(&mut *tx).await;
         let Ok(Some(orig)) = original else {
             return error(StatusCode::CONFLICT, "return source line not found");
@@ -771,7 +771,7 @@ async fn post_return(
                 "return item does not match the source line",
             );
         };
-        let returned=sqlx::query_scalar::<_,String>(&format!("SELECT COALESCE(SUM(rl.quantity),0)::text FROM {} rl JOIN {} rh ON rh.tenant_id=rl.tenant_id AND rh.id=rl.return_id WHERE rl.tenant_id=$1 AND rl.{}=$2 AND rh.status='POSTED'",line_table,table,if is_sales{"shipment_line_id"}else{"goods_receipt_line_id"}))
+        let returned=sqlx::query_scalar::<_,String>(sqlx::AssertSqlSafe(format!("SELECT COALESCE(SUM(rl.quantity),0)::text FROM {} rl JOIN {} rh ON rh.tenant_id=rl.tenant_id AND rh.id=rl.return_id WHERE rl.tenant_id=$1 AND rl.{}=$2 AND rh.status='POSTED'",line_table,table,if is_sales{"shipment_line_id"}else{"goods_receipt_line_id"})))
     .bind(p.tenant_id).bind(source_line_id).fetch_one(&mut *tx).await;
         let Ok(returned) = returned else {
             return error(StatusCode::SERVICE_UNAVAILABLE, "prior returns unavailable");
@@ -808,9 +808,9 @@ async fn post_return(
                 );
             }
         };
-        if sqlx::query(&format!(
+        if sqlx::query(sqlx::AssertSqlSafe(format!(
             "UPDATE {line_table} SET stock_movement_id=$1 WHERE tenant_id=$2 AND id=$3"
-        ))
+        )))
         .bind(movement_id)
         .bind(p.tenant_id)
         .bind(line.get::<Uuid, _>("id"))
@@ -824,9 +824,9 @@ async fn post_return(
             );
         };
     }
-    if sqlx::query(&format!(
+    if sqlx::query(sqlx::AssertSqlSafe(format!(
         "UPDATE {table} SET status='POSTED',posted_at=now() WHERE tenant_id=$1 AND id=$2"
-    ))
+    )))
     .bind(p.tenant_id)
     .bind(id)
     .execute(&mut *tx)

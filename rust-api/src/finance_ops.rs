@@ -314,7 +314,7 @@ async fn create_invoice(input: InvoiceCreate<'_>) -> Result<(u16, Value), Status
     let sql = format!(
         "INSERT INTO {table}(id,tenant_id,{party_column},{source_column},invoice_number,currency,subtotal,tax_amount,total_amount,due_date,created_by) VALUES($1,$2,$3,$4,$5,$6,$7::numeric,$8::numeric,$7::numeric+$8::numeric,$9::date,$10)"
     );
-    if sqlx::query(&sql)
+    if sqlx::query(sqlx::AssertSqlSafe(sql.as_str()))
         .bind(id)
         .bind(tenant)
         .bind(party)
@@ -345,7 +345,7 @@ async fn create_invoice(input: InvoiceCreate<'_>) -> Result<(u16, Value), Status
                 ",$6,$7,$8::numeric,$9::numeric,$8::numeric*$9::numeric",
                 ",$6,$7::numeric,$8::numeric,$7::numeric*$8::numeric",
             );
-            if sqlx::query(&q)
+            if sqlx::query(sqlx::AssertSqlSafe(q.as_str()))
                 .bind(Uuid::new_v4())
                 .bind(tenant)
                 .bind(id)
@@ -360,7 +360,7 @@ async fn create_invoice(input: InvoiceCreate<'_>) -> Result<(u16, Value), Status
             {
                 return Err(StatusCode::BAD_REQUEST);
             }
-        } else if sqlx::query(&q)
+        } else if sqlx::query(sqlx::AssertSqlSafe(q.as_str()))
             .bind(Uuid::new_v4())
             .bind(tenant)
             .bind(id)
@@ -377,7 +377,7 @@ async fn create_invoice(input: InvoiceCreate<'_>) -> Result<(u16, Value), Status
             return Err(StatusCode::BAD_REQUEST);
         }
     }
-    let line_sum=sqlx::query_scalar::<_,String>(&format!("SELECT COALESCE(SUM(line_total),0)::text FROM {line_table} WHERE tenant_id=$1 AND invoice_id=$2")).bind(tenant).bind(id).fetch_one(&mut *tx).await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
+    let line_sum=sqlx::query_scalar::<_,String>(sqlx::AssertSqlSafe(format!("SELECT COALESCE(SUM(line_total),0)::text FROM {line_table} WHERE tenant_id=$1 AND invoice_id=$2"))).bind(tenant).bind(id).fetch_one(&mut *tx).await.map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;
     let matches = sqlx::query_scalar::<_, bool>("SELECT $1::numeric = $2::numeric")
         .bind(&line_sum)
         .bind(subtotal)
@@ -670,7 +670,7 @@ async fn create_payment(s: AppState, h: HeaderMap, input: PaymentCreate<'_>) -> 
         "INSERT INTO {table}(id,tenant_id,{party_col},{number_col},currency,amount,{date_col},created_by) VALUES($1,$2,$3,$4,$5,$6::numeric,$7::date,$8)"
     );
     let id = Uuid::new_v4();
-    if sqlx::query(&sql)
+    if sqlx::query(sqlx::AssertSqlSafe(sql.as_str()))
         .bind(id)
         .bind(p.tenant_id)
         .bind(party)

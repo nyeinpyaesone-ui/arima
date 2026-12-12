@@ -755,11 +755,12 @@ mod tests {
             .await
             .expect("assign POS role to tenant user");
         let permission = sqlx::query(
-            "INSERT INTO role_permissions(role_id,permission_id)
-             SELECT $1,id FROM permissions WHERE code='pos.tenders.create'
+            "INSERT INTO role_permissions(tenant_id,role_id,permission_id)
+             SELECT $2,$1,id FROM permissions WHERE code='pos.tenders.create'
              ON CONFLICT DO NOTHING",
         )
         .bind(role)
+        .bind(tenant)
         .execute(&admin)
         .await
         .expect("grant POS tender permission");

@@ -614,7 +614,7 @@ mod tests {
         let app = routes().with_state(AppState {
             database: Some(pool.clone()),
         });
-        for authorization in [None, Some("Bearer not-a-valid-jwt")] {
+        for authorization in [None, Some("Basic not-a-bearer-token")] {
             let mut request = Request::builder()
                 .method("POST")
                 .uri(format!("/pos/sales/{}/tenders", Uuid::new_v4()))

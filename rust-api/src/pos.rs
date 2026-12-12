@@ -660,6 +660,14 @@ mod tests {
             )
             .await
             .expect("dispatch authenticated POS tender request");
+        let authorization = format!("Bearer {token}");
+        let auth_result = crate::auth::authenticate(Some(&authorization), &runtime).await;
+        server.abort();
+        assert!(
+            auth_result.is_ok(),
+            "valid signed OIDC identity should authenticate: {:?}",
+            auth_result.err()
+        );
         assert_eq!(
             response.status(),
             StatusCode::FORBIDDEN,
@@ -671,7 +679,6 @@ mod tests {
             "forbidden authenticated requests must not create idempotency, tender, or audit rows"
         );
 
-        server.await.expect("complete local JWKS response");
         unsafe {
             env::remove_var("ARIMA_TEST_ALLOW_HTTP");
             env::remove_var("ARIMA_OIDC_ISSUER");

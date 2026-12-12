@@ -155,6 +155,8 @@ SELECT 1 / CASE WHEN EXISTS (
 ) THEN 1 ELSE 0 END;
 
 -- Effective role membership and ownership checks close privilege-escalation
+SELECT set_config('arima.runtime_user', :'runtime_user', false);
+
 -- paths that rol* attribute checks alone cannot detect. MEMBER catches direct
 -- and indirect membership; SET explicitly checks whether SET ROLE is possible.
 DO $$
@@ -165,10 +167,10 @@ DECLARE
 BEGIN
     SELECT oid INTO runtime_oid
       FROM pg_catalog.pg_roles
-     WHERE rolname = :'runtime_user';
+     WHERE rolname = current_setting('arima.runtime_user');
 
     IF runtime_oid IS NULL THEN
-        RAISE EXCEPTION 'runtime role % does not exist', :'runtime_user';
+        RAISE EXCEPTION 'runtime role % does not exist', current_setting('arima.runtime_user');
     END IF;
 
     SELECT r.rolname
@@ -198,7 +200,7 @@ BEGIN
 
     IF privileged_role IS NOT NULL THEN
         RAISE EXCEPTION 'runtime role % has effective membership in privileged role %',
-            :'runtime_user', privileged_role;
+            current_setting('arima.runtime_user'), privileged_role;
     END IF;
 
     SELECT format('%I.%I', n.nspname, c.relname)
@@ -212,7 +214,7 @@ BEGIN
 
     IF owned_object IS NOT NULL THEN
         RAISE EXCEPTION 'runtime role % owns protected relation %',
-            :'runtime_user', owned_object;
+            current_setting('arima.runtime_user'), owned_object;
     END IF;
 
     SELECT format('schema %I', n.nspname)
@@ -224,7 +226,7 @@ BEGIN
      LIMIT 1;
 
     IF owned_object IS NOT NULL THEN
-        RAISE EXCEPTION 'runtime role % owns %', :'runtime_user', owned_object;
+        RAISE EXCEPTION 'runtime role % owns %', current_setting('arima.runtime_user'), owned_object;
     END IF;
 
     SELECT format('%I.%I', n.nspname, p.proname)
@@ -238,7 +240,7 @@ BEGIN
 
     IF owned_object IS NOT NULL THEN
         RAISE EXCEPTION 'runtime role % owns routine %',
-            :'runtime_user', owned_object;
+            current_setting('arima.runtime_user'), owned_object;
     END IF;
 END;
 $$;

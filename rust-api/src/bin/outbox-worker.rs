@@ -211,6 +211,13 @@ fn available_claim_limit(batch_size: i32, max_in_flight: usize, active: usize) -
     batch_size.min(max_in_flight.saturating_sub(active) as i32)
 }
 
+fn sha256_hex(bytes: &[u8]) -> String {
+    Sha256::digest(bytes)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
+}
+
 fn delivery_token(event: &Event, secret: &str) -> Result<String, jsonwebtoken::errors::Error> {
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -223,9 +230,8 @@ fn delivery_token(event: &Event, secret: &str) -> Result<String, jsonwebtoken::e
         event_type: event.event_type.clone(),
         aggregate_type: event.aggregate_type.clone(),
         aggregate_id: event.aggregate_id.to_string(),
-        payload_sha256: format!(
-            "{:x}",
-            Sha256::digest(serde_json::to_vec(&event.payload).expect("JSON values serialize"))
+        payload_sha256: sha256_hex(
+            &serde_json::to_vec(&event.payload).expect("JSON values serialize"),
         ),
         iat: now,
         exp: now + 300,
@@ -684,10 +690,7 @@ mod tests {
         assert_eq!(claims.event_type, event.event_type);
         assert_eq!(
             claims.payload_sha256,
-            format!(
-                "{:x}",
-                Sha256::digest(serde_json::to_vec(&event.payload).unwrap())
-            )
+            sha256_hex(&serde_json::to_vec(&event.payload).unwrap())
         );
     }
 }

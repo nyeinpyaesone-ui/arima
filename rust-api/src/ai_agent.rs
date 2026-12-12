@@ -7,7 +7,6 @@ use axum::{
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use sha2::{Digest, Sha256};
 use sqlx::{PgPool, Row};
 use uuid::Uuid;
 
@@ -375,7 +374,7 @@ async fn create_run(
         IdempotencyResult::New(id) => id,
     };
     let run_id = Uuid::new_v4();
-    let request_hash = format!("{:x}", Sha256::digest(prompt.as_bytes()));
+    let request_hash = crate::domain::sha256_hex(prompt.as_bytes());
     if sqlx::query(
         "INSERT INTO ai_agent_runs(id,tenant_id,created_by,provider,model,status,request_hash,idempotency_key_id)
          VALUES($1,$2,$3,$4,$5,'PROCESSING',$6,$7)",
@@ -824,9 +823,8 @@ mod tests {
         let idempotency_id = Uuid::new_v4();
         let key = format!("ai-recovery-{tenant}");
         let request = json!({"prompt":"interrupted request"});
-        let request_hash = format!(
-            "{:x}",
-            Sha256::digest(serde_json::to_vec(&request).expect("request must serialize"))
+        let request_hash = crate::domain::sha256_hex(
+            &serde_json::to_vec(&request).expect("request must serialize"),
         );
 
         sqlx::query("INSERT INTO tenants(id,name,slug) VALUES($1,'AI recovery test',$2)")

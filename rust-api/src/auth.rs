@@ -530,7 +530,6 @@ mod tests {
             net::TcpListener,
         };
 
-
         #[derive(Serialize)]
         struct Claims {
             iss: String,

@@ -115,7 +115,7 @@ jobs:
           PGPASSWORD="$RUNTIME_PASSWORD" psql "$RUST_DATABASE_URL" --set ON_ERROR_STOP=1 --command 'SELECT 1'
 
       - name: Install Python domain-test dependencies
-        uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c # v6.0.0
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12.16"
 

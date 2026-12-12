@@ -591,7 +591,7 @@ mod tests {
             .await
             .expect("create isolated tenant fixture");
 
-        let counts = |pool: &sqlx::PgPool| async move {
+        async fn side_effect_counts(pool: &PgPool, tenant: Uuid) -> (i64, i64, i64) {
             let row = sqlx::query(
                 "SELECT
                     (SELECT count(*) FROM idempotency_keys WHERE tenant_id=$1) AS idempotency_count,
@@ -607,9 +607,9 @@ mod tests {
                 row.get::<i64, _>("tender_count"),
                 row.get::<i64, _>("audit_count"),
             )
-        };
+        }
 
-        let before = counts(&pool).await;
+        let before = side_effect_counts(&pool, tenant).await;
         for tender_type in ["CARD", "BANK_TRANSFER", "MOBILE_PAYMENT", "OTHER"] {
             assert_eq!(
                 non_cash_tender_rejection(tender_type),
@@ -617,7 +617,7 @@ mod tests {
                 "unexpected result for {tender_type}"
             );
         }
-        let after = counts(&pool).await;
+        let after = side_effect_counts(&pool, tenant).await;
         assert_eq!(
             after, before,
             "rejected non-cash tender preflight must not create idempotency, tender, or audit rows"

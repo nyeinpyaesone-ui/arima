@@ -268,10 +268,7 @@ $$;
 -- Reject column-level write grants on append-only or derived inventory tables.
 SELECT 1 / CASE WHEN
     NOT has_any_column_privilege(:'runtime_user','public.audit_events','UPDATE')
-    AND NOT has_any_column_privilege(:'runtime_user','public.audit_events','DELETE')
     AND NOT has_any_column_privilege(:'runtime_user','public.stock_movements','UPDATE')
-    AND NOT has_any_column_privilege(:'runtime_user','public.stock_movements','DELETE')
     AND NOT has_any_column_privilege(:'runtime_user','public.stock_balances','INSERT')
     AND NOT has_any_column_privilege(:'runtime_user','public.stock_balances','UPDATE')
-    AND NOT has_any_column_privilege(:'runtime_user','public.stock_balances','DELETE')
 THEN 1 ELSE 0 END;

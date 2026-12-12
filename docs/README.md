@@ -8,8 +8,9 @@
 - [ADR-009 — ERP domain modules](architecture/adr/ADR-009-erp-domain-modules.md)
 - [ADR-010 — API contracts and integrations](architecture/adr/ADR-010-api-contracts-and-integrations.md)
 
-## Development
+## Engineering and development
 
+- [Engineering playbook — 22 engineering areas, code review, sprint model and MVP release gates](development/ENGINEERING-PLAYBOOK.md)
 - [Developer guide](development/DEVELOPER-GUIDE.md)
 - [Coding standards](development/CODING-STANDARDS.md)
 
@@ -29,4 +30,4 @@
 
 ## Repository entrypoint
 
-Start with the root [README](../README.md), then follow the developer guide and repository structure before changing code or moving files.
+Start with the root [README](../README.md), then read [AGENTS.md](../AGENTS.md), the Engineering Playbook and the developer guide before changing code or moving files.

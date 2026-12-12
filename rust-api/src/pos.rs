@@ -61,6 +61,10 @@ fn key(h: &HeaderMap) -> Result<&str, StatusCode> {
 fn cash_tender_creation_enabled(tender_type: &str) -> bool {
     tender_type == "CASH"
 }
+
+fn non_cash_tender_rejection(tender_type: &str) -> Option<StatusCode> {
+    (!cash_tender_creation_enabled(tender_type)).then_some(StatusCode::CONFLICT)
+}
 fn decimal(v: &str, positive: bool) -> bool {
     if v.is_empty() || v.starts_with('-') || v.starts_with('+') {
         return false;
@@ -478,9 +482,9 @@ async fn add_tender(
             "valid tender type and positive amount required",
         );
     }
-    if !cash_tender_creation_enabled(&i.tender_type) {
+    if let Some(status) = non_cash_tender_rejection(&i.tender_type) {
         return error(
-            StatusCode::CONFLICT,
+            status,
             "non-cash tenders are disabled until verified provider settlement is implemented",
         );
     }
@@ -558,9 +562,66 @@ mod tests {
     #[test]
     fn v010_tender_creation_is_cash_only_until_provider_settlement_exists() {
         assert!(cash_tender_creation_enabled("CASH"));
-        assert!(!cash_tender_creation_enabled("CARD"));
-        assert!(!cash_tender_creation_enabled("BANK_TRANSFER"));
-        assert!(!cash_tender_creation_enabled("MOBILE_PAYMENT"));
-        assert!(!cash_tender_creation_enabled("OTHER"));
+        assert_eq!(non_cash_tender_rejection("CASH"), None);
+        for tender_type in ["CARD", "BANK_TRANSFER", "MOBILE_PAYMENT", "OTHER"] {
+            assert!(!cash_tender_creation_enabled(tender_type));
+            assert_eq!(
+                non_cash_tender_rejection(tender_type),
+                Some(StatusCode::CONFLICT)
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn non_cash_tender_preflight_does_not_write_postgres_state() {
+        use std::env;
+
+        let url = env::var("ARIMA_DB_ADMIN_URL")
+            .expect("isolated admin database URL is required");
+        let pool = sqlx::postgres::PgPoolOptions::new()
+            .max_connections(2)
+            .connect(&url)
+            .await
+            .expect("connect to isolated PostgreSQL");
+        let tenant = Uuid::new_v4();
+        sqlx::query("INSERT INTO tenants(id,name,slug) VALUES($1,'POS tender guard test',$2)")
+            .bind(tenant)
+            .bind(format!("pos-tender-guard-{tenant}"))
+            .execute(&pool)
+            .await
+            .expect("create isolated tenant fixture");
+
+        let counts = |pool: &sqlx::PgPool| async move {
+            let row = sqlx::query(
+                "SELECT
+                    (SELECT count(*) FROM idempotency_keys WHERE tenant_id=$1) AS idempotency_count,
+                    (SELECT count(*) FROM pos_tenders WHERE tenant_id=$1) AS tender_count,
+                    (SELECT count(*) FROM audit_events WHERE tenant_id=$1) AS audit_count"
+            )
+            .bind(tenant)
+            .fetch_one(pool)
+            .await
+            .expect("read POS side-effect counts");
+            (
+                row.get::<i64, _>("idempotency_count"),
+                row.get::<i64, _>("tender_count"),
+                row.get::<i64, _>("audit_count"),
+            )
+        };
+
+        let before = counts(&pool).await;
+        for tender_type in ["CARD", "BANK_TRANSFER", "MOBILE_PAYMENT", "OTHER"] {
+            assert_eq!(
+                non_cash_tender_rejection(tender_type),
+                Some(StatusCode::CONFLICT),
+                "unexpected result for {tender_type}"
+            );
+        }
+        let after = counts(&pool).await;
+        assert_eq!(
+            after, before,
+            "rejected non-cash tender preflight must not create idempotency, tender, or audit rows"
+        );
+        pool.close().await;
     }
 }

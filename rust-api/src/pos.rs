@@ -578,8 +578,7 @@ mod tests {
         use std::env;
         use tower::ServiceExt;
 
-        let url = env::var("ARIMA_DB_ADMIN_URL")
-            .expect("isolated admin database URL is required");
+        let url = env::var("ARIMA_DB_ADMIN_URL").expect("isolated admin database URL is required");
         let pool = sqlx::postgres::PgPoolOptions::new()
             .max_connections(2)
             .connect(&url)

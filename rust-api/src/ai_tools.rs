@@ -1,7 +1,6 @@
 use axum::http::{HeaderMap, StatusCode};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use sha2::{Digest, Sha256};
 use sqlx::{PgPool, Row};
 use uuid::Uuid;
 
@@ -50,7 +49,7 @@ pub async fn execute_read_tool(
     let args: SupplierSearchArgs =
         serde_json::from_value(call.arguments.clone()).map_err(|_| StatusCode::BAD_REQUEST)?;
     let query = args.query.trim();
-    let query_hash = format!("{:x}", Sha256::digest(query.as_bytes()));
+    let query_hash = crate::domain::sha256_hex(query.as_bytes());
     let pattern = format!("%{query}%");
 
     let mut tx = pool

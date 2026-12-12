@@ -6,6 +6,13 @@ use uuid::Uuid;
 
 use crate::auth::{self, Principal};
 
+pub(crate) fn sha256_hex(bytes: &[u8]) -> String {
+    Sha256::digest(bytes)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
+}
+
 fn normalize_idempotency_key(key: &str) -> Option<&str> {
     let key = key.trim();
     (8..=200).contains(&key.len()).then_some(key)
@@ -101,7 +108,7 @@ pub async fn claim_idempotency(
     // Normalize once so whitespace variants cannot bypass tenant-scoped idempotency.
     let key = normalize_idempotency_key(key).ok_or(StatusCode::BAD_REQUEST)?;
     let encoded = serde_json::to_vec(request).map_err(|_| StatusCode::BAD_REQUEST)?;
-    let hash = format!("{:x}", Sha256::digest(encoded));
+    let hash = sha256_hex(&encoded);
     let id = Uuid::new_v4();
     let inserted = sqlx::query_scalar::<_, Uuid>(
         "INSERT INTO idempotency_keys(id,tenant_id,key,request_hash) VALUES($1,$2,$3,$4) ON CONFLICT(tenant_id,key) DO NOTHING RETURNING id"
@@ -149,6 +156,19 @@ mod tests {
     use super::*;
     use sqlx::postgres::PgPoolOptions;
     use std::env;
+
+    #[test]
+    fn sha256_hex_matches_known_answer_vectors() {
+        assert_eq!(
+            sha256_hex(b""),
+            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        );
+        assert_eq!(
+            sha256_hex(b"abc"),
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        );
+        assert_eq!(sha256_hex(b"abc").len(), 64);
+    }
 
     #[test]
     fn idempotency_key_whitespace_is_normalized_and_length_checked() {

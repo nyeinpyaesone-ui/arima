@@ -592,4 +592,275 @@ mod tests {
         assert!(positive_amount("0.0001"));
         assert!(!positive_amount("0.0000"));
     }
+
+    #[tokio::test]
+    async fn session_close_reconciles_cash_and_blocks_unfinished_tenders() {
+        use axum::{body::Body, http::Request};
+        use std::env;
+        use tower::ServiceExt;
+
+        let _guard = crate::auth::TEST_AUTH_ENV_LOCK.lock().await;
+        let admin_url = env::var("ARIMA_DB_ADMIN_URL")
+            .expect("isolated PostgreSQL admin URL is required");
+        let runtime_url = env::var("RUST_DATABASE_URL")
+            .or_else(|_| env::var("DATABASE_URL"))
+            .expect("non-owner runtime database URL is required");
+        let admin = PgPoolOptions::new()
+            .max_connections(2)
+            .connect(&admin_url)
+            .await
+            .expect("connect as isolated fixture administrator");
+        let runtime = PgPoolOptions::new()
+            .max_connections(4)
+            .connect(&runtime_url)
+            .await
+            .expect("connect as non-owner runtime role");
+
+        let tenant = Uuid::new_v4();
+        let user = Uuid::new_v4();
+        let role = Uuid::new_v4();
+        let branch = Uuid::new_v4();
+        let warehouse = Uuid::new_v4();
+        let register = Uuid::new_v4();
+        let session = Uuid::new_v4();
+        let sale = Uuid::new_v4();
+        let subject = format!("pos-close-subject-{user}");
+        let (token, issuer, server) =
+            crate::auth::signed_test_oidc_token(tenant, &subject).await;
+
+        sqlx::query("INSERT INTO tenants(id,name,slug) VALUES($1,'POS close test',$2)")
+            .bind(tenant)
+            .bind(format!("pos-close-{tenant}"))
+            .execute(&admin)
+            .await
+            .expect("create isolated tenant");
+        sqlx::query("INSERT INTO users(id,tenant_id,email,password_hash,display_name) VALUES($1,$2,$3,'test-only','POS close test')")
+            .bind(user)
+            .bind(tenant)
+            .bind(format!("{user}@example.test"))
+            .execute(&admin)
+            .await
+            .expect("create tenant user");
+        sqlx::query("INSERT INTO user_identities(id,tenant_id,user_id,issuer,subject) VALUES($1,$2,$3,$4,$5)")
+            .bind(Uuid::new_v4())
+            .bind(tenant)
+            .bind(user)
+            .bind(&issuer)
+            .bind(&subject)
+            .execute(&admin)
+            .await
+            .expect("link OIDC subject");
+        sqlx::query("INSERT INTO roles(id,tenant_id,name) VALUES($1,$2,'POS closer')")
+            .bind(role)
+            .bind(tenant)
+            .execute(&admin)
+            .await
+            .expect("create POS role");
+        sqlx::query("INSERT INTO user_roles(tenant_id,user_id,role_id) VALUES($1,$2,$3)")
+            .bind(tenant)
+            .bind(user)
+            .bind(role)
+            .execute(&admin)
+            .await
+            .expect("assign POS role");
+        let permission = sqlx::query(
+            "INSERT INTO role_permissions(tenant_id,role_id,permission_id)
+             SELECT $2,$1,id FROM permissions WHERE code='pos.sessions.close'
+             ON CONFLICT DO NOTHING",
+        )
+        .bind(role)
+        .bind(tenant)
+        .execute(&admin)
+        .await
+        .expect("grant session close permission");
+        assert_eq!(permission.rows_affected(), 1, "close permission must exist");
+
+        sqlx::query("INSERT INTO branches(id,tenant_id,code,name) VALUES($1,$2,$3,'POS close branch')")
+            .bind(branch)
+            .bind(tenant)
+            .bind(format!("POS-CLOSE-{branch}"))
+            .execute(&admin)
+            .await
+            .expect("create branch");
+        sqlx::query("INSERT INTO warehouses(id,tenant_id,code,name) VALUES($1,$2,$3,'POS close warehouse')")
+            .bind(warehouse)
+            .bind(tenant)
+            .bind(format!("POS-CLOSE-{warehouse}"))
+            .execute(&admin)
+            .await
+            .expect("create warehouse");
+        sqlx::query("INSERT INTO branch_warehouses(tenant_id,branch_id,warehouse_id) VALUES($1,$2,$3)")
+            .bind(tenant)
+            .bind(branch)
+            .bind(warehouse)
+            .execute(&admin)
+            .await
+            .expect("assign warehouse to branch");
+        sqlx::query("INSERT INTO pos_registers(id,tenant_id,branch_id,warehouse_id,code,name) VALUES($1,$2,$3,$4,$5,'POS close register')")
+            .bind(register)
+            .bind(tenant)
+            .bind(branch)
+            .bind(warehouse)
+            .bind(format!("POS-CLOSE-{register}"))
+            .execute(&admin)
+            .await
+            .expect("create POS register");
+        sqlx::query("INSERT INTO pos_sessions(id,tenant_id,register_id,opened_by,opening_float) VALUES($1,$2,$3,$4,100)")
+            .bind(session)
+            .bind(tenant)
+            .bind(register)
+            .bind(user)
+            .execute(&admin)
+            .await
+            .expect("create open POS session");
+        sqlx::query("INSERT INTO pos_sales(id,tenant_id,session_id,sale_number,currency,subtotal,discount_amount,tax_amount,total_amount,status,created_by) VALUES($1,$2,$3,$4,'MMK',30,0,0,30,'COMPLETED',$5)")
+            .bind(sale)
+            .bind(tenant)
+            .bind(session)
+            .bind(format!("POS-CLOSE-{sale}"))
+            .bind(user)
+            .execute(&admin)
+            .await
+            .expect("create completed cash sale");
+        sqlx::query("INSERT INTO pos_tenders(id,tenant_id,sale_id,tender_type,amount,status) VALUES($1,$2,$3,'CASH',30,'ACCEPTED')")
+            .bind(Uuid::new_v4())
+            .bind(tenant)
+            .bind(sale)
+            .execute(&admin)
+            .await
+            .expect("create accepted cash tender");
+        for (movement_type, amount) in [("CASH_IN", "20"), ("CASH_OUT", "5"), ("REFUND", "2")] {
+            sqlx::query("INSERT INTO pos_cash_movements(id,tenant_id,session_id,movement_type,amount,created_by) VALUES($1,$2,$3,$4,$5::numeric,$6)")
+                .bind(Uuid::new_v4())
+                .bind(tenant)
+                .bind(session)
+                .bind(movement_type)
+                .bind(amount)
+                .bind(user)
+                .execute(&admin)
+                .await
+                .expect("create cash drawer movement");
+        }
+
+        let app = routes().with_state(AppState {
+            database: Some(runtime.clone()),
+        });
+        let authorization = format!("Bearer {token}");
+        let response = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(format!("/pos/sessions/{session}/close"))
+                    .header("content-type", "application/json")
+                    .header("authorization", &authorization)
+                    .header("idempotency-key", "pos-close-reconcile-001")
+                    .body(Body::from(r#"{"closing_cash":"143"}"#))
+                    .expect("build POS close request"),
+            )
+            .await
+            .expect("dispatch POS close request");
+        assert_eq!(
+            response.status(),
+            StatusCode::OK,
+            "opening float 100 + cash tender 30 + cash-in 20 - cash-out 5 - refund 2 must reconcile to 143"
+        );
+        let reconciled = sqlx::query(
+            "SELECT status, expected_cash::text AS expected_cash,
+                    closing_cash::text AS closing_cash, cash_variance::text AS cash_variance
+             FROM pos_sessions WHERE tenant_id=$1 AND id=$2",
+        )
+        .bind(tenant)
+        .bind(session)
+        .fetch_one(&admin)
+        .await
+        .expect("read closed session reconciliation");
+        assert_eq!(reconciled.get::<String, _>("status"), "CLOSED");
+        assert_eq!(reconciled.get::<String, _>("expected_cash"), "143.0000");
+        assert_eq!(reconciled.get::<String, _>("closing_cash"), "143.0000");
+        assert_eq!(reconciled.get::<String, _>("cash_variance"), "0.0000");
+
+        let replay = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(format!("/pos/sessions/{session}/close"))
+                    .header("content-type", "application/json")
+                    .header("authorization", &authorization)
+                    .header("idempotency-key", "pos-close-reconcile-001")
+                    .body(Body::from(r#"{"closing_cash":"143"}"#))
+                    .expect("build replayed POS close request"),
+            )
+            .await
+            .expect("dispatch replayed POS close request");
+        assert_eq!(replay.status(), StatusCode::OK, "same-key close must replay");
+
+        let blocked_session = Uuid::new_v4();
+        let blocked_sale = Uuid::new_v4();
+        sqlx::query("INSERT INTO pos_sessions(id,tenant_id,register_id,opened_by,opening_float) VALUES($1,$2,$3,$4,0)")
+            .bind(blocked_session)
+            .bind(tenant)
+            .bind(register)
+            .bind(user)
+            .execute(&admin)
+            .await
+            .expect("open second session after first close");
+        sqlx::query("INSERT INTO pos_sales(id,tenant_id,session_id,sale_number,currency,subtotal,discount_amount,tax_amount,total_amount,status,created_by) VALUES($1,$2,$3,$4,'MMK',10,0,0,10,'DRAFT',$5)")
+            .bind(blocked_sale)
+            .bind(tenant)
+            .bind(blocked_session)
+            .bind(format!("POS-CLOSE-DRAFT-{blocked_sale}"))
+            .bind(user)
+            .execute(&admin)
+            .await
+            .expect("create unfinished draft sale");
+        sqlx::query("INSERT INTO pos_tenders(id,tenant_id,sale_id,tender_type,amount,status) VALUES($1,$2,$3,'CASH',10,'PENDING')")
+            .bind(Uuid::new_v4())
+            .bind(tenant)
+            .bind(blocked_sale)
+            .execute(&admin)
+            .await
+            .expect("create pending tender");
+        let blocked = app
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(format!("/pos/sessions/{blocked_session}/close"))
+                    .header("content-type", "application/json")
+                    .header("authorization", &authorization)
+                    .header("idempotency-key", "pos-close-unfinished-001")
+                    .body(Body::from(r#"{"closing_cash":"0"}"#))
+                    .expect("build blocked POS close request"),
+            )
+            .await
+            .expect("dispatch blocked POS close request");
+        assert_eq!(
+            blocked.status(),
+            StatusCode::CONFLICT,
+            "session close must fail closed while a draft sale or pending tender exists"
+        );
+        let remains_open = sqlx::query_scalar::<_, bool>(
+            "SELECT status='OPEN' AND closed_at IS NULL AND closing_cash IS NULL
+             FROM pos_sessions WHERE tenant_id=$1 AND id=$2",
+        )
+        .bind(tenant)
+        .bind(blocked_session)
+        .fetch_one(&admin)
+        .await
+        .expect("verify blocked session remains open");
+        assert!(remains_open, "blocked close must not mutate session state");
+
+        server.await.expect("complete local JWKS response");
+        unsafe {
+            env::remove_var("ARIMA_TEST_ALLOW_HTTP");
+            env::remove_var("ARIMA_OIDC_ISSUER");
+            env::remove_var("ARIMA_OIDC_AUDIENCE");
+            env::remove_var("ARIMA_OIDC_TENANT_CLAIM");
+            env::remove_var("SUPABASE_JWKS_URL");
+        }
+        admin.close().await;
+        runtime.close().await;
+    }
+
 }

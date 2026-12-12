@@ -12,7 +12,7 @@
 
 ## Local setup and execution
 
-- Requires Docker Engine and Compose v2. From the repo root, generate local credentials on the host: `bash scripts/dev-env-setup.sh --generate-env-only`; then reopen the Dev Container. Its `postCreateCommand` runs `bash scripts/dev-env-setup.sh --in-container`.
+- Requires a Docker-compatible `docker` CLI and Compose v2 (`docker compose`). Use Docker Engine or a Podman setup that exposes this compatible CLI/plugin; the bootstrap invokes `docker compose` directly. From the repo root, generate local credentials on the host: `bash scripts/dev-env-setup.sh --generate-env-only`; then reopen the Dev Container. Its `postCreateCommand` runs `bash scripts/dev-env-setup.sh --in-container`.
 - Host-based full bootstrap: `bash scripts/dev-env-setup.sh`. It provisions local PostgreSQL roles, applies Alembic migrations/grants, and runs Python/Rust checks. It does not target production.
 - Keep `.devcontainer/.env` with its matching `arima-postgres-data` volume. If the volume exists but the credential file is missing, restore the matching credentials; do not generate replacements or delete the volume to “reset” the database.
 - `bash scripts/arima-rust.sh <command>` is the Compose runner: `setup`, `build`, `check`, `run`, `start`, `up`, `logs`, `down`. `up` performs setup, release build, then starts two API processes behind Nginx. `down` stops app/Nginx containers but preserves PostgreSQL data.

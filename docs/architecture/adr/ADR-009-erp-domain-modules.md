@@ -1,6 +1,7 @@
 # ADR-009: ERP bounded contexts in a modular monolith
 
-- Status: Proposed for implementation; no service split authorized
+- Status: Accepted for v0.1.0 on 2026-12-07; no service split authorized
+- Note: Accepted as the target architecture. Domain slices remain partial; the React SPA is deferred and the static `web/` preview is demo-only.
 - Date: 2026-12-02
 - Related: ADR-008 (Rust backend migration)
 

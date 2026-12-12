@@ -276,6 +276,10 @@ jobs:
         shell: bash
         run: bash scripts/qualification/run-rust-qualification.sh
 
+      - name: Verify Rust routes against the OpenAPI contract
+        shell: bash
+        run: bash scripts/qualification/check-openapi-coverage.sh
+
       - name: Qualify Rust API startup, readiness, and fail-closed auth
         shell: bash
         run: |

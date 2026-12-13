@@ -38,8 +38,8 @@ jobs:
         run: |
           TAG="${{ github.event.inputs.tag || github.ref_name }}"
           VERSION="${TAG#v}"
-          echo "version=$VERSION" >> $GITHUB_OUTPUT
-          echo "tag=$TAG" >> $GITHUB_OUTPUT
+          echo "version=@VERSION@" >> $GITHUB_OUTPUT
+          echo "tag=@TAG@" >> $GITHUB_OUTPUT
 
       - name: Validate Cargo.toml version
         run: |
@@ -449,9 +449,9 @@ jobs:
         id: release-notes
         run: |
           VERSION="${{ needs.validate-version.outputs.version }}"
-          TAG="v$VERSION"
-          cat <<EOF > release-notes.md
-          ## ARIMA Operations Platform $TAG
+          TAG="v@VERSION@"
+          cat <<'EOF' > release-notes.md
+          ## ARIMA Operations Platform @TAG@
 
           ### Release Highlights
           - Rust modular monolith backend (Axum/Tokio/SQLx) with PostgreSQL
@@ -464,14 +464,14 @@ jobs:
           ### Artifacts
           - \`arima-api\` - Rust API binary (linux/amd64)
           - \`outbox-worker\` - Outbox worker binary (linux/amd64)
-          - \`arima-rust-api-$VERSION.tar.gz\` - Docker image for Rust API
-          - \`arima-outbox-worker-$VERSION.tar.gz\` - Docker image for outbox worker
+          - \`arima-rust-api-@VERSION@.tar.gz\` - Docker image for Rust API
+          - \`arima-outbox-worker-@VERSION@.tar.gz\` - Docker image for outbox worker
 
           ### Installation
           \`\`\`bash
           # Load Docker images
-          docker load < arima-rust-api-$VERSION.tar.gz
-          docker load < arima-outbox-worker-$VERSION.tar.gz
+          docker load < arima-rust-api-@VERSION@.tar.gz
+          docker load < arima-outbox-worker-@VERSION@.tar.gz
           \`\`\`
 
           ### Verification
@@ -489,6 +489,7 @@ jobs:
           ### Environment Variables
           See [environment-variables.md](docs/operations/environment-variables.md) for configuration.
           EOF
+          sed -i -e "s/@TAG@/${TAG}/g" -e "s/@VERSION@/${VERSION}/g" release-notes.md
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@c95fe1489396fe8a9eb87c0abf8aa5b2ef267fda # v2.2.1

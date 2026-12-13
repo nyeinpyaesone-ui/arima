@@ -58,6 +58,13 @@ fn key(h: &HeaderMap) -> Result<&str, StatusCode> {
         .filter(|v| (8..=200).contains(&v.trim().len()))
         .ok_or(StatusCode::BAD_REQUEST)
 }
+fn cash_tender_creation_enabled(tender_type: &str) -> bool {
+    tender_type == "CASH"
+}
+
+fn non_cash_tender_rejection(tender_type: &str) -> Option<StatusCode> {
+    (!cash_tender_creation_enabled(tender_type)).then_some(StatusCode::CONFLICT)
+}
 fn decimal(v: &str, positive: bool) -> bool {
     if v.is_empty() || v.starts_with('-') || v.starts_with('+') {
         return false;
@@ -475,6 +482,12 @@ async fn add_tender(
             "valid tender type and positive amount required",
         );
     }
+    if let Some(status) = non_cash_tender_rejection(&i.tender_type) {
+        return error(
+            status,
+            "non-cash tenders are disabled until verified provider settlement is implemented",
+        );
+    }
     let mut tx = match begin(&pool, p.tenant_id).await {
         Ok(v) => v,
         Err(c) => return error(c, "database unavailable"),
@@ -544,5 +557,404 @@ mod tests {
         assert!(!decimal("0", true));
         assert!(!decimal("-1.00", false));
         assert!(!decimal("1.00000", false));
+    }
+
+    #[test]
+    fn v010_tender_creation_is_cash_only_until_provider_settlement_exists() {
+        assert!(cash_tender_creation_enabled("CASH"));
+        assert_eq!(non_cash_tender_rejection("CASH"), None);
+        for tender_type in ["CARD", "BANK_TRANSFER", "MOBILE_PAYMENT", "OTHER"] {
+            assert!(!cash_tender_creation_enabled(tender_type));
+            assert_eq!(
+                non_cash_tender_rejection(tender_type),
+                Some(StatusCode::CONFLICT)
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn valid_oidc_identity_without_pos_permission_is_forbidden_without_side_effects() {
+        use axum::{body::Body, http::Request};
+        use sqlx::postgres::PgPoolOptions;
+        use std::env;
+        use tower::ServiceExt;
+
+        let _guard = crate::auth::TEST_AUTH_ENV_LOCK.lock().await;
+        let admin_url =
+            env::var("ARIMA_DB_ADMIN_URL").expect("isolated PostgreSQL admin URL is required");
+        let runtime_url = env::var("RUST_DATABASE_URL")
+            .or_else(|_| env::var("DATABASE_URL"))
+            .expect("non-owner runtime database URL is required");
+        let admin = PgPoolOptions::new()
+            .max_connections(2)
+            .connect(&admin_url)
+            .await
+            .expect("connect as isolated fixture administrator");
+        let runtime = PgPoolOptions::new()
+            .max_connections(4)
+            .connect(&runtime_url)
+            .await
+            .expect("connect as non-owner runtime role");
+
+        let tenant = Uuid::new_v4();
+        let user = Uuid::new_v4();
+        let subject = format!("pos-http-subject-{user}");
+        let (token, issuer, server) = crate::auth::signed_test_oidc_token(tenant, &subject).await;
+        sqlx::query("INSERT INTO tenants(id,name,slug) VALUES($1,'POS signed auth test',$2)")
+            .bind(tenant)
+            .bind(format!("pos-signed-auth-{tenant}"))
+            .execute(&admin)
+            .await
+            .expect("create isolated tenant");
+        sqlx::query("INSERT INTO users(id,tenant_id,email,password_hash,display_name) VALUES($1,$2,$3,'test-only','POS signed auth test')")
+            .bind(user)
+            .bind(tenant)
+            .bind(format!("{user}@example.test"))
+            .execute(&admin)
+            .await
+            .expect("create active tenant user");
+        sqlx::query("INSERT INTO user_identities(id,tenant_id,user_id,issuer,subject) VALUES($1,$2,$3,$4,$5)")
+            .bind(Uuid::new_v4())
+            .bind(tenant)
+            .bind(user)
+            .bind(&issuer)
+            .bind(&subject)
+            .execute(&admin)
+            .await
+            .expect("link signed OIDC subject to tenant user");
+
+        async fn side_effect_counts(pool: &sqlx::PgPool, tenant: Uuid) -> (i64, i64, i64) {
+            let row = sqlx::query(
+                "SELECT
+                    (SELECT count(*) FROM idempotency_keys WHERE tenant_id=$1) AS idempotency_count,
+                    (SELECT count(*) FROM pos_tenders WHERE tenant_id=$1) AS tender_count,
+                    (SELECT count(*) FROM audit_events WHERE tenant_id=$1) AS audit_count",
+            )
+            .bind(tenant)
+            .fetch_one(pool)
+            .await
+            .expect("read POS side-effect counts");
+            (
+                row.get::<i64, _>("idempotency_count"),
+                row.get::<i64, _>("tender_count"),
+                row.get::<i64, _>("audit_count"),
+            )
+        }
+
+        let before = side_effect_counts(&admin, tenant).await;
+        let app = routes().with_state(AppState {
+            database: Some(runtime.clone()),
+        });
+        let response = app
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(format!("/pos/sales/{}/tenders", Uuid::new_v4()))
+                    .header("content-type", "application/json")
+                    .header("authorization", format!("Bearer {token}"))
+                    .header("idempotency-key", "pos-signed-auth-test-001")
+                    .body(Body::from(
+                        r#"{"tender_type":"CARD","amount":"10.00","reference":null}"#,
+                    ))
+                    .expect("build authenticated POS tender request"),
+            )
+            .await
+            .expect("dispatch authenticated POS tender request");
+        let authorization = format!("Bearer {token}");
+        let auth_result = crate::auth::authenticate(Some(&authorization), &runtime).await;
+        server.abort();
+        assert!(
+            auth_result.is_ok(),
+            "valid signed OIDC identity should authenticate: {:?}",
+            auth_result.err()
+        );
+        assert_eq!(
+            response.status(),
+            StatusCode::FORBIDDEN,
+            "valid identity without pos.tenders.create must be denied"
+        );
+        let after = side_effect_counts(&admin, tenant).await;
+        assert_eq!(
+            after, before,
+            "forbidden authenticated requests must not create idempotency, tender, or audit rows"
+        );
+
+        unsafe {
+            env::remove_var("ARIMA_TEST_ALLOW_HTTP");
+            env::remove_var("ARIMA_OIDC_ISSUER");
+            env::remove_var("ARIMA_OIDC_AUDIENCE");
+            env::remove_var("ARIMA_OIDC_TENANT_CLAIM");
+            env::remove_var("SUPABASE_JWKS_URL");
+        }
+        admin.close().await;
+        runtime.close().await;
+    }
+
+    #[tokio::test]
+    async fn authorized_non_cash_http_tender_is_conflict_without_side_effects() {
+        use axum::{body::Body, http::Request};
+        use sqlx::postgres::PgPoolOptions;
+        use std::env;
+        use tower::ServiceExt;
+
+        let _guard = crate::auth::TEST_AUTH_ENV_LOCK.lock().await;
+        let admin_url =
+            env::var("ARIMA_DB_ADMIN_URL").expect("isolated PostgreSQL admin URL is required");
+        let runtime_url = env::var("RUST_DATABASE_URL")
+            .or_else(|_| env::var("DATABASE_URL"))
+            .expect("non-owner runtime database URL is required");
+        let admin = PgPoolOptions::new()
+            .max_connections(2)
+            .connect(&admin_url)
+            .await
+            .expect("connect as isolated fixture administrator");
+        let runtime = PgPoolOptions::new()
+            .max_connections(4)
+            .connect(&runtime_url)
+            .await
+            .expect("connect as non-owner runtime role");
+
+        let tenant = Uuid::new_v4();
+        let user = Uuid::new_v4();
+        let role = Uuid::new_v4();
+        let subject = format!("pos-cash-only-subject-{user}");
+        let (token, issuer, server) = crate::auth::signed_test_oidc_token(tenant, &subject).await;
+        sqlx::query("INSERT INTO tenants(id,name,slug) VALUES($1,'POS cash-only HTTP test',$2)")
+            .bind(tenant)
+            .bind(format!("pos-cash-only-{tenant}"))
+            .execute(&admin)
+            .await
+            .expect("create isolated tenant");
+        sqlx::query("INSERT INTO users(id,tenant_id,email,password_hash,display_name) VALUES($1,$2,$3,'test-only','POS cash-only HTTP test')")
+            .bind(user)
+            .bind(tenant)
+            .bind(format!("{user}@example.test"))
+            .execute(&admin)
+            .await
+            .expect("create active tenant user");
+        sqlx::query("INSERT INTO user_identities(id,tenant_id,user_id,issuer,subject) VALUES($1,$2,$3,$4,$5)")
+            .bind(Uuid::new_v4())
+            .bind(tenant)
+            .bind(user)
+            .bind(&issuer)
+            .bind(&subject)
+            .execute(&admin)
+            .await
+            .expect("link signed OIDC subject to tenant user");
+        sqlx::query("INSERT INTO roles(id,tenant_id,name) VALUES($1,$2,'POS cash-only operator')")
+            .bind(role)
+            .bind(tenant)
+            .execute(&admin)
+            .await
+            .expect("create tenant POS role");
+        sqlx::query("INSERT INTO user_roles(tenant_id,user_id,role_id) VALUES($1,$2,$3)")
+            .bind(tenant)
+            .bind(user)
+            .bind(role)
+            .execute(&admin)
+            .await
+            .expect("assign POS role to tenant user");
+        let permission = sqlx::query(
+            "INSERT INTO role_permissions(tenant_id,role_id,permission_id)
+             SELECT $2,$1,id FROM permissions WHERE code='pos.tenders.create'
+             ON CONFLICT DO NOTHING",
+        )
+        .bind(role)
+        .bind(tenant)
+        .execute(&admin)
+        .await
+        .expect("grant POS tender permission");
+        assert_eq!(
+            permission.rows_affected(),
+            1,
+            "POS tender permission must exist"
+        );
+
+        async fn side_effect_counts(pool: &sqlx::PgPool, tenant: Uuid) -> (i64, i64, i64) {
+            let row = sqlx::query(
+                "SELECT
+                    (SELECT count(*) FROM idempotency_keys WHERE tenant_id=$1) AS idempotency_count,
+                    (SELECT count(*) FROM pos_tenders WHERE tenant_id=$1) AS tender_count,
+                    (SELECT count(*) FROM audit_events WHERE tenant_id=$1) AS audit_count",
+            )
+            .bind(tenant)
+            .fetch_one(pool)
+            .await
+            .expect("read POS side-effect counts");
+            (
+                row.get::<i64, _>("idempotency_count"),
+                row.get::<i64, _>("tender_count"),
+                row.get::<i64, _>("audit_count"),
+            )
+        }
+
+        let before = side_effect_counts(&admin, tenant).await;
+        let app = routes().with_state(AppState {
+            database: Some(runtime.clone()),
+        });
+        let response = app
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(format!("/pos/sales/{}/tenders", Uuid::new_v4()))
+                    .header("content-type", "application/json")
+                    .header("authorization", format!("Bearer {token}"))
+                    .header("idempotency-key", "pos-cash-only-http-001")
+                    .body(Body::from(
+                        r#"{"tender_type":"CARD","amount":"10.00","reference":null}"#,
+                    ))
+                    .expect("build authorized POS tender request"),
+            )
+            .await
+            .expect("dispatch authorized POS tender request");
+        server.await.expect("complete local JWKS response");
+        assert_eq!(
+            response.status(),
+            StatusCode::CONFLICT,
+            "authorized non-cash tender requests must be rejected by the cash-only policy"
+        );
+        let after = side_effect_counts(&admin, tenant).await;
+        assert_eq!(
+            after, before,
+            "cash-only rejection must not create idempotency, tender, or audit rows"
+        );
+
+        unsafe {
+            env::remove_var("ARIMA_TEST_ALLOW_HTTP");
+            env::remove_var("ARIMA_OIDC_ISSUER");
+            env::remove_var("ARIMA_OIDC_AUDIENCE");
+            env::remove_var("ARIMA_OIDC_TENANT_CLAIM");
+            env::remove_var("SUPABASE_JWKS_URL");
+        }
+        admin.close().await;
+        runtime.close().await;
+    }
+
+    #[tokio::test]
+    async fn unauthenticated_http_tender_requests_do_not_write_postgres_state() {
+        use axum::{body::Body, http::Request};
+        use std::env;
+        use tower::ServiceExt;
+
+        let url = env::var("ARIMA_DB_ADMIN_URL").expect("isolated admin database URL is required");
+        let pool = sqlx::postgres::PgPoolOptions::new()
+            .max_connections(2)
+            .connect(&url)
+            .await
+            .expect("connect to isolated PostgreSQL");
+        let tenant = Uuid::new_v4();
+        sqlx::query("INSERT INTO tenants(id,name,slug) VALUES($1,'POS HTTP auth test',$2)")
+            .bind(tenant)
+            .bind(format!("pos-http-auth-{tenant}"))
+            .execute(&pool)
+            .await
+            .expect("create isolated tenant fixture");
+
+        async fn side_effect_counts(pool: &PgPool, tenant: Uuid) -> (i64, i64, i64) {
+            let row = sqlx::query(
+                "SELECT
+                    (SELECT count(*) FROM idempotency_keys WHERE tenant_id=$1) AS idempotency_count,
+                    (SELECT count(*) FROM pos_tenders WHERE tenant_id=$1) AS tender_count,
+                    (SELECT count(*) FROM audit_events WHERE tenant_id=$1) AS audit_count",
+            )
+            .bind(tenant)
+            .fetch_one(pool)
+            .await
+            .expect("read POS side-effect counts");
+            (
+                row.get::<i64, _>("idempotency_count"),
+                row.get::<i64, _>("tender_count"),
+                row.get::<i64, _>("audit_count"),
+            )
+        }
+
+        let before = side_effect_counts(&pool, tenant).await;
+        let app = routes().with_state(AppState {
+            database: Some(pool.clone()),
+        });
+        for authorization in [None, Some("Basic not-a-bearer-token")] {
+            let mut request = Request::builder()
+                .method("POST")
+                .uri(format!("/pos/sales/{}/tenders", Uuid::new_v4()))
+                .header("content-type", "application/json")
+                .header("idempotency-key", "pos-http-auth-test-001");
+            if let Some(value) = authorization {
+                request = request.header("authorization", value);
+            }
+            let response = app
+                .clone()
+                .oneshot(
+                    request
+                        .body(Body::from(
+                            r#"{"tender_type":"CARD","amount":"10.00","reference":null}"#,
+                        ))
+                        .expect("build POS tender request"),
+                )
+                .await
+                .expect("dispatch POS tender request");
+            assert_eq!(
+                response.status(),
+                StatusCode::UNAUTHORIZED,
+                "requests without a valid bearer token must fail closed"
+            );
+        }
+        let after = side_effect_counts(&pool, tenant).await;
+        assert_eq!(
+            after, before,
+            "unauthenticated HTTP requests must not create idempotency, tender, or audit rows"
+        );
+        pool.close().await;
+    }
+
+    #[tokio::test]
+    async fn non_cash_tender_preflight_does_not_write_postgres_state() {
+        use std::env;
+
+        let url = env::var("ARIMA_DB_ADMIN_URL").expect("isolated admin database URL is required");
+        let pool = sqlx::postgres::PgPoolOptions::new()
+            .max_connections(2)
+            .connect(&url)
+            .await
+            .expect("connect to isolated PostgreSQL");
+        let tenant = Uuid::new_v4();
+        sqlx::query("INSERT INTO tenants(id,name,slug) VALUES($1,'POS tender guard test',$2)")
+            .bind(tenant)
+            .bind(format!("pos-tender-guard-{tenant}"))
+            .execute(&pool)
+            .await
+            .expect("create isolated tenant fixture");
+
+        async fn side_effect_counts(pool: &PgPool, tenant: Uuid) -> (i64, i64, i64) {
+            let row = sqlx::query(
+                "SELECT
+                    (SELECT count(*) FROM idempotency_keys WHERE tenant_id=$1) AS idempotency_count,
+                    (SELECT count(*) FROM pos_tenders WHERE tenant_id=$1) AS tender_count,
+                    (SELECT count(*) FROM audit_events WHERE tenant_id=$1) AS audit_count",
+            )
+            .bind(tenant)
+            .fetch_one(pool)
+            .await
+            .expect("read POS side-effect counts");
+            (
+                row.get::<i64, _>("idempotency_count"),
+                row.get::<i64, _>("tender_count"),
+                row.get::<i64, _>("audit_count"),
+            )
+        }
+
+        let before = side_effect_counts(&pool, tenant).await;
+        for tender_type in ["CARD", "BANK_TRANSFER", "MOBILE_PAYMENT", "OTHER"] {
+            assert_eq!(
+                non_cash_tender_rejection(tender_type),
+                Some(StatusCode::CONFLICT),
+                "unexpected result for {tender_type}"
+            );
+        }
+        let after = side_effect_counts(&pool, tenant).await;
+        assert_eq!(
+            after, before,
+            "rejected non-cash tender preflight must not create idempotency, tender, or audit rows"
+        );
+        pool.close().await;
     }
 }

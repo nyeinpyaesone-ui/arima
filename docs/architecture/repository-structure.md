@@ -35,7 +35,7 @@ ARIMA is a Rust/Axum modular monolith with PostgreSQL as the authoritative busin
 | `docs/development/` | Developer setup, coding and contribution rules | Developer documentation |
 | `docs/integration/` | API contracts, domain requirements and provider integration contracts | Integration documentation |
 | `docs/operations/` | Roadmap, runbooks, environment contracts and delivery handoffs | Operational documentation |
-| Root `Dockerfile`, `render.yaml` | Current production deployment configuration | Still Python; do not switch during parity work |
+| Root `Dockerfile` | Current production deployment configuration (Railway production environment `ARIMA Ops / production`; the former Render service `arima-platform-api-5tmh` was removed from GitHub Environments on 2026-12-12 after the owner-confirmed cutover; `render.yaml` was removed in #37 — see the Railway cutover checklist in `docs/operations/environment-variables.md`) | Still Python; do not switch during parity work |
 | Root `requirements*.txt`, `pyproject.toml`, `alembic.ini` | Python compatibility tooling and Alembic configuration | Retained until approved cutover |
 
 ## Target Rust source organization

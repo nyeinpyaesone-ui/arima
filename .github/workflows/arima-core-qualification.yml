@@ -3,7 +3,6 @@ name: ARIMA Rust Core Qualification
 on:
   push:
     branches:
-      - main
       - arima
       - ci/fix-core-qualification-runner
       - main

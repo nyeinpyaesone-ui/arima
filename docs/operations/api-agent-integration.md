@@ -20,11 +20,11 @@ The connected database migration history includes:
 - `20261206000100_harden_rls_auto_enable_acl`
 - `20261210045833_revoke_api_access_to_foreign_table`
 
-The third migration's source reconciliation is tracked separately in PR #47 (`fix/reconcile-hosted-supabase-migration`). This PR branch does not include that change. Confirm PR #47 is merged before treating the migration history as reconciled; do not recreate or reapply the already-applied hosted migration.
+The third migration's source reconciliation landed via PR #51: `supabase/migrations/20261210045833_revoke_api_access_to_foreign_table.sql` is now in this repository (the earlier PR #47 was closed unmerged and superseded). Do not recreate or reapply that already-applied hosted migration against the hosted project.
 
-The local `supabase/config.toml` keeps the custom access-token hook disabled. The repository's trusted membership-provisioning workflow is not complete, so do not enable the hosted hook or issue tenant-bearing sessions for real users until provisioning and reconciliation are implemented and tested.
+The local `supabase/config.toml` keeps the custom access-token hook disabled. The repository's trusted membership-provisioning workflow is not complete, so do not enable the hosted hook or issue tenant-bearing sessions for real users until the trusted provisioning workflow is implemented and tested.
 
-The Render service `arima-platform-api-5tmh` currently builds the repository-root `Dockerfile` (Python compatibility runtime), not `rust-api/Dockerfile`. Its URL is currently `https://arima-platform-api-5tmh.onrender.com`. Do not label this service as the Rust API.
+Production deploys the repository-root `Dockerfile` (Python compatibility runtime) via Railway (`ARIMA Ops / production`), not `rust-api/Dockerfile`; the former Render service `arima-platform-api-5tmh` was decommissioned on 2026-12-12 after the owner-confirmed Railway cutover. Do not label this service as the Rust API.
 
 The existing Vercel project `arima` is configured as `fastapi`, has an older READY deployment, and has no verified Vercel Agent Runs. It is not currently a verified Rust API or agent deployment. Do not repoint production traffic or add API secrets to it as part of this integration.
 

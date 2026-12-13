@@ -98,6 +98,6 @@ For any future hosting migration, verify the target service, environment, public
 
 ## Frontend configuration contract
 
-There is no frontend source tree in the current repository. When a frontend is added, expose only a public API origin/prefix such as VITE_API_BASE_URL=https://approved-api-host.example/api/v1. Never place database URLs, OIDC client secrets, private signing keys, Render/GitHub tokens, or service credentials in VITE_* variables. Obtain user access tokens through the selected OIDC client flow and send them as Authorization: Bearer <access-token>.
+The current browser UI is vanilla HTML/CSS/JavaScript under `web/`, embedded in and served by the Rust API at `/app/`; it is not a separate Vite application and has no `VITE_*` build-time configuration. The browser may receive only public configuration such as an approved API origin. Never embed database URLs, OIDC client secrets, private signing keys, provider API keys, hosting tokens or service credentials in `web/`, HTML, JavaScript, CSS, source maps or container assets. Obtain user access tokens through the selected OIDC client flow and send them as `Authorization: Bearer <access-token>`; do not store bearer tokens in URLs or log them.
 
-Until an actual frontend origin and hosting topology exist, do not add wildcard CORS. Prefer a same-origin reverse proxy; otherwise configure a strict allow-list for the confirmed frontend origin.
+Until a separate frontend origin and hosting topology are explicitly approved, do not add wildcard CORS. Prefer the current same-origin `/app/` deployment; otherwise configure a strict allow-list for the confirmed frontend origin. Any future Vite-based frontend must treat every `VITE_*` value as public and must not receive server secrets.

@@ -4,7 +4,7 @@
 
 This document defines the target architecture for the Rust migration. It is an implementation blueprint, not a declaration that every infrastructure component is deployed or every ERP capability is complete.
 
-The accepted target is one Rust/Axum modular monolith. PostgreSQL remains the authoritative source of business and financial truth. Python/FastAPI and Alembic remain the compatibility and migration path until parity, recovery, and cutover gates are independently satisfied. The current root production Dockerfile and Render service remain on Python.
+The accepted target is one Rust/Axum modular monolith. PostgreSQL remains the authoritative source of business and financial truth. Python/FastAPI and Alembic remain the compatibility and migration path until parity, recovery, and cutover gates are independently satisfied. Production (Railway `ARIMA Ops / production`, via the root Dockerfile) remains on the Python compatibility runtime; the former Render service was decommissioned on 2026-12-12.
 
 ## Architecture diagram
 

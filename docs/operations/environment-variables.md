@@ -26,7 +26,7 @@ Run ./scripts/dev-env-setup.sh. It creates the ignored `.devcontainer/.env` with
 | ARIMA_LLM_MODEL | Rust AI agent | Explicit model identifier; local development default is `gemma2:2b`. |
 | ARIMA_LLM_API_KEY | Rust AI agent | Optional provider bearer credential. Keep in ignored local env or the approved runtime secret store; never expose to browser or commit. |
 | ARIMA_LLM_TIMEOUT_SECS | Rust AI agent | Provider request timeout; default 30 seconds, bounded to 1–60. |
-| PORT | Rust API / Render | HTTP listen port. Local Dev Container sets 8000; Render injects its service port. |
+| PORT | Rust API / Railway | HTTP listen port. Local Dev Container sets 8000; Railway injects its service port — do not hardcode it. |
 | RUST_LOG | Rust API | Tracing filter; local default info. |
 
 The Rust API and legacy Python parity runtime verify OIDC access tokens using asymmetric signing keys from the configured JWKS endpoint. Both require exact issuer and audience validation, reject unsupported signing algorithms, and resolve the configured tenant claim before performing the existing issuer/subject identity lookup, active-user/tenant checks, permission resolution, and transaction-scoped tenant context.
@@ -52,22 +52,22 @@ Check every result against the current PR head SHA. A push run and a pull-reques
 
 The manual GitHub Environments `development` (renamed from the unused `copilot` environment on 2026-12-12) and `staging` are empty and reserved for future manual workflows; neither currently has secrets, variables, protection rules, or deployments. Integration-created environments (surfaced under Render, Railway, or Vercel names such as `main - arima-platform-api-5tmh`) are recreated by those integrations on deployment — do not rename them. GitHub has no environment rename operation; recreating an environment to rename it would lose its secret values, which the API cannot read back.
 
-## Render production service (current Python; Rust variables not yet applied)
+## Former Render production service (superseded 2026-12-12 by Railway; historical inventory)
 
-As inspected on 2026-12-12, the service arima-platform-api-5tmh tracks `main`, uses the Python Dockerfile, and auto-deploys on commits. It has not been migrated to Rust. Secret values were not read or changed for this inventory; only public configuration values were checked (see below). The guided decommission to the existing Railway production environment was confirmed by the owner on 2026-12-12 (Railway public URL and health endpoints verified, production variables migrated); the GitHub Environment below was then deleted. Deleting the Render service itself in the Render dashboard remains the owner's step if not already done.
+As inspected on 2026-12-12, the service arima-platform-api-5tmh tracked `main`, used the Python Dockerfile, and auto-deployed on commits. It had not been migrated to Rust. Production now runs via the Railway production environment (`ARIMA Ops / production`, root Python Dockerfile) per the owner-confirmed cutover below; the inventory in this section is the pre-cutover record. Secret values were not read or changed for this inventory; only public configuration values were checked (see below). The guided decommission to the existing Railway production environment was confirmed by the owner on 2026-12-12 (Railway public URL and health endpoints verified, production variables migrated); the GitHub Environment below was then deleted. Deleting the Render service itself in the Render dashboard remains the owner's step if not already done.
 
 Only after Rust API parity and the release gates pass should the production web service receive:
 
 | Variable | Required value source | Handling |
 |---|---|---|
-| RUST_DATABASE_URL | Render Postgres internal connection string for the approved production database, using a dedicated non-owner NOBYPASSRLS role | Secret; provision from the actual database, never fabricate or commit. |
+| RUST_DATABASE_URL | Connection string for the approved production database, using a dedicated non-owner NOBYPASSRLS role (set via the Railway service variables, dashboard-only) | Secret; provision from the actual database, never fabricate or commit. |
 | SUPABASE_URL | Approved Supabase Auth project URL | Public configuration; verify project ownership and issuer before enabling. |
 | SUPABASE_JWKS_URL | Approved Supabase Auth JWKS endpoint | Public HTTPS URL; verify it belongs to the selected issuer. |
 | ARIMA_OIDC_ISSUER | Exact issuer URL from the selected production identity provider | Public configuration; must exactly match JWT iss. |
 | ARIMA_OIDC_AUDIENCE | API audience registered with that provider | Public configuration; must match JWT aud. |
 | ARIMA_OIDC_TENANT_CLAIM | tenant_id for the ARIMA Supabase hook; otherwise the provider's signed tenant UUID claim | Non-secret configuration. The claim must be populated by trusted admin provisioning and match the existing ARIMA tenant/identity mapping. |
 | RUST_LOG | Approved operational logging level | Non-secret; info is the conservative default. |
-| PORT | Render platform | Do not hardcode or manually set merely to match a local port; the server binds 0.0.0.0:$PORT. |
+| PORT | Railway platform | Do not hardcode or manually set merely to match a local port; the server binds 0.0.0.0:$PORT. |
 
 Do not add production database resources, roles, secrets, environment groups, or OIDC values until the actual provider/database are selected and the migration/cutover is approved. Earlier plans to leave a tracked Render Blueprint on the Python runtime are superseded: `render.yaml` was removed (#37), and the service is not driven by a tracked Blueprint in this repository (see below). This inventory makes no live Render or GitHub mutation.
 

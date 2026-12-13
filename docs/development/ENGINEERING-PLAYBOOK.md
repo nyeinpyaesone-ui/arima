@@ -27,7 +27,7 @@ If two authoritative sources conflict, stop the affected work, document the exac
 
 Deliver a controlled, auditable Rust ERP application with qualified tenant isolation, core procurement/receiving, inventory, sales/fulfillment/returns, POS/payment controls, finance posting/reconciliation, and recoverable integration behavior. The release is a verified artifact and operational handover—not a count of merged PRs or implemented routes.
 
-**Current runtime boundary:** Rust/Axum is the target backend; the Python/FastAPI application remains the compatibility and behavioral-parity reference until cutover gates pass. Alembic remains the authoritative migration lineage during the transition. Do not switch the production Dockerfile or live Render runtime merely because Rust source exists.
+**Current runtime boundary:** Rust/Axum is the target backend; the Python/FastAPI application remains the compatibility and behavioral-parity reference until cutover gates pass. Alembic remains the authoritative migration lineage during the transition. Do not switch the production Dockerfile or live Railway runtime merely because Rust source exists.
 
 **Explicitly deferred unless approved:** HCM/payroll, manufacturing/MRP, broad CRM, advanced forecasting, autonomous AI agents, microservices, message brokers, multi-region deployment, and new paid infrastructure. Redis remains optional and non-authoritative.
 

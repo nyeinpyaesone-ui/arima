@@ -70,7 +70,7 @@ The worker uses the dedicated `arima_outbox_worker` principal and PostgreSQL lea
 - Keep implementation on the existing scoped PR branch; avoid parallel branches for the same work.
 - Preserve API contracts, tenant boundaries, financial invariants and migration history.
 - Do not add dependencies or infrastructure merely to make the workspace appear more complete.
-- Do not switch the production Dockerfile or Render runtime until parity, security, staging, backup/restore, rollback, independent review and explicit cutover approval are complete.
+- Do not switch the production Dockerfile or the live Railway runtime until parity, security, staging, backup/restore, rollback, independent review and explicit cutover approval are complete.
 - Never commit secrets, `.devcontainer/.env`, tokens, production dumps, build outputs or generated credentials.
 
 ## Pull-request evidence

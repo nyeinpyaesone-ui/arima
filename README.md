@@ -94,6 +94,6 @@ The bootstrap runs both Rust checks and the Python parity suite. CI separately e
 - [ADR-011: Kubernetes staging platform](docs/architecture/adr/ADR-011-kubernetes-staging-platform.md)
 - [Kubernetes staging deployment plan and qualification gates](docs/operations/KUBERNETES-STAGING-PLAN.md)
 
-Kubernetes is the approved authoritative staging platform only. The root `Dockerfile` and the live Railway production service (`ARIMA Ops / production`; former Render service decommissioned 2026-12-12) remain on the existing Python runtime until Rust parity, security, staging, and recovery gates pass.
+Kubernetes is the approved authoritative staging platform only. The root `Dockerfile` and the live Railway production service (`ARIMA Ops / production`) remain on the existing Python runtime until Rust parity, security, staging, and recovery gates pass. A Render web service (`arima-platform-api-5tmh`) was observed active on 2026-12-14 and serving the Python runtime; the earlier Render decommission statement is therefore not verified. Reconcile its ownership and intended staging/legacy role before changing or decommissioning it. Do not redeploy or modify that service as part of the Rust cutover.
 
 Production cutover requires a reviewed Rust production image, verified `/health/ready` behavior and platform `PORT` binding, independent Rust/PostgreSQL/security review, staging qualification, backup/restore evidence, and explicit release approval. No remote migration or live deployment is authorized by ADR-008 alone.

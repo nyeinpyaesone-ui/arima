@@ -1,0 +1,93 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: arima-outbox-worker
+  namespace: arima-staging
+  labels:
+    app.kubernetes.io/name: arima-outbox-worker
+    app.kubernetes.io/part-of: arima
+    app.kubernetes.io/component: worker
+spec:
+  # Keep one replica until receiver deduplication and multi-worker lease/fencing
+  # behavior are explicitly qualified in the staging environment.
+  replicas: 1
+  revisionHistoryLimit: 5
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: arima-outbox-worker
+  strategy:
+    type: Recreate
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: arima-outbox-worker
+        app.kubernetes.io/part-of: arima
+        app.kubernetes.io/component: worker
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 60
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: worker
+          image: ghcr.io/nyeinpyaesone-ui/arima-outbox-worker:staging
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: health
+              containerPort: 10001
+              protocol: TCP
+          startupProbe:
+            httpGet:
+              path: /health/live
+              port: health
+            periodSeconds: 5
+            failureThreshold: 30
+          livenessProbe:
+            httpGet:
+              path: /health/live
+              port: health
+            periodSeconds: 10
+            timeoutSeconds: 2
+            failureThreshold: 3
+          readinessProbe:
+            httpGet:
+              path: /health/ready
+              port: health
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 3
+          env:
+            - name: ARIMA_OUTBOX_DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: arima-outbox-worker-secrets
+                  key: ARIMA_OUTBOX_DATABASE_URL
+            - name: ARIMA_OUTBOX_WEBHOOK_URL
+              valueFrom:
+                secretKeyRef:
+                  name: arima-outbox-worker-secrets
+                  key: ARIMA_OUTBOX_WEBHOOK_URL
+            - name: ARIMA_OUTBOX_WEBHOOK_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: arima-outbox-worker-secrets
+                  key: ARIMA_OUTBOX_WEBHOOK_SECRET
+          envFrom:
+            - configMapRef:
+                name: arima-outbox-worker-config
+          resources:
+            requests:
+              cpu: 50m
+              memory: 96Mi
+            limits:
+              cpu: 500m
+              memory: 256Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]

@@ -6,7 +6,7 @@ This guide defines the repository-side setup boundary for ARIMA. It does not aut
 
 - Rust/Axum is the canonical API target; the Python/FastAPI application remains the compatibility and behavioral-parity reference until documented cutover gates pass.
 - PostgreSQL remains the source of business and financial truth. Keep the existing Alembic migration lineage; do not introduce a second migration system.
-- Keep the existing Vercel and Render projects unchanged until a separately reviewed migration and cutover plan is approved.
+- Keep the existing Vercel project and the Railway production environment (`ARIMA Ops / production`; Python runtime since the owner-confirmed 2026-12-12 cutover from the former Render service) unchanged until a separately reviewed migration and cutover plan is approved. Do not repoint production traffic as part of onboarding.
 - Redis is optional coordination/cache infrastructure, never the durable queue or financial source of truth.
 - The AppDeploy onboarding companion is separate from the product runtime; do not add a second frontend or runtime to this repository without an accepted architecture decision.
 
@@ -67,4 +67,4 @@ The application runtime contract is documented in `environment-variables.md`. Ke
 
 A green workflow is necessary but not sufficient. Require exact-commit Rust formatting, locked metadata, all-target/all-feature compilation, Clippy with warnings denied, PostgreSQL-backed tests, migration upgrade/downgrade/re-upgrade, tenant/RLS verification, API contract checks, authenticated browser E2E, outbox recovery, backup/restore rehearsal, and independent security/domain/accounting review.
 
-No production migration, hosted Supabase mutation, Vercel/Render replacement, or Rust runtime cutover is authorized by this onboarding configuration. Obtain separate approval after staging evidence and rollback/forward-recovery review.
+No production migration, hosted Supabase mutation, Vercel/Railway production replacement, or Rust runtime cutover is authorized by this onboarding configuration. Obtain separate approval after staging evidence and rollback/forward-recovery review.

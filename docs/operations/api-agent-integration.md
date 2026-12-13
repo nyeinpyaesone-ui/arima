@@ -148,4 +148,4 @@ Do not connect a frontend or agent to production until all of the following are 
 - Agent tools are read-only initially and cannot bypass application authorization.
 - The deployed Rust service passes `/health/live`, `/health/ready`, authenticated `/api/v1/me`, and tenant-isolation smoke tests.
 
-Until these gates pass, keep the existing Render compatibility service and Vercel project isolated; do not transfer secrets or change production routing.
+Until these gates pass, keep the existing Railway Python compatibility service (`ARIMA Ops / production`) and Vercel project isolated; do not transfer secrets or change production routing.

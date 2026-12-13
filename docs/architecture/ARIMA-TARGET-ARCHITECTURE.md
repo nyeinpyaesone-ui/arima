@@ -138,7 +138,7 @@ flowchart TB
 
 ## Current repository constraints
 
-- The current root `Dockerfile` and `render.yaml` still select the Python application.
+- The current root `Dockerfile` still selects the Python application. The guided cutover to the existing Railway production environment (`ARIMA Ops / production`, which already deployed `main` successfully) was confirmed by the owner on 2026-12-12 — public URL, health endpoints, and production variables verified in the dashboards — and the GitHub Render environment was then deleted; deleting the Render service in its own dashboard remains the owner's step if not already done (`render.yaml` was removed in #37; checklist in `docs/operations/environment-variables.md`).
 - Alembic remains the active migration lineage. Do not delete it or switch the production entrypoint until an equivalent, tested migration and rollback/recovery path is approved.
 - The Rust crate currently depends on Axum, Tokio, SQLx/PostgreSQL, OIDC-related JWT/JWKS support, Serde and tracing. Redis, a broker and a standalone worker runtime are not yet wired into this crate.
 - Do not claim a frontend implementation exists in this repository unless a frontend source tree is added and verified.

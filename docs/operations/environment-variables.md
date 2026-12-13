@@ -50,9 +50,11 @@ The tenant-hook and RLS ACL workflows use separate disposable PostgreSQL fixture
 
 Check every result against the current PR head SHA. A push run and a pull-request run are separate events; queued, skipped, startup-failed, stale-head or incomplete runs are not passing qualification. Keep PR validation read-only with `contents: read`. Grant `packages: write` only to a separate trusted image-publishing job after release policy is approved. Core CI must not depend on production database URLs, Supabase service-role keys, Render/Vercel tokens or personal access tokens. The PostgreSQL service is ephemeral and discarded with the hosted runner after the job.
 
-## Render production configuration — not applied
+The manual GitHub Environments `development` (renamed from the unused `copilot` environment on 2026-12-12) and `staging` are empty and reserved for future manual workflows; neither currently has secrets, variables, protection rules, or deployments. Integration-created environments (surfaced under Render, Railway, or Vercel names such as `main - arima-platform-api-5tmh`) are recreated by those integrations on deployment — do not rename them. GitHub has no environment rename operation; recreating an environment to rename it would lose its secret values, which the API cannot read back.
 
-The currently inspected service arima-platform-api-5tmh still tracks main, uses the Python Dockerfile, and auto-deploys on commits. The service has not been migrated to Rust and no live environment values were read or changed as part of this repository work.
+## Render production service (current Python; Rust variables not yet applied)
+
+As inspected on 2026-12-12, the service arima-platform-api-5tmh tracks `main`, uses the Python Dockerfile, and auto-deploys on commits. It has not been migrated to Rust. Secret values were not read or changed for this inventory; only public configuration values were checked (see below). The guided decommission to the existing Railway production environment was confirmed by the owner on 2026-12-12 (Railway public URL and health endpoints verified, production variables migrated); the GitHub Environment below was then deleted. Deleting the Render service itself in the Render dashboard remains the owner's step if not already done.
 
 Only after Rust API parity and the release gates pass should the production web service receive:
 
@@ -67,7 +69,31 @@ Only after Rust API parity and the release gates pass should the production web 
 | RUST_LOG | Approved operational logging level | Non-secret; info is the conservative default. |
 | PORT | Render platform | Do not hardcode or manually set merely to match a local port; the server binds 0.0.0.0:$PORT. |
 
-Do not add production database resources, roles, secrets, environment groups, or OIDC values until the actual provider/database are selected and the migration/cutover is approved. The Render Blueprint is intentionally left on the current Python Docker runtime in this PR. No live Render mutation or deployment is part of this change.
+Do not add production database resources, roles, secrets, environment groups, or OIDC values until the actual provider/database are selected and the migration/cutover is approved. Earlier plans to leave a tracked Render Blueprint on the Python runtime are superseded: `render.yaml` was removed (#37), and the service is not driven by a tracked Blueprint in this repository (see below). This inventory makes no live Render or GitHub mutation.
+
+### GitHub deployment environment for the Render service
+
+The Render integration maintains a GitHub Environment named `main - arima-platform-api-5tmh` for deployment tracking. `render.yaml` was removed from this repository (#37), so the service is not driven by a tracked Blueprint in this repository; its settings persist in Render (the exact configuration source is not recorded in this public document). Restore a Blueprint only as a deliberate, reviewed change.
+
+Inspected 2026-12-12, categories only (secret values were not read or changed, and exact secret names are not recorded here; keep the exact inventory in private ops records, never in this public repository). This environment was deleted on 2026-12-12 after the owner-confirmed Railway verification below; the inventory that follows is the pre-deletion record:
+
+- Policy: protected branches only, no custom branch policies, no required reviewers, and no wait timer.
+- Secrets configured (10, grouped): Docker, GitHub, Railway, Render, and Vercel AI Gateway deployment/publishing tokens; one AI provider key; and Supabase secret keys.
+- Variables configured (4): `SUPABASE_DATA_API`, `SUPABASE_JWKS_URL`, `SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_URL`.
+- Alignment verified at inspection: `SUPABASE_URL` and `SUPABASE_JWKS_URL` match the connected project `gjvzghqblfkvdcedyulv` and its OIDC discovery `issuer`/`jwks_uri`; the publishable key is present in `sb_publishable_` format (value not recorded); the live service returned HTTP 200 from `/health/live` and `/health/ready`.
+- No tracked workflow currently references this environment or its secrets, so treat these secrets as dormant. Do not attach a workflow job to this environment without first splitting secrets by least privilege and adding required reviewers, because the environment currently has no approval gate.
+- The Supabase secret entries and the `SUPABASE_DATA_API` variable are not part of the contract above; confirm their owner and purpose before relying on them or removing them.
+
+### Guided cutover: Render to Railway (owner-confirmed 2026-12-12; GitHub environment removed)
+
+Decision after the 2026-12-12 Railway check: the replacement target is the **existing Railway production environment** (project `64664fbe…`, GitHub Environment `ARIMA Ops / production`), not a new service. Railway already auto-deployed `main` (`d4fabd7`) there successfully on 2026-12-11. Its two development environments failed their 2026-12-11 deployments with no reason exposed through GitHub, and GitHub reports only the Railway project URL — not the service's public domain. The owner confirmed on 2026-12-12 that the steps below were completed and verified in the dashboards, and authorized deleting the GitHub Render environment; no secret values were read back through the GitHub API (Railway/Render tokens are not available to this repository's tooling).
+
+1. In the Railway dashboard for `ARIMA Ops / production`, confirm the service has a public domain/URL, then check `<railway-url>/health/live` (expect `alive`) and `<railway-url>/health/ready` (expect `ready`).
+2. Open the failed `ARIMA Ops / development` and `arima / development` deployment logs and record the failure cause; do not decommission Render until the cause is understood not to affect production.
+3. Copy the production variables from the Render service settings to the Railway production service, dashboard to dashboard only (never commit values or paste them into tickets/chat). For the current Python runtime these include `DATABASE_URL`, `ARIMA_OIDC_ISSUER`, `ARIMA_OIDC_AUDIENCE`, and `ARIMA_OIDC_TENANT_CLAIM` if set, plus any other variables present on the Render service. Do not set `PORT` manually; Railway injects it and the app binds `${PORT:-10000}`. The `RUST_*` variables in the table above belong to the separate, later Rust cutover.
+4. To manage Railway as code, use Railway Infrastructure as Code from a terminal with the Railway CLI authenticated (`railway login`, `railway link`, `railway config pull`, then `railway config plan` and review) so `.railway/railway.ts` is generated from the live project with secret values preserved server-side. Do not hand-author that file blind — on apply, omitted resources are deleted. Do not add `railway.toml`: config-as-code is deprecated, is hard-stopped on 2027-01-01, and new services cannot opt into it.
+5. Smoke-test the Railway URL (health endpoints plus an authenticated request with a test tenant) and only then switch any custom domain/DNS from Render to Railway. Keep the Render service intact during the observation window; rollback before step 6 is reverting the domain/DNS.
+6. Decommission in this order: delete the Render service in the Render dashboard (owner step, if not already done); confirm any needed secret values were first migrated by the owner into Railway or the approved secret store (the GitHub API cannot read secret values back); then delete the GitHub Environment `main - arima-platform-api-5tmh` and remove obsolete Render tokens from secret stores. The GitHub Environment deletion was completed on 2026-12-12 after the owner confirmed steps 1-5.
 
 ## Frontend configuration contract
 

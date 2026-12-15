@@ -172,3 +172,34 @@ Kubernetes is the approved authoritative staging platform only. The root `Docker
 - **Extension points:** `integrations/php-client` gives external systems a typed client generated against the same contract; `k8s/staging` manifests are inert placeholders validated by CI only, with no live cluster authorized by this repository.
 
 Production cutover requires a reviewed Rust production image, verified `/health/ready` behavior and platform `PORT` binding, independent Rust/PostgreSQL/security review, staging qualification, backup/restore evidence, and explicit release approval. No remote migration or live deployment is authorized by ADR-008 alone.
+
+## Next steps
+
+Execution follows the phase gates in [ERP implementation roadmap](docs/operations/ERP-IMPLEMENTATION-ROADMAP.md); per-slice acceptance always requires the 10-point checklist (policy, RLS/grants, tested migrations, service-layer rules, OpenAPI contract, authz/audit/idempotency, PostgreSQL + RLS-negative + concurrency tests, exact-head CI evidence, docs, independent review). Immediate priorities:
+
+**Phase 0 — finish platform qualification (blocking)**
+- Pass the exact-head Dev Container bootstrap, Compose validation, and Rust/PostgreSQL qualification run (the last recorded core-qualification run failed at workflow startup with zero jobs — no fmt/clippy/build/test evidence exists for that head).
+- Verify all required CI jobs start and complete on the same PR head, distinguishing skipped vs. queued vs. failed states.
+- Complete the independent security/domain/accounting review of PR #11.
+
+**Phase 1–3 — close remaining ERP workflow gaps**
+- Procurement: UOM conversion enforcement, lot/serial/expiry traceability, partial/over-receipt and return concurrency qualification.
+- Inventory: auditable operator workflow to repair movement-to-balance drift (reconciliation endpoint is read-only), concurrent-stock tests, and the inventory valuation / account-mapping decision that gates financial postings.
+- Sales: pricing/tax policy, pick/pack/delivery lifecycle, credit notes, return disposition, and order-to-cash atomicity tests.
+
+**Phase 4 — POS & finance reconciliation (largest open surface)**
+- Signed, replay-protected, idempotent provider webhook processing plus refund/reversal flows; cash/tender variance approval; AP/AR aging and allocation controls; POS-to-bank-to-GL reconciliation with enforced balanced journals, period close, and subledger-to-GL parity.
+
+**Phase 5 — durable integration hardening**
+- Exact-head worker/API image builds and ACL/recovery tests; receiver-side deduplication, crash/restart, and multi-worker staging qualification; alert thresholds, dead-letter requeue controls, and incident runbooks.
+
+**Phase 6 — staging & release gates**
+- Full request/response schemas for every registered route; end-to-end cross-domain workflow runs; telemetry/load baselines; isolated staging provisioning; rehearsed backup/restore, rollback, and worker recovery; then the separate, explicit production-cutover approval.
+
+**AI coordinator (scoped addition)**
+- Add further fixed-schema read-only tools one at a time; connect `PENDING_REVIEW` proposals to existing draft/approval endpoints; stale `PROCESSING`-run recovery; disposable-PostgreSQL negative tests and browser E2E; operator provider/secret configuration.
+
+**Housekeeping**
+- Keep the Alembic and Supabase RLS lineages in sync when adding tables; resolve OpenAPI coverage drift via `scripts/qualification/check-openapi-coverage.sh`; do not linearize the branched `0021_*`/`0022_merge_*` revisions.
+
+Nothing above authorizes remote migrations, live deployment, or removal of the Python reference runtime; those remain gated behind Phase 6 sign-off.

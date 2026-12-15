@@ -42,7 +42,7 @@ Python references in the current repository are migration-only unless a specific
 - Redis, if introduced, is for cache/coordination—not financial truth.
 - The bounded AI planner is an optional Rust API capability; its configured LLM provider is not an ERP source of truth and cannot execute business writes.
 - AI integrations must not bypass business policy or authoritative commits.
-- Runtime configuration is fail-closed and environment-driven: the API requires `RUST_DATABASE_URL`/`DATABASE_URL` (pool capped at 10 connections, 5s acquire timeout) and binds `PORT` (default `10000`); OIDC verification reads `SUPABASE_URL`/`SUPABASE_JWKS_URL`, `ARIMA_OIDC_ISSUER`, `ARIMA_OIDC_AUDIENCE`, and `ARIMA_OIDC_TENANT_CLAIM`. The outbox worker uses its own contract (`ARIMA_OUTBOX_DATABASE_URL`, `ARIMA_OUTBOX_WEBHOOK_URL`, `ARIMA_OUTBOX_WEBHOOK_SECRET`, `ARIMA_OUTBOX_HEALTH_PORT`). See [environment and secret contract](docs/operations/environment-variables.md).
+- Runtime configuration is fail-closed and environment-driven: the API requires `RUST_DATABASE_URL`/`DATABASE_URL` (pool capped at 10 connections, 5s acquire timeout) and binds `PORT` (default `10000`); OIDC verification reads `SUPABASE_URL`/`SUPABASE_JWKS_URL`, `ARIMA_OIDC_ISSUER`, `ARIMA_OIDC_AUDIENCE`, and `ARIMA_OIDC_TENANT_CLAIM`. The outbox worker has a separate configuration and secret contract, including `ARIMA_OUTBOX_DATABASE_URL`, `ARIMA_OUTBOX_WEBHOOK_URL`, and `ARIMA_OUTBOX_WEBHOOK_SECRET`; see the [general environment and secret contract](docs/operations/environment-variables.md) and [outbox worker configuration](docs/operations/outbox-worker.md).
 - No production credentials or secrets belong in Git.
 
 ## ERP domain scope and architecture
@@ -165,11 +165,11 @@ Kubernetes is the approved authoritative staging platform only. The root `Docker
 
 ## Analysis notes (current state)
 
-- **Parity surface:** the OpenAPI contract lists 128 operations, but the Python reference (`app/`) now exposes only health, root, and `/api/v1/me`; the remaining contract paths are implemented in Rust. Treat `check-openapi-coverage.sh` as the source of truth for route/contract drift rather than assuming bidirectional parity.
+- **Parity and route surface:** the OpenAPI contract lists 128 operations. The Python reference exposes health, root, `/api/v1/me`, and mounted accounting and inventory routers (including journal and stock-receipt workflows); it is not limited to health and identity endpoints. Rust implements a substantial route surface, but contract-only operations remain—for example, `GET /api/v1/accounts` is present in OpenAPI without a matching Rust route. `scripts/qualification/check-openapi-coverage.sh` checks registered Rust routes against OpenAPI; it does not prove the reverse (that every contract operation has an implementation). Track missing contract-to-route coverage separately.
 - **Migration hygiene:** two revisions share the `0021` prefix (`0021_supplier_invoice_match_indexes` and `0021_supplier_invoice_reference`) with an explicit `0022_merge_*` revision resolving the branch — do not linearize or rewrite applied history.
 - **Security posture:** RLS enforcement is layered across lineages — Alembic revisions add per-domain policies plus a `force_rls` follow-up (`0026_supplier_advances_force_rls`), while the separate Supabase lineage hardens auto-enable/ACL behavior and revokes service-role privileges on the tenant hook. Both lineages have CI suites; keep them in sync when adding tables.
 - **Operational risk areas flagged in the docs and code:** POS non-cash provider settlement/recovery, accounting policy edges, branch/UOM enforcement in transactional writes, and end-to-end cross-domain qualification are the primary open gaps before cutover.
-- **Extension points:** `integrations/php-client` gives external systems a typed client generated against the same contract; `k8s/staging` manifests are inert placeholders validated by CI only, with no live cluster authorized by this repository.
+- **Extension points:** `integrations/php-client` is a generic PHP HTTP client: callers provide request paths and receive decoded values typed as `mixed`; it does not currently provide generated operation methods or contract models. `k8s/staging` manifests are inert placeholders validated by CI only, with no live cluster authorized by this repository.
 
 Production cutover requires a reviewed Rust production image, verified `/health/ready` behavior and platform `PORT` binding, independent Rust/PostgreSQL/security review, staging qualification, backup/restore evidence, and explicit release approval. No remote migration or live deployment is authorized by ADR-008 alone.
 
@@ -200,6 +200,6 @@ Execution follows the phase gates in [ERP implementation roadmap](docs/operation
 - Add further fixed-schema read-only tools one at a time; connect `PENDING_REVIEW` proposals to existing draft/approval endpoints; stale `PROCESSING`-run recovery; disposable-PostgreSQL negative tests and browser E2E; operator provider/secret configuration.
 
 **Housekeeping**
-- Keep the Alembic and Supabase RLS lineages in sync when adding tables; resolve OpenAPI coverage drift via `scripts/qualification/check-openapi-coverage.sh`; do not linearize the branched `0021_*`/`0022_merge_*` revisions.
+- Keep the Alembic and Supabase RLS lineages in sync when adding tables; use `scripts/qualification/check-openapi-coverage.sh` to catch registered Rust routes missing from OpenAPI, and separately audit OpenAPI operations for missing Rust handlers; do not linearize the branched `0021_*`/`0022_merge_*` revisions.
 
 Nothing above authorizes remote migrations, live deployment, or removal of the Python reference runtime; those remain gated behind Phase 6 sign-off.

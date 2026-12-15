@@ -260,7 +260,7 @@ fn sha256_hex(bytes: &[u8]) -> String {
         .collect()
 }
 
-fn delivery_token(event: &Event, secret: &str) -> Result<String, jsonwebtoken::errors::Error> {
+fn delivery_token(event: &Event, secret: &str) -> Result<String, String> {
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap_or_default()
@@ -273,7 +273,7 @@ fn delivery_token(event: &Event, secret: &str) -> Result<String, jsonwebtoken::e
         aggregate_type: event.aggregate_type.clone(),
         aggregate_id: event.aggregate_id.to_string(),
         payload_sha256: sha256_hex(
-            &serde_json::to_vec(&event.payload).expect("JSON values serialize"),
+            &serde_json::to_vec(&event.payload).map_err(|err| err.to_string())?,
         ),
         iat: now,
         exp: now + 300,
@@ -281,8 +281,9 @@ fn delivery_token(event: &Event, secret: &str) -> Result<String, jsonwebtoken::e
     encode(
         &Header::new(Algorithm::HS256),
         &claims,
-        &EncodingKey::from_secret(secret.as_bytes())?,
+        &EncodingKey::from_secret(secret.as_bytes()).map_err(|err| err.to_string())?,
     )
+    .map_err(|err| err.to_string())
 }
 
 async fn acknowledge(pool: &PgPool, event: &Event) -> Result<bool, sqlx::Error> {

@@ -4,7 +4,7 @@ use axum::{
     Json, Router,
     extract::{Path, State},
     http::{HeaderMap, StatusCode},
-    response::IntoResponse,
+    response::{IntoResponse, Response},
     routing::{get, post},
 };
 use serde::{Deserialize, Serialize};
@@ -55,8 +55,8 @@ struct GoodsReceiptInput {
     lines: Vec<GoodsReceiptLineInput>,
 }
 
-fn error(status: StatusCode, detail: &'static str) -> (StatusCode, Json<Value>) {
-    (status, crate::contract::error_json(status, detail))
+fn error(status: StatusCode, detail: &'static str) -> Response {
+    crate::contract::error_response(status, detail)
 }
 
 fn valid_idempotency_key(value: &str) -> bool {

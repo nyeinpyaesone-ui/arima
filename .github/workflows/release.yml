@@ -475,7 +475,6 @@ jobs:
           - API startup, readiness, fail-closed auth
           - Python domain parity tests
           - PostgreSQL backup/restore recovery
-          - Supabase migration/RLS/tenant hook qualification
 
           ### Environment Variables
           See [environment-variables.md](docs/operations/environment-variables.md) for configuration.

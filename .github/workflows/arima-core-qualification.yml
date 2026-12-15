@@ -265,11 +265,89 @@ jobs:
           PGPASSWORD="$OUTBOX_PGPASSWORD" psql "$ARIMA_OUTBOX_DATABASE_URL" --set ON_ERROR_STOP=1 --command 'SELECT public.arima_outbox_tenant_ids() LIMIT 0' >/dev/null
           bash scripts/qualification/test-idempotency-retention.sh
 
+      - name: Resolve build timestamp
+        id: build-timestamp
+        shell: bash
+        run: echo "created=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
+
       - name: Build non-root Rust API image
-        run: docker build --file rust-api/Dockerfile --tag arima-rust-api:qualification .
+        env:
+          OCI_VERSION: qualification
+          OCI_REVISION: ${{ github.sha }}
+          OCI_CREATED: ${{ steps.build-timestamp.outputs.created }}
+        run: docker build --file rust-api/Dockerfile --build-arg OCI_VERSION="$OCI_VERSION" --build-arg OCI_REVISION="$OCI_REVISION" --build-arg OCI_CREATED="$OCI_CREATED" --tag arima-rust-api:qualification .
 
       - name: Build non-root outbox worker image
-        run: docker build --file Dockerfile.outbox-worker --tag arima-outbox-worker:qualification .
+        env:
+          OCI_VERSION: qualification
+          OCI_REVISION: ${{ github.sha }}
+          OCI_CREATED: ${{ steps.build-timestamp.outputs.created }}
+        run: docker build --file Dockerfile.outbox-worker --build-arg OCI_VERSION="$OCI_VERSION" --build-arg OCI_REVISION="$OCI_REVISION" --build-arg OCI_CREATED="$OCI_CREATED" --tag arima-outbox-worker:qualification .
+
+      - name: Verify container labels and read-only runtime
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          for image in arima-rust-api:qualification arima-outbox-worker:qualification; do
+            test "$(docker image inspect --format '{{.Config.User}}' "$image")" = "10001:10001"
+            labels_json="$(docker image inspect --format '{{json .Config.Labels}}' "$image")"
+            python3 - "$labels_json" <<'PY'
+          import json
+          import sys
+
+          labels = json.loads(sys.argv[1])
+          required = (
+              "org.opencontainers.image.source",
+              "org.opencontainers.image.version",
+              "org.opencontainers.image.revision",
+              "org.opencontainers.image.created",
+              "org.opencontainers.image.title",
+              "org.opencontainers.image.description",
+          )
+          missing = [key for key in required if not labels.get(key)]
+          if missing:
+              raise SystemExit(f"missing OCI labels: {missing}")
+          PY
+          done
+
+          api_container=arima-api-readonly-smoke
+          worker_container=arima-outbox-worker-readonly-smoke
+          cleanup() {
+            docker rm -f "$api_container" "$worker_container" >/dev/null 2>&1 || true
+          }
+          trap cleanup EXIT
+
+          docker run --rm --detach --name "$api_container" \
+            --read-only --cap-drop ALL --security-opt no-new-privileges:true \
+            --network host --env PORT=18080 --env RUST_DATABASE_URL \
+            arima-rust-api:qualification >/dev/null
+          outbox_secret="container-smoke-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-secret-0123456789"
+          docker run --rm --detach --name "$worker_container" \
+            --read-only --cap-drop ALL --security-opt no-new-privileges:true \
+            --network host --env ARIMA_OUTBOX_DATABASE_URL \
+            --env ARIMA_OUTBOX_HEALTH_PORT=18081 \
+            --env ARIMA_OUTBOX_WEBHOOK_URL=https://receiver.example.invalid/events \
+            --env ARIMA_OUTBOX_WEBHOOK_SECRET="$outbox_secret" \
+            arima-outbox-worker:qualification >/dev/null
+
+          wait_http() {
+            local url="$1"
+            for _ in $(seq 1 30); do
+              if curl --fail --silent "$url" >/dev/null; then
+                return 0
+              fi
+              sleep 1
+            done
+            echo "Container health endpoint did not become ready: $url" >&2
+            docker logs "$api_container" >&2 || true
+            docker logs "$worker_container" >&2 || true
+            return 1
+          }
+          wait_http http://127.0.0.1:18080/health/startup
+          wait_http http://127.0.0.1:18080/health/live
+          wait_http http://127.0.0.1:18080/health/ready
+          wait_http http://127.0.0.1:18081/health/live
+          wait_http http://127.0.0.1:18081/health/ready
 
       - name: Run Rust qualification
         shell: bash

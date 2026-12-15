@@ -1,14 +1,30 @@
+# Multi-stage outbox worker image. Build from the repository root:
+# docker build -f Dockerfile.outbox-worker -t arima-outbox-worker .
 FROM rust:1.100.1-bookworm AS builder
-
 WORKDIR /workspace
-COPY rust-api ./rust-api
+
+COPY rust-api/Cargo.toml rust-api/Cargo.toml
+COPY rust-api/Cargo.lock rust-api/Cargo.lock
+COPY rust-api/src rust-api/src
 RUN cargo build --manifest-path rust-api/Cargo.toml --locked --release --bin outbox-worker
 
 FROM debian:bookworm-slim AS runtime
+ARG OCI_VERSION=dev
+ARG OCI_REVISION=unknown
+ARG OCI_CREATED=unknown
+LABEL org.opencontainers.image.source="https://github.com/nyeinpyaesone-ui/arima" \
+      org.opencontainers.image.version="${OCI_VERSION}" \
+      org.opencontainers.image.revision="${OCI_REVISION}" \
+      org.opencontainers.image.created="${OCI_CREATED}" \
+      org.opencontainers.image.title="ARIMA Outbox Worker" \
+      org.opencontainers.image.description="ARIMA Operations Platform Outbox Worker"
 RUN apt-get update \
     && apt-get install --no-install-recommends -y ca-certificates \
     && rm -rf /var/lib/apt/lists/* \
-    && useradd --system --uid 10001 --home-dir /nonexistent --shell /usr/sbin/nologin arima
+    && groupadd --system --gid 10001 arima \
+    && useradd --system --uid 10001 --gid arima --no-create-home --shell /usr/sbin/nologin arima
+
 COPY --from=builder /workspace/rust-api/target/release/outbox-worker /usr/local/bin/arima-outbox-worker
 USER 10001:10001
+EXPOSE 10001
 ENTRYPOINT ["/usr/local/bin/arima-outbox-worker"]

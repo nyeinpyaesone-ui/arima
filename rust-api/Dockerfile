@@ -10,6 +10,15 @@ COPY web ./web
 RUN cargo build --manifest-path rust-api/Cargo.toml --locked --release --bin arima-api
 
 FROM debian:bookworm-slim AS runtime
+ARG OCI_VERSION=dev
+ARG OCI_REVISION=unknown
+ARG OCI_CREATED=unknown
+LABEL org.opencontainers.image.source="https://github.com/nyeinpyaesone-ui/arima" \
+      org.opencontainers.image.version="${OCI_VERSION}" \
+      org.opencontainers.image.revision="${OCI_REVISION}" \
+      org.opencontainers.image.created="${OCI_CREATED}" \
+      org.opencontainers.image.title="ARIMA Rust API" \
+      org.opencontainers.image.description="ARIMA Operations Platform Rust API"
 RUN apt-get update \
     && apt-get install --yes --no-install-recommends ca-certificates \
     && rm -rf /var/lib/apt/lists/* \

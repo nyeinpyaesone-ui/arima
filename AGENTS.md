@@ -93,7 +93,7 @@ bash scripts/arima-rust.sh down      # stop, preserve PG volume
 
 ## Git & CI Discipline
 
-- `main` ruleset (`gh api repos/…/arima/rulesets`): PR required, **0 approvals**, required checks = `Rust compile and release build` + `Rust and PostgreSQL qualification`, `bypass_actors: []`. **`enforcement: disabled` as of 2026-12-14** — verify current enforcement before assuming PRs are gated. Break-glass: disable ruleset via API/UI (audit-logged), make the change, restore enforcement.
+- `main` ruleset (`gh api repos/…/arima/rulesets`): PR required, **0 approvals**, required checks = `Rust compile and release build` + `Rust and PostgreSQL qualification`, `bypass_actors: []`, **`enforcement: active`** (re-enabled 2026-12-15; had been found `disabled` on 2026-12-14 — verify current enforcement via the API before assuming PRs are gated). Break-glass: disable ruleset via API/UI (audit-logged), make the change, restore enforcement.
 - Core qualification triggers on PRs to `main`/`arima`, pushes to `main`/`arima`/`ci/fix-core-qualification-runner`, merge groups. Green run on stale head proves nothing for new head.
 - **Sign commits (GPG)**. Use GitHub `…@users.noreply.github.com` for author/committer email — private primary email → GH007 push rejection; signing key UID email ≠ commit email → Unverified (`bad_email`).
 - Work in clean worktree/branch off `origin/main`; stage explicit paths only; check `git diff --cached --stat` — never sweep unrelated changes.

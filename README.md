@@ -57,6 +57,45 @@ The long-term ERP domain model covers Finance & Accounting, HCM, SCM, Manufactur
 - [Coding standards](docs/development/CODING-STANDARDS.md)
 - [Developer guide](docs/development/DEVELOPER-GUIDE.md)
 
+## Repository layout
+
+```text
+rust-api/         Canonical Rust backend (crate arima-api): Axum/Tokio/SQLx modular monolith,
+                  one module per domain, plus the outbox-worker binary (src/bin/)
+app/              Python/FastAPI compatibility & behavioral-parity reference (until cutover)
+api/              OpenAPI contract (openapi.yaml); every route must have a matching entry
+web/              Dependency-free browser preview embedded in the Rust binary, served at /app/
+migrations/       Alembic schema lineage (authoritative; never rewrite applied revisions)
+supabase/         Supabase CLI config, separate auth/RLS migration lineage, and tests
+integrations/     Client integrations (e.g. php-client)
+k8s/              Kubernetes staging manifests (inert placeholders per ADR-011)
+scripts/          dev-env-setup.sh, arima-rust.sh, db helpers, and qualification checks
+tests/            Python parity test suite
+docs/             Architecture, ADRs, development, integration, operations, runbooks
+Dockerfile        Production image (Python runtime until Rust cutover gates pass)
+Dockerfile.outbox-worker  Image for the PostgreSQL outbox worker
+```
+
+## Common commands
+
+Run from the repository root (always use `--locked` for Cargo):
+
+```bash
+# Rust checks and builds
+cargo fmt --manifest-path rust-api/Cargo.toml --all -- --check
+cargo clippy --manifest-path rust-api/Cargo.toml --locked --all-targets --all-features -- -D warnings
+cargo test --manifest-path rust-api/Cargo.toml --locked --all-targets --all-features
+cargo build --manifest-path rust-api/Cargo.toml --locked --release --bin arima-api
+cargo build --manifest-path rust-api/Cargo.toml --locked --release --bin outbox-worker
+
+# Python parity suite
+pytest
+
+# Qualification (requires a local database and environment)
+bash scripts/qualification/check-openapi-coverage.sh
+bash scripts/qualification/run-rust-qualification.sh
+```
+
 ## Development bootstrap
 
 From the repository root, prepare local-only credentials:

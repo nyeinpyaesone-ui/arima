@@ -2519,7 +2519,7 @@ components:
     AiAgentProposal:
       type: object
       additionalProperties: false
-      required: [operation, title, reason, payload, status, execution]
+      required: [operation, title, reason, payload, status, execution, provenance]
       properties:
         operation:
           type: string
@@ -2540,10 +2540,14 @@ components:
         execution:
           type: string
           enum: [NOT_EXECUTED]
+        provenance:
+          type: string
+          enum: [ai_generated]
+          description: Server-assigned immutable AI provenance; never supplied by the model or client.
     AiAgentRun:
       type: object
       additionalProperties: false
-      required: [id, status]
+      required: [id, status, provenance]
       properties:
         id:
           type: string
@@ -2551,6 +2555,10 @@ components:
         status:
           type: string
           enum: [PROCESSING, COMPLETED, FAILED]
+        provenance:
+          type: string
+          enum: [ai_generated]
+          description: Server-assigned immutable AI provenance stored on the run.
         provider:
           type: string
         model:
@@ -2590,7 +2598,7 @@ components:
     AiAgentFailedRun:
       type: object
       additionalProperties: false
-      required: [id, status, provider, model, proposals, tools_used, error_code]
+      required: [id, status, provenance, provider, model, proposals, tools_used, error_code]
       properties:
         id:
           type: string
@@ -2598,6 +2606,9 @@ components:
         status:
           type: string
           enum: [FAILED]
+        provenance:
+          type: string
+          enum: [ai_generated]
         provider:
           type: string
         model:

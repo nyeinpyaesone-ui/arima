@@ -20,6 +20,7 @@ use crate::{
 const MAX_PROMPT_BYTES: usize = 8_192;
 const MAX_ANSWER_BYTES: usize = 16_000;
 const MAX_PROPOSALS: usize = 5;
+const AI_PROVENANCE: &str = "ai_generated";
 const ALLOWED_OPERATIONS: &[&str] = &[
     "draft_purchase_order",
     "draft_sales_order",
@@ -140,6 +141,7 @@ async fn recover_stale_runs(
         let model: String = row.get("model");
         let body = json!({
             "id": run_id,
+            "provenance": AI_PROVENANCE,
             "status": "FAILED",
             "provider": provider,
             "model": model,
@@ -218,7 +220,8 @@ fn proposal_values(proposals: &[AgentProposal]) -> Value {
                     "reason": &proposal.reason,
                     "payload": &proposal.payload,
                     "status": "PENDING_REVIEW",
-                    "execution": "NOT_EXECUTED"
+                    "execution": "NOT_EXECUTED",
+                    "provenance": AI_PROVENANCE
                 })
             })
             .collect(),
@@ -282,8 +285,26 @@ async fn finalize_run(
         .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)
 }
 
+fn with_response_provenance(mut body: Value) -> Value {
+    if let Some(object) = body.as_object_mut() {
+        object
+            .entry("provenance".to_owned())
+            .or_insert_with(|| json!(AI_PROVENANCE));
+        if let Some(Value::Array(proposals)) = object.get_mut("proposals") {
+            for proposal in proposals {
+                if let Some(proposal) = proposal.as_object_mut() {
+                    proposal
+                        .entry("provenance".to_owned())
+                        .or_insert_with(|| json!(AI_PROVENANCE));
+                }
+            }
+        }
+    }
+    body
+}
+
 fn run_json(row: &sqlx::postgres::PgRow) -> Value {
-    json!({
+    with_response_provenance(json!({
         "id": row.get::<Uuid,_>("id"),
         "status": row.get::<String,_>("status"),
         "provider": row.get::<String,_>("provider"),
@@ -292,9 +313,10 @@ fn run_json(row: &sqlx::postgres::PgRow) -> Value {
         "proposals": row.get::<Value,_>("proposals"),
         "tools_used": row.get::<Value,_>("tools_used"),
         "error_code": row.get::<Option<String>,_>("error_code"),
+        "provenance": row.get::<String,_>("provenance"),
         "created_at": row.get::<String,_>("created_at"),
         "completed_at": row.get::<Option<String>,_>("completed_at")
-    })
+    }))
 }
 
 pub(crate) fn routes() -> Router<AppState> {
@@ -367,7 +389,7 @@ async fn create_run(
         IdempotencyResult::Replay(status, body) => {
             return (
                 StatusCode::from_u16(status).unwrap_or(StatusCode::OK),
-                Json(body),
+                Json(with_response_provenance(body)),
             )
                 .into_response();
         }
@@ -413,7 +435,7 @@ async fn create_run(
     let raw = match provider.complete(SYSTEM_PROMPT, prompt).await {
         Ok(value) => value,
         Err(ProviderError::Configuration) => {
-            let body = json!({"id":run_id,"status":"FAILED","provider":&provider.provider,"model":&provider.model,"proposals":[],"tools_used":[],"error_code":"provider_configuration"});
+            let body = json!({"id":run_id,"provenance":AI_PROVENANCE,"status":"FAILED","provider":&provider.provider,"model":&provider.model,"proposals":[],"tools_used":[],"error_code":"provider_configuration"});
             if finalize_run(
                 &pool,
                 actor.tenant_id,
@@ -439,7 +461,7 @@ async fn create_run(
             return (StatusCode::SERVICE_UNAVAILABLE, Json(body)).into_response();
         }
         Err(ProviderError::Unavailable) => {
-            let body = json!({"id":run_id,"status":"FAILED","provider":&provider.provider,"model":&provider.model,"proposals":[],"tools_used":[],"error_code":"provider_unavailable"});
+            let body = json!({"id":run_id,"provenance":AI_PROVENANCE,"status":"FAILED","provider":&provider.provider,"model":&provider.model,"proposals":[],"tools_used":[],"error_code":"provider_unavailable"});
             if finalize_run(
                 &pool,
                 actor.tenant_id,
@@ -465,7 +487,7 @@ async fn create_run(
             return (StatusCode::BAD_GATEWAY, Json(body)).into_response();
         }
         Err(ProviderError::InvalidResponse) => {
-            let body = json!({"id":run_id,"status":"FAILED","provider":&provider.provider,"model":&provider.model,"proposals":[],"tools_used":[],"error_code":"invalid_provider_response"});
+            let body = json!({"id":run_id,"provenance":AI_PROVENANCE,"status":"FAILED","provider":&provider.provider,"model":&provider.model,"proposals":[],"tools_used":[],"error_code":"invalid_provider_response"});
             if finalize_run(
                 &pool,
                 actor.tenant_id,
@@ -494,7 +516,7 @@ async fn create_run(
     let first_output = match validate_output(&raw) {
         Ok(value) => value,
         Err(code) => {
-            let body = json!({"id":run_id,"status":"FAILED","provider":&provider.provider,"model":&provider.model,"proposals":[],"tools_used":[],"error_code":code});
+            let body = json!({"id":run_id,"provenance":AI_PROVENANCE,"status":"FAILED","provider":&provider.provider,"model":&provider.model,"proposals":[],"tools_used":[],"error_code":code});
             if finalize_run(
                 &pool,
                 actor.tenant_id,
@@ -533,7 +555,7 @@ async fn create_run(
         {
             Ok(value) => value,
             Err(_) => {
-                let body = json!({"id":run_id,"status":"FAILED","provider":&provider.provider,"model":&provider.model,"proposals":[],"tools_used":[],"error_code":"tool_execution_failed"});
+                let body = json!({"id":run_id,"provenance":AI_PROVENANCE,"status":"FAILED","provider":&provider.provider,"model":&provider.model,"proposals":[],"tools_used":[],"error_code":"tool_execution_failed"});
                 if finalize_run(
                     &pool,
                     actor.tenant_id,
@@ -566,7 +588,7 @@ async fn create_run(
         let second_raw = match provider.complete(FINAL_SYSTEM_PROMPT, &tool_prompt).await {
             Ok(value) => value,
             Err(_) => {
-                let body = json!({"id":run_id,"status":"FAILED","provider":&provider.provider,"model":&provider.model,"proposals":[],"tools_used":[],"error_code":"provider_unavailable"});
+                let body = json!({"id":run_id,"provenance":AI_PROVENANCE,"status":"FAILED","provider":&provider.provider,"model":&provider.model,"proposals":[],"tools_used":[],"error_code":"provider_unavailable"});
                 if finalize_run(
                     &pool,
                     actor.tenant_id,
@@ -595,7 +617,7 @@ async fn create_run(
         let final_output = match validate_output(&second_raw) {
             Ok(value) if value.tool_call.is_none() => value,
             _ => {
-                let body = json!({"id":run_id,"status":"FAILED","provider":&provider.provider,"model":&provider.model,"proposals":[],"tools_used":[],"error_code":"invalid_model_output"});
+                let body = json!({"id":run_id,"provenance":AI_PROVENANCE,"status":"FAILED","provider":&provider.provider,"model":&provider.model,"proposals":[],"tools_used":[],"error_code":"invalid_model_output"});
                 if finalize_run(
                     &pool,
                     actor.tenant_id,
@@ -633,6 +655,7 @@ async fn create_run(
     let proposals = proposal_values(&output.proposals);
     let body = json!({
         "id":run_id,
+        "provenance":AI_PROVENANCE,
         "status":"COMPLETED",
         "provider":&provider.provider,
         "model":&provider.model,
@@ -693,7 +716,7 @@ async fn list_runs(State(state): State<AppState>, headers: HeaderMap) -> Respons
         );
     }
     let rows = match sqlx::query(
-        "SELECT id,status,provider,model,result_text,proposals,tools_used,error_code,
+        "SELECT id,status,provider,model,result_text,proposals,tools_used,error_code,provenance,
                 created_at::text AS created_at,completed_at::text AS completed_at
          FROM ai_agent_runs WHERE tenant_id=$1 ORDER BY created_at DESC LIMIT 50",
     )
@@ -748,7 +771,7 @@ async fn get_run(
         );
     }
     let row = match sqlx::query(
-        "SELECT id,status,provider,model,result_text,proposals,tools_used,error_code,
+        "SELECT id,status,provider,model,result_text,proposals,tools_used,error_code,provenance,
                 created_at::text AS created_at,completed_at::text AS completed_at
          FROM ai_agent_runs WHERE tenant_id=$1 AND id=$2",
     )
@@ -778,6 +801,28 @@ mod tests {
         assert!(!ALLOWED_OPERATIONS.contains(&"post_supplier_payment"));
         assert!(!ALLOWED_OPERATIONS.contains(&"post_journal"));
         assert!(!ALLOWED_OPERATIONS.contains(&"adjust_stock"));
+    }
+
+    #[test]
+    fn proposals_always_carry_server_assigned_provenance() {
+        let proposals = proposal_values(&[AgentProposal {
+            operation: "draft_purchase_order".to_owned(),
+            title: "Draft".to_owned(),
+            reason: "Requested".to_owned(),
+            payload: json!({"supplier":"not-selected"}),
+        }]);
+        assert_eq!(proposals[0]["provenance"], "ai_generated");
+        assert_eq!(proposals[0]["status"], "PENDING_REVIEW");
+        assert_eq!(proposals[0]["execution"], "NOT_EXECUTED");
+
+        let injected = r#"{"answer":"ok","proposals":[{"operation":"draft_purchase_order","title":"Draft","reason":"Requested","payload":{},"provenance":"human"}]}"#;
+        assert!(validate_output(injected).is_err());
+        let legacy = with_response_provenance(json!({
+            "id": "00000000-0000-4000-8000-000000000001",
+            "proposals": [{"operation": "draft_purchase_order"}]
+        }));
+        assert_eq!(legacy["provenance"], "ai_generated");
+        assert_eq!(legacy["proposals"][0]["provenance"], "ai_generated");
     }
 
     #[test]
@@ -882,14 +927,16 @@ mod tests {
             }
             IdempotencyResult::New(_) => panic!("recovered request must replay"),
         }
-        let status: String =
-            sqlx::query_scalar("SELECT status FROM ai_agent_runs WHERE tenant_id=$1 AND id=$2")
-                .bind(tenant)
-                .bind(run_id)
-                .fetch_one(&mut *tx)
-                .await
-                .unwrap();
+        let (status, provenance): (String, String) = sqlx::query_as(
+            "SELECT status, provenance FROM ai_agent_runs WHERE tenant_id=$1 AND id=$2",
+        )
+        .bind(tenant)
+        .bind(run_id)
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
         assert_eq!(status, "FAILED");
+        assert_eq!(provenance, "ai_generated");
         let audit_count: i64 = sqlx::query_scalar(
             "SELECT count(*) FROM audit_events
              WHERE tenant_id=$1 AND entity_type='ai_agent_run'
@@ -902,5 +949,33 @@ mod tests {
         .unwrap();
         assert_eq!(audit_count, 1);
         tx.commit().await.unwrap();
+
+        let other_idempotency = Uuid::new_v4();
+        let other_run = Uuid::new_v4();
+        let other_key = format!("ai-provenance-{tenant}");
+        sqlx::query(
+            "INSERT INTO idempotency_keys(id,tenant_id,key,request_hash)
+             VALUES($1,$2,$3,$4)",
+        )
+        .bind(other_idempotency)
+        .bind(tenant)
+        .bind(&other_key)
+        .bind(&request_hash)
+        .execute(&pool)
+        .await
+        .unwrap();
+        let rejected = sqlx::query(
+            "INSERT INTO ai_agent_runs
+             (id,tenant_id,created_by,provider,model,status,request_hash,idempotency_key_id,provenance)
+             VALUES($1,$2,$3,'ollama','test-model','PROCESSING',$4,$5,'human')",
+        )
+        .bind(other_run)
+        .bind(tenant)
+        .bind(actor)
+        .bind(&request_hash)
+        .bind(other_idempotency)
+        .execute(&pool)
+        .await;
+        assert!(rejected.is_err(), "foreign provenance must be rejected");
     }
 }

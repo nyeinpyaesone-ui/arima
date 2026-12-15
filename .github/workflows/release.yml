@@ -12,8 +12,7 @@ on:
         type: string
 
 permissions:
-  contents: write
-  packages: write
+  contents: read
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -442,6 +441,8 @@ jobs:
         if: hashFiles('.github/actions/supabase-tenant-hook-qualification/action.yml') != ''
 
   create-release:
+    permissions:
+      contents: write
     name: Create GitHub Release
     runs-on: ubuntu-24.04
     timeout-minutes: 15

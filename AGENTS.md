@@ -9,9 +9,9 @@ Compact repo guidance. Detailed rules live in `README*`, `docs/` (lifecycle/revi
 - `web/` (vanilla HTML/CSS/JS) embedded via `include_str!` in `main.rs`, served at `/app/` — **rebuild Rust after edits** (a test asserts asset linkage).
 - `app/` (Python/FastAPI) = compatibility/parity reference until cutover gates pass. Root `Dockerfile` stays Python for production on Railway (`ARIMA Ops / production`).
 - `integrations/php-client/` = separate PHP 8.5 Composer package (HTTP client only); tested by path-filtered `php-integration.yml` via `composer update` (no committed lockfile) + `composer install` + `composer test` inside that directory.
-- **Modular monolith only** — no services, broker, K8s, or frontend tree without accepted ADR. ADR-009/010 Accepted for v0.1.0; ADR-011 (K8s staging) uses inert placeholders.
+- **Modular monolith only** — no services, broker, K8s, frontend tree, or single-crate→workspace/module-crate split without accepted ADR. ADR-009/010 Accepted for v0.1.0; ADR-011 (K8s staging) uses inert placeholders.
 - **PostgreSQL authoritative**. `migrations/` (Alembic) = single schema lineage (head `0026_supplier_advances_force_rls`). Never rename/reorder/edit applied revisions. `supabase/migrations/` = separate Supabase CLI lineage for auth/RLS — do not confuse or reapply hosted migrations.
-- `api/openapi.yaml` = OpenAPI contract. Every `.route(...)` needs matching method+path+operation. Coverage script `scripts/qualification/check-openapi-coverage.sh` (needs python3) parses `.route(...)` calls textually in `rust-api/src` and fails on any undocumented method+path — it never starts the server.
+- `api/openapi.yaml` = OpenAPI contract. Every `.route(...)` needs matching method+path+operation. Coverage script `scripts/qualification/check-openapi-coverage.sh` (needs python3) parses `.route(...)` calls textually in `rust-api/src` and fails on any undocumented method+path — it never starts the server, and its scope is **method+path only**: no schema-validation test exists, so a green gate does not prove spec↔handler shape parity.
 - SQLx 0.9: `sqlx::query` requires `SqlSafeStr` — dynamic SQL only via audited `sqlx::AssertSqlSafe(...)` with branch-selected identifiers, all values bound as parameters. Postgres-only (`default-features=false`; no `query!` macros).
 - jsonwebtoken 12: exactly one crypto backend (`rust_crypto` here); `from_secret`/key constructors return `Result` — propagate, don't unwrap on production paths.
 
@@ -109,6 +109,16 @@ bash scripts/arima-rust.sh down      # stop, preserve PG volume
 - Outbox worker: independent Rust process; reads via `arima_outbox_*` DB functions; signs short-lived HS256 JWT in `X-Arima-Delivery-Token`; max 8 concurrent deliveries; lease (default 60s, min 30s) > 10s HTTP timeout.
 - Money/quantities: exact decimal (`NUMERIC`) end-to-end — **never float** for ledger/stock.
 - SHA-256 hex digests: zero-padded 64-char lowercase hex (`{:02x}` per byte) — encoding changes silently break idempotency replay and signed payload claims.
+
+## Known gaps vs the engineering plan (verified 2026-12-15)
+
+Facts that *look* present but aren't — re-verify before relying on them; `docs/architecture/ARIMA-TARGET-ARCHITECTURE.md` owns the broader gap register.
+
+- Error envelope carries `trace_id` (`rust-api/src/contract.rs`), but nothing populates it — no request-id/correlation middleware exists anywhere, and `tracing-subscriber` runs with `fmt` only (no `json` feature). Don't assume structured logs or working correlation IDs.
+- Health = `/health/live` + `/health/ready` only (`main.rs:156-157`): no `/health/startup`, no version/digest in responses, no `/metrics` route (outbox metrics exist only as the `arima_outbox_metrics()` DB function).
+- AI boundary (`rust-api/src/ai_agent.rs`) is app-layer only: operation allowlist + `ai_agent_runs` audit exist, but no provenance tag, and `scripts/db/grant-runtime-privileges.sql` grants blanket DML with no `journal_entries` carve-out — "policy says AI can't write, DB role can" currently holds.
+- `idempotency_keys` (migration `0001`) has a `created_at` index but no TTL/pruning anywhere; outbox dead-lettering (`dead_lettered_at`, migration `0020`) has no replay/requeue path or test.
+- CI has no dependency/image scan stage (no cargo-audit, no trivy); `release.yml` pushes `:latest` with `make_latest: true` and emits no digest outputs, release manifest, or provenance attestation.
 
 ## Key References
 

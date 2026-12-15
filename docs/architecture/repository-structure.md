@@ -8,7 +8,7 @@ ARIMA is a Rust/Axum modular monolith with PostgreSQL as the authoritative busin
 - Keep HTTP transport, application/domain rules, persistence and external adapters separated by responsibility.
 - Keep tenant authorization, audit, idempotency and transaction boundaries explicit for every sensitive mutation.
 - Redis and message brokers are optional future infrastructure, not current dependencies or sources of business truth.
-- Do not add a frontend tree, generated scaffolding or placeholder packages until a real frontend implementation is approved.
+- Do not add a separate frontend stack/tree, generated scaffolding or placeholder packages; the embedded vanilla preview lives in `web/` and is served at `/app/`.
 - Do not move or rename migration files, runtime entrypoints, CI scripts or deployment manifests as a documentation-only organization task.
 
 ## Current repository map
@@ -20,7 +20,8 @@ ARIMA is a Rust/Axum modular monolith with PostgreSQL as the authoritative busin
 | `rust-api/src/auth.rs` | OIDC/JWKS authentication and tenant identity boundary | Active foundation |
 | `rust-api/src/finance*.rs`, `invoice_posting.rs`, `settlement.rs`, `treasury.rs` | Finance, ledger posting, settlement and treasury capabilities | Rust port in progress |
 | `rust-api/src/inventory.rs`, `stock_ops.rs`, `procurement.rs`, `fulfillment.rs`, `commerce.rs`, `pos*.rs`, `operations.rs`, `org_inventory_setup.rs` | Operational and ERP domain capabilities | Rust port in progress |
-| `rust-api/src/domain.rs`, `erp_extensions.rs` | Shared domain contracts and extension/outbox persistence routes | Partial; outbox delivery worker is not implemented |
+| `rust-api/src/domain.rs`, `erp_extensions.rs` | Shared domain contracts and extension/outbox persistence routes | Active; outbox worker entrypoint is `rust-api/src/bin/outbox-worker.rs` |
+| `web/` | Embedded dependency-free browser preview served at `/app/` | Preview; limited workflow screens, not a production frontend |
 | `app/` | Existing Python/FastAPI compatibility implementation and parity baseline | Retained; not the target runtime |
 | `migrations/` | Alembic environment and ordered PostgreSQL schema history | Authoritative during migration |
 | `supabase/` | Supabase project configuration, source-controlled auth hook migration and database tests | Identity integration assets; remote application is separate |
@@ -47,7 +48,7 @@ The current crate intentionally remains under `rust-api/src/*.rs`; the following
 - `domains/<context>/`: bounded-context application services, domain types and repository contracts.
 - `infrastructure/postgres/`: SQLx repositories, transaction composition and database adapters.
 - `integrations/`: external provider clients and inbound/outbound adapter contracts.
-- `workers/`: future standalone worker entrypoints only after durable dispatch, leases, idempotency, retries and recovery are implemented and qualified.
+- `workers/`: additional standalone worker entrypoints after the worker pattern is qualified (current outbox worker: `rust-api/src/bin/outbox-worker.rs`).
 - `observability/`: shared tracing, metrics and health instrumentation.
 
 Do not create empty directories or move modules solely to make the tree resemble this target. Each extraction must keep the modular monolith deployable and have tests proving unchanged behavior.

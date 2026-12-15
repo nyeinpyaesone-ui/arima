@@ -260,13 +260,14 @@ jobs:
       - name: Apply and verify least-privilege runtime grants
         env:
           PGPASSWORD: ${{ github.run_id }}-${{ github.run_attempt }}-core-ci
+          OUTBOX_PGPASSWORD: ${{ github.run_id }}-${{ github.run_attempt }}-outbox-ci
         shell: bash
         run: |
           set -Eeuo pipefail
           psql "$ARIMA_DB_ADMIN_URL" --set ON_ERROR_STOP=1 --file scripts/db/grant-runtime-privileges.sql
           psql "$ARIMA_DB_ADMIN_URL" --set ON_ERROR_STOP=1 --file scripts/db/verify-runtime-security.sql
           bash scripts/qualification/test-outbox-worker.sh
-          PGPASSWORD="${{ github.run_id }}-${{ github.run_attempt }}-outbox-ci" psql "$ARIMA_OUTBOX_DATABASE_URL" --set ON_ERROR_STOP=1 --command 'SELECT public.arima_outbox_tenant_ids() LIMIT 0' >/dev/null
+          PGPASSWORD="$OUTBOX_PGPASSWORD" psql "$ARIMA_OUTBOX_DATABASE_URL" --set ON_ERROR_STOP=1 --command 'SELECT public.arima_outbox_tenant_ids() LIMIT 0' >/dev/null
 
       - name: Build non-root Rust API image
         run: docker build --file rust-api/Dockerfile --tag arima-rust-api:qualification .

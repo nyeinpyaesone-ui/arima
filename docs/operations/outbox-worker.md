@@ -14,7 +14,7 @@ Provision `arima_outbox_worker` before applying migration `0020_outbox_worker`. 
 
 - `NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS`
 - database CONNECT and schema USAGE only
-- EXECUTE on `arima_outbox_tenant_ids()`, `arima_outbox_claim(...)`, `arima_outbox_ack(...)` and `arima_outbox_fail(...)`
+- EXECUTE on `arima_outbox_tenant_ids()`, `arima_outbox_claim(...)`, `arima_outbox_ack(...)`, `arima_outbox_fail(...)` and `arima_outbox_metrics()`
 - no direct SELECT/INSERT/UPDATE/DELETE on business tables or the private tenant registry
 
 The local `scripts/db/bootstrap-roles.sql` provisions this role from `ARIMA_DB_OUTBOX_PASSWORD`. Production/staging provisioning must create the same role through the approved database bootstrap path before migration. Do not grant BYPASSRLS or table-wide access to the worker.

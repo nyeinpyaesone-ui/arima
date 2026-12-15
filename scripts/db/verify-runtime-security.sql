@@ -146,7 +146,9 @@ THEN 1 ELSE 0 END;
 -- Idempotency replay evidence is append/update-only for the runtime role; bounded
 -- operator pruning is exposed only through the tenant-scoped SECURITY DEFINER function.
 SELECT 1 / CASE WHEN
-    NOT has_table_privilege(:'runtime_user','public.idempotency_keys','DELETE')
+    NOT has_table_privilege(:'runtime_user','public.integration_outbox','UPDATE')
+    AND NOT has_table_privilege(:'runtime_user','public.integration_outbox','DELETE')
+    AND NOT has_table_privilege(:'runtime_user','public.idempotency_keys','DELETE')
     AND NOT has_function_privilege(:'runtime_user','public.arima_prune_idempotency_keys(uuid,interval,integer)','EXECUTE')
     AND NOT has_function_privilege('arima_outbox_worker','public.arima_prune_idempotency_keys(uuid,interval,integer)','EXECUTE')
     AND NOT EXISTS (

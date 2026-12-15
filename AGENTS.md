@@ -98,7 +98,7 @@ bash scripts/arima-rust.sh down      # stop, preserve PG volume
 - **Sign commits (GPG)**. Use GitHub `…@users.noreply.github.com` for author/committer email — private primary email → GH007 push rejection; signing key UID email ≠ commit email → Unverified (`bad_email`).
 - Work in clean worktree/branch off `origin/main`; stage explicit paths only; check `git diff --cached --stat` — never sweep unrelated changes.
 - Workflow hygiene (all `.github/workflows/*`): explicit least-privilege `permissions` (`contents: read` everywhere except `release.yml`; k8s manifest check adds `packages: read`), third-party actions SHA-pinned, no `pull_request_target`, only `secrets.GITHUB_TOKEN` (no custom/org secrets), no `${{ }}` inside `run:` (hoist interpolations into `env:`). Keep it that way.
-- `release.yml` is the by-design exception: tag/dispatch-triggered, `contents: write` + `packages: write` for GHCR login; its three `uses: ./.github/actions/*` refs are `hashFiles`-guarded and the directory doesn't exist (inert).
+- `release.yml` is the by-design exception: tag/dispatch-triggered, `contents: write` + `packages: write` for GHCR login.
 - Never embed real private keys/tokens in tests/fixtures or workflows; generate ephemeral credentials in-workflow. (`#[cfg(test)] TEST_OIDC_PRIVATE_KEY` in `auth.rs` is a known test-only signing fixture, not a real credential — don't "fix" it and don't copy the pattern for real secrets.)
 
 ## Constraints (Non-Negotiable)

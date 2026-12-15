@@ -416,34 +416,11 @@ jobs:
             arima-outbox-worker-${{ needs.validate-version.outputs.version }}.tar.gz
           retention-days: 30
 
-  supabase-qualification:
-    name: Supabase migration and RLS qualification
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    needs: validate-version
-    steps:
-      - name: Check out source
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Run Supabase CLI migration qualification
-        uses: ./.github/actions/supabase-cli-migration-qualification
-        if: hashFiles('.github/actions/supabase-cli-migration-qualification/action.yml') != ''
-
-      - name: Run Supabase RLS/ACL qualification
-        uses: ./.github/actions/supabase-rls-acl-qualification
-        if: hashFiles('.github/actions/supabase-rls-acl-qualification/action.yml') != ''
-
-      - name: Run Supabase tenant hook qualification
-        uses: ./.github/actions/supabase-tenant-hook-qualification
-        if: hashFiles('.github/actions/supabase-tenant-hook-qualification/action.yml') != ''
-
   create-release:
     name: Create GitHub Release
     runs-on: ubuntu-24.04
     timeout-minutes: 15
-    needs: [validate-version, rust-compile, rust-core-qualification, supabase-qualification]
+    needs: [validate-version, rust-compile, rust-core-qualification]
     if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || github.event_name == 'workflow_dispatch'
     steps:
       - name: Download Rust binaries

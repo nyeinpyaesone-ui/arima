@@ -184,7 +184,7 @@ jobs:
           python -m pip install --disable-pip-version-check -r requirements.txt pytest ruff
           alembic upgrade head
           revision="$(psql --host 127.0.0.1 --username postgres --dbname arima_ci --no-psqlrc --tuples-only --no-align --command 'SELECT version_num FROM alembic_version')"
-          test "$revision" = "0026_supplier_advances_force_rls"
+          test "$revision" = "0027_idempotency_retention"
 
           # Exercise the 0020 registry backfill with events that predate the
           # worker trigger. Two tenants must both be registered on upgrade.
@@ -247,7 +247,7 @@ jobs:
           alembic downgrade 0018_fin_doc_immutable
           alembic upgrade head
           revision="$(psql --host 127.0.0.1 --username postgres --dbname arima_ci --no-psqlrc --tuples-only --no-align --command 'SELECT version_num FROM alembic_version')"
-          test "$revision" = "0026_supplier_advances_force_rls"
+          test "$revision" = "0027_idempotency_retention"
           echo "Alembic upgrade/backfill/downgrade/upgrade qualified at $revision"
 
       - name: Apply and verify least-privilege runtime grants
@@ -261,6 +261,7 @@ jobs:
           psql "$ARIMA_DB_ADMIN_URL" --set ON_ERROR_STOP=1 --file scripts/db/verify-runtime-security.sql
           bash scripts/qualification/test-outbox-worker.sh
           PGPASSWORD="$OUTBOX_PGPASSWORD" psql "$ARIMA_OUTBOX_DATABASE_URL" --set ON_ERROR_STOP=1 --command 'SELECT public.arima_outbox_tenant_ids() LIMIT 0' >/dev/null
+          bash scripts/qualification/test-idempotency-retention.sh
 
       - name: Build non-root Rust API image
         run: docker build --file rust-api/Dockerfile --tag arima-rust-api:qualification .

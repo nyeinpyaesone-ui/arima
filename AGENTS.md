@@ -10,7 +10,7 @@ Compact repo guidance. Detailed rules live in `README*`, `docs/` (lifecycle/revi
 - `app/` (Python/FastAPI) = compatibility/parity reference until cutover gates pass. Root `Dockerfile` stays Python for production on Railway (`ARIMA Ops / production`).
 - `integrations/php-client/` = separate PHP 8.5 Composer package (HTTP client only); tested by path-filtered `php-integration.yml` via `composer update` (no committed lockfile) + `composer install` + `composer test` inside that directory.
 - **Modular monolith only** — no services, broker, K8s, frontend tree, or single-crate→workspace/module-crate split without accepted ADR. ADR-009/010 Accepted for v0.1.0; ADR-011 (K8s staging) uses inert placeholders.
-- **PostgreSQL authoritative**. `migrations/` (Alembic) = single schema lineage (head `0026_supplier_advances_force_rls`). Never rename/reorder/edit applied revisions. `supabase/migrations/` = separate Supabase CLI lineage for auth/RLS — do not confuse or reapply hosted migrations.
+- **PostgreSQL authoritative**. `migrations/` (Alembic) = single schema lineage (head `0027_idempotency_retention`). Never rename/reorder/edit applied revisions. `supabase/migrations/` = separate Supabase CLI lineage for auth/RLS — do not confuse or reapply hosted migrations.
 - `api/openapi.yaml` = OpenAPI contract. Every `.route(...)` needs matching method+path+operation. Coverage script `scripts/qualification/check-openapi-coverage.sh` (needs python3) parses `.route(...)` calls textually in `rust-api/src` and fails on any undocumented method+path — it never starts the server, and its scope is **method+path only**: no schema-validation test exists, so a green gate does not prove spec↔handler shape parity.
 - SQLx 0.9: `sqlx::query` requires `SqlSafeStr` — dynamic SQL only via audited `sqlx::AssertSqlSafe(...)` with branch-selected identifiers, all values bound as parameters. Postgres-only (`default-features=false`; no `query!` macros).
 - jsonwebtoken 12: exactly one crypto backend (`rust_crypto` here); `from_secret`/key constructors return `Result` — propagate, don't unwrap on production paths.
@@ -89,7 +89,7 @@ bash scripts/arima-rust.sh down      # stop, preserve PG volume
   - `GET /health/ready` = `SELECT 1`; `GET /health/live` = no DB
 - Python `pytest` **skips** (not fails) DB integration tests when `DATABASE_URL`/`RUST_DATABASE_URL` unset (`tests/conftest.py`) — a bare green run proves only unit tests.
 - Passing Rust health/auth slice test ≠ full backend parity. Parity = Python suite + CI PG-backed readiness + Dev Container Compose smoke.
-- Qualification entrypoints: `scripts/qualification/` (wired by `.github/workflows/`). CI applies full Alembic up/down/up, verifies head `0026_supplier_advances_force_rls`. Recovery smoke compares restored vs source revision dynamically.
+- Qualification entrypoints: `scripts/qualification/` (wired by `.github/workflows/`). CI applies full Alembic up/down/up, verifies head `0027_idempotency_retention`. Recovery smoke compares restored vs source revision dynamically.
 
 ## Git & CI Discipline
 

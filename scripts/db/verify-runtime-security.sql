@@ -143,6 +143,31 @@ SELECT 1 / CASE WHEN
     AND NOT has_function_privilege(:'runtime_user','public.arima_outbox_claim(uuid,integer,integer,integer)','EXECUTE')
 THEN 1 ELSE 0 END;
 
+-- Idempotency replay evidence is append/update-only for the runtime role; bounded
+-- operator pruning is exposed only through the tenant-scoped SECURITY DEFINER function.
+SELECT 1 / CASE WHEN
+    NOT has_table_privilege(:'runtime_user','public.idempotency_keys','DELETE')
+    AND NOT has_function_privilege(:'runtime_user','public.arima_prune_idempotency_keys(uuid,interval,integer)','EXECUTE')
+    AND NOT has_function_privilege('arima_outbox_worker','public.arima_prune_idempotency_keys(uuid,interval,integer)','EXECUTE')
+    AND NOT EXISTS (
+        SELECT 1
+        FROM pg_catalog.pg_proc AS p
+        CROSS JOIN LATERAL aclexplode(
+            COALESCE(p.proacl, acldefault('f', p.proowner))
+        ) AS acl
+        WHERE p.oid = 'public.arima_prune_idempotency_keys(uuid,interval,integer)'::regprocedure
+          AND acl.grantee = 0
+          AND acl.privilege_type = 'EXECUTE'
+    )
+    AND EXISTS (
+        SELECT 1
+        FROM pg_catalog.pg_proc AS p
+        WHERE p.oid = 'public.arima_prune_idempotency_keys(uuid,interval,integer)'::regprocedure
+          AND p.prosecdef
+          AND p.proconfig @> ARRAY['search_path=pg_catalog, public']
+    )
+THEN 1 ELSE 0 END;
+
 -- Alembic ownership must not confer an RLS bypass to the migration principal.
 SELECT 1 / CASE WHEN EXISTS (
     SELECT 1 FROM pg_roles

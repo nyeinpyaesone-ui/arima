@@ -42,6 +42,7 @@ Python references in the current repository are migration-only unless a specific
 - Redis, if introduced, is for cache/coordination—not financial truth.
 - The bounded AI planner is an optional Rust API capability; its configured LLM provider is not an ERP source of truth and cannot execute business writes.
 - AI integrations must not bypass business policy or authoritative commits.
+- Runtime configuration is fail-closed and environment-driven: the API requires `RUST_DATABASE_URL`/`DATABASE_URL` (pool capped at 10 connections, 5s acquire timeout) and binds `PORT` (default `10000`); OIDC verification reads `SUPABASE_URL`/`SUPABASE_JWKS_URL`, `ARIMA_OIDC_ISSUER`, `ARIMA_OIDC_AUDIENCE`, and `ARIMA_OIDC_TENANT_CLAIM`. The outbox worker uses its own contract (`ARIMA_OUTBOX_DATABASE_URL`, `ARIMA_OUTBOX_WEBHOOK_URL`, `ARIMA_OUTBOX_WEBHOOK_SECRET`, `ARIMA_OUTBOX_HEALTH_PORT`). See [environment and secret contract](docs/operations/environment-variables.md).
 - No production credentials or secrets belong in Git.
 
 ## ERP domain scope and architecture
@@ -75,6 +76,23 @@ docs/             Architecture, ADRs, development, integration, operations, runb
 Dockerfile        Production image (Python runtime until Rust cutover gates pass)
 Dockerfile.outbox-worker  Image for the PostgreSQL outbox worker
 ```
+
+## Codebase at a glance
+
+Verified repository metrics (December 2026):
+
+| Area | Measured content |
+| --- | --- |
+| Rust backend (`rust-api/`) | ~15,900 lines across 24 domain modules plus the `outbox-worker` binary; crate edition 2024 on Axum 0.8, Tokio, SQLx 0.9 (rustls), jsonwebtoken 12 |
+| Python parity reference (`app/`) | ~2,700 lines: FastAPI surface (`main.py`, `auth.py`, `finance.py`, `inventory.py`) with SQLAlchemy models in `models.py` |
+| API contract (`api/openapi.yaml`) | 128 operations over ~80 paths under `/api/v1` spanning accounting, CRM, finance, fulfillment, inventory, manufacturing, organization, people, POS, procurement, sales, treasury, and AI agent runs |
+| Schema (`migrations/versions/`) | 27 Alembic revisions creating 32 tables (tenants/users/RBAC/audit/idempotency core plus accounting, inventory, procurement, POS-adjacent, supplier advances, and `ai_agent_runs` / `integration_outbox`) |
+| Supabase lineage (`supabase/migrations/`) | 4 separate auth/RLS hardening migrations with paired SQL tests |
+| Browser preview (`web/`) | ~1,360 lines of dependency-free HTML/JS embedded into the Rust binary via `include_str!` and served at `/app/` |
+| CI (`.github/workflows/`) | 7 workflows: Rust core qualification, Kubernetes staging manifest validation, PHP integration, release, and three Supabase qualification suites |
+| Tests | 9 Python parity test modules (`tests/`), Rust unit/integration tests including `tests/outbox_worker.rs`, and shell-based qualification harnesses in `scripts/qualification/` |
+
+The Rust router (`rust-api/src/main.rs`) nests 19 domain route modules under `/api/v1`; each module owns its handlers and OpenAPI-mapped paths, keeping the modular-monolith boundary mechanical rather than conventional.
 
 ## Common commands
 
@@ -134,5 +152,23 @@ The bootstrap runs both Rust checks and the Python parity suite. CI separately e
 - [Kubernetes staging deployment plan and qualification gates](docs/operations/KUBERNETES-STAGING-PLAN.md)
 
 Kubernetes is the approved authoritative staging platform only. The root `Dockerfile` and the live Railway production service (`ARIMA Ops / production`; former Render service decommissioned 2026-12-12) remain on the existing Python runtime until Rust parity, security, staging, and recovery gates pass.
+
+## Documentation map
+
+`docs/` holds 28 markdown documents organized by concern; [docs/README.md](docs/README.md) is the index.
+
+- `docs/architecture/` — target architecture blueprint, Rust runtime design, repository structure, and ADRs (ADR-008 Rust migration, ADR-009 ERP domains, ADR-010 API contracts, ADR-011 Kubernetes staging).
+- `docs/development/` — coding standards, developer guide, engineering playbook.
+- `docs/integration/` — OpenAPI/API contract, ERP domain requirements, AI agent integration, Supabase tenant claim hook.
+- `docs/operations/` — master/remaining implementation plans, ERP roadmap, Kubernetes staging plan, outbox worker runbook, environment variables, secure deployment onboarding, finance implementation handoff, business modules.
+- `docs/runbooks/` — operational procedures (e.g. Supabase RLS auto-enable remediation).
+
+## Analysis notes (current state)
+
+- **Parity surface:** the OpenAPI contract lists 128 operations, but the Python reference (`app/`) now exposes only health, root, and `/api/v1/me`; the remaining contract paths are implemented in Rust. Treat `check-openapi-coverage.sh` as the source of truth for route/contract drift rather than assuming bidirectional parity.
+- **Migration hygiene:** two revisions share the `0021` prefix (`0021_supplier_invoice_match_indexes` and `0021_supplier_invoice_reference`) with an explicit `0022_merge_*` revision resolving the branch — do not linearize or rewrite applied history.
+- **Security posture:** RLS enforcement is layered across lineages — Alembic revisions add per-domain policies plus a `force_rls` follow-up (`0026_supplier_advances_force_rls`), while the separate Supabase lineage hardens auto-enable/ACL behavior and revokes service-role privileges on the tenant hook. Both lineages have CI suites; keep them in sync when adding tables.
+- **Operational risk areas flagged in the docs and code:** POS non-cash provider settlement/recovery, accounting policy edges, branch/UOM enforcement in transactional writes, and end-to-end cross-domain qualification are the primary open gaps before cutover.
+- **Extension points:** `integrations/php-client` gives external systems a typed client generated against the same contract; `k8s/staging` manifests are inert placeholders validated by CI only, with no live cluster authorized by this repository.
 
 Production cutover requires a reviewed Rust production image, verified `/health/ready` behavior and platform `PORT` binding, independent Rust/PostgreSQL/security review, staging qualification, backup/restore evidence, and explicit release approval. No remote migration or live deployment is authorized by ADR-008 alone.

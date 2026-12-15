@@ -11,6 +11,8 @@ REVOKE INSERT, UPDATE, DELETE ON TABLE stock_balances FROM :"runtime_user";
 REVOKE UPDATE, DELETE ON TABLE stock_movements FROM :"runtime_user";
 REVOKE DELETE ON TABLE idempotency_keys FROM :"runtime_user";
 REVOKE UPDATE, DELETE ON TABLE integration_outbox FROM :"runtime_user";
+-- The permissions catalog is global reference data seeded by migrations; runtime only reads it.
+REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON TABLE permissions FROM :"runtime_user";
 -- Idempotency evidence of AI runs is immutable history; runtime deletes are operator-only.
 
 -- The worker tenant registry is intentionally private; only its SECURITY DEFINER API may read it.

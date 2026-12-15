@@ -170,6 +170,15 @@ SELECT 1 / CASE WHEN
     )
 THEN 1 ELSE 0 END;
 
+-- Global permission catalog is read-only to the runtime role; migrations seed it.
+SELECT 1 / CASE WHEN
+    has_table_privilege(:'runtime_user','public.permissions','SELECT')
+    AND NOT has_table_privilege(:'runtime_user','public.permissions','INSERT')
+    AND NOT has_table_privilege(:'runtime_user','public.permissions','UPDATE')
+    AND NOT has_table_privilege(:'runtime_user','public.permissions','DELETE')
+    AND NOT has_table_privilege(:'runtime_user','public.permissions','TRUNCATE')
+THEN 1 ELSE 0 END;
+
 -- Alembic ownership must not confer an RLS bypass to the migration principal.
 SELECT 1 / CASE WHEN EXISTS (
     SELECT 1 FROM pg_roles

@@ -56,7 +56,7 @@ fn idempotency_key(h: &HeaderMap) -> Result<&str, StatusCode> {
 }
 
 fn error(status: StatusCode, detail: &'static str) -> (StatusCode, Json<Value>) {
-    (status, Json(json!({"detail": detail})))
+    (status, crate::contract::error_json(status, detail))
 }
 
 async fn principal(

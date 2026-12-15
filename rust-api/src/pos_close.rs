@@ -22,7 +22,7 @@ struct CloseSessionInput {
 }
 
 fn error(status: StatusCode, detail: &'static str) -> Response {
-    (status, Json(json!({"detail": detail}))).into_response()
+    crate::contract::error_response(status, detail)
 }
 
 fn valid_amount(value: &str) -> bool {
@@ -751,6 +751,7 @@ mod tests {
 
         let app = routes().with_state(AppState {
             database: Some(runtime.clone()),
+            ..AppState::default()
         });
         let authorization = format!("Bearer {token}");
         let response = app

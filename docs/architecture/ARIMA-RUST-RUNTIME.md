@@ -66,10 +66,14 @@ bash scripts/arima-rust.sh down
 
 The committed `rust-api/Cargo.lock` and `--locked` build/test commands are the reproducibility boundary. Do not broaden dependency versions or regenerate the lockfile casually.
 
-## Health contract
+## Health and observability contract
 
 - `GET /health/live`: process liveness only; it must remain independent of PostgreSQL availability.
-- `GET /health/ready`: readiness; returns success only when the configured PostgreSQL connection can execute `SELECT 1`.
+- `GET /health/startup`: process initialization complete and HTTP serving; no database dependency.
+- `GET /health/ready`: readiness; returns success only when the configured PostgreSQL connection can execute a bounded `SELECT 1`; failure returns `503` with a `not_ready` health payload.
+- Health responses include `status`, `version` and the non-secret build `revision`.
+- `GET /metrics`: internal Prometheus text metrics for build identity, bounded HTTP request/latency/error counters, database readiness and pool size/idle/max. It is never exposed publicly and does not call worker-only outbox metrics functions.
+- Request correlation uses `X-Request-Id`; error responses carry a stable envelope plus matching `trace_id`, and structured JSON logging is the default (`ARIMA_LOG_FORMAT=text` for local text output).
 - `GET /api/v1/me`: authenticated identity and effective permission view.
 
 ## Qualification and release boundary

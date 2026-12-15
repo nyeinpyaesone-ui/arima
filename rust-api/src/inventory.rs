@@ -48,7 +48,7 @@ struct ReservationInput {
 }
 
 fn error(status: StatusCode, detail: &'static str) -> (StatusCode, Json<Value>) {
-    (status, Json(json!({"detail":detail})))
+    (status, crate::contract::error_json(status, detail))
 }
 fn valid_idempotency_key(value: &str) -> bool {
     (8..=200).contains(&value.trim().len())

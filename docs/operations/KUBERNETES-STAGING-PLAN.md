@@ -78,7 +78,9 @@ Create Kubernetes Secret `arima-outbox-worker-secrets` with:
 - `ARIMA_OUTBOX_WEBHOOK_URL`: staging-only HTTPS receiver URL; no credentials, query string or fragment.
 - `ARIMA_OUTBOX_WEBHOOK_SECRET`: at least 32 characters, unique to staging and shared only with the staging receiver.
 
-The API ConfigMap contains non-secret settings: `PORT=10000`, `RUST_LOG=info`, staging `SUPABASE_URL`, `SUPABASE_JWKS_URL`, `ARIMA_OIDC_AUDIENCE=authenticated`, and `ARIMA_OIDC_TENANT_CLAIM=tenant_id`. Confirm the issuer matches the staging token's exact `iss`; set `ARIMA_OIDC_ISSUER` explicitly if issuer derivation from `SUPABASE_URL` is not exact.
+The API ConfigMap contains non-secret settings: `PORT=10000`, `RUST_LOG=info`, staging `SUPABASE_URL`, `SUPABASE_JWKS_URL`, `ARIMA_OIDC_AUDIENCE=authenticated`, and `ARIMA_OIDC_TENANT_CLAIM=tenant_id`. Confirm the issuer matches the staging token's exact `iss`; set `ARIMA_OIDC_ISSUER` explicitly if issuer derivation from `SUPABASE_URL` is not exact. Set `ARIMA_BUILD_REVISION` to the immutable commit/digest identity for staging so health and metrics expose a non-secret build revision.
+
+API health contract: Kubernetes startup, liveness and readiness probes target `/health/startup`, `/health/live` and `/health/ready` respectively. Liveness and startup do not query PostgreSQL; readiness uses a bounded `SELECT 1`. `/metrics` is an internal Prometheus scrape target reachable only inside the cluster/service network and must never be exposed through a public Ingress or LoadBalancer; alerting and scrape configuration are staging prerequisites.
 
 Worker non-secret settings are bounded: poll interval 1000 ms, batch size 20, lease 60 seconds, max attempts 10, base retry delay 2 seconds, max retry delay 900 seconds, max in-flight 8. Tune only with measured staging results.
 

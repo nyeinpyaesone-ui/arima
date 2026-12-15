@@ -14,6 +14,9 @@ use tokio::{
 use tracing::{error, info, warn};
 use uuid::Uuid;
 
+#[path = "../logging.rs"]
+mod logging;
+
 #[derive(Clone)]
 struct HealthState {
     database: PgPool,
@@ -449,12 +452,7 @@ async fn deliver(client: &reqwest::Client, pool: &PgPool, event: Event, config: 
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    tracing_subscriber::fmt()
-        .with_env_filter(
-            tracing_subscriber::EnvFilter::try_from_default_env()
-                .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info")),
-        )
-        .init();
+    logging::init("arima-outbox-worker");
 
     let config = config()?;
     let pool = PgPoolOptions::new()

@@ -2,7 +2,10 @@ openapi: 3.1.0
 info:
   title: ARIMA API
   version: 0.1.0
-  description: Machine-readable contract skeleton. Business endpoints marked contract-only are not implemented.
+  description: |-
+    Versioned API contract. Paths under /api/v1 are additive within a major version; breaking changes require a new major version.
+    Every response echoes X-Request-Id. Error responses use the Error envelope with stable code, preserved legacy detail and matching trace_id.
+    Health responses include status, version and non-secret revision; /metrics is an internal Prometheus scrape endpoint.
   license:
     name: MIT
     url: https://opensource.org/licenses/MIT
@@ -15,6 +18,7 @@ paths:
     get:
       operationId: getLiveHealth
       summary: Liveness probe
+      x-arima-status: implemented
       security: []
       responses:
         '200':
@@ -25,10 +29,25 @@ paths:
                 $ref: '#/components/schemas/Health'
         '500':
           $ref: '#/components/responses/ErrorResponse'
+  /health/startup:
+    get:
+      operationId: getStartupHealth
+      summary: Startup probe
+      description: Process initialization is complete and the HTTP server is accepting requests. Does not query PostgreSQL.
+      x-arima-status: implemented
+      security: []
+      responses:
+        '200':
+          description: Process has started.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Health'
   /health/ready:
     get:
       operationId: getReadyHealth
       summary: Readiness probe
+      x-arima-status: implemented
       security: []
       responses:
         '200':
@@ -38,7 +57,25 @@ paths:
               schema:
                 $ref: '#/components/schemas/Health'
         '503':
-          $ref: '#/components/responses/ErrorResponse'
+          description: Dependencies are not ready; the body is a health payload, not an error envelope.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Health'
+  /metrics:
+    get:
+      operationId: getMetrics
+      summary: Internal Prometheus metrics
+      description: Prometheus text exposition of aggregate process, HTTP and bounded database-pool metrics. Internal cluster exposure only; never expose publicly. Does not execute the worker-only arima_outbox_metrics function.
+      x-arima-status: implemented
+      security: []
+      responses:
+        '200':
+          description: Prometheus text exposition format.
+          content:
+            text/plain:
+              schema:
+                type: string
   /api/v1/accounts:
     get:
       operationId: listAccounts
@@ -812,11 +849,7 @@ paths:
         '201':
           description: Resource created successfully.
         '400':
-          description: Invalid shipment input; the handler returns a detail-only error object.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/DetailError'
+          $ref: '#/components/responses/ErrorResponse'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -2221,13 +2254,13 @@ paths:
               schema:
                 $ref: '#/components/schemas/AiAgentFailedRun'
         '503':
-          description: Provider configuration may finalize a failed run; infrastructure/finalization failures return a detail-only error.
+          description: Provider configuration may finalize a failed run; infrastructure or finalization failures return the standard error envelope.
           content:
             application/json:
               schema:
                 oneOf:
                   - $ref: '#/components/schemas/AiAgentFailedRun'
-                  - $ref: '#/components/schemas/DetailError'
+                  - $ref: '#/components/schemas/Error'
   /api/v1/ai/agent/runs/{run_id}:
     get:
       operationId: getAiAgentRun
@@ -2542,19 +2575,18 @@ components:
           type: [string, 'null']
     Health:
       type: object
-      required: [status]
+      required: [status, version, revision]
       additionalProperties: false
       properties:
         status:
           type: string
-          enum: [live, ready]
-    DetailError:
-      type: object
-      additionalProperties: false
-      required: [detail]
-      properties:
-        detail:
+          enum: [alive, started, ready, not_ready]
+        version:
           type: string
+          description: Application package version.
+        revision:
+          type: string
+          description: Non-secret build revision from ARIMA_BUILD_REVISION or unknown.
     AiAgentFailedRun:
       type: object
       additionalProperties: false
@@ -2583,7 +2615,7 @@ components:
           enum: [provider_configuration, provider_unavailable, invalid_provider_response, invalid_model_output]
     Error:
       type: object
-      required: [type, title, status, code]
+      required: [type, title, status, code, trace_id]
       additionalProperties: false
       properties:
         type:

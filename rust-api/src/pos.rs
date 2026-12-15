@@ -50,7 +50,7 @@ struct TenderInput {
 }
 
 fn error(s: StatusCode, d: &'static str) -> Response {
-    (s, Json(json!({"detail":d}))).into_response()
+    crate::contract::error_response(s, d)
 }
 fn key(h: &HeaderMap) -> Result<&str, StatusCode> {
     h.get("idempotency-key")
@@ -644,6 +644,7 @@ mod tests {
         let before = side_effect_counts(&admin, tenant).await;
         let app = routes().with_state(AppState {
             database: Some(runtime.clone()),
+            ..AppState::default()
         });
         let response = app
             .oneshot(
@@ -791,6 +792,7 @@ mod tests {
         let before = side_effect_counts(&admin, tenant).await;
         let app = routes().with_state(AppState {
             database: Some(runtime.clone()),
+            ..AppState::default()
         });
         let response = app
             .oneshot(
@@ -871,6 +873,7 @@ mod tests {
         let before = side_effect_counts(&pool, tenant).await;
         let app = routes().with_state(AppState {
             database: Some(pool.clone()),
+            ..AppState::default()
         });
         for authorization in [None, Some("Basic not-a-bearer-token")] {
             let mut request = Request::builder()

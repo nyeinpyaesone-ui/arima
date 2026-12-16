@@ -4,7 +4,6 @@ on:
   push:
     branches:
       - arima
-      - ci/fix-core-qualification-runner
       - main
   pull_request:
     branches: [arima, main]
@@ -32,13 +31,11 @@ jobs:
 
       - name: Install pinned Rust toolchain
         shell: bash
-        run: |
-          set -Eeuo pipefail
-          rustup toolchain install 1.100.1 --profile minimal --component rustfmt --component clippy
-          rustup default 1.100.1
-          rustc --version --verbose
-          cargo --version
-          rustup component list --installed
+        run: bash scripts/ci/install-rust-toolchain.sh
+
+      - name: Verify release metadata consistency
+        shell: bash
+        run: bash scripts/ci/verify-release-metadata.sh
 
       - name: Validate locked Cargo metadata
         run: cargo metadata --manifest-path rust-api/Cargo.toml --locked --no-deps --format-version 1
@@ -89,13 +86,7 @@ jobs:
 
       - name: Install pinned Rust toolchain
         shell: bash
-        run: |
-          set -Eeuo pipefail
-          rustup toolchain install 1.100.1 --profile minimal --component rustfmt --component clippy
-          rustup default 1.100.1
-          rustc --version --verbose
-          cargo --version
-          rustup component list --installed
+        run: bash scripts/ci/install-rust-toolchain.sh
 
       - name: Provision isolated non-superuser database role
         env:
@@ -130,7 +121,9 @@ jobs:
       - name: Install Python domain-test dependencies
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: "3.12.16"
+          python-version-file: ".python-version"
+          cache: "pip"
+          cache-dependency-path: requirements.txt
 
       - name: Build and smoke-test the Dev Container Compose stack
         shell: bash

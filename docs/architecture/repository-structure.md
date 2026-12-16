@@ -20,7 +20,7 @@ ARIMA is a Rust/Axum modular monolith with PostgreSQL as the authoritative busin
 | `rust-api/src/observability.rs`, `logging.rs`, `contract.rs` | Request correlation, structured JSON logging, internal metrics and shared error contract | Active |
 | `rust-api/src/auth.rs` | OIDC/JWKS authentication and tenant identity boundary | Active foundation |
 | `rust-api/src/finance*.rs`, `invoice_posting.rs`, `settlement.rs`, `treasury.rs` | Finance, ledger posting, settlement and treasury capabilities | Rust port in progress |
-| `rust-api/src/inventory.rs`, `stock_ops.rs`, `procurement.rs`, `fulfillment.rs`, `commerce.rs`, `pos*.rs`, `operations.rs`, `org_inventory_setup.rs` | Operational and ERP domain capabilities | Rust port in progress |
+| `rust-api/src/inventory.rs`, `stock_ops.rs`, `procurement/`, `fulfillment/`, `commerce.rs`, `pos*.rs`, `operations.rs`, `org_inventory_setup.rs` | Operational and ERP domain capabilities (`procurement/` and `fulfillment/` are split per flow: suppliers/purchase orders/goods receipts and shipments/returns) | Rust port in progress |
 | `rust-api/src/domain.rs`, `erp_extensions.rs` | Shared domain contracts and extension/outbox persistence routes | Active; outbox worker entrypoint is `rust-api/src/bin/outbox-worker.rs` |
 | `web/` | Embedded dependency-free browser preview served at `/app/` | Preview; limited workflow screens, not a production frontend |
 | `app/` | Existing Python/FastAPI compatibility implementation and parity baseline | Retained; not the target runtime |

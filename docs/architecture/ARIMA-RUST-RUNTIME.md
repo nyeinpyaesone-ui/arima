@@ -24,8 +24,8 @@ This document is the single runtime map for the existing ARIMA Rust implementati
 - Accounting and ledger: `finance.rs`, `finance_ops.rs`, `finance_integrity.rs`, `finance_reports.rs`, `finance_statement_reports.rs`
 - Invoice posting and settlements: `invoice_posting.rs`, `settlement.rs`
 - Inventory and stock operations: `inventory.rs`, `stock_ops.rs`, `org_inventory_setup.rs`
-- Procurement: `procurement.rs`
-- Sales/commerce and fulfillment/returns: `commerce.rs`, `fulfillment.rs`
+- Procurement: `procurement/` — `mod.rs` (input types, shared helpers, router) with `suppliers.rs`, `purchase_orders.rs`, `goods_receipts.rs`
+- Sales/commerce and fulfillment/returns: `commerce.rs`, `fulfillment/` — `mod.rs` (input types, shared helpers, router) with `shipment.rs`, `returns.rs`
 - POS and shift close: `pos.rs`, `pos_close.rs`
 - Treasury: `treasury.rs`
 - Shared operational documents and operational routes: `operations.rs`

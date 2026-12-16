@@ -342,6 +342,7 @@ jobs:
           ARIMA_DB_ADMIN_URL: postgres://postgres:${{ github.run_id }}-${{ github.run_attempt }}-core-ci@127.0.0.1:5432/arima_ci
         shell: bash
         run: bash scripts/qualification/postgres-recovery-smoke.sh
+
       - name: Install Redis CLI
         run: |
           sudo apt-get update

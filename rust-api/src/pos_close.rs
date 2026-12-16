@@ -874,4 +874,139 @@ mod tests {
         admin.close().await;
         runtime.close().await;
     }
+
+    #[tokio::test]
+    async fn pos_routes_isolate_other_tenant_sessions_and_registers() {
+        use crate::test_support::{connect_pools, seed_identity, send_json};
+        use axum::{Router, http::Method};
+
+        let _guard = crate::auth::TEST_AUTH_ENV_LOCK.lock().await;
+        let (admin, runtime) = connect_pools().await;
+        let identity = seed_identity(
+            &admin,
+            "pos-tenant-isolation",
+            &[
+                "pos.sessions.read",
+                "pos.sessions.close",
+                "pos.registers.read",
+            ],
+        )
+        .await;
+        let tenant = identity.tenant;
+        let token = identity.token.clone();
+
+        let tenant_b = Uuid::new_v4();
+        let user_b = Uuid::new_v4();
+        let branch_b = Uuid::new_v4();
+        let warehouse_b = Uuid::new_v4();
+        let register_b = Uuid::new_v4();
+        let session_b = Uuid::new_v4();
+        sqlx::query("INSERT INTO tenants(id,name,slug) VALUES($1,'POS tenant B',$2)")
+            .bind(tenant_b)
+            .bind(format!("pos-isolation-b-{tenant_b}"))
+            .execute(&admin)
+            .await
+            .expect("seed isolated tenant B");
+        sqlx::query(
+            "INSERT INTO users(id,tenant_id,email,password_hash,display_name)
+             VALUES($1,$2,$3,'test-only','POS tenant B user')",
+        )
+        .bind(user_b)
+        .bind(tenant_b)
+        .bind(format!("{user_b}@example.test"))
+        .execute(&admin)
+        .await
+        .expect("seed tenant B user");
+        sqlx::query(
+            "INSERT INTO branches(id,tenant_id,code,name) VALUES($1,$2,$3,'Tenant B branch')",
+        )
+        .bind(branch_b)
+        .bind(tenant_b)
+        .bind(branch_b.simple().to_string())
+        .execute(&admin)
+        .await
+        .expect("seed tenant B branch");
+        sqlx::query(
+            "INSERT INTO warehouses(id,tenant_id,code,name) VALUES($1,$2,$3,'Tenant B warehouse')",
+        )
+        .bind(warehouse_b)
+        .bind(tenant_b)
+        .bind(warehouse_b.simple().to_string())
+        .execute(&admin)
+        .await
+        .expect("seed tenant B warehouse");
+        sqlx::query(
+            "INSERT INTO pos_registers(id,tenant_id,branch_id,warehouse_id,code,name)
+             VALUES($1,$2,$3,$4,$5,'Tenant B register')",
+        )
+        .bind(register_b)
+        .bind(tenant_b)
+        .bind(branch_b)
+        .bind(warehouse_b)
+        .bind(register_b.simple().to_string())
+        .execute(&admin)
+        .await
+        .expect("seed tenant B register");
+        sqlx::query(
+            "INSERT INTO pos_sessions(id,tenant_id,register_id,opened_by,opening_float)
+             VALUES($1,$2,$3,$4,25)",
+        )
+        .bind(session_b)
+        .bind(tenant_b)
+        .bind(register_b)
+        .bind(user_b)
+        .execute(&admin)
+        .await
+        .expect("seed tenant B open session");
+
+        let app = Router::new()
+            .merge(crate::pos::routes())
+            .merge(routes())
+            .with_state(AppState {
+                database: Some(runtime.clone()),
+                ..AppState::default()
+            });
+
+        let (sessions_status, sessions) =
+            send_json(&app, Method::GET, "/pos/sessions", &token, None, None).await;
+        assert_eq!(sessions_status, StatusCode::OK);
+        assert_eq!(sessions, json!([]));
+        let (registers_status, registers) =
+            send_json(&app, Method::GET, "/pos/registers", &token, None, None).await;
+        assert_eq!(registers_status, StatusCode::OK);
+        assert_eq!(registers, json!([]));
+
+        let (close_status, _) = send_json(
+            &app,
+            Method::POST,
+            &format!("/pos/sessions/{session_b}/close"),
+            &token,
+            Some("pos-isolation-close-001"),
+            Some(json!({"closing_cash": "25"})),
+        )
+        .await;
+        assert_eq!(close_status, StatusCode::NOT_FOUND);
+        let session_state: String =
+            sqlx::query_scalar("SELECT status FROM pos_sessions WHERE tenant_id=$1 AND id=$2")
+                .bind(tenant_b)
+                .bind(session_b)
+                .fetch_one(&admin)
+                .await
+                .expect("read tenant B session state");
+        assert_eq!(session_state, "OPEN");
+        let tenant_side_effects: (i64, i64) = sqlx::query_as(
+            "SELECT
+                (SELECT count(*) FROM idempotency_keys WHERE tenant_id=$1),
+                (SELECT count(*) FROM audit_events WHERE tenant_id=$1)",
+        )
+        .bind(tenant)
+        .fetch_one(&admin)
+        .await
+        .expect("count tenant A side effects");
+        assert_eq!(tenant_side_effects, (0, 0));
+
+        identity.finish().await;
+        admin.close().await;
+        runtime.close().await;
+    }
 }

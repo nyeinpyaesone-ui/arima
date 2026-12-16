@@ -24,6 +24,8 @@ mod procurement;
 mod settlement;
 mod stock_ops;
 mod supplier_advances;
+#[cfg(test)]
+mod test_support;
 mod treasury;
 
 use std::{env, net::SocketAddr, sync::Arc, time::Duration};

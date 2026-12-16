@@ -151,7 +151,7 @@ The bootstrap runs both Rust checks and the Python parity suite. CI separately e
 - [ADR-011: Kubernetes staging platform](docs/architecture/adr/ADR-011-kubernetes-staging-platform.md)
 - [Kubernetes staging deployment plan and qualification gates](docs/operations/KUBERNETES-STAGING-PLAN.md)
 
-Kubernetes is the approved authoritative staging platform only. The root `Dockerfile` and the live Railway production service (`ARIMA Ops / production`) remain on the existing Python runtime until Rust parity, security, staging, and recovery gates pass. A Render web service (`arima-platform-api-5tmh`) was observed active on 2026-12-14 and serving the Python runtime; its current status and ownership are unverified. Reconcile its intended staging/legacy role before changing or decommissioning it. Do not redeploy or modify that service as part of the Rust cutover.
+Kubernetes is the approved authoritative staging platform only. Staging delivery is automated in two gated GitHub Actions stages: a green `main` build publishes `sha-<commit>` API and worker images with digests, SBOM and provenance; a manual dispatch of the Kubernetes workflow, bound to the `staging` environment, deploys those immutable digests and waits for rollout. The root `Dockerfile` and the live Railway production service (`ARIMA Ops / production`) remain on the existing Python runtime until Rust parity, security, staging, and recovery gates pass, and are not wired to this workflow. A Render web service (`arima-platform-api-5tmh`) was observed active on 2026-12-14 and serving the Python runtime; its current status and ownership are unverified. Reconcile its intended staging/legacy role before changing or decommissioning it. Do not redeploy or modify that service as part of the Rust cutover.
 
 ## Documentation map
 
@@ -169,7 +169,7 @@ Kubernetes is the approved authoritative staging platform only. The root `Docker
 - **Migration hygiene:** two revisions share the `0021` prefix (`0021_supplier_invoice_match_indexes` and `0021_supplier_invoice_reference`) with an explicit `0022_merge_*` revision resolving the branch — do not linearize or rewrite applied history.
 - **Security posture:** RLS enforcement is layered across lineages — Alembic revisions add per-domain policies plus a `force_rls` follow-up (`0026_supplier_advances_force_rls`), while the separate Supabase lineage hardens auto-enable/ACL behavior and revokes service-role privileges on the tenant hook. Both lineages have CI suites; keep them in sync when adding tables.
 - **Operational risk areas flagged in the docs and code:** POS non-cash provider settlement/recovery, accounting policy edges, branch/UOM enforcement in transactional writes, and end-to-end cross-domain qualification are the primary open gaps before cutover.
-- **Extension points:** `integrations/php-client` is a generic PHP HTTP client: callers provide request paths and receive decoded values typed as `mixed`; it does not currently provide generated operation methods or contract models. `k8s/staging` manifests are inert placeholders validated by CI only, with no live cluster authorized by this repository.
+- **Extension points:** `integrations/php-client` is a generic PHP HTTP client: callers provide request paths and receive decoded values typed as `mixed`; it does not currently provide generated operation methods or contract models. `k8s/staging` keeps zero-digest placeholders in version control; CI validates the template, and only the explicitly dispatched, `staging`-environment-gated job pins published digests and applies them. No production cluster is authorized by this repository.
 
 Production cutover requires a reviewed Rust production image, verified `/health/ready` behavior and platform `PORT` binding, independent Rust/PostgreSQL/security review, staging qualification, backup/restore evidence, and explicit release approval. No remote migration or live deployment is authorized by ADR-008 alone.
 
@@ -178,9 +178,9 @@ Production cutover requires a reviewed Rust production image, verified `/health/
 Execution follows the phase gates in [ERP implementation roadmap](docs/operations/ERP-IMPLEMENTATION-ROADMAP.md); per-slice acceptance always requires the 10-point checklist (policy, RLS/grants, tested migrations, service-layer rules, OpenAPI contract, authz/audit/idempotency, PostgreSQL + RLS-negative + concurrency tests, exact-head CI evidence, docs, independent review). Immediate priorities:
 
 **Phase 0 — finish platform qualification (blocking)**
-- Pass the exact-head Dev Container bootstrap, Compose validation, and Rust/PostgreSQL qualification run (the last recorded core-qualification run failed at workflow startup with zero jobs — no fmt/clippy/build/test evidence exists for that head).
+- Pass the exact-head Dev Container bootstrap, Compose validation, and Rust/PostgreSQL qualification run; never reuse another head's green run as evidence.
 - Verify all required CI jobs start and complete on the same PR head, distinguishing skipped vs. queued vs. failed states.
-- Complete the independent security/domain/accounting review of PR #11.
+- Complete the independent security/domain/accounting review of the migration and trigger changes landed from PR #11.
 
 **Phase 1–3 — close remaining ERP workflow gaps**
 - Procurement: UOM conversion enforcement, lot/serial/expiry traceability, partial/over-receipt and return concurrency qualification.

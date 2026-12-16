@@ -86,17 +86,20 @@ Worker health contract: `ARIMA_OUTBOX_HEALTH_PORT=10001`; `/health/live` reports
 
 The deployment manifests intentionally reference Secrets and ConfigMaps by name; they do not create Secret objects or embed secret values.
 
-## 5. Build and publish
+## 5. Build, publish and deploy
 
-1. Qualify the exact commit with the repository's Rust/PostgreSQL, Python parity, RLS, outbox and recovery workflows.
-2. Build both images from the repository root:
-   - `docker build -f rust-api/Dockerfile -t ghcr.io/nyeinpyaesone-ui/arima-rust-api:<commit> .`
-   - `docker build -f Dockerfile.outbox-worker -t ghcr.io/nyeinpyaesone-ui/arima-outbox-worker:<commit> .`
-3. Run vulnerability scans and generate SBOM/provenance. Fail the release on critical/high findings unless an exception is documented and approved.
-4. Push to GHCR from a trusted protected-branch workflow with minimum `packages: write` permission. Do not expose a PAT or registry credential to pull-request code.
-5. Record the registry-reported immutable digests. Update `k8s/staging/kustomization.yaml` to use those digests and review the rendered output.
-
-No image-publishing or cluster-deployment workflow is enabled by this plan yet; credentials, environment approvals and cluster identity must be configured and reviewed first.
+1. Qualification: a push to protected `main` runs `.github/workflows/arima-core-qualification.yml`. The `publish-images` job runs only for `refs/heads/main` and only after `Rust compile and release build` and `Rust and PostgreSQL qualification` succeed; pull-request runs never publish.
+2. The job builds both images from the repository root and pushes commit-addressed `sha-<full-sha>` tags plus a convenience `main` tag:
+   - `ghcr.io/nyeinpyaesone-ui/arima/arima-rust-api:sha-<full-sha>`
+   - `ghcr.io/nyeinpyaesone-ui/arima/arima-outbox-worker:sha-<full-sha>`
+3. It authenticates with the job-scoped `GITHUB_TOKEN` (`packages: write`), records the registry-reported digests in the job summary, and attaches SBOM and provenance attestations. No PAT or pull-request code receives registry credentials.
+4. Staging deployment: dispatch `kubernetes-staging-manifest-validation.yml` on `main` with `deploy=true` and `confirm=arima-staging`. The `deploy-staging` job is bound to the `staging` GitHub Environment and requires:
+   - environment secret `KUBE_CONFIG_STAGING`: base64-encoded kubeconfig for a staging-only identity;
+   - environment variable `STAGING_KUBE_CONTEXT`: the exact expected context name (must not contain `prod` or `production`);
+   - an existing `arima-staging` namespace. The job refuses cluster-wide identities and does not create or patch the Namespace object.
+5. The deploy job resolves the commit tag to registry digests, pins them in a temporary copy of `k8s/staging`, renders and server-side dry-runs the namespaced resources, applies them, and waits for both rollouts. It never applies the zero-digest placeholders in version control and never deploys `latest` or a mutable branch tag.
+6. The job does not create Secrets/ConfigMaps, run Alembic, or provision PostgreSQL, OIDC or the webhook receiver; complete those out-of-band prerequisites first. Vulnerability scanning and the gates in §7 remain release requirements, and a successful rollout is not ERP acceptance.
+7. Production remains excluded: the workflow has no production environment, credential or kube context. `environment: staging` must not be repointed at a production cluster.
 
 ## 6. Staging deployment sequence
 
@@ -105,8 +108,8 @@ No image-publishing or cluster-deployment workflow is enabled by this plan yet; 
 3. Create/verify the ConfigMap and the two Secrets out-of-band.
 4. Provision the staging PostgreSQL database, TLS, roles and grants. Verify the API and worker roles are NOBYPASSRLS, not table owners and not members of the migration role.
 5. Take a staging database snapshot. Run the existing Alembic upgrade using a one-off migration job or controlled operator session with `MIGRATION_DATABASE_URL`; verify the expected Alembic head and runtime ACL scripts. Do not run migrations from API startup.
-6. Render and validate manifests; inspect image digests, namespaces, Secret references, resource limits and service exposure.
-7. Apply the namespace and resources to staging only.
+6. Render and validate manifests; inspect image digests, namespaces, Secret references, resource limits and service exposure. The gated deploy job repeats these checks after pinning registry digests.
+7. Apply the namespaced resources to staging only, through the gated workflow or the reviewed commands in §10. Provision the `arima-staging` namespace separately; the deploy identity is namespace-scoped and the workflow does not create cluster-scoped resources. Do not apply the zero-digest template directly.
 8. Verify rollout, API liveness/readiness, database readiness, auth fail-closed behavior and internal Service connectivity.
 9. Run tenant-isolation, RBAC, accounting/inventory invariants, procurement/receiving, sales/fulfillment, POS/payment and treasury workflows against staging fixtures.
 10. Verify webhook signature, expiry, replay rejection, idempotent receiver behavior, retry/backoff, lease expiry, dead-letter and worker restart recovery.
@@ -144,21 +147,30 @@ This plan does not authorize production cluster creation, production database ch
 ## 10. Operator commands (after prerequisites are supplied)
 
 ```bash
-# Verify context before any operation; expected context is the named staging context.
-kubectl config current-context
-kubectl auth can-i get pods -n arima-staging
+# Preferred: run the gated workflow from main after the commit's images are published.
+gh workflow run kubernetes-staging-manifest-validation.yml \
+  --ref main -f deploy=true -f confirm=arima-staging
 
-# Render locally; inspect images and Secret references before apply.
+# Verify context before any manual operation; expected context is the staging context.
+kubectl config current-context
+kubectl auth can-i create deployments -n arima-staging
+
+# Render the template only to inspect resources; its digests are placeholders.
 kubectl kustomize k8s/staging
 
-# Validate against the actual cluster API without persisting changes.
-kubectl apply --dry-run=server -k k8s/staging
-
-# Only after the staging approval gate:
-kubectl apply -k k8s/staging
+# For a reviewed manual deploy, copy the manifests to a temporary directory
+# outside the repository, remove the cluster-scoped Namespace resource, and
+# replace both digest placeholders with the published `sha-<commit>` digests.
+TEMP_STAGING_DIR="$(mktemp -d)/staging"
+cp -R k8s/staging/. "$TEMP_STAGING_DIR/"
+sed -i '/^  - namespace\.yaml$/d' "$TEMP_STAGING_DIR/kustomization.yaml"
+# After pinning both digests, render and server-side dry-run the copy. Never
+# edit the checked-in digests and never apply the unmodified template.
+kubectl apply --dry-run=server -k "$TEMP_STAGING_DIR"
+kubectl apply -k "$TEMP_STAGING_DIR"
 kubectl rollout status deployment/arima-api -n arima-staging --timeout=5m
 kubectl rollout status deployment/arima-outbox-worker -n arima-staging --timeout=5m
 kubectl get pods,svc,pdb -n arima-staging
 ```
 
-Never run these commands with a production context.
+Never run these commands with a production context. The workflow fails closed when `KUBE_CONFIG_STAGING`, `STAGING_KUBE_CONTEXT`, the `sha-<commit>` image tag or the digest resolution is missing.

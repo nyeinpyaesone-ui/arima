@@ -2,10 +2,12 @@ name: Reusable Qualification Probe
 
 # Temporary manual probe: exercises the workflow_call contract of
 # arima-core-qualification.yml without publishing images or a release.
-# Deleted from the branch after a successful dispatch; the run remains as
+# Deleted from the branch after a successful run; the run remains as
 # evidence that the caller permission/input/artifact wiring works.
 on:
-  workflow_dispatch:
+  push:
+    branches:
+      - ci/reusable-core-qualification
 
 permissions:
   contents: read

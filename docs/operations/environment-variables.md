@@ -56,7 +56,7 @@ The @supabase/server package is a JavaScript server/Edge runtime library, not a 
 
 ## GitHub Actions
 
-The tracked `.github/workflows/arima-core-qualification.yml` runs on pushes to `main` and `arima`, pull requests targeting `arima` or `main`, and merge queues, and is also invoked by the release workflow through `workflow_call`. It has no `workflow_dispatch` trigger: GitHub models any dispatch as default-branch cache-write access, which conflicts with the `checkout-ref` input (CodeQL `actions/cache-poisoning/poisonable-step`). It has two distinct PostgreSQL qualification paths:
+The tracked `.github/workflows/arima-core-qualification.yml` runs on pushes to `main` and `arima`, pull requests targeting `arima` or `main`, merge queues, and manual dispatch, and is also invoked by the release workflow through `workflow_call`. The reusable workflow checks out the run's event ref instead of taking a `ref:` input (CodeQL's `actions/cache-poisoning` model flags an explicit `ref` in a `workflow_call` workflow); release dispatch therefore targets the tag ref. It has two distinct PostgreSQL qualification paths:
 
 1. A disposable Dev Container Compose smoke test creates local-only credentials, validates the Compose model, builds and starts the `app` and PostgreSQL services, runs the in-container bootstrap, and verifies the runtime and migration database roles can connect.
 2. A separate ephemeral GitHub Actions PostgreSQL service runs the Alembic upgrade/downgrade/upgrade lineage, least-privilege grants, outbox worker ACL/recovery tests, Rust formatting/Clippy/tests, non-root API and worker image builds, API readiness/fail-closed auth, Python parity tests and backup/restore smoke.

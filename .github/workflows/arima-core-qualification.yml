@@ -9,9 +9,7 @@ on:
     branches: [arima, main]
   merge_group:
     types: [checks_requested]
-  # No workflow_dispatch: the CodeQL cache-poisoning model treats any dispatch
-  # as default-branch cache-write access, which flags the checkout-ref input.
-  # Manual release backfills go through release.yml, which is write-scoped.
+  workflow_dispatch:
   workflow_call:
     inputs:
       version:
@@ -24,11 +22,6 @@ on:
         required: false
         type: boolean
         default: false
-      checkout-ref:
-        description: "Validated git ref supplied by the caller; empty uses the event ref"
-        required: false
-        type: string
-        default: ""
 
 permissions:
   contents: read
@@ -47,7 +40,6 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          ref: ${{ inputs.checkout-ref }}
 
       - name: Install pinned Rust toolchain
         shell: bash
@@ -114,7 +106,6 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          ref: ${{ inputs.checkout-ref }}
 
       - name: Install pinned Rust toolchain
         shell: bash
@@ -399,7 +390,6 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          ref: ${{ inputs.checkout-ref }}
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1

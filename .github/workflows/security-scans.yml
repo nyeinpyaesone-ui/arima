@@ -49,7 +49,10 @@ jobs:
           printf '%s  %s\n' "$CARGO_AUDIT_SHA256" "$RUNNER_TEMP/cargo-audit.tgz" | sha256sum --check --status
           mkdir -p "$RUNNER_TEMP/cargo-audit-bin"
           tar -xzf "$RUNNER_TEMP/cargo-audit.tgz" -C "$RUNNER_TEMP/cargo-audit-bin" --strip-components=1
-          "$RUNNER_TEMP/cargo-audit-bin/cargo-audit" audit --file rust-api/Cargo.lock
+          # RUSTSEC-2026-0459: unreachable optional sqlx-sqlite dependency; see the
+          # active exception record in .github/security-exceptions.md (expires 2027-03-31).
+          "$RUNNER_TEMP/cargo-audit-bin/cargo-audit" audit --file rust-api/Cargo.lock \
+            --ignore RUSTSEC-2026-0459
 
   container-scan:
     name: Container vulnerability scan

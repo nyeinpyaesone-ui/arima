@@ -10,6 +10,23 @@ on:
   merge_group:
     types: [checks_requested]
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      version:
+        description: "Release version used for image tags and artifact names; empty keeps the qualification tag"
+        required: false
+        type: string
+        default: ""
+      release-artifacts:
+        description: "Upload release binaries and Docker image tarballs for the calling workflow"
+        required: false
+        type: boolean
+        default: false
+      checkout-ref:
+        description: "Validated git ref supplied by the caller; empty uses the event ref"
+        required: false
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -28,6 +45,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          ref: ${{ inputs.checkout-ref }}
 
       - name: Install pinned Rust toolchain
         shell: bash
@@ -51,6 +69,16 @@ jobs:
       - name: Build optimized Rust API binary
         run: cargo build --manifest-path rust-api/Cargo.toml --locked --release
 
+      - name: Upload release binaries
+        if: inputs.release-artifacts
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: rust-binaries-${{ inputs.version }}
+          path: |
+            rust-api/target/release/arima-api
+            rust-api/target/release/outbox-worker
+          retention-days: 30
+
   rust-core-qualification:
     name: Rust and PostgreSQL qualification
     runs-on: ubuntu-24.04
@@ -72,6 +100,7 @@ jobs:
     env:
       CARGO_TERM_COLOR: always
       RUST_BACKTRACE: "1"
+      VERSION: ${{ inputs.version }}
       RUST_DATABASE_URL: postgres://arima_runtime:${{ github.run_id }}-${{ github.run_attempt }}-core-ci@127.0.0.1:5432/arima_ci
       ARIMA_DB_ADMIN_URL: postgres://postgres:${{ github.run_id }}-${{ github.run_attempt }}-core-ci@127.0.0.1:5432/arima_ci
       ARIMA_DB_RUNTIME_USER: arima_runtime
@@ -83,6 +112,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          ref: ${{ inputs.checkout-ref }}
 
       - name: Install pinned Rust toolchain
         shell: bash
@@ -263,10 +293,10 @@ jobs:
           PGPASSWORD="$OUTBOX_PGPASSWORD" psql "$ARIMA_OUTBOX_DATABASE_URL" --set ON_ERROR_STOP=1 --command 'SELECT public.arima_outbox_tenant_ids() LIMIT 0' >/dev/null
 
       - name: Build non-root Rust API image
-        run: docker build --file rust-api/Dockerfile --tag arima-rust-api:qualification .
+        run: docker build --file rust-api/Dockerfile --tag "arima-rust-api:${VERSION:-qualification}" .
 
       - name: Build non-root outbox worker image
-        run: docker build --file Dockerfile.outbox-worker --tag arima-outbox-worker:qualification .
+        run: docker build --file Dockerfile.outbox-worker --tag "arima-outbox-worker:${VERSION:-qualification}" .
 
       - name: Run Rust qualification
         shell: bash
@@ -334,6 +364,25 @@ jobs:
         shell: bash
         run: bash scripts/qualification/postgres-recovery-smoke.sh
 
+      - name: Save release Docker images
+        if: inputs.release-artifacts
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          test -n "$VERSION"
+          docker save "arima-rust-api:${VERSION}" | gzip > "arima-rust-api-${VERSION}.tar.gz"
+          docker save "arima-outbox-worker:${VERSION}" | gzip > "arima-outbox-worker-${VERSION}.tar.gz"
+
+      - name: Upload release Docker images
+        if: inputs.release-artifacts
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: docker-images-${{ inputs.version }}
+          path: |
+            arima-rust-api-${{ inputs.version }}.tar.gz
+            arima-outbox-worker-${{ inputs.version }}.tar.gz
+          retention-days: 30
+
   publish-images:
     name: Publish staging images to GHCR
     runs-on: ubuntu-24.04
@@ -348,6 +397,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          ref: ${{ inputs.checkout-ref }}
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1

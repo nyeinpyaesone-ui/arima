@@ -334,6 +334,53 @@ jobs:
         shell: bash
         run: bash scripts/qualification/postgres-recovery-smoke.sh
 
+  redis-service-qualification:
+    name: Optional Redis service qualification
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    services:
+      redis:
+        image: redis:7.4-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    steps:
+      - name: Verify Redis service health
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          redis-cli --host 127.0.0.1 --port 6379 PING | grep -Fx PONG
+          redis-cli --host 127.0.0.1 --port 6379 INFO server | grep -E '^redis_version:7\\.4\\.'
+
+      - name: Qualify tenant-scoped cache primitives
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          redis=(redis-cli --host 127.0.0.1 --port 6379)
+          "${redis[@]}" SET 'arima:ci:v1:tenant:tenant-a:dashboard:summary' '{"source":"postgresql","tenant":"tenant-a"}' EX 60 NX
+          "${redis[@]}" SET 'arima:ci:v1:tenant:tenant-b:dashboard:summary' '{"source":"postgresql","tenant":"tenant-b"}' EX 60 NX
+          test "$("${redis[@]}" TTL 'arima:ci:v1:tenant:tenant-a:dashboard:summary')" -gt 0
+          test "$("${redis[@]}" GET 'arima:ci:v1:tenant:tenant-a:dashboard:summary')" = '{"source":"postgresql","tenant":"tenant-a"}'
+          test "$("${redis[@]}" GET 'arima:ci:v1:tenant:tenant-b:dashboard:summary')" = '{"source":"postgresql","tenant":"tenant-b"}'
+          test "$("${redis[@]}" EXISTS 'arima:ci:v1:tenant:tenant-c:dashboard:summary')" = "0"
+
+      - name: Qualify optional Redis Streams consumer-group primitives
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          redis=(redis-cli --host 127.0.0.1 --port 6379)
+          stream='arima:ci:v1:tenant:tenant-a:events'
+          "${redis[@]}" XADD "$stream" '*' event_type 'qualification.test' aggregate_id 'ci-1' >/dev/null
+          "${redis[@]}" XGROUP CREATE "$stream" arima-ci-workers 0 MKSTREAM >/dev/null
+          message_id="$("${redis[@]}" --raw XREADGROUP GROUP arima-ci-workers arima-ci COUNT 1 STREAMS "$stream" '>' | sed -n '1p')"
+          test -n "$message_id"
+          test "$("${redis[@]}" XACK "$stream" arima-ci-workers "$message_id")" = "1"
+          "${redis[@]}" DEL "$stream" 'arima:ci:v1:tenant:tenant-a:dashboard:summary' 'arima:ci:v1:tenant:tenant-b:dashboard:summary' >/dev/null
+
   publish-images:
     name: Publish staging images to GHCR
     runs-on: ubuntu-24.04

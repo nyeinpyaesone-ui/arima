@@ -176,7 +176,7 @@ if [[ ! -x .venv/bin/python ]]; then
   .venv/bin/python -m pip install --disable-pip-version-check --no-input --upgrade pip
 fi
 # Avoid version-check traffic on every bootstrap; pip still installs only missing
-# or changed requirements from the repository's pinned requirements file.
+# or changed requirements from the repository requirements file.
 export PIP_DISABLE_PIP_VERSION_CHECK=1
 export PIP_NO_INPUT=1
 .venv/bin/python -m pip install --disable-pip-version-check --no-input -r requirements.txt ruff pytest

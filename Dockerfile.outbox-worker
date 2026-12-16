@@ -1,10 +1,10 @@
-FROM rust:1.100.1-bookworm AS builder
+FROM public.ecr.aws/docker/library/rust:1.100.1-bookworm AS builder
 
 WORKDIR /workspace
 COPY rust-api ./rust-api
 RUN cargo build --manifest-path rust-api/Cargo.toml --locked --release --bin outbox-worker
 
-FROM debian:bookworm-slim AS runtime
+FROM public.ecr.aws/docker/library/debian:bookworm-slim AS runtime
 RUN apt-get update \
     && apt-get install --no-install-recommends -y ca-certificates \
     && rm -rf /var/lib/apt/lists/* \

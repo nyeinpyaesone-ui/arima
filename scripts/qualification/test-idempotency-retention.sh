@@ -10,6 +10,8 @@ tenant_a="$(python3 -c 'import uuid; print(uuid.uuid4())')"
 tenant_b="$(python3 -c 'import uuid; print(uuid.uuid4())')"
 user_a="$(python3 -c 'import uuid; print(uuid.uuid4())')"
 old_a="$(python3 -c 'import uuid; print(uuid.uuid4())')"
+boundary_old_a="$(python3 -c 'import uuid; print(uuid.uuid4())')"
+boundary_new_a="$(python3 -c 'import uuid; print(uuid.uuid4())')"
 recent_a="$(python3 -c 'import uuid; print(uuid.uuid4())')"
 linked_a="$(python3 -c 'import uuid; print(uuid.uuid4())')"
 pending_a="$(python3 -c 'import uuid; print(uuid.uuid4())')"
@@ -18,8 +20,10 @@ run_id="$(python3 -c 'import uuid; print(uuid.uuid4())')"
 
 psql "$ARIMA_DB_ADMIN_URL" --set ON_ERROR_STOP=1 \
   --set tenant_a="$tenant_a" --set tenant_b="$tenant_b" --set user_a="$user_a" \
-  --set old_a="$old_a" --set recent_a="$recent_a" --set linked_a="$linked_a" \
-  --set pending_a="$pending_a" --set old_b="$old_b" --set run_id="$run_id" <<'SQL'
+  --set old_a="$old_a" --set boundary_old_a="$boundary_old_a" \
+  --set boundary_new_a="$boundary_new_a" --set recent_a="$recent_a" \
+  --set linked_a="$linked_a" --set pending_a="$pending_a" --set old_b="$old_b" \
+  --set run_id="$run_id" <<'SQL'
 INSERT INTO tenants (id, name, slug) VALUES
     (:'tenant_a'::uuid, 'Retention A', 'retention-a-' || replace(:'tenant_a', '-', '')),
     (:'tenant_b'::uuid, 'Retention B', 'retention-b-' || replace(:'tenant_b', '-', ''));
@@ -29,6 +33,8 @@ VALUES (:'user_a'::uuid, :'tenant_a'::uuid, 'retention@example.invalid', 'not-a-
 
 INSERT INTO idempotency_keys (id, tenant_id, key, request_hash, response_status, response_body, created_at) VALUES
     (:'old_a'::uuid, :'tenant_a'::uuid, 'old-unlinked', repeat('a', 64), 200, '{"ok":true}', now() - interval '45 days'),
+    (:'boundary_old_a'::uuid, :'tenant_a'::uuid, 'boundary-old', repeat('1', 64), 200, '{"ok":true}', now() - interval '30 days 1 hour'),
+    (:'boundary_new_a'::uuid, :'tenant_a'::uuid, 'boundary-new', repeat('2', 64), 200, '{"ok":true}', now() - interval '29 days 23 hours'),
     (:'recent_a'::uuid, :'tenant_a'::uuid, 'recent-unlinked', repeat('b', 64), 200, '{"ok":true}', now() - interval '10 days'),
     (:'linked_a'::uuid, :'tenant_a'::uuid, 'old-ai-linked', repeat('c', 64), 200, '{"ok":true}', now() - interval '45 days'),
     (:'pending_a'::uuid, :'tenant_a'::uuid, 'old-incomplete', repeat('d', 64), NULL, NULL, now() - interval '45 days'),
@@ -45,18 +51,24 @@ pruned="$(psql "$ARIMA_DB_ADMIN_URL" --no-psqlrc --quiet --tuples-only --no-alig
 SELECT public.arima_prune_idempotency_keys(:'tenant_a'::uuid, interval '30 days', 100);
 SQL
 )"
-[[ "$pruned" == "1" ]]
+[[ "$pruned" == "2" ]]
 
 remaining="$(psql "$ARIMA_DB_ADMIN_URL" --no-psqlrc --quiet --tuples-only --no-align \
-  --set tenant_a="$tenant_a" --set tenant_b="$tenant_b" --set linked_a="$linked_a" --set old_b="$old_b" <<'SQL'
+  --set tenant_a="$tenant_a" --set tenant_b="$tenant_b" --set linked_a="$linked_a" \
+  --set old_b="$old_b" --set pending_a="$pending_a" <<'SQL'
 SELECT
     (SELECT count(*) FROM idempotency_keys
       WHERE tenant_id = :'tenant_a'::uuid AND key = 'old-unlinked')::text || '|' ||
+    (SELECT count(*) FROM idempotency_keys
+      WHERE tenant_id = :'tenant_a'::uuid AND key = 'boundary-old')::text || '|' ||
+    (SELECT count(*) FROM idempotency_keys
+      WHERE tenant_id = :'tenant_a'::uuid AND key = 'boundary-new')::text || '|' ||
     (SELECT count(*) FROM idempotency_keys WHERE id = :'linked_a'::uuid)::text || '|' ||
+    (SELECT count(*) FROM idempotency_keys WHERE id = :'pending_a'::uuid)::text || '|' ||
     (SELECT count(*) FROM idempotency_keys WHERE id = :'old_b'::uuid)::text;
 SQL
 )"
-[[ "$remaining" == "0|1|1" ]]
+[[ "$remaining" == "0|0|1|1|1|1" ]]
 
 # Window guard: retention below 30 days must be rejected.
 if psql "$ARIMA_DB_ADMIN_URL" --set ON_ERROR_STOP=1 \

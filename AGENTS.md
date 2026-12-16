@@ -103,6 +103,14 @@ bash scripts/arima-rust.sh down      # stop, preserve PG volume
 - Never embed real private keys/tokens in tests/fixtures or workflows; generate ephemeral credentials in-workflow. (`#[cfg(test)] TEST_OIDC_PRIVATE_KEY` in `auth.rs` is a known test-only signing fixture, not a real credential — don't "fix" it and don't copy the pattern for real secrets.)
 - No local workflow linter exists (`actionlint`/`shellcheck`/`yamllint` absent) — validate edits with `python3 -c "import yaml; yaml.safe_load(open(f))"` and let CI judge the rest. This dev box is **aarch64**: fetch `*_linux_arm64` release assets (x86-64 binaries die here with `Illegal instruction`).
 
+## PR & Branch Inspection (this box)
+
+- `gh` is installed but unauthenticated, and `api.github.com` HTTPS can reset here — a PR ref does **not** prove a PR is open/merged. Use git over SSH with the explicit key: `GIT_SSH_COMMAND='ssh -i /home/devuser/.ssh/id_ed25519 -o IdentitiesOnly=yes -o UserKnownHostsFile=/home/devuser/.ssh/known_hosts'`. Running as root without those options fails host-key verification (`/root/.ssh/known_hosts` is absent). Repo-scoped alternative key: `/home/devuser/.ssh/arima`.
+- Local/tracking branches: `git branch -vv`; remote branches: `git branch -r` (`origin/*`).
+- PR heads: `GIT_SSH_COMMAND='…' git ls-remote --refs origin 'refs/pull/*/head' | sort -k2 -V`. Refs also exist for closed/merged PRs (75 refs, #1–#95 with gaps, as of 2026-12-16).
+- Never check out a PR into a dirty tree. Fetch + isolated worktree: `git fetch origin pull/<PR>/head:pr-<PR> && git worktree add --detach /tmp/opencode/arima-pr-<PR> pr-<PR>`. Bulk: `git fetch origin '+refs/pull/*/head:refs/remotes/origin/pr/*'` then `git worktree add --detach /tmp/opencode/arima-prs/pr-<N> refs/remotes/origin/pr/<N>`; remove with `git worktree remove <path>` (or `rm -rf` the dir + `git worktree prune`).
+- Old PR branches drift: `git diff origin/main...pr-<PR>` shows stale-base noise. Check `git rev-list --count origin/main..pr-<PR>` first; `0` means the PR has no unique commits left.
+
 ## Constraints (Non-Negotiable)
 
 - Financial/inventory writes: tenant-scoped, permission-checked, idempotent, audited **in same transaction**; posted journals, stock movements, audit records **immutable**.

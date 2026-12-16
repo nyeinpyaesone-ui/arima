@@ -101,7 +101,9 @@ pub(super) async fn create_purchase_order(
         )
         .into_response();
     }
-    let mut line_ids = Vec::with_capacity(input.lines.len());
+    // `input.lines` is validated to 1..=500 above; keep the bound explicit so static
+    // analysis can see that the allocation is not derived from an unbounded request.
+    let mut line_ids = Vec::with_capacity(input.lines.len().min(500));
     for (index, line) in input.lines.iter().enumerate() {
         let line_id = Uuid::new_v4();
         let result = sqlx::query("INSERT INTO purchase_order_lines(id,tenant_id,purchase_order_id,line_number,item_id,description,quantity_ordered,unit_price) SELECT $1,$2,$3,$4,$5,$6,$7::numeric,$8::numeric WHERE EXISTS (SELECT 1 FROM inventory_items WHERE tenant_id=$2 AND id=$5 AND is_active)")

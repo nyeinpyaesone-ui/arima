@@ -105,7 +105,9 @@ bash scripts/arima-rust.sh down      # stop, preserve PG volume
 
 ## PR & Branch Inspection (this box)
 
-- `gh` is installed but unauthenticated, and `api.github.com` HTTPS can reset here — a PR ref does **not** prove a PR is open/merged. Use git over SSH with the explicit key: `GIT_SSH_COMMAND='ssh -i /home/devuser/.ssh/id_ed25519 -o IdentitiesOnly=yes -o UserKnownHostsFile=/home/devuser/.ssh/known_hosts'`. Running as root without those options fails host-key verification (`/root/.ssh/known_hosts` is absent). Repo-scoped alternative key: `/home/devuser/.ssh/arima`.
+- `gh` is authenticated here (`nyeinpyaesone-ui`, `repo`/`workflow` scopes), but `api.github.com` HTTPS is flaky on this box: `gh`/plain `curl` can fail with `TLS handshake timeout` while `curl -4 https://api.github.com/zen` succeeds (no IPv6 route). Retry before calling the API down, and never read an API failure as "PR missing" — git is the source of truth for refs.
+- A `refs/pull/<N>/head` ref exists for closed and merged PRs too: refs prove the number exists, not that the PR is open. Use `gh pr list --state all --limit 200` for state.
+- Git over SSH as `root` fails host-key verification (`/root/.ssh/known_hosts` is absent). Use the explicit key: `GIT_SSH_COMMAND='ssh -i /home/devuser/.ssh/id_ed25519 -o IdentitiesOnly=yes -o UserKnownHostsFile=/home/devuser/.ssh/known_hosts'`. Repo-scoped alternative key: `/home/devuser/.ssh/arima`.
 - Local/tracking branches: `git branch -vv`; remote branches: `git branch -r` (`origin/*`).
 - PR heads: `GIT_SSH_COMMAND='…' git ls-remote --refs origin 'refs/pull/*/head' | sort -k2 -V`. Refs also exist for closed/merged PRs (75 refs, #1–#95 with gaps, as of 2026-12-16).
 - Never check out a PR into a dirty tree. Fetch + isolated worktree: `git fetch origin pull/<PR>/head:pr-<PR> && git worktree add --detach /tmp/opencode/arima-pr-<PR> pr-<PR>`. Bulk: `git fetch origin '+refs/pull/*/head:refs/remotes/origin/pr/*'` then `git worktree add --detach /tmp/opencode/arima-prs/pr-<N> refs/remotes/origin/pr/<N>`; remove with `git worktree remove <path>` (or `rm -rf` the dir + `git worktree prune`).

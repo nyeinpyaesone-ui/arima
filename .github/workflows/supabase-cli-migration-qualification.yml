@@ -41,13 +41,40 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Set up Supabase CLI
-        uses: supabase/setup-cli@689adcfb80d947100a1eab127289b97d1fb07b13 # v3.2.0
-        with:
-          version: v2.stable
+      # supabase/setup-cli is a composite action that runs actions/setup-node and
+      # oven-sh/setup-bun, which the repository action allow-list does not permit.
+      # Install a pinned CLI release directly (version + sha256) instead.
+      - name: Install Supabase CLI
+        env:
+          SUPABASE_CLI_VERSION: "2.122.1"
+          SUPABASE_CLI_SHA256: "3e54b98e5ead7be0a3b0753526833d4cc9a55304e4d57da0d72f1efc342738ea"
+        shell: bash
+        run: |
+          set -euo pipefail
+          asset="supabase_${SUPABASE_CLI_VERSION}_linux_amd64.tar.gz"
+          base="https://github.com/supabase/cli/releases/download/v${SUPABASE_CLI_VERSION}"
+          download="${RUNNER_TEMP}/supabase-cli-download"
+          install="${RUNNER_TEMP}/supabase-cli"
+          mkdir -p "${download}" "${install}"
+          curl --fail --silent --show-error --location --retry 3 \
+            --output "${download}/${asset}" "${base}/${asset}"
+          echo "${SUPABASE_CLI_SHA256}  ${download}/${asset}" | sha256sum --check --strict
+          tar --extract --gzip --file "${download}/${asset}" \
+            --directory "${install}" --no-same-owner
+          echo "${install}" >> "${GITHUB_PATH}"
 
       - name: Verify installed CLI
-        run: supabase --version
+        env:
+          SUPABASE_CLI_VERSION: "2.122.1"
+        shell: bash
+        run: |
+          set -euo pipefail
+          installed="$(supabase --version 2>&1 | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1)"
+          if [[ "${installed}" != "${SUPABASE_CLI_VERSION}" ]]; then
+            echo "unexpected supabase CLI version: ${installed:-<none>}" >&2
+            exit 1
+          fi
+          supabase --version
 
       - name: Start local database, install the test-only platform prerequisite, and apply remaining migrations
         shell: bash

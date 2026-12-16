@@ -58,7 +58,7 @@ jobs:
     timeout-minutes: 60
     services:
       postgres:
-        image: postgres:17-alpine
+        image: public.ecr.aws/docker/library/postgres:17-alpine
         env:
           POSTGRES_DB: postgres
           POSTGRES_USER: postgres
@@ -71,7 +71,7 @@ jobs:
           --health-timeout 5s
           --health-retries 20
       redis:
-        image: redis:7.4-alpine
+        image: public.ecr.aws/docker/library/redis:7.4-alpine
         ports:
           - 6379:6379
         options: >-
@@ -349,9 +349,9 @@ jobs:
         shell: bash
         run: |
           set -Eeuo pipefail
-          mapfile -t redis_containers < <(docker ps --filter 'ancestor=redis:7.4-alpine' --format '{{.ID}}')
+          mapfile -t redis_containers < <(docker ps --filter 'ancestor=public.ecr.aws/docker/library/redis:7.4-alpine' --format '{{.ID}}')
           if [[ "${#redis_containers[@]}" -ne 1 ]]; then
-            echo "Expected exactly one running redis:7.4-alpine service container; found ${#redis_containers[@]}." >&2
+            echo "Expected exactly one running public.ecr.aws/docker/library/redis:7.4-alpine service container; found ${#redis_containers[@]}." >&2
             docker ps --format 'table {{.ID}}\t{{.Image}}\t{{.Status}}'
             exit 1
           fi

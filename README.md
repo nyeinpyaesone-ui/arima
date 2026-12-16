@@ -85,7 +85,7 @@ Verified repository metrics (December 2026):
 | --- | --- |
 | Rust backend (`rust-api/`) | ~16,100 lines across 25 Rust modules declared by the composition root, plus the `outbox-worker` binary; crate edition 2024 on Axum 0.8, Tokio, SQLx 0.9 (rustls), jsonwebtoken 12 |
 | Python parity reference (`app/`) | ~2,500 lines: FastAPI surface (`main.py`, `auth.py`, `finance.py`, `inventory.py`) with SQLAlchemy models in `models.py` |
-| API contract (`api/openapi.yaml`) | 128 operations over 90 paths under `/api/v1` spanning accounting, CRM, finance, fulfillment, inventory, manufacturing, organization, people, POS, procurement, sales, treasury, and AI agent runs |
+| API contract (`api/openapi.yaml`) | 128 operations over 90 documented paths — 84 under `/api/v1` plus the `/`, `/app*` and `/health/*` service routes — spanning accounting, CRM, finance, fulfillment, inventory, manufacturing, organization, people, POS, procurement, sales, treasury, and AI agent runs |
 | Schema (`migrations/versions/`) | 27 Alembic revisions creating 32 tables (tenants/users/RBAC/audit/idempotency core plus accounting, inventory, procurement, POS-adjacent, supplier advances, and `ai_agent_runs` / `integration_outbox`) |
 | Supabase lineage (`supabase/migrations/`) | 4 separate auth/RLS hardening migrations with SQL test coverage |
 | Browser preview (`web/`) | ~1,440 lines of dependency-free HTML/JS embedded into the Rust binary via `include_str!` and served at `/app/` |

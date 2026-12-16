@@ -83,14 +83,14 @@ Verified repository metrics (December 2026):
 
 | Area | Measured content |
 | --- | --- |
-| Rust backend (`rust-api/`) | ~15,900 lines across 25 Rust modules declared by the composition root, plus the `outbox-worker` binary; crate edition 2024 on Axum 0.8, Tokio, SQLx 0.9 (rustls), jsonwebtoken 12 |
-| Python parity reference (`app/`) | ~2,700 lines: FastAPI surface (`main.py`, `auth.py`, `finance.py`, `inventory.py`) with SQLAlchemy models in `models.py` |
-| API contract (`api/openapi.yaml`) | 128 operations over ~80 paths under `/api/v1` spanning accounting, CRM, finance, fulfillment, inventory, manufacturing, organization, people, POS, procurement, sales, treasury, and AI agent runs |
+| Rust backend (`rust-api/`) | ~16,100 lines across 25 Rust modules declared by the composition root, plus the `outbox-worker` binary; crate edition 2024 on Axum 0.8, Tokio, SQLx 0.9 (rustls), jsonwebtoken 12 |
+| Python parity reference (`app/`) | ~2,500 lines: FastAPI surface (`main.py`, `auth.py`, `finance.py`, `inventory.py`) with SQLAlchemy models in `models.py` |
+| API contract (`api/openapi.yaml`) | 128 operations over 90 paths under `/api/v1` spanning accounting, CRM, finance, fulfillment, inventory, manufacturing, organization, people, POS, procurement, sales, treasury, and AI agent runs |
 | Schema (`migrations/versions/`) | 27 Alembic revisions creating 32 tables (tenants/users/RBAC/audit/idempotency core plus accounting, inventory, procurement, POS-adjacent, supplier advances, and `ai_agent_runs` / `integration_outbox`) |
-| Supabase lineage (`supabase/migrations/`) | 4 separate auth/RLS hardening migrations with paired SQL tests |
-| Browser preview (`web/`) | ~1,360 lines of dependency-free HTML/JS embedded into the Rust binary via `include_str!` and served at `/app/` |
+| Supabase lineage (`supabase/migrations/`) | 4 separate auth/RLS hardening migrations with SQL test coverage |
+| Browser preview (`web/`) | ~1,440 lines of dependency-free HTML/JS embedded into the Rust binary via `include_str!` and served at `/app/` |
 | CI (`.github/workflows/`) | 7 workflows: Rust core qualification, Kubernetes staging manifest validation, PHP integration, release, and three Supabase qualification suites |
-| Tests | 9 Python parity test modules (`tests/`), Rust unit/integration tests including `tests/outbox_worker.rs`, and shell-based qualification harnesses in `scripts/qualification/` |
+| Tests | 8 Python parity test modules (`tests/`, plus `conftest.py`), Rust unit/integration tests including `tests/outbox_worker.rs`, and shell-based qualification harnesses in `scripts/qualification/` |
 
 The Rust router (`rust-api/src/main.rs`) composes 20 route modules under `/api/v1`; shared support modules (such as authentication, domain policy, contracts, and AI provider integration) remain in the same crate. Each route module owns its handlers and OpenAPI-mapped paths, keeping the modular-monolith boundary mechanical rather than conventional.
 

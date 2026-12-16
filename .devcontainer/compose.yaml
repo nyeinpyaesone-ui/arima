@@ -94,6 +94,7 @@ services:
 
   nginx:
     image: public.ecr.aws/docker/library/nginx:1.30.8-alpine
+    pull_policy: always
     restart: unless-stopped
     ports:
       - "127.0.0.1:8080:8080"
@@ -136,6 +137,7 @@ services:
 
   db:
     image: public.ecr.aws/docker/library/postgres:17-alpine
+    pull_policy: always
     restart: unless-stopped
     ports:
       - "127.0.0.1:${ARIMA_DB_HOST_PORT:-5432}:5432"

@@ -1,6 +1,6 @@
 # Multi-stage Rust API image. Build from the repository root:
 # docker build -f rust-api/Dockerfile -t arima-rust-api .
-FROM rust:1.100.1-bookworm AS builder
+FROM public.ecr.aws/docker/library/rust:1.100.1-bookworm AS builder
 WORKDIR /workspace
 
 COPY rust-api/Cargo.toml rust-api/Cargo.toml
@@ -9,7 +9,7 @@ COPY rust-api/src rust-api/src
 COPY web ./web
 RUN cargo build --manifest-path rust-api/Cargo.toml --locked --release --bin arima-api
 
-FROM debian:bookworm-slim AS runtime
+FROM public.ecr.aws/docker/library/debian:bookworm-slim AS runtime
 RUN apt-get update \
     && apt-get install --yes --no-install-recommends ca-certificates \
     && rm -rf /var/lib/apt/lists/* \

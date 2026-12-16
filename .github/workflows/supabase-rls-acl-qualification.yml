@@ -2,16 +2,16 @@ name: Supabase RLS ACL Qualification
 
 on:
   push:
-    branches: [arima, ci/fix-core-qualification-runner, main]
+    branches: [arima, main]
   pull_request:
-    branches: [arima, ci/fix-core-qualification-runner, main]
+    branches: [arima, main]
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.head.ref || github.ref }}
+  group: ${{ github.workflow }}-${{ github.event.pull_request.head.repo.full_name || github.repository }}-${{ github.event.pull_request.head.ref || github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -46,7 +46,7 @@ jobs:
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: "3.12.16"
+          python-version-file: ".python-version"
 
       - name: Install PostgreSQL client
         run: |

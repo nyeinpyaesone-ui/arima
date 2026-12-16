@@ -52,25 +52,11 @@ jobs:
           git rev-parse --verify "refs/tags/$TAG^{commit}" >/dev/null
           test "$(git rev-parse HEAD)" = "$(git rev-parse "refs/tags/$TAG^{commit}")"
 
-      - name: Validate Cargo.toml version
+      - name: Validate version metadata
         env:
           EXPECTED_VERSION: ${{ steps.extract.outputs.version }}
-        run: |
-          CARGO_VERSION=$(grep '^version =' rust-api/Cargo.toml | head -1 | cut -d'"' -f2)
-          if [[ "$CARGO_VERSION" != "$EXPECTED_VERSION" ]]; then
-            echo "::error::Cargo.toml version ($CARGO_VERSION) does not match tag ($EXPECTED_VERSION)"
-            exit 1
-          fi
-
-      - name: Validate OpenAPI version
-        env:
-          EXPECTED_VERSION: ${{ steps.extract.outputs.version }}
-        run: |
-          OPENAPI_VERSION=$(grep '^  version:' api/openapi.yaml | cut -d' ' -f4)
-          if [[ "$OPENAPI_VERSION" != "$EXPECTED_VERSION" ]]; then
-            echo "::error::OpenAPI version ($OPENAPI_VERSION) does not match tag ($EXPECTED_VERSION)"
-            exit 1
-          fi
+        shell: bash
+        run: bash scripts/ci/verify-release-metadata.sh "$EXPECTED_VERSION"
 
   rust-compile:
     name: Rust compile and release build
@@ -86,13 +72,7 @@ jobs:
 
       - name: Install pinned Rust toolchain
         shell: bash
-        run: |
-          set -Eeuo pipefail
-          rustup toolchain install 1.100.1 --profile minimal --component rustfmt --component clippy
-          rustup default 1.100.1
-          rustc --version --verbose
-          cargo --version
-          rustup component list --installed
+        run: bash scripts/ci/install-rust-toolchain.sh
 
       - name: Validate locked Cargo metadata
         run: cargo metadata --manifest-path rust-api/Cargo.toml --locked --no-deps --format-version 1
@@ -158,13 +138,7 @@ jobs:
 
       - name: Install pinned Rust toolchain
         shell: bash
-        run: |
-          set -Eeuo pipefail
-          rustup toolchain install 1.100.1 --profile minimal --component rustfmt --component clippy
-          rustup default 1.100.1
-          rustc --version --verbose
-          cargo --version
-          rustup component list --installed
+        run: bash scripts/ci/install-rust-toolchain.sh
 
       - name: Provision isolated non-superuser database role
         env:
@@ -199,7 +173,9 @@ jobs:
       - name: Install Python domain-test dependencies
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: "3.12.16"
+          python-version-file: ".python-version"
+          cache: "pip"
+          cache-dependency-path: requirements.txt
 
       - name: Build and smoke-test the Dev Container Compose stack
         shell: bash

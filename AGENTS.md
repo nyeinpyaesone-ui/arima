@@ -5,7 +5,7 @@ Compact repo guidance. Detailed rules live in `README*`, `docs/` (lifecycle/revi
 ## Architecture (v0.1.0 MVP target)
 
 - **Rust (Axum/Tokio/SQLx)** in `rust-api/` (crate `arima-api`, edition 2024) is the canonical backend; toolchain pinned by `rust-toolchain.toml` (1.100.1, rustfmt + clippy).
-- One module per domain under `rust-api/src/`; `main.rs` = composition root. Outbox worker = `rust-api/src/bin/outbox-worker.rs`.
+- One module per domain under `rust-api/src/` (large ones split into per-flow submodule dirs, e.g. `procurement/`, `fulfillment/`); `main.rs` = composition root. Outbox worker = `rust-api/src/bin/outbox-worker.rs`.
 - `web/` (vanilla HTML/CSS/JS) embedded via `include_str!` in `main.rs`, served at `/app/` — **rebuild Rust after edits** (a test asserts asset linkage).
 - `app/` (Python/FastAPI) = compatibility/parity reference until cutover gates pass. Root `Dockerfile` stays Python for production on Railway (`ARIMA Ops / production`).
 - `integrations/php-client/` = separate PHP 8.5 Composer package (HTTP client only); tested by path-filtered `php-integration.yml` via `composer update` (no committed lockfile) + `composer install` + `composer test` inside that directory.
@@ -86,9 +86,9 @@ bash scripts/arima-rust.sh down      # stop, preserve PG volume
 - **Rust DB-backed tests panic (`NotPresent`) without env vars** — environment failure, not code failure. Exception: the outbox integration test (below) skips instead of panicking.
   - Unit tests: `ARIMA_DB_ADMIN_URL`
   - Readiness/handler tests: `RUST_DATABASE_URL`
-  - Outbox integration (`rust-api/tests/outbox_worker.rs`): `ARIMA_DB_ADMIN_URL` + `ARIMA_OUTBOX_DATABASE_URL` — **skips with a print, does not fail**, when unset; green `cargo test` without them ≠ outbox covered
+  - Outbox integration (`rust-api/tests/outbox_worker.rs`): `ARIMA_DB_ADMIN_URL` + `ARIMA_OUTBOX_DATABASE_URL` — **skips with a print, does not fail**, when unset (unless `ARIMA_REQUIRE_OUTBOX_TEST=1`, as set in core qualification, which panics/fails instead); green `cargo test` without them ≠ outbox covered
   - `GET /health/live` and `/health/startup` = no DB; `GET /health/ready` = bounded `SELECT 1`; health includes `version` + non-secret `revision`. `/metrics` is internal Prometheus text only and never calls worker-only outbox functions.
-- Python `pytest` **skips** (not fails) DB integration tests when `DATABASE_URL`/`RUST_DATABASE_URL` unset (`tests/conftest.py`) — a bare green run proves only unit tests.
+- Python `pytest` **skips** (not fails) DB integration tests when `DATABASE_URL`/`RUST_DATABASE_URL` unset (`tests/conftest.py`) — a bare green run proves only unit tests. Core qualification sets `ARIMA_REQUIRE_DB_TESTS=1` (conftest fails instead of skipping) and asserts required node IDs actually ran via `scripts/qualification/verify-pytest-results.py` on JUnit XML.
 - Passing Rust health/auth slice test ≠ full backend parity. Parity = Python suite + CI PG-backed readiness + Dev Container Compose smoke.
 - Qualification entrypoints: `scripts/qualification/` (wired by `.github/workflows/`). CI applies full Alembic up/down/up, verifies head `0028_ai_provenance`, runs `rls-audit.sql`, dead-letter requeue and idempotency retention qualification, validates OpenAPI, and checks container UID/labels/read-only runtime. Recovery smoke compares restored vs source revision dynamically.
 
@@ -96,13 +96,14 @@ bash scripts/arima-rust.sh down      # stop, preserve PG volume
 
 - `main` ruleset (`gh api repos/…/arima/rulesets`): PR required, **0 approvals**, required checks = `Rust compile and release build` + `Rust and PostgreSQL qualification`, `bypass_actors: []`, **`enforcement: active`** (re-enabled 2026-12-15; had been found `disabled` on 2026-12-14 — verify current enforcement via the API before assuming PRs are gated). Break-glass: disable ruleset via API/UI (audit-logged), make the change, restore enforcement.
 - Core qualification triggers on PRs to `main`/`arima`, pushes to `main`/`arima`, merge groups. `security-scans.yml` is path-filtered to lockfile/Dockerfile/policy/workflow changes. Green run on stale head proves nothing for new head — check the exact PR SHA and confirm critical DB-backed tests were not skipped.
+- `kubernetes-staging-manifest-validation.yml` runs only the staging-preflight tests with `pytest --noconftest` (PyYAML only, no FastAPI app import) — don't remove `--noconftest` or add app imports to `tests/test_staging_deploy_preflight.py`.
 - CI reads pinned versions from tracked manifests instead of inline copies: `rust-toolchain.toml` via `scripts/ci/install-rust-toolchain.sh`, `.python-version` via `actions/setup-python`, and Cargo/OpenAPI version parity via `scripts/ci/verify-release-metadata.sh`. Do not re-hardcode versions in workflows.
 - **Sign commits (GPG)**. Use GitHub `…@users.noreply.github.com` for author/committer email — private primary email → GH007 push rejection; signing key UID email ≠ commit email → Unverified (`bad_email`).
 - Work in clean worktree/branch off `origin/main`; stage explicit paths only; check `git diff --cached --stat` — never sweep unrelated changes.
 - Workflow hygiene (all `.github/workflows/*`): explicit least-privilege `permissions` (`contents: read` everywhere except `release.yml`; k8s manifest check adds `packages: read`), third-party actions SHA-pinned, no `pull_request_target`, only `secrets.GITHUB_TOKEN` (no custom/org secrets), no `${{ }}` inside `run:` (hoist interpolations into `env:`). Keep it that way.
-- `release.yml` is the by-design exception: tag/dispatch-triggered, `contents: write` + `packages: write` for GHCR login; publishes version tags only (no `:latest`, `make_latest: false`), emits `release-manifest.json` with both digests/Alembic head/validation evidence, and requests Buildx SBOM + `provenance: mode=max`. Both Rust images use numeric UID `10001:10001`, OCI labels, and CI read-only/dropped-capability checks; `security-scans.yml` runs pinned `cargo-audit` and Trivy with HIGH/CRITICAL failing and `.github/security-exceptions.md` as the documented exception policy.
+- `release.yml` is the by-design exception: tag/dispatch-triggered, `contents: write` + `packages: write` for GHCR login; publishes version tags only (no `:latest`, `make_latest: false`), emits `release-manifest.json` with both digests/Alembic head/validation evidence, and requests Buildx SBOM + `provenance: mode=max`. Both Rust images use numeric UID `10001:10001`, OCI labels, and CI read-only/dropped-capability checks; `security-scans.yml` runs pinned `cargo-audit` and Trivy with HIGH/CRITICAL failing and `.github/security-exceptions.md` as the documented exception policy. The one current `cargo-audit` ignore is `RUSTSEC-2026-0459` (`libsqlite3-sys` via the unreachable optional sqlx-sqlite dep in this postgres-only build) with a dated record in `.github/security-exceptions.md` — don't widen ignores silently.
 - Never embed real private keys/tokens in tests/fixtures or workflows; generate ephemeral credentials in-workflow. (`#[cfg(test)] TEST_OIDC_PRIVATE_KEY` in `auth.rs` is a known test-only signing fixture, not a real credential — don't "fix" it and don't copy the pattern for real secrets.)
-- No local workflow linter exists (`actionlint`/`shellcheck`/`yamllint` absent) — validate edits with `python3 -c "import yaml; yaml.safe_load(open(f))"` and let CI judge the rest. This dev box is **aarch64**: fetch `*_linux_arm64` release assets (x86-64 binaries die here with `Illegal instruction`).
+- No repo-pinned local workflow linter (`actionlint`/`shellcheck`/`yamllint` are not in the tree) — validate edits with `python3 -c "import yaml; yaml.safe_load(open(f))"` and let CI judge the rest. This dev box is **aarch64**: fetch `*_linux_arm64` release assets (x86-64 binaries die here with `Illegal instruction`).
 
 ## PR & Branch Inspection (this box)
 
@@ -110,7 +111,7 @@ bash scripts/arima-rust.sh down      # stop, preserve PG volume
 - A `refs/pull/<N>/head` ref exists for closed and merged PRs too: refs prove the number exists, not that the PR is open. Use `gh pr list --state all --limit 200` for state.
 - Git over SSH as `root` fails host-key verification (`/root/.ssh/known_hosts` is absent). Use the explicit key: `GIT_SSH_COMMAND='ssh -i /home/devuser/.ssh/id_ed25519 -o IdentitiesOnly=yes -o UserKnownHostsFile=/home/devuser/.ssh/known_hosts'`. Repo-scoped alternative key: `/home/devuser/.ssh/arima`.
 - Local/tracking branches: `git branch -vv`; remote branches: `git branch -r` (`origin/*`).
-- PR heads: `GIT_SSH_COMMAND='…' git ls-remote --refs origin 'refs/pull/*/head' | sort -k2 -V`. Refs also exist for closed/merged PRs (75 refs, #1–#95 with gaps, as of 2026-12-16).
+- PR heads: `GIT_SSH_COMMAND='…' git ls-remote --refs origin 'refs/pull/*/head' | sort -k2 -V`. Refs also exist for closed/merged PRs.
 - Never check out a PR into a dirty tree. Fetch + isolated worktree: `git fetch origin pull/<PR>/head:pr-<PR> && git worktree add --detach /tmp/opencode/arima-pr-<PR> pr-<PR>`. Bulk: `git fetch origin '+refs/pull/*/head:refs/remotes/origin/pr/*'` then `git worktree add --detach /tmp/opencode/arima-prs/pr-<N> refs/remotes/origin/pr/<N>`; remove with `git worktree remove <path>` (or `rm -rf` the dir + `git worktree prune`).
 - Old PR branches drift: `git diff origin/main...pr-<PR>` shows stale-base noise. Check `git rev-list --count origin/main..pr-<PR>` first; `0` means the PR has no unique commits left.
 
@@ -123,7 +124,7 @@ bash scripts/arima-rust.sh down      # stop, preserve PG volume
 - Money/quantities: exact decimal (`NUMERIC`) end-to-end — **never float** for ledger/stock.
 - SHA-256 hex digests: zero-padded 64-char lowercase hex (`{:02x}` per byte) — encoding changes silently break idempotency replay and signed payload claims.
 
-## Known gaps vs the engineering plan (verified 2026-12-15)
+## Known gaps vs the engineering plan (verified 2026-12-16)
 
 Facts that *look* present but aren't — re-verify before relying on them; `docs/architecture/ARIMA-TARGET-ARCHITECTURE.md` owns the broader gap register. Trust code/CI over old checkpoints or retired `MASTER-`/`REMAINING-IMPLEMENTATION-PLAN.md` snapshots.
 
@@ -132,7 +133,7 @@ Facts that *look* present but aren't — re-verify before relying on them; `docs
 - Dead-letter creation and the tested operator requeue script (`scripts/operations/requeue-outbox-dead-letter.sh`, single-row tenant-scoped + same-transaction audit, runtime UPDATE/DELETE revoked) exist; there is still no fully automated worker replay/reconciliation workflow or staging receiver qualification.
 - Inbound webhook receiver is contract + deterministic fixture/tests only (ADR-015); no production receiver deployable exists. Staging still requires an approved external receiver and NetworkPolicy.
 - `/metrics` is internal aggregate Prometheus text (health/version, request counts/latency/errors, DB pool/readiness); it is not a full production telemetry stack — no distributed traces, alerting or load baselines yet. Worker `arima_outbox_metrics()` remains worker-only (runtime `EXECUTE` denied).
-- Container/release/staging artifacts (OCI labels, UID 10001, read-only CI smoke, pinned Trivy/cargo-audit workflow, digest release manifest, SBOM/provenance, zero-digest rejection preflight) are committed but **not yet verified on this exact head in CI**; local box lacks Docker/kubectl. Checked-in `k8s/staging` remains intentionally non-deployable until real digests + approved NetworkPolicy.
+- Container/release/staging artifacts (OCI labels, UID 10001, read-only CI smoke, pinned Trivy/cargo-audit workflow, digest release manifest, SBOM/provenance, zero-digest rejection preflight) are committed (first CI runs on the gap-closure branch exposed and fixed scan/staging job failures — the `RUSTSEC-2026-0459` exception and the staging `--noconftest` fix — but re-verification must always be checked on the exact head in CI); local box has the Docker CLI but no running daemon and no `kubectl`. Checked-in `k8s/staging` remains intentionally non-deployable until real digests + approved NetworkPolicy.
 - RLS catalog audit (`docs/architecture/rls-audit.md`) covers the local Alembic head and role ACL assertions; staging/production Supabase `auth` and full ERP invariant/concurrency suites remain separate qualification work.
 
 ## Key References

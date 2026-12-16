@@ -359,7 +359,7 @@ jobs:
         run: |
           set -Eeuo pipefail
           redis-cli --host 127.0.0.1 --port 6379 PING | grep -Fx PONG
-          redis-cli --host 127.0.0.1 --port 6379 INFO server | grep -E '^redis_version:7\\.4\\.'
+          redis-cli --host 127.0.0.1 --port 6379 INFO server | grep -E '^redis_version:7[.]4[.]'
 
       - name: Qualify tenant-scoped cache primitives
         shell: bash

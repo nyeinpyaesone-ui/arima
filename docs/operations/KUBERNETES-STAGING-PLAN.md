@@ -93,7 +93,7 @@ The deployment manifests intentionally reference Secrets and ConfigMaps by name;
    - `ghcr.io/nyeinpyaesone-ui/arima/arima-rust-api:sha-<full-sha>`
    - `ghcr.io/nyeinpyaesone-ui/arima/arima-outbox-worker:sha-<full-sha>`
 3. It authenticates with the job-scoped `GITHUB_TOKEN` (`packages: write`), records the registry-reported digests in the job summary, and attaches SBOM and provenance attestations. No PAT or pull-request code receives registry credentials.
-4. Staging deployment: dispatch `kubernetes-staging-manifest-validation.yml` on `main` with `deploy=true` and `confirm=arima-staging`. The `deploy-staging` job is bound to the `staging` GitHub Environment and requires:
+4. Staging deployment: dispatch `kubernetes-staging-manifest-validation.yml` on `main` with `deploy=true` and `confirm=arima-staging`. The `deploy-staging` job is bound to the `staging` GitHub Environment, whose deployment branch policy is restricted to `main`, and requires:
    - environment secret `KUBE_CONFIG_STAGING`: base64-encoded kubeconfig for a staging-only identity;
    - environment variable `STAGING_KUBE_CONTEXT`: the exact expected context name (must not contain `prod` or `production`);
    - an existing `arima-staging` namespace. The job refuses cluster-wide identities and does not create or patch the Namespace object.

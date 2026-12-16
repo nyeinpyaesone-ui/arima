@@ -25,10 +25,12 @@ Run ./scripts/dev-env-setup.sh. It creates the ignored `.devcontainer/.env` with
 | ARIMA_DB_ADMIN_USER, ARIMA_DB_ADMIN_PASSWORD | local Compose/bootstrap only | Disposable local bootstrap administrator. Never place this identity in an API service. |
 | ARIMA_DB_RUNTIME_USER, ARIMA_DB_RUNTIME_PASSWORD | local Compose/bootstrap | Dedicated non-owner NOBYPASSRLS application role. |
 | ARIMA_DB_MIGRATOR_USER, ARIMA_DB_MIGRATOR_PASSWORD | local Compose/bootstrap | Separate migration-owner role. Do not expose it to the API process. |
+| ARIMA_DB_OUTBOX_PASSWORD | local Compose/bootstrap | Dedicated outbox worker role credential; separate from the API and migration roles. |
 | ARIMA_DB_ADMIN_URL | local bootstrap/tests | Admin connection; used only by the local setup script and test fixtures. |
 | DATABASE_URL | legacy Python parity runtime | Async PostgreSQL URL using arima_runtime; never the migration URL. |
 | RUST_DATABASE_URL | Rust API | PostgreSQL URL using arima_runtime; primary Rust connection setting. |
 | MIGRATION_DATABASE_URL | Alembic | Synchronous PostgreSQL URL using arima_migrator; schema changes only. |
+| ARIMA_OUTBOX_DATABASE_URL | outbox worker | PostgreSQL URL using arima_outbox_worker; not exposed to the API or migration processes. |
 | SUPABASE_URL | Rust API | Public Supabase project URL. Used to derive the issuer when ARIMA_OIDC_ISSUER is omitted. |
 | SUPABASE_JWKS_URL | Rust API | Public HTTPS JWKS endpoint used to verify asymmetric access-token signatures. |
 | ARIMA_OIDC_ISSUER | Rust/Python auth | Exact HTTPS issuer URL from the chosen OIDC provider. For Supabase this is SUPABASE_URL/auth/v1. |
@@ -63,7 +65,7 @@ The tenant-hook and RLS ACL workflows use separate disposable PostgreSQL fixture
 
 Check every result against the current PR head SHA. A push run and a pull-request run are separate events; queued, skipped, startup-failed, stale-head or incomplete runs are not passing qualification. Keep PR validation read-only with `contents: read`. The `publish-images` job in the core workflow is the only image-publishing job on `main`: it runs only after both required jobs pass, holds job-scoped `packages: write`, and never runs for pull requests. The tag-driven release workflow publishes versioned images separately. Core CI must not depend on production database URLs, Supabase service-role keys, Render/Vercel tokens or personal access tokens. The PostgreSQL service is ephemeral and discarded with the hosted runner after the job.
 
-The manual GitHub Environments `development` (renamed from the unused `copilot` environment on 2026-12-12) and `staging` currently have no secrets, variables, protection rules, or deployments. `staging` is reserved for the gated Kubernetes deployment job, which is inert until an operator configures the environment secret `KUBE_CONFIG_STAGING` (base64-encoded staging kubeconfig) and variable `STAGING_KUBE_CONTEXT`. Integration-created environments (surfaced under Render, Railway, or Vercel names such as `main - arima-platform-api-5tmh`) are recreated by those integrations on deployment — do not rename them. GitHub has no environment rename operation; recreating an environment to rename it would lose its secret values, which the API cannot read back.
+The manual GitHub Environments `development` (renamed from the unused `copilot` environment on 2026-12-12) and `staging` currently have no secrets, variables, or deployments. `development` has no protection rules; `staging` has a deployment branch policy restricted to `main` and is reserved for the gated Kubernetes deployment job. It is inert until an operator configures the environment secret `KUBE_CONFIG_STAGING` (base64-encoded staging kubeconfig) and variable `STAGING_KUBE_CONTEXT`. Integration-created environments (surfaced under Render, Railway, or Vercel names such as `main - arima-platform-api-5tmh`) are recreated by those integrations on deployment — do not rename them. GitHub has no environment rename operation; recreating an environment to rename it would lose its secret values, which the API cannot read back.
 
 ## Former Render production service (superseded 2026-12-12 by Railway; historical inventory)
 

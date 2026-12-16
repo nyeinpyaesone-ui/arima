@@ -9,7 +9,9 @@ on:
     branches: [arima, main]
   merge_group:
     types: [checks_requested]
-  workflow_dispatch:
+  # No workflow_dispatch: the CodeQL cache-poisoning model treats any dispatch
+  # as default-branch cache-write access, which flags the checkout-ref input.
+  # Manual release backfills go through release.yml, which is write-scoped.
   workflow_call:
     inputs:
       version:

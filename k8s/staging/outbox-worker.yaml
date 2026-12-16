@@ -34,7 +34,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: worker
-          image: ghcr.io/nyeinpyaesone-ui/arima-outbox-worker:staging
+          image: ghcr.io/nyeinpyaesone-ui/arima/arima-outbox-worker:staging
           imagePullPolicy: IfNotPresent
           ports:
             - name: health

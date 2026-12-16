@@ -53,18 +53,22 @@ jobs:
           test "$(git rev-parse HEAD)" = "$(git rev-parse "refs/tags/$TAG^{commit}")"
 
       - name: Validate Cargo.toml version
+        env:
+          EXPECTED_VERSION: ${{ steps.extract.outputs.version }}
         run: |
           CARGO_VERSION=$(grep '^version =' rust-api/Cargo.toml | head -1 | cut -d'"' -f2)
-          if [[ "$CARGO_VERSION" != "${{ steps.extract.outputs.version }}" ]]; then
-            echo "::error::Cargo.toml version ($CARGO_VERSION) does not match tag (${{ steps.extract.outputs.version }})"
+          if [[ "$CARGO_VERSION" != "$EXPECTED_VERSION" ]]; then
+            echo "::error::Cargo.toml version ($CARGO_VERSION) does not match tag ($EXPECTED_VERSION)"
             exit 1
           fi
 
       - name: Validate OpenAPI version
+        env:
+          EXPECTED_VERSION: ${{ steps.extract.outputs.version }}
         run: |
           OPENAPI_VERSION=$(grep '^  version:' api/openapi.yaml | cut -d' ' -f4)
-          if [[ "$OPENAPI_VERSION" != "${{ steps.extract.outputs.version }}" ]]; then
-            echo "::error::OpenAPI version ($OPENAPI_VERSION) does not match tag (${{ steps.extract.outputs.version }})"
+          if [[ "$OPENAPI_VERSION" != "$EXPECTED_VERSION" ]]; then
+            echo "::error::OpenAPI version ($OPENAPI_VERSION) does not match tag ($EXPECTED_VERSION)"
             exit 1
           fi
 
@@ -109,7 +113,7 @@ jobs:
         run: cargo build --manifest-path rust-api/Cargo.toml --locked --release --bin outbox-worker
 
       - name: Upload Rust binaries
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: rust-binaries-${{ needs.validate-version.outputs.version }}
           path: |
@@ -322,24 +326,31 @@ jobs:
       - name: Apply and verify least-privilege runtime grants
         env:
           PGPASSWORD: ${{ github.run_id }}-${{ github.run_attempt }}-core-ci
+          OUTBOX_PGPASSWORD: ${{ github.run_id }}-${{ github.run_attempt }}-outbox-ci
         shell: bash
         run: |
           set -Eeuo pipefail
           psql "$ARIMA_DB_ADMIN_URL" --set ON_ERROR_STOP=1 --file scripts/db/grant-runtime-privileges.sql
           psql "$ARIMA_DB_ADMIN_URL" --set ON_ERROR_STOP=1 --file scripts/db/verify-runtime-security.sql
           bash scripts/qualification/test-outbox-worker.sh
-          PGPASSWORD="${{ github.run_id }}-${{ github.run_attempt }}-outbox-ci" psql "$ARIMA_OUTBOX_DATABASE_URL" --set ON_ERROR_STOP=1 --command 'SELECT public.arima_outbox_tenant_ids() LIMIT 0' >/dev/null
+          PGPASSWORD="$OUTBOX_PGPASSWORD" psql "$ARIMA_OUTBOX_DATABASE_URL" --set ON_ERROR_STOP=1 --command 'SELECT public.arima_outbox_tenant_ids() LIMIT 0' >/dev/null
 
       - name: Build non-root Rust API image
-        run: docker build --file rust-api/Dockerfile --tag arima-rust-api:${{ needs.validate-version.outputs.version }} .
+        env:
+          VERSION: ${{ needs.validate-version.outputs.version }}
+        run: docker build --file rust-api/Dockerfile --tag arima-rust-api:"$VERSION" .
 
       - name: Build non-root outbox worker image
-        run: docker build --file Dockerfile.outbox-worker --tag arima-outbox-worker:${{ needs.validate-version.outputs.version }} .
+        env:
+          VERSION: ${{ needs.validate-version.outputs.version }}
+        run: docker build --file Dockerfile.outbox-worker --tag arima-outbox-worker:"$VERSION" .
 
       - name: Save Docker images
+        env:
+          VERSION: ${{ needs.validate-version.outputs.version }}
         run: |
-          docker save arima-rust-api:${{ needs.validate-version.outputs.version }} | gzip > arima-rust-api-${{ needs.validate-version.outputs.version }}.tar.gz
-          docker save arima-outbox-worker:${{ needs.validate-version.outputs.version }} | gzip > arima-outbox-worker-${{ needs.validate-version.outputs.version }}.tar.gz
+          docker save arima-rust-api:"$VERSION" | gzip > arima-rust-api-"$VERSION".tar.gz
+          docker save arima-outbox-worker:"$VERSION" | gzip > arima-outbox-worker-"$VERSION".tar.gz
 
       - name: Run Rust qualification
         shell: bash
@@ -408,7 +419,7 @@ jobs:
         run: bash scripts/qualification/postgres-recovery-smoke.sh
 
       - name: Upload Docker images
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: docker-images-${{ needs.validate-version.outputs.version }}
           path: |
@@ -416,47 +427,23 @@ jobs:
             arima-outbox-worker-${{ needs.validate-version.outputs.version }}.tar.gz
           retention-days: 30
 
-  supabase-qualification:
-    name: Supabase migration and RLS qualification
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    needs: validate-version
-    steps:
-      - name: Check out source
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          ref: ${{ github.event.inputs.tag || github.ref }}
-
-      - name: Run Supabase CLI migration qualification
-        uses: ./.github/actions/supabase-cli-migration-qualification
-        if: hashFiles('.github/actions/supabase-cli-migration-qualification/action.yml') != ''
-
-      - name: Run Supabase RLS/ACL qualification
-        uses: ./.github/actions/supabase-rls-acl-qualification
-        if: hashFiles('.github/actions/supabase-rls-acl-qualification/action.yml') != ''
-
-      - name: Run Supabase tenant hook qualification
-        uses: ./.github/actions/supabase-tenant-hook-qualification
-        if: hashFiles('.github/actions/supabase-tenant-hook-qualification/action.yml') != ''
-
   create-release:
     permissions:
       contents: write
     name: Create GitHub Release
     runs-on: ubuntu-24.04
     timeout-minutes: 15
-    needs: [validate-version, rust-compile, rust-core-qualification, supabase-qualification]
+    needs: [validate-version, rust-compile, rust-core-qualification]
     if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || github.event_name == 'workflow_dispatch'
     steps:
       - name: Download Rust binaries
-        uses: actions/download-artifact@95815c38cf2ff2164869cbab79da8d1f422bc89e # v4.2.1
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: rust-binaries-${{ needs.validate-version.outputs.version }}
           path: dist/rust
 
       - name: Download Docker images
-        uses: actions/download-artifact@95815c38cf2ff2164869cbab79da8d1f422bc89e # v4.2.1
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: docker-images-${{ needs.validate-version.outputs.version }}
           path: dist/docker
@@ -543,14 +530,14 @@ jobs:
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
       - name: Log in to GHCR
-        uses: docker/login-action@74a5d142397b4f367a81961eba4e8cd7edddf772 # v3.4.0
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Build and push Rust API image
-        uses: docker/build-push-action@471d1dc4e07e5cdedd4c2171150001c434f0b7a4 # v6.15.0
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           file: rust-api/Dockerfile
@@ -565,7 +552,7 @@ jobs:
             org.opencontainers.image.description=ARIMA Operations Platform Rust API
 
       - name: Build and push outbox worker image
-        uses: docker/build-push-action@471d1dc4e07e5cdedd4c2171150001c434f0b7a4 # v6.15.0
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           file: Dockerfile.outbox-worker

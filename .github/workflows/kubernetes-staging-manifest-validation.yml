@@ -24,6 +24,17 @@ on:
       - "docs/architecture/adr/ADR-011-kubernetes-staging-platform.md"
       - ".github/workflows/kubernetes-staging-manifest-validation.yml"
   workflow_dispatch:
+    inputs:
+      deploy:
+        description: "Apply the digest-pinned manifests to the staging cluster"
+        required: false
+        type: boolean
+        default: false
+      confirm:
+        description: "Type arima-staging to confirm the staging deployment"
+        required: false
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -31,7 +42,7 @@ permissions:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.head.repo.full_name || github.repository }}-${{ github.event.pull_request.head.ref || github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
 
 jobs:
   validate-manifests:
@@ -82,6 +93,8 @@ jobs:
           grep -q 'allowPrivilegeEscalation: false' "$rendered"
           grep -q 'readOnlyRootFilesystem: true' "$rendered"
           grep -q 'type: ClusterIP' "$rendered"
+          grep -q 'ghcr.io/nyeinpyaesone-ui/arima/arima-rust-api@sha256:' "$rendered"
+          grep -q 'ghcr.io/nyeinpyaesone-ui/arima/arima-outbox-worker@sha256:' "$rendered"
           grep -q 'minAvailable: 1' "$rendered"
           grep -q 'containerPort: 10001' "$rendered"
           grep -q 'path: /health/live' "$rendered"
@@ -92,7 +105,215 @@ jobs:
           fi
           if grep -Eq 'sha256:0{64}' "$rendered"; then
             echo "Image digest placeholders must be replaced with qualified GHCR digests before deployment."
-            # The placeholders are intentional in this source PR; this CI job validates
-            # the template but does not deploy it. Keep this check informational.
+            # The placeholders are intentional in version control; the deploy job pins
+            # registry-reported digests in a temporary copy and never applies this template.
             echo "Staging manifests remain non-deployable until the approved image digests are recorded."
           fi
+
+  deploy-staging:
+    name: Deploy to Kubernetes staging
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    needs: validate-manifests
+    if: >-
+      github.event_name == 'workflow_dispatch' &&
+      github.event.inputs.deploy == 'true' &&
+      github.ref == 'refs/heads/main'
+    environment: staging
+    permissions:
+      contents: read
+      packages: read
+    concurrency:
+      group: deploy-arima-staging
+      cancel-in-progress: false
+    env:
+      API_IMAGE: ghcr.io/${{ github.repository }}/arima-rust-api
+      WORKER_IMAGE: ghcr.io/${{ github.repository }}/arima-outbox-worker
+      IMAGE_TAG: sha-${{ github.sha }}
+      KUBE_NAMESPACE: arima-staging
+    steps:
+      - name: Check out source
+        uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+
+      - name: Verify staging deployment configuration
+        env:
+          KUBE_CONFIG_B64: ${{ secrets.KUBE_CONFIG_STAGING }}
+          KUBE_CONTEXT: ${{ vars.STAGING_KUBE_CONTEXT }}
+          CONFIRM: ${{ github.event.inputs.confirm }}
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          if [[ "$CONFIRM" != "arima-staging" ]]; then
+            echo "::error::Set the confirm input to arima-staging to deploy."
+            exit 1
+          fi
+          if [[ -z "${KUBE_CONFIG_B64}" ]]; then
+            echo "::error::The staging environment has no KUBE_CONFIG_STAGING secret."
+            exit 1
+          fi
+          if [[ -z "${KUBE_CONTEXT}" ]]; then
+            echo "::error::The staging environment has no STAGING_KUBE_CONTEXT variable."
+            exit 1
+          fi
+          case "${KUBE_CONTEXT}" in
+            *prod*|*production*)
+              echo "::error::Refusing a production kube context."
+              exit 1
+              ;;
+          esac
+          command -v kubectl
+          command -v docker
+
+      - name: Log in to GHCR
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          printf '%s' "$GITHUB_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+
+      - name: Resolve immutable image digests
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          api_digest="$(docker buildx imagetools inspect "${API_IMAGE}:${IMAGE_TAG}" | awk '/^Digest:/ {print $2; exit}')"
+          worker_digest="$(docker buildx imagetools inspect "${WORKER_IMAGE}:${IMAGE_TAG}" | awk '/^Digest:/ {print $2; exit}')"
+          for digest in "$api_digest" "$worker_digest"; do
+            if [[ ! "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+              echo "::error::Image tag ${IMAGE_TAG} did not resolve to an immutable digest."
+              exit 1
+            fi
+          done
+          echo "API_DIGEST=${api_digest}" >> "$GITHUB_ENV"
+          echo "WORKER_DIGEST=${worker_digest}" >> "$GITHUB_ENV"
+
+      - name: Configure and verify the staging cluster identity
+        env:
+          KUBE_CONFIG_B64: ${{ secrets.KUBE_CONFIG_STAGING }}
+          KUBE_CONTEXT: ${{ vars.STAGING_KUBE_CONTEXT }}
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          install -d -m 700 "$HOME/.kube"
+          chmod 700 "$HOME/.kube"
+          printf '%s' "$KUBE_CONFIG_B64" | base64 --decode > "$HOME/.kube/config"
+          chmod 600 "$HOME/.kube/config"
+          kubectl config use-context "$KUBE_CONTEXT" >/dev/null
+          actual="$(kubectl config current-context)"
+          if [[ "$actual" != "$KUBE_CONTEXT" ]]; then
+            echo "::error::Expected kube context ${KUBE_CONTEXT}, got ${actual}."
+            exit 1
+          fi
+          case "$actual" in
+            *prod*|*production*)
+              echo "::error::Refusing to deploy with a production kube context."
+              exit 1
+              ;;
+          esac
+          if [[ "$(kubectl auth can-i create deployments -n "$KUBE_NAMESPACE")" != "yes" ]]; then
+            echo "::error::The staging identity cannot manage deployments in ${KUBE_NAMESPACE}."
+            exit 1
+          fi
+          if [[ "$(kubectl auth can-i get secrets -n kube-system)" == "yes" ]]; then
+            echo "::error::The staging identity can read kube-system secrets; refusing a cluster-wide identity."
+            exit 1
+          fi
+
+      - name: Pin image digests in a temporary manifest copy
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          workdir="${RUNNER_TEMP}/k8s-staging"
+          rm -rf "$workdir"
+          mkdir -p "$workdir"
+          cp -R k8s/staging/. "$workdir/"
+          sed -i '/^  - namespace\.yaml$/d' "$workdir/kustomization.yaml"
+          python3 - "$workdir/kustomization.yaml" "$API_IMAGE" "$API_DIGEST" "$WORKER_IMAGE" "$WORKER_DIGEST" <<'PY'
+          import sys
+
+          path, api_image, api_digest, worker_image, worker_digest = sys.argv[1:6]
+          expected = {api_image: api_digest, worker_image: worker_digest}
+          for image, digest in expected.items():
+              if not digest.startswith("sha256:") or len(digest) != 71:
+                  raise SystemExit(f"invalid digest for {image}: {digest}")
+
+          lines = open(path, encoding="utf-8").read().splitlines()
+          current = None
+          pinned = 0
+          out = []
+          for line in lines:
+              stripped = line.strip()
+              if stripped.startswith("- name: "):
+                  current = stripped.split("- name: ", 1)[1].strip()
+              elif stripped.startswith("digest: ") and current in expected:
+                  indent = line[: len(line) - len(line.lstrip())]
+                  out.append(f"{indent}digest: {expected[current]}")
+                  pinned += 1
+                  continue
+              out.append(line)
+
+          if pinned != len(expected):
+              raise SystemExit(f"expected {len(expected)} digest pins, wrote {pinned}")
+          text = "\n".join(out) + "\n"
+          if "sha256:" + "0" * 64 in text:
+              raise SystemExit("zero digest placeholder remains")
+          open(path, "w", encoding="utf-8").write(text)
+          PY
+          kubectl kustomize "$workdir" > "${RUNNER_TEMP}/arima-staging-rendered.yaml"
+          test -s "${RUNNER_TEMP}/arima-staging-rendered.yaml"
+          if grep -q 'kind: Namespace' "${RUNNER_TEMP}/arima-staging-rendered.yaml"; then
+            echo "::error::The deploy render must not contain cluster-scoped Namespace resources."
+            exit 1
+          fi
+          grep -Fq "image: ${API_IMAGE}@${API_DIGEST}" "${RUNNER_TEMP}/arima-staging-rendered.yaml"
+          grep -Fq "image: ${WORKER_IMAGE}@${WORKER_DIGEST}" "${RUNNER_TEMP}/arima-staging-rendered.yaml"
+          if grep -Fq "sha256:0000000000000000000000000000000000000000000000000000000000000000" "${RUNNER_TEMP}/arima-staging-rendered.yaml"; then
+            echo "::error::A zero digest placeholder survived rendering."
+            exit 1
+          fi
+
+      - name: Validate against the staging API server
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          kubectl apply --dry-run=server -k "${RUNNER_TEMP}/k8s-staging"
+
+      - name: Apply and wait for rollout
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          kubectl apply -k "${RUNNER_TEMP}/k8s-staging"
+          kubectl rollout status deployment/arima-api -n "$KUBE_NAMESPACE" --timeout=5m
+          kubectl rollout status deployment/arima-outbox-worker -n "$KUBE_NAMESPACE" --timeout=5m
+          kubectl get pods -n "$KUBE_NAMESPACE" -o wide
+
+      - name: Collect staging diagnostics
+        if: failure()
+        shell: bash
+        run: |
+          set +e
+          kubectl config current-context
+          kubectl get pods,deploy,svc,pdb -n "$KUBE_NAMESPACE" -o wide
+          kubectl get events -n "$KUBE_NAMESPACE" --sort-by=.lastTimestamp | tail -n 25
+          exit 0
+
+      - name: Record staging deployment
+        if: success()
+        env:
+          KUBE_CONTEXT: ${{ vars.STAGING_KUBE_CONTEXT }}
+        shell: bash
+        run: |
+          {
+            echo "### Staging deployment"
+            echo
+            echo "- commit: \`${GITHUB_SHA}\`"
+            echo "- context: \`${KUBE_CONTEXT}\`"
+            echo "- API image: \`${API_IMAGE}@${API_DIGEST}\`"
+            echo "- worker image: \`${WORKER_IMAGE}@${WORKER_DIGEST}\`"
+            echo "- rollout: \`deployment/arima-api\`, \`deployment/arima-outbox-worker\`"
+            echo
+            echo "A successful rollout is not ERP acceptance; complete the staging qualification gates in KUBERNETES-STAGING-PLAN.md."
+          } >> "$GITHUB_STEP_SUMMARY"

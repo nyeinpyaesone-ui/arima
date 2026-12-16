@@ -21,7 +21,7 @@ This is the maintained v0.1.0 execution sequence. Deliver complete, auditable bu
 - [x] Retain Alembic as the only migration authority.
 - [ ] Pass exact-head Dev Container bootstrap, Compose validation and Rust/PostgreSQL qualification.
 - [ ] Verify all required CI jobs start and finish on the same exact PR head; distinguish skipped, queued, startup-failed and passed states.
-- [ ] Complete independent security/domain/accounting review of PR #11.
+- [ ] Complete independent security/domain/accounting review of the current implementation head (PR #11 merged 2026-12-07; do not treat it as an open PR).
 
 **Exit gate:** reproducible workspace; clean migration upgrade/downgrade/upgrade; runtime/worker least privilege; Rust fmt, Clippy, build and tests; tenant/RLS and API startup checks; independent approval.
 
@@ -103,7 +103,7 @@ The user has explicitly requested a bounded AI coordinator as part of the curren
 - [x] Do not persist raw user prompts; retain a request hash and the tenant-scoped result.
 - [ ] Add further read-only ERP context tools one at a time, each with a fixed schema, explicit permission and tenant-scoped SQL/API boundary.
 - [ ] Connect approved proposals to existing ERP draft endpoints and existing approval workflows; never let the model call posting, payment, stock mutation or journal APIs directly.
-- [ ] Add stale PROCESSING-run/idempotency recovery for process termination.
+- [x] Add stale PROCESSING-run/idempotency recovery for process termination (source implementation and PostgreSQL-backed test exist; exact-head qualification is tracked separately).
 - [ ] Add disposable-PostgreSQL RLS-negative, idempotency, audit, provider timeout/failure and browser E2E tests.
 - [ ] Add operator configuration and secret management for the selected provider/model; do not commit API keys or add a mandatory Ollama service to the production stack.
 
@@ -138,11 +138,11 @@ The following is source-level progress only. It does not satisfy any phase exit 
 - **Phase 5:** transactional outbox and worker implementation exist. Receiver-side deduplication, replay/crash/multi-worker staging qualification, alert thresholds and operator dead-letter workflows remain open.
 - **Phase 6:** API contract documentation and OpenAPI coverage were extended for finance posting, returns and stock reconciliation. Full request/response schemas for every registered route, end-to-end workflow coverage, telemetry/load baselines, recovery rehearsal and independent approval remain open.
 
-**Current PR:** `nyeinpyaesone-ui/arima#41`, branch `feat/v0-1-nginx-dev-proxy`. Keep the PR draft. Do not treat source presence, skipped checks, queued workflows or startup failures as qualification. No production Supabase ACL change, live migration, secret/configuration change, deployment or runtime cutover is authorized by this checkpoint.
+**Historical PR at this checkpoint:** `nyeinpyaesone-ui/arima#41`, branch `feat/v0-1-nginx-dev-proxy` (merged 2026-12-10). Do not treat source presence, skipped checks, queued workflows or startup failures as qualification. No production Supabase ACL change, live migration, secret/configuration change, deployment or runtime cutover is authorized by this checkpoint.
 
-## Current execution boundary
+## Historical execution boundary (superseded — PR #41 merged 2026-12-10)
 
-Implementation and qualification work remains on PR #41 branch `feat/v0-1-nginx-dev-proxy`, targeting `main`. Keep existing security and policy gates. This roadmap does not authorize live Supabase changes, production secrets/configuration changes, production migration, deployment or cutover.
+Implementation and qualification work moved to subsequent branches/PRs off `main`. Keep existing security and policy gates. This roadmap does not authorize live Supabase changes, production secrets/configuration changes, production migration, deployment or cutover.
 ## PR #41 execution update — 2026-12-10
 
 - **Supplier invoice matching:** Rust supplier-invoice posting now performs a PO-backed three-way match inside the posting transaction. Every invoice line must reference a line on the source PO; item and unit price must match the approved PO line; invoice quantity must be positive and not exceed accepted quantity_received less quantities on other POSTED supplier invoices. PO lines are locked in stable UUID order before prior posted consumption is read, preventing concurrent invoice postings from consuming the same receipt quantity. No automatic price/quantity tolerance is enabled; a price variance requires an approved PO amendment.

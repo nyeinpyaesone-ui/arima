@@ -349,6 +349,11 @@ jobs:
           --health-timeout 3s
           --health-retries 10
     steps:
+      - name: Install Redis CLI
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes redis-tools
+
       - name: Verify Redis service health
         shell: bash
         run: |
@@ -376,7 +381,7 @@ jobs:
           stream='arima:ci:v1:tenant:tenant-a:events'
           "${redis[@]}" XADD "$stream" '*' event_type 'qualification.test' aggregate_id 'ci-1' >/dev/null
           "${redis[@]}" XGROUP CREATE "$stream" arima-ci-workers 0 MKSTREAM >/dev/null
-          message_id="$("${redis[@]}" --raw XREADGROUP GROUP arima-ci-workers arima-ci COUNT 1 STREAMS "$stream" '>' | sed -n '1p')"
+          message_id="$("${redis[@]}" --raw XREADGROUP GROUP arima-ci-workers arima-ci COUNT 1 STREAMS "$stream" '>' | sed -n '2p')"
           test -n "$message_id"
           test "$("${redis[@]}" XACK "$stream" arima-ci-workers "$message_id")" = "1"
           "${redis[@]}" DEL "$stream" 'arima:ci:v1:tenant:tenant-a:dashboard:summary' 'arima:ci:v1:tenant:tenant-b:dashboard:summary' >/dev/null

@@ -40,6 +40,23 @@ fn idempotency_key(headers: &HeaderMap) -> Result<&str, StatusCode> {
         .ok_or(StatusCode::BAD_REQUEST)
 }
 
+fn valid_amount(value: &str) -> bool {
+    if value.is_empty() || value.starts_with('-') || value.starts_with('+') {
+        return false;
+    }
+    let mut parts = value.split('.');
+    let whole = parts.next().unwrap_or_default();
+    let fraction = parts.next();
+    if parts.next().is_some()
+        || whole.is_empty()
+        || !whole.bytes().all(|b| b.is_ascii_digit())
+        || whole.len() > 16
+    {
+        return false;
+    }
+    fraction.is_none_or(|f| !f.is_empty() && f.len() <= 4 && f.bytes().all(|b| b.is_ascii_digit()))
+}
+
 async fn list_documents(
     state: AppState,
     headers: HeaderMap,
@@ -115,7 +132,16 @@ async fn create_document(
             "document_number is required (max 64 characters)",
         );
     };
-    let amount = input.get("amount").and_then(Value::as_str).unwrap_or("0");
+    let amount = match input.get("amount") {
+        None => "0",
+        Some(Value::String(value)) if valid_amount(value) => value.as_str(),
+        Some(_) => {
+            return error(
+                StatusCode::BAD_REQUEST,
+                "amount must be a non-negative decimal with up to 4 fractional digits",
+            );
+        }
+    };
     let currency = input
         .get("currency")
         .and_then(Value::as_str)
@@ -271,4 +297,31 @@ pub(crate) fn routes() -> Router<AppState> {
             "/inventory/transfers",
             get(list_transfers).post(create_transfer),
         )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::valid_amount;
+
+    #[test]
+    fn validates_non_negative_fixed_precision_amounts() {
+        assert!(valid_amount("0"));
+        assert!(valid_amount("0.0000"));
+        assert!(valid_amount("12.3400"));
+        assert!(valid_amount("9999999999999999.9999"));
+        assert!(valid_amount("0001.2"));
+
+        assert!(!valid_amount(""));
+        assert!(!valid_amount("-1"));
+        assert!(!valid_amount("-0.0001"));
+        assert!(!valid_amount("+1"));
+        assert!(!valid_amount("1."));
+        assert!(!valid_amount(".1"));
+        assert!(!valid_amount("1.2.3"));
+        assert!(!valid_amount("1.00000"));
+        assert!(!valid_amount("1e3"));
+        assert!(!valid_amount(" 1"));
+        assert!(!valid_amount("1,000"));
+        assert!(!valid_amount("10000000000000000"));
+    }
 }

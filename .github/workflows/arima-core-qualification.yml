@@ -5,7 +5,6 @@ on:
     branches:
       - arima
       - main
-      - feature/redis-optional-integration-assets
   pull_request:
     branches: [arima, main]
   merge_group:

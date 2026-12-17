@@ -1,6 +1,6 @@
 # AGENTS.md — ARIMA Operations Platform
 
-Compact repo guidance. Detailed rules live in `README*`, `docs/` (lifecycle/review: `docs/development/ENGINEERING-PLAYBOOK.md`), and global workspace standards (`~/.config/opencode/AGENTS.md`).
+Compact repo guidance. Detailed rules live in `README*` and `docs/` (lifecycle/review: `docs/development/ENGINEERING-PLAYBOOK.md`).
 
 ## Architecture (v0.1.0 MVP target)
 
@@ -11,7 +11,7 @@ Compact repo guidance. Detailed rules live in `README*`, `docs/` (lifecycle/revi
 - `integrations/php-client/` = separate PHP 8.5 Composer package (HTTP client only); tested by path-filtered `php-integration.yml` via `composer update` (no committed lockfile) + `composer install` + `composer test` inside that directory.
 - **Modular monolith only** — no services, broker, K8s, frontend tree, or single-crate→workspace/module-crate split without accepted ADR. ADR-009/010 Accepted for v0.1.0; ADR-011 (K8s staging) uses inert placeholders.
 - **PostgreSQL authoritative**. `migrations/` (Alembic) = single schema lineage (head `0026_supplier_advances_force_rls`). Never rename/reorder/edit applied revisions. `supabase/migrations/` = separate Supabase CLI lineage for auth/RLS — do not confuse or reapply hosted migrations.
-- `api/openapi.yaml` = OpenAPI contract. Every `.route(...)` needs matching method+path+operation. Coverage script `scripts/qualification/check-openapi-coverage.sh` (needs python3) parses `.route(...)` calls textually in `rust-api/src` and fails on any undocumented method+path — it never starts the server, and its scope is **method+path only**: no schema-validation test exists, so a green gate does not prove spec↔handler shape parity.
+- `api/openapi.yaml` = OpenAPI contract. Every `.route(...)` needs matching method+path+operation. Coverage script `scripts/qualification/check-openapi-coverage.sh` (needs python3) parses `.route(...)` calls textually in `rust-api/src` and fails on any undocumented method+path — it never starts the server, and its scope is **method+path only**: no schema-validation test exists, so a green gate does not prove spec↔handler shape parity. The reverse is not checked either: `/api/v1/accounts` is documented in the spec but has no Rust route.
 - SQLx 0.9: `sqlx::query` requires `SqlSafeStr` — dynamic SQL only via audited `sqlx::AssertSqlSafe(...)` with branch-selected identifiers, all values bound as parameters. Postgres-only (`default-features=false`; no `query!` macros).
 - jsonwebtoken 12: exactly one crypto backend (`rust_crypto` here); `from_secret`/key constructors return `Result` — propagate, don't unwrap on production paths.
 
@@ -93,23 +93,24 @@ bash scripts/arima-rust.sh down      # stop, preserve PG volume
 
 ## Git & CI Discipline
 
-- `main` ruleset (`gh api repos/…/arima/rulesets`): PR required, **0 approvals**, required checks = `Rust compile and release build` + `Rust and PostgreSQL qualification`, `bypass_actors: []`, **`enforcement: active`** (re-enabled 2026-12-15; had been found `disabled` on 2026-12-14 — verify current enforcement via the API before assuming PRs are gated). Break-glass: disable ruleset via API/UI (audit-logged), make the change, restore enforcement.
+- `main` ruleset (`gh api repos/…/arima/rulesets`): PR required, **0 approvals**, required checks = `Rust compile and release build` + `Rust and PostgreSQL qualification`, `bypass_actors: []`, but **`enforcement: disabled` as of 2026-12-17** — PRs are not currently gated. Re-check enforcement via the API before assuming a ruleset will block a direct push.
 - Core qualification triggers on PRs to `main`/`arima`, pushes to `main`/`arima`, merge groups. Green run on stale head proves nothing for new head.
 - CI reads pinned versions from tracked manifests instead of inline copies: `rust-toolchain.toml` via `scripts/ci/install-rust-toolchain.sh`, `.python-version` via `actions/setup-python`, and Cargo/OpenAPI version parity via `scripts/ci/verify-release-metadata.sh`. Do not re-hardcode versions in workflows.
-- **Sign commits (GPG)**. Use GitHub `…@users.noreply.github.com` for author/committer email — private primary email → GH007 push rejection; signing key UID email ≠ commit email → Unverified (`bad_email`).
+- Git identity (`user.name`/`user.email`) is **unset on this box** — ask the user for values before committing; never invent them. `gpg` is not installed, so do not assume commits can be signed. When an identity is supplied, prefer a GitHub `…@users.noreply.github.com` address.
 - Work in clean worktree/branch off `origin/main`; stage explicit paths only; check `git diff --cached --stat` — never sweep unrelated changes.
 - Workflow hygiene (all `.github/workflows/*`): explicit least-privilege `permissions` (`contents: read` everywhere except `release.yml`; k8s manifest check adds `packages: read`), third-party actions SHA-pinned, no `pull_request_target`, only `secrets.GITHUB_TOKEN` (no custom/org secrets), no `${{ }}` inside `run:` (hoist interpolations into `env:`). Keep it that way.
 - `release.yml` is the by-design exception: tag/dispatch-triggered, `contents: write` + `packages: write` for GHCR login.
 - Never embed real private keys/tokens in tests/fixtures or workflows; generate ephemeral credentials in-workflow. (`#[cfg(test)] TEST_OIDC_PRIVATE_KEY` in `auth.rs` is a known test-only signing fixture, not a real credential — don't "fix" it and don't copy the pattern for real secrets.)
-- No local workflow linter exists (`actionlint`/`shellcheck`/`yamllint` absent) — validate edits with `python3 -c "import yaml; yaml.safe_load(open(f))"` and let CI judge the rest. This dev box is **aarch64**: fetch `*_linux_arm64` release assets (x86-64 binaries die here with `Illegal instruction`).
+- Local workflow linting is partial: `shellcheck` is installed, but `actionlint`, `yamllint`, and PyYAML are absent, so there is no reliable local YAML validation command — review the diff and let CI judge YAML changes. This dev box is **aarch64**: fetch `*_linux_arm64` release assets (x86-64 binaries die here with `Illegal instruction`).
 
 ## PR & Branch Inspection (this box)
 
-- `gh` is authenticated here (`nyeinpyaesone-ui`, `repo`/`workflow` scopes), but `api.github.com` HTTPS is flaky on this box: `gh`/plain `curl` can fail with `TLS handshake timeout` while `curl -4 https://api.github.com/zen` succeeds (no IPv6 route). Retry before calling the API down, and never read an API failure as "PR missing" — git is the source of truth for refs.
+- `gh` is authenticated here (`nyeinpyaesone-ui`, scopes `repo`, `read:org`, `gist`, `admin:public_key` — **no `workflow`**), but `api.github.com` HTTPS is flaky on this box: `gh`/plain `curl` can fail with `TLS handshake timeout` while `curl -4 https://api.github.com/zen` succeeds (no IPv6 route). Retry before calling the API down, and never read an API failure as "PR missing" — git is the source of truth for refs.
+- The repo-local GitHub MCP declaration in `opencode.json` is not active in this environment (`GITHUB_TOKEN` unset, no MCP tools exposed). Use `gh` and git instead.
 - A `refs/pull/<N>/head` ref exists for closed and merged PRs too: refs prove the number exists, not that the PR is open. Use `gh pr list --state all --limit 200` for state.
-- Git over SSH as `root` fails host-key verification (`/root/.ssh/known_hosts` is absent). Use the explicit key: `GIT_SSH_COMMAND='ssh -i /home/devuser/.ssh/id_ed25519 -o IdentitiesOnly=yes -o UserKnownHostsFile=/home/devuser/.ssh/known_hosts'`. Repo-scoped alternative key: `/home/devuser/.ssh/arima`.
+- SSH config maps `github.com` to `~/.ssh/yex` (not `/root/.ssh` or an `id_ed25519` default). Verify with `ssh -G github.com | grep -E 'identityfile|user'` before debugging auth failures.
 - Local/tracking branches: `git branch -vv`; remote branches: `git branch -r` (`origin/*`).
-- PR heads: `GIT_SSH_COMMAND='…' git ls-remote --refs origin 'refs/pull/*/head' | sort -k2 -V`. Refs also exist for closed/merged PRs (75 refs, #1–#95 with gaps, as of 2026-12-16).
+- PR heads: `git ls-remote --refs origin 'refs/pull/*/head' | sort -k2 -V`. Refs also exist for closed/merged PRs, so a ref does not prove a PR is open.
 - Never check out a PR into a dirty tree. Fetch + isolated worktree: `git fetch origin pull/<PR>/head:pr-<PR> && git worktree add --detach /tmp/opencode/arima-pr-<PR> pr-<PR>`. Bulk: `git fetch origin '+refs/pull/*/head:refs/remotes/origin/pr/*'` then `git worktree add --detach /tmp/opencode/arima-prs/pr-<N> refs/remotes/origin/pr/<N>`; remove with `git worktree remove <path>` (or `rm -rf` the dir + `git worktree prune`).
 - Old PR branches drift: `git diff origin/main...pr-<PR>` shows stale-base noise. Check `git rev-list --count origin/main..pr-<PR>` first; `0` means the PR has no unique commits left.
 
@@ -118,7 +119,7 @@ bash scripts/arima-rust.sh down      # stop, preserve PG volume
 - Financial/inventory writes: tenant-scoped, permission-checked, idempotent, audited **in same transaction**; posted journals, stock movements, audit records **immutable**.
 - Tenant context: transaction-local via `set_config('app.tenant_id', ...)` — no session-persistent tenant state with pooled connections.
 - Outbox delivery: at-least-once; destination dedupes on `Idempotency-Key` / `X-Arima-Event-Id`. Webhook credentials in secret manager (`ARIMA_OUTBOX_WEBHOOK_SECRET` ≥32 chars), never in `.devcontainer/.env`.
-- Outbox worker: independent Rust process; reads via `arima_outbox_*` DB functions; signs short-lived HS256 JWT in `X-Arima-Delivery-Token`; max 8 concurrent deliveries; lease (default 60s, min 30s) > 10s HTTP timeout.
+- Outbox worker: independent Rust process; reads via `arima_outbox_*` DB functions; signs short-lived HS256 JWT in `X-Arima-Delivery-Token`; max in-flight deliveries default 8, configurable 1–32 via `ARIMA_OUTBOX_MAX_IN_FLIGHT`; lease (default 60s, min 30s) > 10s HTTP timeout. Webhook URL must be HTTPS except loopback development.
 - Money/quantities: exact decimal (`NUMERIC`) end-to-end — **never float** for ledger/stock.
 - SHA-256 hex digests: zero-padded 64-char lowercase hex (`{:02x}` per byte) — encoding changes silently break idempotency replay and signed payload claims.
 

@@ -76,7 +76,7 @@ jobs:
           set -Eeuo pipefail
           docker run --rm \
             --volume "$RUNNER_TEMP:/work:ro" \
-            ghcr.io/yannh/kubeconform:v0.6.7 \
+            ghcr.io/yannh/kubeconform:v0.6.7@sha256:0925177fb05b44ce18574076141b5c3d83235e1904d3f952182ac99ddc45762c \
             -strict -summary -kubernetes-version 1.32.0 /work/arima-staging-rendered.yaml
 
       - name: Enforce staging safety invariants
@@ -159,7 +159,7 @@ jobs:
             exit 1
           fi
           case "${KUBE_CONTEXT}" in
-            *prod*|*production*)
+            *prod*)
               echo "::error::Refusing a production kube context."
               exit 1
               ;;
@@ -208,7 +208,7 @@ jobs:
             exit 1
           fi
           case "$actual" in
-            *prod*|*production*)
+            *prod*)
               echo "::error::Refusing to deploy with a production kube context."
               exit 1
               ;;

@@ -49,6 +49,42 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Validate GHCR publish request
+        env:
+          API_TAGS: ${{ inputs.api-tags }}
+          WORKER_TAGS: ${{ inputs.worker-tags }}
+          RELEASE_VERSION: ${{ inputs.version }}
+          REPOSITORY: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          if [[ -n "$RELEASE_VERSION" && ! "$RELEASE_VERSION" =~ ^[A-Za-z0-9][A-Za-z0-9._+-]*$ ]]; then
+            echo "::error::Invalid image version label: $RELEASE_VERSION"
+            exit 1
+          fi
+          repo="${REPOSITORY,,}"
+          validate_tags() {
+            local label="$1" expected="$2" tags="$3" tag count=0
+            while IFS= read -r tag; do
+              [[ -n "$tag" ]] || continue
+              if [[ ! "$tag" =~ ^ghcr\.io/[a-z0-9._-]+(/[a-z0-9._-]+)+:[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$ ]]; then
+                echo "::error::${label} tag is not a valid lowercase GHCR reference: $tag"
+                exit 1
+              fi
+              if [[ "${tag%:*}" != "$expected" ]]; then
+                echo "::error::${label} tag must target ${expected}: $tag"
+                exit 1
+              fi
+              count=$((count + 1))
+            done <<< "$tags"
+            if [[ "$count" -eq 0 ]]; then
+              echo "::error::At least one ${label} tag is required."
+              exit 1
+            fi
+          }
+          validate_tags "Rust API" "ghcr.io/${repo}/arima-rust-api" "$API_TAGS"
+          validate_tags "outbox worker" "ghcr.io/${repo}/arima-outbox-worker" "$WORKER_TAGS"
+
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
@@ -111,6 +147,24 @@ jobs:
           set -Eeuo pipefail
           [[ "$API_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]
           [[ "$WORKER_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]
+          verify_tag_digest() {
+            local expected_digest="$1" tag="$2" observed
+            observed="$(docker buildx imagetools inspect "$tag" | awk '/^Digest:/ {print $2; exit}')"
+            if [[ "$observed" != "$expected_digest" ]]; then
+              echo "::error::Registry digest mismatch for ${tag}: expected ${expected_digest}, got ${observed:-<none>}"
+              exit 1
+            fi
+          }
+          while IFS= read -r tag; do
+            if [[ -n "$tag" ]]; then
+              verify_tag_digest "$API_DIGEST" "$tag"
+            fi
+          done <<< "$API_TAGS"
+          while IFS= read -r tag; do
+            if [[ -n "$tag" ]]; then
+              verify_tag_digest "$WORKER_DIGEST" "$tag"
+            fi
+          done <<< "$WORKER_TAGS"
           {
             echo "### Published container images"
             echo

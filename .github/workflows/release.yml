@@ -24,20 +24,15 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     outputs:
-      version: ${{ steps.extract.outputs.version }}
-      tag: ${{ steps.extract.outputs.tag }}
+      version: ${{ steps.request.outputs.version }}
+      tag: ${{ steps.request.outputs.tag }}
     steps:
-      - name: Check out source
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-          ref: ${{ github.event.inputs.tag || github.ref }}
-
-      - name: Validate and extract existing release tag
-        id: extract
+      - name: Validate release request before checkout
+        id: request
         env:
           RELEASE_TAG: ${{ github.event.inputs.tag || github.ref_name }}
+          EVENT_NAME: ${{ github.event_name }}
+          EVENT_REF: ${{ github.ref }}
         shell: bash
         run: |
           set -Eeuo pipefail
@@ -46,19 +41,33 @@ jobs:
             echo "::error::Release tag must use vMAJOR.MINOR.PATCH (received: $TAG)"
             exit 1
           fi
-          VERSION="${TAG#v}"
-          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
-          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
-          git rev-parse --verify "refs/tags/$TAG^{commit}" >/dev/null
-          test "$(git rev-parse HEAD)" = "$(git rev-parse "refs/tags/$TAG^{commit}")"
-          if [[ "$GITHUB_EVENT_NAME" = "workflow_dispatch" && "$GITHUB_REF" != "refs/tags/$TAG" ]]; then
+          if [[ "$EVENT_NAME" = "workflow_dispatch" && "$EVENT_REF" != "refs/tags/$TAG" ]]; then
             echo "::error::workflow_dispatch must target the release tag ref; run: gh workflow run release.yml --ref $TAG -f tag=$TAG"
             exit 1
           fi
+          VERSION="${TAG#v}"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+
+      - name: Check out validated release tag
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          ref: refs/tags/${{ steps.request.outputs.tag }}
+
+      - name: Verify checked-out commit matches release tag
+        env:
+          RELEASE_TAG: ${{ steps.request.outputs.tag }}
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          git rev-parse --verify "refs/tags/$RELEASE_TAG^{commit}" >/dev/null
+          test "$(git rev-parse HEAD)" = "$(git rev-parse "refs/tags/$RELEASE_TAG^{commit}")"
 
       - name: Validate version metadata
         env:
-          EXPECTED_VERSION: ${{ steps.extract.outputs.version }}
+          EXPECTED_VERSION: ${{ steps.request.outputs.version }}
         shell: bash
         run: bash scripts/ci/verify-release-metadata.sh "$EXPECTED_VERSION"
 

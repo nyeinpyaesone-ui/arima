@@ -144,7 +144,7 @@ Supabase OIDC is the intended external identity integration, but the approved de
 
 ## Validation
 
-The bootstrap runs both Rust checks and the Python parity suite. CI separately exercises PostgreSQL-backed readiness and the Dev Container Compose smoke test. A successful Rust health/auth slice test alone is not evidence of full backend parity.
+The bootstrap runs both Rust checks and the Python parity suite. CI separately exercises PostgreSQL-backed readiness, the Dev Container Compose smoke test, workflow linting, and non-root runtime validation of the root Python, Rust API and outbox worker images. A successful Rust health/auth slice test alone is not evidence of full backend parity.
 
 ## Deployment and cutover
 

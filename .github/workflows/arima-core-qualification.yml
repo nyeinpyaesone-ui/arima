@@ -49,6 +49,33 @@ jobs:
         shell: bash
         run: bash scripts/ci/verify-release-metadata.sh
 
+      - name: Install pinned actionlint
+        env:
+          ACTIONLINT_VERSION: "1.7.12"
+          ACTIONLINT_SHA256: "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8"
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          asset="actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz"
+          base="https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}"
+          archive="${RUNNER_TEMP}/${asset}"
+          install_dir="${RUNNER_TEMP}/actionlint-${ACTIONLINT_VERSION}"
+          mkdir -p "$install_dir"
+          curl --fail --silent --show-error --location --retry 3 \
+            --output "$archive" "${base}/${asset}"
+          echo "${ACTIONLINT_SHA256}  ${archive}" | sha256sum --check --strict
+          tar --extract --gzip --file "$archive" --directory "$install_dir" --no-same-owner actionlint
+          test -x "${install_dir}/actionlint"
+          echo "${install_dir}" >> "$GITHUB_PATH"
+
+      - name: Lint GitHub Actions workflows
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          command -v shellcheck
+          actionlint -version
+          actionlint .github/workflows/*.yml
+
       - name: Validate locked Cargo metadata
         run: cargo metadata --manifest-path rust-api/Cargo.toml --locked --no-deps --format-version 1
 
@@ -79,7 +106,7 @@ jobs:
     timeout-minutes: 60
     services:
       postgres:
-        image: public.ecr.aws/docker/library/postgres:17-alpine
+        image: public.ecr.aws/docker/library/postgres:17-alpine@sha256:af0fdbc877fc571fd90e131fc083cd84b6ab35e2123a34192592c016cffb8428
         env:
           POSTGRES_DB: postgres
           POSTGRES_USER: postgres
@@ -92,7 +119,7 @@ jobs:
           --health-timeout 5s
           --health-retries 20
       redis:
-        image: public.ecr.aws/docker/library/redis:7.4-alpine
+        image: public.ecr.aws/docker/library/redis:7.4-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
         ports:
           - 6379:6379
         options: >-
@@ -180,16 +207,16 @@ jobs:
           compose=(docker compose --project-name arima-devcontainer-smoke --env-file .devcontainer/.env --file .devcontainer/compose.yaml)
           "${compose[@]}" config --quiet
           "${compose[@]}" up --detach --build app-1 db
-          "${compose[@]}" exec -T app-1 bash -lc 'command -v pg_isready && command -v psql && pg_isready -h db -p 5432 -U "$ARIMA_DB_ADMIN_USER" -d "$ARIMA_DB_NAME"'
+          "${compose[@]}" exec -T app-1 bash -lc "command -v pg_isready && command -v psql && pg_isready -h db -p 5432 -U \"\$ARIMA_DB_ADMIN_USER\" -d \"\$ARIMA_DB_NAME\""
           # The GitHub runner checkout is mounted into a container whose vscode
           # UID differs from the host UID. Match ownership for the smoke setup;
           # the always-run cleanup restores the runner's ownership before later jobs.
           host_uid="$(id -u)"
           host_gid="$(id -g)"
-          "${compose[@]}" exec -T --user root -e HOST_UID="$host_uid" -e HOST_GID="$host_gid" app-1 bash -lc 'chown -R vscode:vscode /workspaces/arima && chown "$HOST_UID:$HOST_GID" /workspaces/arima/.devcontainer/.env'
+          "${compose[@]}" exec -T --user root -e HOST_UID="$host_uid" -e HOST_GID="$host_gid" app-1 bash -lc "chown -R vscode:vscode /workspaces/arima && chown \"\$HOST_UID:\$HOST_GID\" /workspaces/arima/.devcontainer/.env"
           "${compose[@]}" exec -T app-1 bash scripts/dev-env-setup.sh --in-container --skip-rust-checks
-          "${compose[@]}" exec -T app-1 bash -c 'PGPASSWORD="$ARIMA_DB_RUNTIME_PASSWORD" psql --host db --port 5432 --username "$ARIMA_DB_RUNTIME_USER" --dbname "$ARIMA_DB_NAME" -v ON_ERROR_STOP=1 -c "SELECT 1"'
-          "${compose[@]}" exec -T app-1 bash -c 'PGPASSWORD="$ARIMA_DB_MIGRATOR_PASSWORD" psql --host db --port 5432 --username "$ARIMA_DB_MIGRATOR_USER" --dbname "$ARIMA_DB_NAME" -v ON_ERROR_STOP=1 -c "SELECT 1"'
+          "${compose[@]}" exec -T app-1 bash -c "PGPASSWORD=\"\$ARIMA_DB_RUNTIME_PASSWORD\" psql --host db --port 5432 --username \"\$ARIMA_DB_RUNTIME_USER\" --dbname \"\$ARIMA_DB_NAME\" -v ON_ERROR_STOP=1 -c \"SELECT 1\""
+          "${compose[@]}" exec -T app-1 bash -c "PGPASSWORD=\"\$ARIMA_DB_MIGRATOR_PASSWORD\" psql --host db --port 5432 --username \"\$ARIMA_DB_MIGRATOR_USER\" --dbname \"\$ARIMA_DB_NAME\" -v ON_ERROR_STOP=1 -c \"SELECT 1\""
 
       - name: Stop Dev Container smoke services
         if: always()
@@ -294,6 +321,9 @@ jobs:
           bash scripts/qualification/test-outbox-worker.sh
           PGPASSWORD="$OUTBOX_PGPASSWORD" psql "$ARIMA_OUTBOX_DATABASE_URL" --set ON_ERROR_STOP=1 --command 'SELECT public.arima_outbox_tenant_ids() LIMIT 0' >/dev/null
 
+      - name: Build non-root Python API image
+        run: docker build --file Dockerfile --tag "arima-python-api:${VERSION:-qualification}" .
+
       - name: Build non-root Rust API image
         run: docker build --file rust-api/Dockerfile --tag "arima-rust-api:${VERSION:-qualification}" .
 
@@ -304,10 +334,14 @@ jobs:
         shell: bash
         run: |
           set -Eeuo pipefail
+          python_image="arima-python-api:${VERSION:-qualification}"
           api_image="arima-rust-api:${VERSION:-qualification}"
           worker_image="arima-outbox-worker:${VERSION:-qualification}"
+          test "$(docker image inspect --format '{{.Config.User}}' "$python_image")" = "app"
           test "$(docker image inspect --format '{{.Config.User}}' "$api_image")" = "10001:10001"
           test "$(docker image inspect --format '{{.Config.User}}' "$worker_image")" = "10001:10001"
+          docker run --rm --entrypoint sh "$python_image" -c \
+            'test "$(id -un)" = "app" && test "$(id -u)" != "0" && python -c "import fastapi, uvicorn, app.main"'
           docker run --rm --entrypoint sh "$api_image" -c \
             'test "$(id -u)" = "10001" && test "$(id -g)" = "10001" && test -x /usr/local/bin/arima-api'
           docker run --rm --entrypoint sh "$worker_image" -c \
@@ -334,7 +368,7 @@ jobs:
           }
           trap cleanup EXIT
           ready=0
-          for attempt in $(seq 1 30); do
+          for _ in $(seq 1 30); do
             if curl --fail --silent http://127.0.0.1:18080/health/live >/dev/null; then
               ready=1
               break
@@ -384,9 +418,10 @@ jobs:
         shell: bash
         run: |
           set -Eeuo pipefail
-          mapfile -t redis_containers < <(docker ps --filter 'ancestor=public.ecr.aws/docker/library/redis:7.4-alpine' --format '{{.ID}}')
+          redis_image='public.ecr.aws/docker/library/redis@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe'
+          mapfile -t redis_containers < <(docker ps --filter "ancestor=${redis_image}" --format '{{.ID}}')
           if [[ "${#redis_containers[@]}" -ne 1 ]]; then
-            echo "Expected exactly one running public.ecr.aws/docker/library/redis:7.4-alpine service container; found ${#redis_containers[@]}." >&2
+            echo "Expected exactly one running ${redis_image} service container; found ${#redis_containers[@]}." >&2
             docker ps --format 'table {{.ID}}\t{{.Image}}\t{{.Status}}'
             exit 1
           fi

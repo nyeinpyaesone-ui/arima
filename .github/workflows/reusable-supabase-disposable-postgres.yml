@@ -1,0 +1,69 @@
+name: Reusable Supabase Disposable PostgreSQL Qualification
+
+on:
+  workflow_call:
+    inputs:
+      script:
+        description: "Qualification script under scripts/qualification/"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  qualify:
+    name: Disposable PostgreSQL qualification
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: public.ecr.aws/docker/library/postgres:17-alpine
+        env:
+          POSTGRES_USER: arima_admin
+          POSTGRES_PASSWORD: ${{ github.run_id }}-${{ github.run_attempt }}-supabase-ci
+          POSTGRES_DB: arima_dev
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U arima_admin -d arima_dev"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      ARIMA_DB_NAME: arima_dev
+      ARIMA_DB_ADMIN_URL: postgresql://arima_admin:${{ github.run_id }}-${{ github.run_attempt }}-supabase-ci@127.0.0.1:5432/arima_dev
+      ARIMA_RLS_ACL_ALLOW_DISPOSABLE: "1"
+      ARIMA_SUPABASE_HOOK_ALLOW_DISPOSABLE: "1"
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version-file: ".python-version"
+
+      - name: Install PostgreSQL client
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes postgresql-client
+
+      - name: Validate and execute disposable PostgreSQL qualification
+        env:
+          QUALIFICATION_SCRIPT: ${{ inputs.script }}
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          case "$QUALIFICATION_SCRIPT" in
+            scripts/qualification/*.sh) ;;
+            *)
+              echo "::error::Unsupported qualification script: $QUALIFICATION_SCRIPT"
+              exit 1
+              ;;
+          esac
+          test -f "$QUALIFICATION_SCRIPT"
+          bash -n "$QUALIFICATION_SCRIPT"
+          bash "$QUALIFICATION_SCRIPT"

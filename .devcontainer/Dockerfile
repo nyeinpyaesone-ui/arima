@@ -1,4 +1,4 @@
-FROM rust:1.100.1-bookworm AS rust-toolchain
+FROM public.ecr.aws/docker/library/rust:1.100.1-bookworm AS rust-toolchain
 
 FROM mcr.microsoft.com/devcontainers/python:1-3.12-bookworm
 

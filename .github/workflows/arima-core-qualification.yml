@@ -79,7 +79,7 @@ jobs:
     timeout-minutes: 60
     services:
       postgres:
-        image: postgres:17-alpine
+        image: public.ecr.aws/docker/library/postgres:17-alpine
         env:
           POSTGRES_DB: postgres
           POSTGRES_USER: postgres
@@ -91,6 +91,15 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 20
+      redis:
+        image: public.ecr.aws/docker/library/redis:7.4-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
     env:
       CARGO_TERM_COLOR: always
       RUST_BACKTRACE: "1"
@@ -357,6 +366,57 @@ jobs:
         shell: bash
         run: bash scripts/qualification/postgres-recovery-smoke.sh
 
+      - name: Resolve Redis service container
+        id: redis-service
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          mapfile -t redis_containers < <(docker ps --filter 'ancestor=public.ecr.aws/docker/library/redis:7.4-alpine' --format '{{.ID}}')
+          if [[ "${#redis_containers[@]}" -ne 1 ]]; then
+            echo "Expected exactly one running public.ecr.aws/docker/library/redis:7.4-alpine service container; found ${#redis_containers[@]}." >&2
+            docker ps --format 'table {{.ID}}\t{{.Image}}\t{{.Status}}'
+            exit 1
+          fi
+          echo "container_id=${redis_containers[0]}" >> "$GITHUB_OUTPUT"
+
+      - name: Qualify optional Redis cache and Streams primitives
+        shell: bash
+        env:
+          REDIS_CONTAINER_ID: ${{ steps.redis-service.outputs.container_id }}
+        run: |
+          set -Eeuo pipefail
+          redis=(docker exec "$REDIS_CONTAINER_ID" redis-cli --raw)
+          "${redis[@]}" PING | grep -Fx PONG
+          "${redis[@]}" INFO server | grep -E '^redis_version:7[.]4[.]'
+
+          cache_a='arima:ci:v1:tenant:tenant-a:dashboard:summary'
+          cache_b='arima:ci:v1:tenant:tenant-b:dashboard:summary'
+          cache_c='arima:ci:v1:tenant:tenant-c:dashboard:summary'
+          value_a='{"source":"postgresql","tenant":"tenant-a"}'
+          value_b='{"source":"postgresql","tenant":"tenant-b"}'
+          test "$("${redis[@]}" SET "$cache_a" "$value_a" EX 60 NX)" = "OK"
+          test "$("${redis[@]}" SET "$cache_b" "$value_b" EX 60 NX)" = "OK"
+          test "$("${redis[@]}" SET "$cache_a" 'must-not-overwrite' EX 60 NX)" = ""
+          test "$("${redis[@]}" TTL "$cache_a")" -gt 0
+          test "$("${redis[@]}" GET "$cache_a")" = "$value_a"
+          test "$("${redis[@]}" GET "$cache_b")" = "$value_b"
+          test "$("${redis[@]}" EXISTS "$cache_c")" = "0"
+
+          # Simulate a worker that receives a message but exits before ACK.
+          # A replacement consumer must reclaim the pending message before ACK.
+          stream='arima:ci:v1:tenant:tenant-a:events'
+          "${redis[@]}" XGROUP CREATE "$stream" arima-ci-workers 0 MKSTREAM >/dev/null
+          message_id="$("${redis[@]}" XADD "$stream" '*' event_type 'qualification.test' aggregate_id 'ci-1')"
+          delivered_id="$("${redis[@]}" XREADGROUP GROUP arima-ci-workers crashed-worker COUNT 1 STREAMS "$stream" '>' | sed -n '2p')"
+          test "$delivered_id" = "$message_id"
+          test "$("${redis[@]}" XPENDING "$stream" arima-ci-workers | sed -n '1p')" = "1"
+          recovered_id="$("${redis[@]}" XAUTOCLAIM "$stream" arima-ci-workers recovery-worker 0 0-0 COUNT 1 | sed -n '2p')"
+          test "$recovered_id" = "$message_id"
+          test "$("${redis[@]}" XACK "$stream" arima-ci-workers "$recovered_id")" = "1"
+          test "$("${redis[@]}" XPENDING "$stream" arima-ci-workers | sed -n '1p')" = "0"
+
+          "${redis[@]}" DEL "$stream" "$cache_a" "$cache_b" >/dev/null
+
       - name: Save release Docker images
         if: inputs.release-artifacts
         shell: bash
@@ -375,6 +435,7 @@ jobs:
             arima-rust-api-${{ inputs.version }}.tar.gz
             arima-outbox-worker-${{ inputs.version }}.tar.gz
           retention-days: 30
+
 
   publish-images:
     name: Publish staging images to GHCR

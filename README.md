@@ -1,205 +1,192 @@
 # ARIMA Operations Platform
 
-Independent implementation of the ARIMA Enterprise Operations Platform.
+ARIMA is an enterprise operations and ERP platform being developed as a **Rust modular monolith** with PostgreSQL as its authoritative data store. The v0.1.0 MVP focuses on dependable procurement, inventory, sales, POS, payment and finance workflows, with tenant isolation, auditable transactions and controlled release gates.
 
-Repository documentation index: [docs/README.md](docs/README.md).
+> **Project status:** active migration and qualification. Rust is the canonical backend target, but the migration is not complete and production has not been cut over. The existing Python/FastAPI application remains a compatibility and behavioral-parity reference; the root production `Dockerfile` and live Railway production runtime remain on the existing Python runtime until the documented gates pass.
 
-## Architecture decision
+Start with the [documentation index](docs/README.md), then review [AGENTS.md](AGENTS.md) before making repository changes.
 
-**Rust is the canonical backend language and final runtime target.** The accepted decision is recorded in [ADR-008](docs/architecture/adr/ADR-008-rust-backend-migration.md), which supersedes the earlier Python/FastAPI target-language decision.
+## Product and MVP scope
 
-Target backend stack:
+The platform is organized as bounded business domains within one deployable application.
 
-- Stable Rust with Axum and Tokio.
-- SQLx for asynchronous PostgreSQL access.
-- Serde for serialization and tracing for structured observability.
-- Modular monolith; do not introduce microservices without measured need.
-- PostgreSQL remains the authoritative source of business and financial truth.
-- A dependency-free browser preview lives in `web/` and is served by the Rust API at `/app/`. It uses demo fixtures until versioned read APIs and authenticated browser sessions are qualified.
+| v0.1.0 priority | Scope |
+| --- | --- |
+| Procurement | Suppliers, purchase orders, approvals, goods receiving and source-linked returns |
+| Inventory | Stock movements, reservations, transfers, adjustments and reconciliation |
+| Sales | Customers, sales orders, fulfillment and source-linked returns |
+| POS and payments | Sessions, tenders, settlement controls, closing and recovery |
+| Finance | Invoices, receipts, supplier payments, journals and reconciliation |
+| Platform | Tenant identity, RBAC, PostgreSQL RLS, audit, idempotency and transactional outbox |
 
-## Migration status
+HCM/payroll, manufacturing/MRP, broad CRM, advanced forecasting and autonomous AI execution are outside the v0.1.0 delivery boundary unless separately approved. The optional AI planner is proposal-only: it may use explicitly permitted read-only tools, and its proposals are not executed business transactions.
 
-The Rust backend includes service metadata, liveness/readiness, OIDC-backed identity, and initial ERP workflows for procurement/goods receiving, inventory movements and reservations, sales orders/fulfillment/returns, invoice and cash settlement posting, treasury reconciliation, finance reporting, POS checkout/session close, and the PostgreSQL outbox worker. These are implementation slices, not a declaration of complete domain parity or production qualification. POS non-cash provider settlement/recovery, accounting policy edges, branch/UOM enforcement in core transactions, and end-to-end cross-domain qualification remain gaps. The existing Python/FastAPI implementation remains temporarily in the repository as a compatibility and behavioral-parity reference. Alembic remains the authoritative migration runner during the port.
+Implementation presence is not release qualification. Several workflow and cross-domain gates remain open, including provider settlement/recovery, accounting policy edges, branch/UOM enforcement, end-to-end PostgreSQL qualification, receiver-side outbox deduplication and staging recovery. See the [implementation roadmap](docs/operations/ERP-IMPLEMENTATION-ROADMAP.md) for the authoritative status and exit criteria.
 
-**The migration is not complete.** Do not remove the Python implementation, change the production Docker entrypoint, or cut over the live Railway production service until Rust parity is demonstrated for:
+## Architecture
 
-- OIDC/JWKS authentication, tenant identity, RBAC, and forced PostgreSQL RLS.
-- Transaction boundaries, tenant context, append-only audit events, and idempotency.
-- Double-entry accounting and inventory movement/reservation invariants.
-- Existing API contracts, error behavior, readiness, observability, and recovery.
-- PostgreSQL integration tests under the dedicated non-owner `NOBYPASSRLS` runtime role.
+- **Backend:** Rust (edition 2024), Axum, Tokio, SQLx, Serde and structured tracing.
+- **Application shape:** modular monolith; do not introduce microservices or a message broker without an accepted architecture decision.
+- **Database:** PostgreSQL is the source of truth for business, inventory and financial state.
+- **Migrations:** the existing Alembic lineage in `migrations/` remains authoritative during the migration. Do not rewrite or reorder applied revisions.
+- **Identity:** OIDC/JWKS-backed identity with tenant resolution and database-enforced authorization boundaries.
+- **Browser workspace:** dependency-free HTML, CSS and JavaScript in `web/`, embedded in the Rust binary and served at `/app/`.
+- **Compatibility reference:** `app/` retains the Python/FastAPI implementation for parity checks until explicit cutover approval.
+- **Integration delivery:** a separate PostgreSQL transactional outbox and least-privilege Rust worker; Redis is not a source of truth and is not required for durable delivery.
 
-Python references in the current repository are migration-only unless a specific operational dependency is documented. The previous Python-first decision is historical and superseded; Git history is retained.
-
-## Database and security guardrails
-
-- PostgreSQL owns business and financial state.
-- Keep the existing Alembic migration lineage and database-enforced constraints/RLS authoritative during the port. Do not create a competing schema history.
-- Separate the API runtime role from the migration-owner role. The runtime role must be non-superuser, `NOBYPASSRLS`, and must not own protected tables.
-- Tenant context must be transaction-scoped and safely reset across pooled connections.
-- Financial and inventory writes must be tenant-scoped, permission-checked, idempotent, and audited in the same transaction.
-- Posted journals, stock movements, and audit records must remain immutable.
-- Redis, if introduced, is for cache/coordination—not financial truth.
-- The bounded AI planner is an optional Rust API capability; its configured LLM provider is not an ERP source of truth and cannot execute business writes.
-- AI integrations must not bypass business policy or authoritative commits.
-- Runtime configuration is fail-closed and environment-driven: the API requires `RUST_DATABASE_URL`/`DATABASE_URL` (pool capped at 10 connections, 5s acquire timeout) and binds `PORT` (default `10000`); OIDC verification reads `SUPABASE_URL`/`SUPABASE_JWKS_URL`, `ARIMA_OIDC_ISSUER`, `ARIMA_OIDC_AUDIENCE`, and `ARIMA_OIDC_TENANT_CLAIM`. The outbox worker has a separate configuration and secret contract, including `ARIMA_OUTBOX_DATABASE_URL`, `ARIMA_OUTBOX_WEBHOOK_URL`, and `ARIMA_OUTBOX_WEBHOOK_SECRET`; see the [general environment and secret contract](docs/operations/environment-variables.md) and [outbox worker configuration](docs/operations/outbox-worker.md).
-- No production credentials or secrets belong in Git.
-
-## ERP domain scope and architecture
-
-The long-term ERP domain model covers Finance & Accounting, HCM, SCM, Manufacturing/MRP, and CRM as bounded contexts in one Rust modular monolith. For v0.1.0, delivery prioritizes procurement/receiving, inventory controls, sales/fulfillment/returns, POS/payment/closing, and core finance reconciliation. HCM/payroll, manufacturing/MRP, full CRM, advanced forecasting and broad AI automation are deferred beyond v0.1.0 unless a separately approved requirement changes the scope.
-
-- [Target architecture blueprint, boundaries and cutover gates](docs/architecture/ARIMA-TARGET-ARCHITECTURE.md)
-- [Repository structure and module boundaries](docs/architecture/repository-structure.md)
-- [ADR-009: ERP bounded contexts](docs/architecture/adr/ADR-009-erp-domain-modules.md)
-- [ADR-010: API contracts, webhooks and MCP](docs/architecture/adr/ADR-010-api-contracts-and-integrations.md)
-- [Functional and non-functional requirements](docs/integration/ERP-DOMAIN-REQUIREMENTS.md)
-- [Implementation roadmap and acceptance gates](docs/operations/ERP-IMPLEMENTATION-ROADMAP.md)
-- [Coding standards](docs/development/CODING-STANDARDS.md)
-- [Developer guide](docs/development/DEVELOPER-GUIDE.md)
+The accepted Rust migration decision is documented in [ADR-008](docs/architecture/adr/ADR-008-rust-backend-migration.md). See the [target architecture](docs/architecture/ARIMA-TARGET-ARCHITECTURE.md) and [repository structure](docs/architecture/repository-structure.md) for boundaries and ownership.
 
 ## Repository layout
 
 ```text
-rust-api/         Canonical Rust backend (crate arima-api): Axum/Tokio/SQLx modular monolith,
-                  one module per domain, plus the outbox-worker binary (src/bin/)
-app/              Python/FastAPI compatibility & behavioral-parity reference (until cutover)
-api/              OpenAPI contract (openapi.yaml); every route must have a matching entry
-web/              Dependency-free browser preview embedded in the Rust binary, served at /app/
-migrations/       Alembic schema lineage (authoritative; never rewrite applied revisions)
-supabase/         Supabase CLI config, separate auth/RLS migration lineage, and tests
-integrations/     Client integrations (e.g. php-client)
-k8s/              Kubernetes staging manifests (inert placeholders per ADR-011)
-scripts/          dev-env-setup.sh, arima-rust.sh, db helpers, and qualification checks
-tests/            Python parity test suite
-docs/             Architecture, ADRs, development, integration, operations, runbooks
-Dockerfile        Production image (Python runtime until Rust cutover gates pass)
-Dockerfile.outbox-worker  Image for the PostgreSQL outbox worker
+rust-api/       Canonical Rust API crate and outbox-worker binary
+app/            Python/FastAPI compatibility and parity reference
+web/            Dependency-free browser workspace embedded by the Rust API
+api/            OpenAPI contract (api/openapi.yaml)
+migrations/     Authoritative Alembic schema migration lineage
+supabase/       Supabase CLI configuration, auth/RLS migrations and tests
+integrations/   External client integrations (including the PHP HTTP client)
+k8s/            Inert Kubernetes staging templates and manifests
+scripts/        Development bootstrap, database helpers and qualification scripts
+tests/          Python parity test suite
+docs/           Architecture decisions, engineering guidance, contracts and runbooks
+.github/        CI, qualification, image publishing and release workflows
 ```
 
-## Codebase at a glance
+## Quick start
 
-Verified repository metrics (December 2026):
+### Prerequisites
 
-| Area | Measured content |
-| --- | --- |
-| Rust backend (`rust-api/`) | ~16,100 lines across 25 Rust modules declared by the composition root, plus the `outbox-worker` binary; crate edition 2024 on Axum 0.8, Tokio, SQLx 0.9 (rustls), jsonwebtoken 12 |
-| Python parity reference (`app/`) | ~2,500 lines: FastAPI surface (`main.py`, `auth.py`, `finance.py`, `inventory.py`) with SQLAlchemy models in `models.py` |
-| API contract (`api/openapi.yaml`) | 128 operations over 90 documented paths — 84 under `/api/v1` plus the `/`, `/app*` and `/health/*` service routes — spanning accounting, CRM, finance, fulfillment, inventory, manufacturing, organization, people, POS, procurement, sales, treasury, and AI agent runs |
-| Schema (`migrations/versions/`) | 27 Alembic revisions creating 32 tables (tenants/users/RBAC/audit/idempotency core plus accounting, inventory, procurement, POS-adjacent, supplier advances, and `ai_agent_runs` / `integration_outbox`) |
-| Supabase lineage (`supabase/migrations/`) | 4 separate auth/RLS hardening migrations with SQL test coverage |
-| Browser preview (`web/`) | ~1,440 lines of dependency-free HTML/JS embedded into the Rust binary via `include_str!` and served at `/app/` |
-| CI (`.github/workflows/`) | 7 workflows: Rust core qualification, Kubernetes staging manifest validation, PHP integration, release, and three Supabase qualification suites |
-| Tests | 8 Python parity test modules (`tests/`, plus `conftest.py`), Rust unit/integration tests including `tests/outbox_worker.rs`, and shell-based qualification harnesses in `scripts/qualification/` |
+- Git
+- Docker Engine with Docker Compose v2
+- A supported Dev Container environment
+- Network access to fetch pinned development dependencies
 
-The Rust router (`rust-api/src/main.rs`) composes 20 route modules under `/api/v1`; shared support modules (such as authentication, domain policy, contracts, and AI provider integration) remain in the same crate. Each route module owns its handlers and OpenAPI-mapped paths, keeping the modular-monolith boundary mechanical rather than conventional.
+The local bootstrap uses PostgreSQL 17 and creates ignored, local-only credentials. It does not configure hosted credentials or authorize changes to remote environments.
 
-## Common commands
+### Initialize the development workspace
 
-Run from the repository root (always use `--locked` for Cargo):
+From the repository root:
 
 ```bash
-# Rust checks and builds
-cargo fmt --manifest-path rust-api/Cargo.toml --all -- --check
-cargo clippy --manifest-path rust-api/Cargo.toml --locked --all-targets --all-features -- -D warnings
-cargo test --manifest-path rust-api/Cargo.toml --locked --all-targets --all-features
-cargo build --manifest-path rust-api/Cargo.toml --locked --release --bin arima-api
-cargo build --manifest-path rust-api/Cargo.toml --locked --release --bin outbox-worker
-
-# Python parity suite
-pytest
-
-# Qualification (requires a local database and environment)
-bash scripts/qualification/check-openapi-coverage.sh
-bash scripts/qualification/run-rust-qualification.sh
-```
-
-## Development bootstrap
-
-From the repository root, prepare local-only credentials:
-
-```bash
+# Generate local-only environment credentials on the host.
 bash scripts/dev-env-setup.sh --generate-env-only
 ```
 
-Then open/reopen the repository in the Dev Container. Its configured `postCreateCommand` runs:
+Then open or reopen the repository in its Dev Container. The configured post-create command runs:
 
 ```bash
 bash scripts/dev-env-setup.sh --in-container
 ```
 
-For a host-based Docker/Podman Compose workflow, run `bash scripts/dev-env-setup.sh` from the repository root. The setup stores ignored local credentials in `.devcontainer/.env`, preserves an existing credential file/database volume, and uses the PostgreSQL 17 Compose service. It provisions separate administrator, runtime, migrator and outbox-worker roles; applies the existing Alembic migration lineage and least-privilege grants; then runs Python parity and Rust qualification. The outbox worker is an optional Compose profile and is not started by the default workspace.
+For the host-based Docker/Podman Compose setup, run:
 
-For environment configuration, see [environment and secret contract](docs/operations/environment-variables.md).
+```bash
+bash scripts/dev-env-setup.sh
+```
 
-## Browser preview
+The bootstrap provisions separate local administrator, runtime, migration and outbox-worker database roles, applies the existing Alembic lineage and least-privilege grants, and runs the configured qualification checks. Preserve the local credential file alongside its PostgreSQL volume; do not delete the volume as a routine reset. See the [developer guide](docs/development/DEVELOPER-GUIDE.md) and [environment and secret contract](docs/operations/environment-variables.md).
 
-Start the Rust API against a qualified local PostgreSQL database, then open `http://localhost:10000/app/`. The static preview is served by Axum on the same origin, so its readiness probe does not require permissive CORS. Dashboard figures are illustrative fixtures; no ERP writes are enabled. See [browser preview guide](web/README.md).
+### Run the Rust API
 
-## API integration
+With a qualified local PostgreSQL database and runtime connection configured:
 
-The API prefix is `/api/v1`. The existing Python accounting and inventory routes are the parity contract; the Rust implementation has not completed production qualification. See [API integration contract](docs/integration/API-CONTRACT.md) for exact paths, headers, error semantics, and frontend wiring guidance.
+```bash
+PORT=10000 RUST_DATABASE_URL="$RUST_DATABASE_URL" \
+  cargo run --manifest-path rust-api/Cargo.toml --locked --bin arima-api
+```
 
-Supabase OIDC is the intended external identity integration, but the approved deployment project/issuer configuration must be confirmed before remote changes. The Rust API derives the issuer from `SUPABASE_URL` (or accepts the exact `ARIMA_OIDC_ISSUER` override), verifies asymmetric JWT signatures from the configured JWKS endpoint, and expects audience `authenticated`. For tenant resolution, set `ARIMA_OIDC_TENANT_CLAIM=tenant_id`. The source-controlled custom access-token hook validates trusted `app_metadata.active_tenant_id` against active membership and emits a top-level `tenant_id` claim. **The local Supabase hook is disabled** until the trusted tenant-membership provisioning/synchronization workflow and reconciliation checks exist. The API can start without OIDC configured, but protected requests fail closed. CI validates SQL against disposable PostgreSQL fixtures; it does not activate the remote hook or provision Supabase users/tenant assignments.
+Open the browser workspace at:
+
+```text
+http://localhost:10000/app/
+```
+
+The browser preview is a mixed implementation: selected Procurement, Sales & Fulfillment and Finance screens call authenticated Rust API workflows, while dashboard metrics and remaining screens still use demonstration fixtures. A healthy readiness response confirms API/database connectivity only; it does not prove user authentication or business-domain qualification. See [web/README.md](web/README.md).
 
 ## Validation
 
-The bootstrap runs both Rust checks and the Python parity suite. CI separately exercises PostgreSQL-backed readiness, the Dev Container Compose smoke test, workflow linting, and non-root runtime validation of the root Python, Rust API and outbox worker images. A successful Rust health/auth slice test alone is not evidence of full backend parity.
+Run commands from the repository root. Cargo commands use the committed lockfile and `--locked`.
 
-## Deployment and cutover
+```bash
+# Formatting
+cargo fmt --manifest-path rust-api/Cargo.toml --all -- --check
 
-- [ADR-011: Kubernetes staging platform](docs/architecture/adr/ADR-011-kubernetes-staging-platform.md)
-- [Kubernetes staging deployment plan and qualification gates](docs/operations/KUBERNETES-STAGING-PLAN.md)
+# Linting
+cargo clippy --manifest-path rust-api/Cargo.toml --locked \
+  --all-targets --all-features -- -D warnings
 
-Kubernetes is the approved authoritative staging platform only. Staging delivery is automated in two gated GitHub Actions stages: a green `main` build publishes `sha-<commit>` API and worker images with digests, SBOM and provenance; a manual dispatch of the Kubernetes workflow, bound to the `staging` environment, deploys those immutable digests and waits for rollout. The root `Dockerfile` and the live Railway production service (`ARIMA Ops / production`) remain on the existing Python runtime until Rust parity, security, staging, and recovery gates pass, and are not wired to this workflow. A Render web service (`arima-platform-api-5tmh`) was observed active on 2026-12-14 and serving the Python runtime; its current status and ownership are unverified. Reconcile its intended staging/legacy role before changing or decommissioning it. Do not redeploy or modify that service as part of the Rust cutover.
+# Rust tests
+cargo test --manifest-path rust-api/Cargo.toml --locked \
+  --all-targets --all-features
 
-## Documentation map
+# Release builds
+cargo build --manifest-path rust-api/Cargo.toml --locked \
+  --release --bin arima-api
+cargo build --manifest-path rust-api/Cargo.toml --locked \
+  --release --bin outbox-worker
 
-`docs/` holds 28 markdown documents organized by concern; [docs/README.md](docs/README.md) is the index.
+# API contract route coverage
+bash scripts/qualification/check-openapi-coverage.sh
 
-- `docs/architecture/` — target architecture blueprint, Rust runtime design, repository structure, and ADRs (ADR-008 Rust migration, ADR-009 ERP domains, ADR-010 API contracts, ADR-011 Kubernetes staging).
-- `docs/development/` — coding standards, developer guide, engineering playbook.
-- `docs/integration/` — OpenAPI/API contract, ERP domain requirements, AI agent integration, Supabase tenant claim hook.
-- `docs/operations/` — master/remaining implementation plans, ERP roadmap, Kubernetes staging plan, outbox worker runbook, environment variables, secure deployment onboarding, finance implementation handoff, business modules.
-- `docs/runbooks/` — operational procedures (e.g. Supabase RLS auto-enable remediation).
+# Full Rust/PostgreSQL qualification (requires configured local DB and tools)
+bash scripts/qualification/run-rust-qualification.sh
 
-## Analysis notes (current state)
+# Python compatibility/parity suite (use the bootstrapped virtual environment)
+.venv/bin/pytest
+```
 
-- **Parity and route surface:** the OpenAPI contract lists 128 operations. The Python reference exposes health, root, `/api/v1/me`, and mounted accounting and inventory routers (including journal and stock-receipt workflows); it is not limited to health and identity endpoints. Rust implements a substantial route surface, but contract-only operations remain—for example, `GET /api/v1/accounts` is present in OpenAPI without a matching Rust route. `scripts/qualification/check-openapi-coverage.sh` checks registered Rust routes against OpenAPI; it does not prove the reverse (that every contract operation has an implementation). Track missing contract-to-route coverage separately.
-- **Migration hygiene:** two revisions share the `0021` prefix (`0021_supplier_invoice_match_indexes` and `0021_supplier_invoice_reference`) with an explicit `0022_merge_*` revision resolving the branch — do not linearize or rewrite applied history.
-- **Security posture:** RLS enforcement is layered across lineages — Alembic revisions add per-domain policies plus a `force_rls` follow-up (`0026_supplier_advances_force_rls`), while the separate Supabase lineage hardens auto-enable/ACL behavior and revokes service-role privileges on the tenant hook. Both lineages have CI suites; keep them in sync when adding tables.
-- **Operational risk areas flagged in the docs and code:** POS non-cash provider settlement/recovery, accounting policy edges, branch/UOM enforcement in transactional writes, and end-to-end cross-domain qualification are the primary open gaps before cutover.
-- **Extension points:** `integrations/php-client` is a generic PHP HTTP client: callers provide request paths and receive decoded values typed as `mixed`; it does not currently provide generated operation methods or contract models. `k8s/staging` keeps zero-digest placeholders in version control; CI validates the template, and only the explicitly dispatched, `staging`-environment-gated job pins published digests and applies them. No production cluster is authorized by this repository.
+A green test command is meaningful only for the checks it actually executed. Database-backed tests may require explicit environment variables; some integration tests skip when their prerequisites are absent. A skipped test is not a pass for the behavior it was intended to cover. The OpenAPI coverage script checks registered Rust route method/path coverage; it does not validate request/response schema parity or prove that every OpenAPI operation has a Rust handler.
 
-Production cutover requires a reviewed Rust production image, verified `/health/ready` behavior and platform `PORT` binding, independent Rust/PostgreSQL/security review, staging qualification, backup/restore evidence, and explicit release approval. No remote migration or live deployment is authorized by ADR-008 alone.
+CI and qualification evidence must be checked against the exact commit SHA being reviewed. Queued, skipped, startup-failed, incomplete or stale-head workflow runs are not passing evidence. Read [AGENTS.md](AGENTS.md) for the repository's exact commands, environment requirements and workflow rules.
 
-## Next steps
+## Security and data integrity
 
-Execution follows the phase gates in [ERP implementation roadmap](docs/operations/ERP-IMPLEMENTATION-ROADMAP.md); per-slice acceptance always requires the 10-point checklist (policy, RLS/grants, tested migrations, service-layer rules, OpenAPI contract, authz/audit/idempotency, PostgreSQL + RLS-negative + concurrency tests, exact-head CI evidence, docs, independent review). Immediate priorities:
+These are architectural requirements; verify the implementation and effective runtime configuration before claiming a deployment is compliant.
 
-**Phase 0 — finish platform qualification (blocking)**
-- Pass the exact-head Dev Container bootstrap, Compose validation, and Rust/PostgreSQL qualification run; never reuse another head's green run as evidence.
-- Verify all required CI jobs start and complete on the same PR head, distinguishing skipped vs. queued vs. failed states.
-- Complete the independent security/domain/accounting review of the migration and trigger changes landed from PR #11.
+- PostgreSQL is authoritative for tenant, inventory and financial state.
+- API and worker database roles must be dedicated, non-superuser, non-owner and `NOBYPASSRLS`; migration ownership is separate.
+- Apply tenant context transaction-locally and reset it safely when pooled connections are returned.
+- Derive tenant identity from a verified OIDC claim and trusted membership mapping. Never trust a client-supplied tenant ID, role, approval state or payment status.
+- Enforce RBAC, row-level security, audit events and idempotency at the server/database boundary.
+- Keep posted journals, stock movements and audit records immutable; use explicit compensating transactions for corrections.
+- Keep financial writes, audit records and idempotency completion within the same database transaction.
+- Treat external model output as untrusted. AI proposals remain pending review and cannot directly post journals, move stock, approve payments or execute business writes.
+- Keep credentials out of Git, browser assets, container build arguments and logs. Use approved secret storage for hosted environments.
 
-**Phase 1–3 — close remaining ERP workflow gaps**
-- Procurement: UOM conversion enforcement, lot/serial/expiry traceability, partial/over-receipt and return concurrency qualification.
-- Inventory: auditable operator workflow to repair movement-to-balance drift (reconciliation endpoint is read-only), concurrent-stock tests, and the inventory valuation / account-mapping decision that gates financial postings.
-- Sales: pricing/tax policy, pick/pack/delivery lifecycle, credit notes, return disposition, and order-to-cash atomicity tests.
+See [environment and secret contract](docs/operations/environment-variables.md), [API contract](docs/integration/API-CONTRACT.md) and [coding standards](docs/development/CODING-STANDARDS.md).
 
-**Phase 4 — POS & finance reconciliation (largest open surface)**
-- Signed, replay-protected, idempotent provider webhook processing plus refund/reversal flows; cash/tender variance approval; AP/AR aging and allocation controls; POS-to-bank-to-GL reconciliation with enforced balanced journals, period close, and subledger-to-GL parity.
+## Deployment and release boundaries
 
-**Phase 5 — durable integration hardening**
-- Exact-head worker/API image builds and ACL/recovery tests; receiver-side deduplication, crash/restart, and multi-worker staging qualification; alert thresholds, dead-letter requeue controls, and incident runbooks.
+Kubernetes is approved for **staging qualification only**, using immutable image digests and an explicitly gated staging workflow. The checked-in Kubernetes templates are not production deployment authorization.
 
-**Phase 6 — staging & release gates**
-- Full request/response schemas for every registered route; end-to-end cross-domain workflow runs; telemetry/load baselines; isolated staging provisioning; rehearsed backup/restore, rollback, and worker recovery; then the separate, explicit production-cutover approval.
+The existing Python production runtime remains in place until Rust parity, security review, staging qualification, backup/restore and rollback evidence, operational readiness and independent domain/accounting approval are complete. Production cutover requires separate explicit approval. Do not infer permission to migrate a hosted database, activate a remote Auth hook, change production secrets, deploy or switch runtime from a passing local test or an architecture decision alone.
 
-**AI coordinator (scoped addition)**
-- Add further fixed-schema read-only tools one at a time; connect `PENDING_REVIEW` proposals to existing draft/approval endpoints; stale `PROCESSING`-run recovery; disposable-PostgreSQL negative tests and browser E2E; operator provider/secret configuration.
+- [Kubernetes staging plan](docs/operations/KUBERNETES-STAGING-PLAN.md)
+- [Outbox worker operations](docs/operations/outbox-worker.md)
+- [ERP implementation roadmap and release gates](docs/operations/ERP-IMPLEMENTATION-ROADMAP.md)
 
-**Housekeeping**
-- Keep the Alembic and Supabase RLS lineages in sync when adding tables; use `scripts/qualification/check-openapi-coverage.sh` to catch registered Rust routes missing from OpenAPI, and separately audit OpenAPI operations for missing Rust handlers; do not linearize the branched `0021_*`/`0022_merge_*` revisions.
+## Documentation
 
-Nothing above authorizes remote migrations, live deployment, or removal of the Python reference runtime; those remain gated behind Phase 6 sign-off.
+| Document | Purpose |
+| --- | --- |
+| [Documentation index](docs/README.md) | Complete repository documentation map |
+| [Engineering playbook](docs/development/ENGINEERING-PLAYBOOK.md) | Engineering workflow, review and release practices |
+| [Developer guide](docs/development/DEVELOPER-GUIDE.md) | Local setup and development workflow |
+| [Target architecture](docs/architecture/ARIMA-TARGET-ARCHITECTURE.md) | System boundaries and cutover gates |
+| [Repository structure](docs/architecture/repository-structure.md) | Directory ownership and module boundaries |
+| [ERP domain requirements](docs/integration/ERP-DOMAIN-REQUIREMENTS.md) | Functional and non-functional requirements |
+| [Implementation roadmap](docs/operations/ERP-IMPLEMENTATION-ROADMAP.md) | Phase status, blockers and acceptance criteria |
+| [Environment variables](docs/operations/environment-variables.md) | Runtime configuration and secret handling |
+
+## Contribution rules
+
+1. Read `AGENTS.md`, the relevant ADR and the affected domain documentation before changing code.
+2. Keep changes scoped to the existing branch/PR and preserve unrelated work.
+3. Preserve migration history, API compatibility, tenant isolation and financial/inventory invariants.
+4. Add or update tests for success, denial, cross-tenant access, retries, concurrency and rollback as applicable.
+5. Run the relevant checks and record exact commands, results and tested commit SHA.
+6. Obtain independent review for security-sensitive, financial and release-critical changes.
+7. Do not claim production readiness or cutover until every applicable roadmap gate has evidence and explicit approval.
+
+For detailed engineering policy, see [AGENTS.md](AGENTS.md) and the [Engineering Playbook](docs/development/ENGINEERING-PLAYBOOK.md).

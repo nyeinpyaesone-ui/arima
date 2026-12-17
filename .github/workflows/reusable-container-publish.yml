@@ -1,0 +1,134 @@
+name: Reusable Container Image Publish
+
+on:
+  workflow_call:
+    inputs:
+      api-tags:
+        description: "Newline-separated fully qualified tags for the Rust API image"
+        required: true
+        type: string
+      worker-tags:
+        description: "Newline-separated fully qualified tags for the outbox worker image"
+        required: true
+        type: string
+      version:
+        description: "Optional application version label for the published images"
+        required: false
+        type: string
+        default: ""
+      deployment-instructions:
+        description: "Optional Markdown appended to the published-image summary"
+        required: false
+        type: string
+        default: ""
+    outputs:
+      api-digest:
+        description: "Registry-reported digest for the published Rust API image"
+        value: ${{ jobs.publish.outputs.api-digest }}
+      worker-digest:
+        description: "Registry-reported digest for the published outbox worker image"
+        value: ${{ jobs.publish.outputs.worker-digest }}
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    name: Build and push container images to GHCR
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      api-digest: ${{ steps.api.outputs.digest }}
+      worker-digest: ${{ steps.worker.outputs.digest }}
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Log in to GHCR
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+
+      - name: Build and push Rust API image
+        id: api
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: rust-api/Dockerfile
+          push: true
+          tags: ${{ inputs.api-tags }}
+          labels: |
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.version=${{ inputs.version }}
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.title=ARIMA Rust API
+            org.opencontainers.image.description=ARIMA Operations Platform Rust API
+          provenance: true
+          sbom: true
+          cache-from: type=gha,scope=arima-rust-api
+          cache-to: type=gha,mode=max,scope=arima-rust-api
+
+      - name: Build and push outbox worker image
+        id: worker
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: Dockerfile.outbox-worker
+          push: true
+          tags: ${{ inputs.worker-tags }}
+          labels: |
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.version=${{ inputs.version }}
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.title=ARIMA Outbox Worker
+            org.opencontainers.image.description=ARIMA Operations Platform Outbox Worker
+          provenance: true
+          sbom: true
+          cache-from: type=gha,scope=arima-outbox-worker
+          cache-to: type=gha,mode=max,scope=arima-outbox-worker
+
+      - name: Verify registry digests and record summary
+        env:
+          API_DIGEST: ${{ steps.api.outputs.digest }}
+          WORKER_DIGEST: ${{ steps.worker.outputs.digest }}
+          API_TAGS: ${{ inputs.api-tags }}
+          WORKER_TAGS: ${{ inputs.worker-tags }}
+          DEPLOYMENT_INSTRUCTIONS: ${{ inputs.deployment-instructions }}
+          RELEASE_VERSION: ${{ inputs.version }}
+          RELEASE_SHA: ${{ github.sha }}
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          [[ "$API_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]
+          [[ "$WORKER_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]
+          {
+            echo "### Published container images"
+            echo
+            echo "- Rust API digest: \`${API_DIGEST}\`"
+            echo "- Outbox worker digest: \`${WORKER_DIGEST}\`"
+            if [[ -n "$RELEASE_VERSION" ]]; then
+              echo "- Version: \`${RELEASE_VERSION}\`"
+            fi
+            echo "- Revision: \`${RELEASE_SHA}\`"
+            echo
+            echo "Published tags:"
+            while IFS= read -r tag; do
+              if [[ -n "$tag" ]]; then
+                echo "- \`${tag}\`"
+              fi
+            done < <(printf '%s\n%s\n' "$API_TAGS" "$WORKER_TAGS")
+            if [[ -n "$DEPLOYMENT_INSTRUCTIONS" ]]; then
+              echo
+              echo "$DEPLOYMENT_INSTRUCTIONS"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"

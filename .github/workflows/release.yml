@@ -158,56 +158,17 @@ jobs:
 
   docker-publish:
     name: Publish Docker images to GHCR
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
     needs: [validate-version, qualification]
     if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || github.event_name == 'workflow_dispatch'
     permissions:
-      packages: write
       contents: read
-    steps:
-      - name: Check out source
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          ref: ${{ github.event.inputs.tag || github.ref }}
-
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-
-      - name: Log in to GHCR
-        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Build and push Rust API image
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-        with:
-          context: .
-          file: rust-api/Dockerfile
-          push: true
-          tags: |
-            ghcr.io/${{ github.repository }}/arima-rust-api:${{ needs.validate-version.outputs.version }}
-            ghcr.io/${{ github.repository }}/arima-rust-api:latest
-          labels: |
-            org.opencontainers.image.version=${{ needs.validate-version.outputs.version }}
-            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
-            org.opencontainers.image.title=ARIMA Rust API
-            org.opencontainers.image.description=ARIMA Operations Platform Rust API
-
-      - name: Build and push outbox worker image
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-        with:
-          context: .
-          file: Dockerfile.outbox-worker
-          push: true
-          tags: |
-            ghcr.io/${{ github.repository }}/arima-outbox-worker:${{ needs.validate-version.outputs.version }}
-            ghcr.io/${{ github.repository }}/arima-outbox-worker:latest
-          labels: |
-            org.opencontainers.image.version=${{ needs.validate-version.outputs.version }}
-            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
-            org.opencontainers.image.title=ARIMA Outbox Worker
-            org.opencontainers.image.description=ARIMA Operations Platform Outbox Worker
+      packages: write
+    uses: ./.github/workflows/reusable-container-publish.yml
+    with:
+      version: ${{ needs.validate-version.outputs.version }}
+      api-tags: |
+        ghcr.io/${{ github.repository }}/arima-rust-api:${{ needs.validate-version.outputs.version }}
+        ghcr.io/${{ github.repository }}/arima-rust-api:latest
+      worker-tags: |
+        ghcr.io/${{ github.repository }}/arima-outbox-worker:${{ needs.validate-version.outputs.version }}
+        ghcr.io/${{ github.repository }}/arima-outbox-worker:latest

@@ -20,33 +20,28 @@ ARIMA is a Rust/Axum modular monolith with PostgreSQL as the authoritative busin
 | `rust-api/src/auth.rs` | OIDC/JWKS authentication and tenant identity boundary | Active foundation |
 | `rust-api/src/finance*.rs`, `invoice_posting.rs`, `settlement.rs`, `treasury.rs` | Finance, ledger posting, settlement and treasury capabilities | Rust port in progress |
 | `rust-api/src/inventory.rs`, `stock_ops.rs`, `procurement/`, `fulfillment/`, `commerce.rs`, `pos*.rs`, `operations.rs`, `org_inventory_setup.rs` | Operational and ERP domain capabilities (`procurement/` and `fulfillment/` are split per flow: suppliers/purchase orders/goods receipts and shipments/returns) | Rust port in progress |
-| `rust-api/src/domain.rs`, `erp_extensions.rs` | Shared domain contracts and extension/outbox persistence routes | Active; outbox worker entrypoint is `rust-api/src/bin/outbox-worker.rs` |
-| `web/` | Embedded dependency-free browser preview served at `/app/` | Preview; limited workflow screens, not a production frontend |
+| `rust-api/src/domain.rs`, `erp_extensions.rs`, `rust-api/src/bin/outbox-worker.rs` | Shared domain contracts, extension/outbox persistence routes and standalone worker entrypoint | Active |
 | `app/` | Existing Python/FastAPI compatibility implementation and parity baseline | Retained; not the target runtime |
-| `migrations/` | Alembic environment and ordered PostgreSQL schema history | Authoritative during migration |
-| `supabase/` | Supabase project configuration, source-controlled auth hook migration and database tests | Identity integration assets; remote application is separate |
+| `web/` | Embedded dependency-free browser preview served at `/app/` | Preview; limited workflow screens, not a production frontend |
+| `api/openapi.yaml` | Versioned OpenAPI description for the public HTTP contract; keep route coverage and release metadata checks aligned | Active contract |
+| `integrations/php-client/` | Separately versioned PHP client integration and its tests; not part of the Rust API crate | Active integration |
+| `supabase/` | Supabase project configuration, integration-specific migrations, auth hooks and database tests | Identity integration assets; remote application is separate |
+| `migrations/` | Alembic environment and ordered PostgreSQL application-schema history | Authoritative during migration |
 | `tests/` | Python compatibility, API, tenant and database qualification tests | Active |
 | `scripts/dev-env-setup.sh` | Reproducible local/Dev Container bootstrap | Active |
 | `scripts/db/` | Local database role provisioning, grants and security verification SQL | Active |
 | `scripts/qualification/` | Rust/PostgreSQL and recovery qualification entrypoints | Active |
-| `.github/workflows/` | Pull-request and push qualification automation | Active |
-| `.devcontainer/` | Isolated development environment and Compose topology | Active |
-| `docs/architecture/adr/` | Accepted architecture decisions and their history | Canonical decisions |
-| `docs/architecture/` | Target architecture, boundaries and repository map | Architecture documentation |
-| `docs/development/` | Developer setup, coding and contribution rules | Developer documentation |
-| `docs/integration/` | API contracts, domain requirements and provider integration contracts | Integration documentation |
-
-| `api/openapi.yaml` | Versioned OpenAPI description for the public HTTP contract; keep route coverage and release metadata checks aligned | Active contract |
-| `integrations/php-client/` | Separately versioned PHP client integration and its tests; not part of the Rust API crate | Active integration |
+| `.github/workflows/` | Pull-request/push qualification, reusable integration workflows and release automation | Active |
+| `.devcontainer/` | Dev Container definition, image and Compose development topology | Active |
 | `k8s/staging/` | Kubernetes staging manifests and deployment configuration | Staging delivery |
 | `nginx/` | Reverse-proxy configuration for the local multi-instance runtime | Active local runtime |
-| `.github/workflows/` | CI qualification, reusable workflows, integration checks and release automation | Active automation |
-| `.devcontainer/` | Dev Container definition, image and Compose development topology | Active development environment |
+| Root `Dockerfile`, `rust-api/Dockerfile`, `Dockerfile.outbox-worker` | Distinct Python compatibility API, Rust API and Rust outbox-worker image builds | Separate runtime paths |
 | Root `pyproject.toml`, `requirements*.txt`, `.python-version`, `alembic.ini` | Python compatibility/test dependencies, pinned interpreter and Alembic configuration | Transitional toolchain |
-| Root `Dockerfile`, `rust-api/Dockerfile` | Distinct Python compatibility runtime and Rust API container build definitions | Separate runtime paths |
+| `docs/architecture/adr/` | Accepted architecture decisions and their history | Canonical decisions |
+| `docs/architecture/` | Target architecture, boundaries and repository map | Architecture documentation |
+| `docs/development/` | Developer setup, local runtime, coding and contribution rules | Developer documentation |
+| `docs/integration/` | API contracts, domain requirements and provider integration contracts | Integration documentation |
 | `docs/operations/` | Roadmap, runbooks, environment contracts and delivery handoffs | Operational documentation |
-| Root `Dockerfile` | Current production deployment configuration (Railway production environment `ARIMA Ops / production`; the former Render service `arima-platform-api-5tmh` was removed from GitHub Environments on 2026-12-12 after the owner-confirmed cutover; `render.yaml` was removed in #37 — see the Railway cutover checklist in `docs/operations/environment-variables.md`) | Still Python; do not switch during parity work |
-| Root `requirements*.txt`, `pyproject.toml`, `alembic.ini` | Python compatibility tooling and Alembic configuration | Retained until approved cutover |
 
 ## Target Rust source organization
 

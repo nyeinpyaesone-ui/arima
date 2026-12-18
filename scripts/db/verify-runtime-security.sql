@@ -154,8 +154,9 @@ DECLARE
     runtime_role text := current_setting('arima.runtime_user');
     prune_function oid;
 BEGIN
-    IF has_table_privilege(runtime_role, 'public.integration_outbox', 'UPDATE') THEN
-        RAISE EXCEPTION 'runtime role % must not UPDATE integration_outbox', runtime_role;
+    IF has_table_privilege(runtime_role, 'public.integration_outbox', 'UPDATE')
+       OR has_any_column_privilege(runtime_role, 'public.integration_outbox', 'UPDATE') THEN
+        RAISE EXCEPTION 'runtime role % must not UPDATE integration_outbox at table or column level', runtime_role;
     END IF;
     IF has_table_privilege(runtime_role, 'public.integration_outbox', 'DELETE') THEN
         RAISE EXCEPTION 'runtime role % must not DELETE integration_outbox', runtime_role;
@@ -197,13 +198,32 @@ END;
 $$;
 
 -- Global permission catalog is read-only to the runtime role; migrations seed it.
-SELECT 1 / CASE WHEN
-    has_table_privilege(:'runtime_user','public.permissions','SELECT')
-    AND NOT has_table_privilege(:'runtime_user','public.permissions','INSERT')
-    AND NOT has_table_privilege(:'runtime_user','public.permissions','UPDATE')
-    AND NOT has_table_privilege(:'runtime_user','public.permissions','DELETE')
-    AND NOT has_table_privilege(:'runtime_user','public.permissions','TRUNCATE')
-THEN 1 ELSE 0 END;
+-- Check effective table and column privileges, including grants inherited through
+-- PUBLIC or role membership, and report the exact privilege that violates the contract.
+DO $
+DECLARE
+    runtime_role text := current_setting('arima.runtime_user');
+    privilege text;
+BEGIN
+    IF NOT has_table_privilege(runtime_role, 'public.permissions', 'SELECT') THEN
+        RAISE EXCEPTION 'runtime role % must retain SELECT on public.permissions', runtime_role;
+    END IF;
+
+    FOREACH privilege IN ARRAY ARRAY['INSERT', 'UPDATE', 'DELETE', 'TRUNCATE', 'REFERENCES', 'TRIGGER']
+    LOOP
+        IF has_table_privilege(runtime_role, 'public.permissions', privilege) THEN
+            RAISE EXCEPTION 'runtime role % must not have % on public.permissions', runtime_role, privilege;
+        END IF;
+    END LOOP;
+
+    FOREACH privilege IN ARRAY ARRAY['INSERT', 'UPDATE', 'REFERENCES']
+    LOOP
+        IF has_any_column_privilege(runtime_role, 'public.permissions', privilege) THEN
+            RAISE EXCEPTION 'runtime role % must not have column-level % on public.permissions', runtime_role, privilege;
+        END IF;
+    END LOOP;
+END;
+$;
 
 -- Alembic ownership must not confer an RLS bypass to the migration principal.
 SELECT 1 / CASE WHEN EXISTS (

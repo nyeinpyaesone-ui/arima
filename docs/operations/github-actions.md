@@ -46,8 +46,9 @@ changes, weekly, and manual dispatch. Pull requests also run GitHub Dependency
 Review. Core qualification scans the locally built Python API, Rust API and
 outbox worker images with checksum-pinned Trivy (`scripts/ci/install-trivy.sh`
 and `scripts/ci/scan-container-images.sh`), and `reusable-container-publish.yml`
-re-scans the pushed image digests before reporting them; a fixable critical
-vulnerability fails the job and therefore blocks publish/deploy (unfixed base
+builds candidate images locally and scans them before pushing any tag; the
+staging deploy job scans the exact digests again before applying. A fixable
+critical vulnerability fails the job and blocks publish/deploy (unfixed base
 advisories are ignored so pinned base images with `will_not_fix` entries do not
 block the pipeline forever). CodeQL is not enabled. Pin
 third-party actions to full commit SHAs and hoist `${{ }}` expressions out of
@@ -56,15 +57,20 @@ later.
 
 ### Release and publishing
 
-Tag-triggered builds should produce an immutable artifact, attach it to a
-GitHub Release, and keep publication behind an environment with reviewers.
+Tag-triggered builds should produce an immutable artifact and attach it to a
+GitHub Release; keep deployment secrets behind an environment with reviewers.
 Arima's release flow calls the core qualification workflow via `workflow_call`;
-publishing is centralized in `reusable-container-publish.yml`. Do not add a
-second release path. Trusted `main` pushes publish `sha-<commit>`/`main` images
-and then auto-deploy to staging through `kubernetes-staging-manifest-validation.yml`
-(`environment: staging`, `confirm=arima-staging`, prod-context refusal, digest
-pinning); manual dispatch remains the fallback. Called reusable workflows do not
-receive caller secrets implicitly, so the staging deploy caller passes
+publishing is centralized in `reusable-container-publish.yml`, and GitHub
+Release creation waits for `docker-publish` to finish scanning and publishing.
+Do not add a second release path. Release `workflow_dispatch` runs on the
+validated tag ref still pass through the self-hosted hybrid lane and
+`trusted-gate`. Trusted `main` pushes publish `sha-<commit>`/`main` images and
+then auto-deploy the publisher's exact digests to staging through
+`kubernetes-staging-manifest-validation.yml` (`environment: staging`,
+`confirm=arima-staging`, prod-context refusal, digest pinning, pre-apply scan
+and captured-revision rollback); manual dispatch remains the fallback and
+resolves then scans the tag digest before applying. Called reusable workflows do
+not receive caller secrets implicitly, so the staging deploy caller passes
 `KUBE_CONFIG_STAGING` explicitly and the called workflow declares it as a
 required `workflow_call` secret.
 
@@ -73,18 +79,23 @@ required `workflow_call` secret.
 Target them with explicit labels and only for trusted workflows:
 
 ```yaml
-runs-on: [self-hosted, linux, arm64, arima] # or x64 on an x64 Linux host
+runs-on: [self-hosted, linux, arm64, arima] # host-derived arch label; or x64
+runs-on: [self-hosted, linux, arima]        # any Linux arima host (hybrid lane)
 ```
 
 `self-hosted-runner-validation.yml` is manual-only and uses a `runner-arch`
-choice (`arm64`/`x64`) to verify toolchain, locked Cargo metadata, fmt, clippy,
-release builds, OpenAPI coverage and runner-script syntax.
-`hybrid-runtime-qualification.yml` is `workflow_call`-only and runs the trusted
-self-hosted native Rust/DB/outbox/API-smoke lane for non-PR events; manual
-dispatch only reaches it from `main`/`arima`. Because this repository is public,
-run the self-hosted lane on an isolated/ephemeral low-privilege runner and never
-route PR or merge-group events to it. See `github-runners.md` for setup and
-security guidance.
+choice (`arm64`/`x64`); it targets `linux, arima`, asserts the selected arch
+against `runner.arch` (failing fast instead of queueing forever), verifies
+Docker/psql/Python prerequisites, and validates toolchain, locked Cargo
+metadata, fmt, clippy, release builds, OpenAPI coverage and runner-script
+syntax. `hybrid-runtime-qualification.yml` is `workflow_call`-only, targets
+`linux, arima` so a single host architecture cannot starve the lane, and runs
+the trusted self-hosted native Rust/DB/outbox/API-smoke qualification for
+non-PR events; manual dispatch reaches it only from `main`/`arima` or a release
+tag ref. Because this repository is public, run the self-hosted lane on an
+isolated/ephemeral low-privilege runner, register ephemerally by default, and
+never route PR or merge-group events to it. See `github-runners.md` for setup
+and security guidance.
 
 ## Repository settings
 

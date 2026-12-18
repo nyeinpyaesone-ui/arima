@@ -20,7 +20,7 @@ umask 027
 #   RUNNER_DIR=/path/to/actions-runner-arima
 #   INSTALL_SERVICE=1            # install and start systemd service (Linux)
 #   RUN_AS_USER=actions-runner   # user for service install
-#   EPHEMERAL=1                  # register as ephemeral runner
+#   EPHEMERAL=0                  # opt out of ephemeral registration (discouraged on public repos)
 #   DISABLE_AUTO_UPDATE=0
 
 RUNNER_URL="${RUNNER_URL:-}"
@@ -34,7 +34,7 @@ RUNNER_WORKDIR="${RUNNER_WORKDIR:-_work}"
 RUNNER_DIR="${RUNNER_DIR:-$HOME/actions-runner-arima}"
 INSTALL_SERVICE="${INSTALL_SERVICE:-0}"
 RUN_AS_USER="${RUN_AS_USER:-actions-runner}"
-EPHEMERAL="${EPHEMERAL:-0}"
+EPHEMERAL="${EPHEMERAL:-1}"
 DISABLE_AUTO_UPDATE="${DISABLE_AUTO_UPDATE:-0}"
 
 if [[ -z "$RUNNER_URL" || -z "$RUNNER_TOKEN" ]]; then
@@ -147,6 +147,8 @@ CONFIG_ARGS=(
 
 if [[ "$EPHEMERAL" == "1" ]]; then
   CONFIG_ARGS+=(--ephemeral)
+else
+  echo "WARNING: EPHEMERAL=0 registers a persistent runner; this is discouraged for a public repository." >&2
 fi
 if [[ "$DISABLE_AUTO_UPDATE" == "1" ]]; then
   CONFIG_ARGS+=(--disableupdate)
@@ -175,7 +177,7 @@ cat <<'NOTE'
 
 Security notes (important for self-hosted runners):
 - Use self-hosted runners only for trusted repositories/workflows. Avoid public repos or untrusted pull_request code.
-- Prefer ephemeral runners for less-trusted workloads (EPHEMERAL=1).
+- Ephemeral registration is the default (EPHEMERAL=1); each job must register a fresh runner or JIT config.
 - Run the runner as a low-privilege user; do not run as root.
 - The runner tarball is verified against a pinned sha256; set RUNNER_SHA256 explicitly when changing versions.
 - Keep OS, runner, Docker, and toolchains patched.

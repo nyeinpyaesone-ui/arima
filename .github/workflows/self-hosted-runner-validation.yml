@@ -23,12 +23,49 @@ concurrency:
 jobs:
   validate:
     name: Validate self-hosted runner (arima labels)
-    runs-on: [self-hosted, linux, "${{ inputs.runner-arch }}", arima]
+    # Manual validation is limited to trusted branches so an arbitrary branch
+    # cannot schedule code on the self-hosted runner.
+    if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/arima'
+    # Match any Linux arima runner, then assert the chosen architecture inside
+    # the job so a wrong selection fails quickly instead of queueing forever.
+    runs-on: [self-hosted, linux, arima]
     timeout-minutes: 30
     env:
       CARGO_TERM_COLOR: always
       RUST_BACKTRACE: "1"
     steps:
+      - name: Verify selected runner architecture
+        env:
+          SELECTED_ARCH: ${{ inputs.runner-arch }}
+          RUNNER_ARCH: ${{ runner.arch }}
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          case "$RUNNER_ARCH" in
+            ARM64) actual="arm64" ;;
+            X64) actual="x64" ;;
+            *)
+              echo "::error::Unsupported self-hosted runner architecture: ${RUNNER_ARCH}"
+              exit 1
+              ;;
+          esac
+          if [[ "$actual" != "$SELECTED_ARCH" ]]; then
+            echo "::error::Selected runner-arch=${SELECTED_ARCH} but the job ran on ${actual} (${RUNNER_ARCH})."
+            exit 1
+          fi
+
+      - name: Verify self-hosted runner prerequisites
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          for tool in bash curl git docker psql pg_isready python3 sha256sum; do
+            command -v "$tool"
+          done
+          docker info >/dev/null
+          docker compose version >/dev/null
+          psql --version
+          python3 --version
+
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

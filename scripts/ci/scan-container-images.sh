@@ -14,7 +14,11 @@ if [[ "$#" -eq 0 ]]; then
   exit 1
 fi
 
-severity="${TRIVY_SEVERITY:-CRITICAL}"
+if [[ -n "${TRIVY_SEVERITY:-}" && "${TRIVY_SEVERITY}" != "CRITICAL" ]]; then
+  echo "Refusing to override TRIVY_SEVERITY away from CRITICAL." >&2
+  exit 1
+fi
+severity="CRITICAL"
 for image in "$@"; do
   [[ -n "$image" ]] || {
     echo "Refusing to scan an empty image reference." >&2

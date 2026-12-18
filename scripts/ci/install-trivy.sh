@@ -30,8 +30,8 @@ cleanup() {
 trap cleanup EXIT
 
 archive="${work_dir}/${asset}"
-curl --fail --silent --show-error --location --retry 3 \
-  --output "$archive" "${base_url}/${asset}"
+curl --fail --silent --show-error --location --retry 3 --max-time 300 \
+  --proto '=https' --tlsv1.2 --output "$archive" "${base_url}/${asset}"
 echo "${expected_sha256}  ${archive}" | sha256sum --check --strict
 
 mkdir -p "$install_dir"

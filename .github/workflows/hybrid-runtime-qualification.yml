@@ -12,7 +12,9 @@ permissions:
 jobs:
   runtime-qualification:
     name: Self-hosted runtime qualification
-    runs-on: [self-hosted, linux, arm64, arima]
+    # Target the Linux arima runner regardless of host architecture; the setup
+    # script labels each host with linux,<arch>,arima so either x64 or arm64 works.
+    runs-on: [self-hosted, linux, arima]
     timeout-minutes: 60
     services:
       postgres:

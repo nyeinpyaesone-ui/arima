@@ -79,7 +79,13 @@ RUN_AS_USER=actions-runner \
 ```
 
 The setup script requires HTTPS for `RUNNER_URL`, validates the release version,
-and verifies the downloaded tarball against a pinned sha256 before extraction.
+verifies the downloaded tarball against a pinned sha256 before extraction, and
+registers ephemeral runners by default (`EPHEMERAL=1`); set `EPHEMERAL=0` only
+when you explicitly manage a persistent runner. Before scheduling trusted work,
+confirm the host has a running Docker daemon with Compose, `psql`, `pg_isready`,
+`python3`, `curl`, `git` and `sha256sum`; `self-hosted-runner-validation.yml`
+checks these prerequisites, verifies the selected architecture against the
+actual runner and fails fast on a mismatch.
 For a version other than the default, supply `RUNNER_SHA256` from the
 `actions/runner` release asset digest:
 
@@ -133,7 +139,7 @@ ephemeral/low-privilege machine (prefer `EPHEMERAL=1` or JIT runners), protect
 - Prefer self-hosted runners for **private/trusted repositories**; for public repos restrict them to trusted refs/events only and isolate the host.
 - Disable or restrict self-hosted runner use for public repos/forks.
 - Require branch protection and code review before running privileged workflows.
-- Use **ephemeral runners** for less-trusted workloads (`EPHEMERAL=1`).
+- Use **ephemeral runners** (the setup script default, `EPHEMERAL=1`) or JIT registration for every job on this public repository.
 - Run as a dedicated low-privilege user (never root).
 - Use GitHub Environments with required reviewers for production/secrets.
 - Limit secrets to only the jobs that need them.
@@ -150,7 +156,7 @@ ephemeral/low-privilege machine (prefer `EPHEMERAL=1` or JIT runners), protect
 ## Recommended policy for `arima`
 
 - Default CI: GitHub-hosted runners.
-- Self-hosted runners: only for trusted internal workflows (`push`/`workflow_call`, or manual dispatch from `main`/`arima`; never `pull_request`/`merge_group`), with labels derived for the host: `self-hosted,linux,x64,arima` or `self-hosted,linux,arm64,arima` (Darwin uses `macos`). Isolate the host and prefer ephemeral/JIT registration because the repository is public.
-- `hybrid-runtime-qualification.yml` runs native Rust/DB/outbox/API-smoke qualification on the trusted self-hosted `linux,arm64,arima` lane after hosted checks pass; PRs and merge groups stay hosted-only.
-- Sensitive jobs (publish/deploy): GitHub Environment + reviewers + minimal secrets.
+- Self-hosted runners: only for trusted refs/events (`push`/`workflow_call`, or manual dispatch from `main`/`arima` or a release `refs/tags/v*`; never `pull_request`/`merge_group`), with host-derived labels `self-hosted,<os>,<arch>,arima`. Isolate the host and use ephemeral/JIT registration (the setup script defaults to ephemeral) because the repository is public. Protect `.github/workflows` with CODEOWNERS and require approval for external contributors where the repository settings allow it.
+- `hybrid-runtime-qualification.yml` targets `[self-hosted, linux, arima]` so either x64 or arm64 Linux host can serve it, and runs native Rust/DB/outbox/API-smoke qualification after hosted checks pass; PRs and merge groups stay hosted-only. Keep one job per host because the service uses a fixed non-default PostgreSQL host port.
+- Sensitive jobs (deploy): GitHub Environment + reviewers + minimal secrets; publishing uses trusted `main`/tag qualification plus a job-scoped `packages: write` token.
 - Add a dedicated runner group/policy at org level if `arima` is in an organization.

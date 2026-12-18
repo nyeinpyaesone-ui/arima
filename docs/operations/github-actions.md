@@ -1,8 +1,9 @@
 # GitHub Actions reference for `arima`
 
 Arima's active CI lives in `.github/workflows/` — primarily
-`arima-core-qualification.yml`, plus release, container-publish, PHP-client,
-Supabase qualification, `dependency-security.yml` and
+`arima-core-qualification.yml` plus its trusted-lane reusable workflow
+`hybrid-runtime-qualification.yml`, then release, container-publish,
+PHP-client, Supabase qualification, `dependency-security.yml` and
 `self-hosted-runner-validation.yml` workflows. `AGENTS.md` owns the required job
 names, trigger matrix and workflow-hygiene rules. This page records reusable
 patterns; it is not a second workflow catalog.
@@ -14,7 +15,7 @@ patterns; it is not a second workflow catalog.
 - Checkout and install the pinned toolchain from `rust-toolchain.toml`.
 - Run fmt/clippy/test/build with `--locked` against `rust-api/Cargo.toml`.
 - Set `permissions: contents: read` at workflow level and elevate only where a job needs it.
-- Use `concurrency` to cancel superseded runs on the same ref, and explicit job timeouts.
+- Use `concurrency` to cancel superseded PR/merge-group runs on the same ref, keep `cancel-in-progress: false` on trusted push/publish/deploy paths, and set explicit job timeouts.
 
 ### Reusable workflows
 
@@ -42,10 +43,16 @@ artifact names unique per OS/toolchain/SHA.
 `dependency-security.yml` runs pinned `cargo-audit` against `rust-api/Cargo.lock`
 and `cargo-deny check advisories` against `rust-api/Cargo.toml` on dependency
 changes, weekly, and manual dispatch. Pull requests also run GitHub Dependency
-Review. CodeQL is not enabled, and there is still no container-image vulnerability
-scan. Pin third-party actions to full commit SHAs and hoist `${{ }}` expressions
-out of `run:` into `env:`; grant `security-events: write` only if a CodeQL job is
-added later.
+Review. Core qualification scans the locally built Python API, Rust API and
+outbox worker images with checksum-pinned Trivy (`scripts/ci/install-trivy.sh`
+and `scripts/ci/scan-container-images.sh`), and `reusable-container-publish.yml`
+re-scans the pushed image digests before reporting them; a fixable critical
+vulnerability fails the job and therefore blocks publish/deploy (unfixed base
+advisories are ignored so pinned base images with `will_not_fix` entries do not
+block the pipeline forever). CodeQL is not enabled. Pin
+third-party actions to full commit SHAs and hoist `${{ }}` expressions out of
+`run:` into `env:`; grant `security-events: write` only if a CodeQL job is added
+later.
 
 ### Release and publishing
 
@@ -53,20 +60,31 @@ Tag-triggered builds should produce an immutable artifact, attach it to a
 GitHub Release, and keep publication behind an environment with reviewers.
 Arima's release flow calls the core qualification workflow via `workflow_call`;
 publishing is centralized in `reusable-container-publish.yml`. Do not add a
-second release path.
+second release path. Trusted `main` pushes publish `sha-<commit>`/`main` images
+and then auto-deploy to staging through `kubernetes-staging-manifest-validation.yml`
+(`environment: staging`, `confirm=arima-staging`, prod-context refusal, digest
+pinning); manual dispatch remains the fallback. Called reusable workflows do not
+receive caller secrets implicitly, so the staging deploy caller passes
+`KUBE_CONFIG_STAGING` explicitly and the called workflow declares it as a
+required `workflow_call` secret.
 
 ### Self-hosted runners
 
 Target them with explicit labels and only for trusted workflows:
 
 ```yaml
-runs-on: [self-hosted, linux, x64, arima]
+runs-on: [self-hosted, linux, arm64, arima] # or x64 on an x64 Linux host
 ```
 
-`self-hosted-runner-validation.yml` is manual-only and uses that label set to
-verify toolchain, locked Cargo metadata, fmt, clippy, release builds, OpenAPI
-coverage and runner-script syntax. See `github-runners.md` for setup and security
-guidance.
+`self-hosted-runner-validation.yml` is manual-only and uses a `runner-arch`
+choice (`arm64`/`x64`) to verify toolchain, locked Cargo metadata, fmt, clippy,
+release builds, OpenAPI coverage and runner-script syntax.
+`hybrid-runtime-qualification.yml` is `workflow_call`-only and runs the trusted
+self-hosted native Rust/DB/outbox/API-smoke lane for non-PR events; manual
+dispatch only reaches it from `main`/`arima`. Because this repository is public,
+run the self-hosted lane on an isolated/ephemeral low-privilege runner and never
+route PR or merge-group events to it. See `github-runners.md` for setup and
+security guidance.
 
 ## Repository settings
 

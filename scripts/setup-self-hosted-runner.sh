@@ -15,7 +15,7 @@ umask 027
 #   RUNNER_VERSION=2.325.0
 #   RUNNER_SHA256=<64-char lowercase hex>  # required for versions without a pin
 #   RUNNER_NAME=$(hostname)-arima
-#   RUNNER_LABELS=self-hosted,linux,x64,arima
+#   RUNNER_LABELS=<derived unless set; must include self-hosted,<os>,<arch>,arima>
 #   RUNNER_WORKDIR=_work
 #   RUNNER_DIR=/path/to/actions-runner-arima
 #   INSTALL_SERVICE=1            # install and start systemd service (Linux)
@@ -28,7 +28,7 @@ RUNNER_TOKEN="${RUNNER_TOKEN:-}"
 RUNNER_VERSION="${RUNNER_VERSION:-2.325.0}"
 RUNNER_SHA256="${RUNNER_SHA256:-}"
 RUNNER_NAME="${RUNNER_NAME:-$(hostname)-arima}"
-RUNNER_LABELS="${RUNNER_LABELS:-self-hosted,linux,x64,arima}"
+RUNNER_LABELS="${RUNNER_LABELS:-}"
 RUNNER_WORKDIR="${RUNNER_WORKDIR:-_work}"
 : "${HOME:?HOME must be set, or set RUNNER_DIR explicitly}"
 RUNNER_DIR="${RUNNER_DIR:-$HOME/actions-runner-arima}"
@@ -61,6 +61,25 @@ case "$(uname -s)-$(uname -m)" in
     exit 1
     ;;
 esac
+case "$RUNNER_ARCH" in
+  linux-x64)   DERIVED_OS="linux"; DERIVED_ARCH="x64" ;;
+  linux-arm64) DERIVED_OS="linux"; DERIVED_ARCH="arm64" ;;
+  osx-x64)     DERIVED_OS="macos"; DERIVED_ARCH="x64" ;;
+  osx-arm64)   DERIVED_OS="macos"; DERIVED_ARCH="arm64" ;;
+esac
+DERIVED_LABELS="self-hosted,${DERIVED_OS},${DERIVED_ARCH},arima"
+if [[ -z "$RUNNER_LABELS" ]]; then
+  RUNNER_LABELS="$DERIVED_LABELS"
+else
+  for required_label in self-hosted "$DERIVED_OS" "$DERIVED_ARCH" arima; do
+    case ",$RUNNER_LABELS," in
+      *,"$required_label",*) ;;
+      *)
+        echo "WARNING: RUNNER_LABELS=${RUNNER_LABELS} omits ${required_label}; workflows may route to the wrong host." >&2
+        ;;
+    esac
+  done
+fi
 
 # Pinned sha256 digests of the v2.325.0 release assets (source: GitHub release API).
 if [[ -z "$RUNNER_SHA256" ]]; then

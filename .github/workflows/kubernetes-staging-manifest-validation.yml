@@ -12,17 +12,6 @@ on:
       - "docs/operations/KUBERNETES-STAGING-PLAN.md"
       - "docs/architecture/adr/ADR-011-kubernetes-staging-platform.md"
       - ".github/workflows/kubernetes-staging-manifest-validation.yml"
-  push:
-    branches: [main]
-    paths:
-      - "k8s/staging/**"
-      - "rust-api/src/bin/outbox-worker.rs"
-      - "rust-api/Cargo.toml"
-      - "rust-api/Cargo.lock"
-      - "Dockerfile.outbox-worker"
-      - "docs/operations/KUBERNETES-STAGING-PLAN.md"
-      - "docs/architecture/adr/ADR-011-kubernetes-staging-platform.md"
-      - ".github/workflows/kubernetes-staging-manifest-validation.yml"
   workflow_dispatch:
     inputs:
       deploy:
@@ -35,14 +24,32 @@ on:
         required: false
         type: string
         default: ""
+  workflow_call:
+    inputs:
+      auto-deploy:
+        description: "Deploy the qualified main images after validation"
+        required: false
+        type: boolean
+        default: false
+      confirm:
+        description: "Type arima-staging to confirm the staging deployment"
+        required: false
+        type: string
+        default: ""
+    secrets:
+      KUBE_CONFIG_STAGING:
+        description: "Staging cluster kubeconfig passed from the calling workflow environment"
+        required: true
 
 permissions:
   contents: read
   packages: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.head.repo.full_name || github.repository }}-${{ github.event.pull_request.head.ref || github.ref }}
-  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
+  # Literal prefix: a called workflow sees the caller's github.workflow and
+  # must not share its concurrency group or it would cancel the caller run.
+  group: k8s-staging-manifest-${{ github.event.pull_request.head.repo.full_name || github.repository }}-${{ github.event.pull_request.head.ref || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   validate-manifests:
@@ -116,9 +123,11 @@ jobs:
     timeout-minutes: 20
     needs: validate-manifests
     if: >-
-      github.event_name == 'workflow_dispatch' &&
-      github.event.inputs.deploy == 'true' &&
-      github.ref == 'refs/heads/main'
+      github.ref == 'refs/heads/main' &&
+      (
+        (github.event_name == 'workflow_dispatch' && github.event.inputs.deploy == 'true') ||
+        (github.event_name == 'push' && inputs['auto-deploy'] == true)
+      )
     environment: staging
     permissions:
       contents: read
@@ -142,7 +151,7 @@ jobs:
         env:
           KUBE_CONFIG_B64: ${{ secrets.KUBE_CONFIG_STAGING }}
           KUBE_CONTEXT: ${{ vars.STAGING_KUBE_CONTEXT }}
-          CONFIRM: ${{ github.event.inputs.confirm }}
+          CONFIRM: ${{ github.event.inputs.confirm || inputs.confirm }}
         shell: bash
         run: |
           set -Eeuo pipefail
@@ -282,6 +291,7 @@ jobs:
           kubectl apply --dry-run=server -k "${RUNNER_TEMP}/k8s-staging"
 
       - name: Apply and wait for rollout
+        id: apply
         shell: bash
         run: |
           set -Eeuo pipefail
@@ -289,6 +299,45 @@ jobs:
           kubectl rollout status deployment/arima-api -n "$KUBE_NAMESPACE" --timeout=5m
           kubectl rollout status deployment/arima-outbox-worker -n "$KUBE_NAMESPACE" --timeout=5m
           kubectl get pods -n "$KUBE_NAMESPACE" -o wide
+
+      - name: Smoke-test staging API
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          kubectl port-forward -n "$KUBE_NAMESPACE" svc/arima-api 18080:80 >/tmp/arima-staging-port-forward.log 2>&1 &
+          pf_pid=$!
+          cleanup() {
+            kill "$pf_pid" 2>/dev/null || true
+            wait "$pf_pid" 2>/dev/null || true
+          }
+          trap cleanup EXIT
+          ready=0
+          for _ in $(seq 1 30); do
+            if curl --fail --silent http://127.0.0.1:18080/health/live >/dev/null; then
+              ready=1
+              break
+            fi
+            if ! kill -0 "$pf_pid" 2>/dev/null; then
+              cat /tmp/arima-staging-port-forward.log
+              exit 1
+            fi
+            sleep 1
+          done
+          test "$ready" = "1"
+          curl --fail --silent http://127.0.0.1:18080/health/ready >/dev/null
+          anonymous_status="$(curl --silent --output /tmp/arima-staging-me.json --write-out '%{http_code}' http://127.0.0.1:18080/api/v1/me)"
+          test "$anonymous_status" = "401"
+
+      - name: Roll back failed staging rollout
+        if: failure() && steps.apply.outcome != 'skipped'
+        shell: bash
+        run: |
+          set +e
+          kubectl rollout undo deployment/arima-api -n "$KUBE_NAMESPACE"
+          kubectl rollout undo deployment/arima-outbox-worker -n "$KUBE_NAMESPACE"
+          kubectl rollout status deployment/arima-api -n "$KUBE_NAMESPACE" --timeout=3m
+          kubectl rollout status deployment/arima-outbox-worker -n "$KUBE_NAMESPACE" --timeout=3m
+          exit 0
 
       - name: Collect staging diagnostics
         if: failure()

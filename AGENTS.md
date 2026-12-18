@@ -57,6 +57,7 @@ MIGRATION_DATABASE_URL=... .venv/bin/alembic upgrade head
 ## CI and git discipline
 
 - Core qualification triggers on PRs/pushes to `main` and `arima`, merge groups, manual dispatch, and `workflow_call`. Keep job names `Rust compile and release build` and `Rust and PostgreSQL qualification` stable.
+- Hosted PR/merge-group checks stay hosted-only. Trusted non-PR events run `hybrid-runtime-qualification.yml` on the self-hosted `arima` lane, then `trusted-gate`; manual dispatch reaches that lane only from `main`/`arima`. Trusted `main` pushes publish GHCR images and auto-deploy to staging through `kubernetes-staging-manifest-validation.yml` (`environment: staging`, `confirm=arima-staging`). This repository is public, so keep the self-hosted runner isolated/ephemeral and never wire it to PR/merge-group events.
 - Release calls core qualification via `workflow_call` with `version`/`release-artifacts`; GHCR publishing is centralized in `reusable-container-publish.yml`. Both call boundaries must grant `packages: write`. PR validation builds all three images and checks non-root invariants without pushing.
 - Workflow hygiene: explicit least-privilege `permissions` (top-level `contents: read`), actions pinned to commit SHAs, images digest-pinned (`tag@sha256:...`), no `pull_request_target`, only `secrets.GITHUB_TOKEN` except the staging deploy job's `KUBE_CONFIG_STAGING` / `STAGING_KUBE_CONTEXT`, and no `${{ }}` inside `run:` — hoist into `env:`. `.github/actionlint.yaml` registers the custom `arima` runner label.
 - Local linting is partial: `bash -n` works, but `shellcheck`, `actionlint`, `yamllint`, and PyYAML are not installed by default; CI installs actionlint. This box is aarch64 — fetch `*_linux_arm64` release assets.
@@ -77,7 +78,7 @@ MIGRATION_DATABASE_URL=... .venv/bin/alembic upgrade head
 - Health is only `/health/live` + `/health/ready`: no startup/metrics route or version/build digest. Outbox metrics are logged by the worker, but the runtime role is denied `EXECUTE`, so an API `/metrics` cannot call them.
 - The AI boundary is app-layer only: allowlist and `ai_agent_runs` audit exist, but the runtime DB grant has blanket DML with no `journal_entries` carve-out.
 - `idempotency_keys` has a `created_at` index but no TTL/pruning; dead-letter replay is documented operator SQL, not automated, and `integrations.outbox.reconcile` is unused.
-- Dependency advisory scanning now exists in `dependency-security.yml`, but there is no container-image vulnerability scan; release publication still moves `:latest`.
+- Dependency advisory scanning lives in `dependency-security.yml`, and pinned Trivy container-image scans (fixable CRITICAL advisories) run in core qualification and the reusable publisher before staging deploy; release publication still moves `:latest`.
 
 ## Key references
 

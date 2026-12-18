@@ -3,6 +3,15 @@ name: ARIMA Self-Hosted Runner Validation
 # Manual-only: persistent self-hosted runners must never execute untrusted PR code.
 on:
   workflow_dispatch:
+    inputs:
+      runner-arch:
+        description: "Architecture label of the registered arima runner"
+        required: true
+        type: choice
+        options:
+          - arm64
+          - x64
+        default: arm64
 
 permissions:
   contents: read
@@ -14,7 +23,7 @@ concurrency:
 jobs:
   validate:
     name: Validate self-hosted runner (arima labels)
-    runs-on: [self-hosted, linux, x64, arima]
+    runs-on: [self-hosted, linux, "${{ inputs.runner-arch }}", arima]
     timeout-minutes: 30
     env:
       CARGO_TERM_COLOR: always

@@ -133,6 +133,23 @@ jobs:
           cache-from: type=gha,scope=arima-outbox-worker
           cache-to: type=gha,mode=max,scope=arima-outbox-worker
 
+      - name: Install pinned Trivy
+        shell: bash
+        run: bash scripts/ci/install-trivy.sh "${RUNNER_TEMP}/trivy"
+
+      - name: Scan published image digests for critical vulnerabilities
+        env:
+          API_IMAGE: ghcr.io/${{ github.repository }}/arima-rust-api
+          WORKER_IMAGE: ghcr.io/${{ github.repository }}/arima-outbox-worker
+          API_DIGEST: ${{ steps.api.outputs.digest }}
+          WORKER_DIGEST: ${{ steps.worker.outputs.digest }}
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          bash scripts/ci/scan-container-images.sh \
+            "${API_IMAGE}@${API_DIGEST}" \
+            "${WORKER_IMAGE}@${WORKER_DIGEST}"
+
       - name: Verify registry digests and record summary
         env:
           API_DIGEST: ${{ steps.api.outputs.digest }}

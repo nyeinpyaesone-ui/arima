@@ -29,20 +29,20 @@ Tradeoff: you own security, patching, and maintenance.
 
 ## Labels and targeting
 
-The example workflow and setup script use these labels:
+The setup script derives OS/arch labels from the host and adds the custom `arima` label:
 
 - `self-hosted`
-- `linux`
-- `x64`
+- `linux` or `macos`
+- `x64` or `arm64`
 - `arima`
 
-Target them in a workflow:
+On an aarch64 Linux host the derived set is `self-hosted,linux,arm64,arima`. Target the matching set:
 
 ```yaml
-runs-on: [self-hosted, linux, x64, arima]
+runs-on: [self-hosted, linux, arm64, arima]
 ```
 
-Use specific labels to avoid accidentally routing jobs to the wrong machine.
+For x64 Linux use `[self-hosted, linux, x64, arima]`. Set `RUNNER_LABELS` explicitly only when you need extra routing labels; the script warns if the explicit set omits the derived OS/arch label.
 
 ## Self-hosted runner setup (Linux/macOS)
 
@@ -51,8 +51,8 @@ Scripts provided:
 - `scripts/remove-self-hosted-runner.sh`
 
 After registration, run the manual workflow
-`.github/workflows/self-hosted-runner-validation.yml` with the
-`self-hosted,linux,x64,arima` labels to verify the runner before scheduling other
+`.github/workflows/self-hosted-runner-validation.yml` and choose the matching
+`runner-arch` (`arm64` or `x64`) to verify the runner before scheduling other
 work onto it.
 
 ### 1) Get a registration token
@@ -65,7 +65,6 @@ The token is short-lived.
 cd /path/to/arima
 RUNNER_URL=https://github.com/<owner>/arima \
 RUNNER_TOKEN=<short-lived-registration-token> \
-RUNNER_LABELS=self-hosted,linux,x64,arima \
 ./scripts/setup-self-hosted-runner.sh
 ```
 
@@ -106,7 +105,7 @@ Docker-based steps on a self-hosted runner require:
 Example Docker-based action step:
 
 ```yaml
-- uses: docker://rust:1.82-bookworm
+- uses: docker://public.ecr.aws/docker/library/rust:1.100.1-bookworm@sha256:e8e9a26557403bec5a37ba8b0c3f57ec0992f984ade7dee820071ab418a86b85
   with:
     args: bash -lc "cargo --version && cargo build --locked"
 ```
@@ -114,15 +113,24 @@ Example Docker-based action step:
 Example Docker CLI step:
 
 ```yaml
-- run: docker run --rm -v "$PWD":/work -w /work rust:1.82-bookworm cargo --version
+- run: docker run --rm -v "$PWD":/work -w /work public.ecr.aws/docker/library/rust:1.100.1-bookworm@sha256:e8e9a26557403bec5a37ba8b0c3f57ec0992f984ade7dee820071ab418a86b85 cargo --version
 ```
 
 ## Security guidance for self-hosted runners (important)
 
 Self-hosted runners can execute arbitrary code from workflows. Treat them as sensitive infrastructure.
 
+**Repository visibility:** `arima` is a **public** repository. GitHub recommends
+self-hosted runners almost exclusively for private/trusted repositories because
+persistent runners can be compromised by untrusted code. This repository's
+hybrid lane mitigates that by running on the self-hosted runner only for trusted
+`push`, tag `workflow_call`, or `workflow_dispatch` runs from `main`/`arima` —
+never PR or merge-group events. Still, host that runner on an isolated,
+ephemeral/low-privilege machine (prefer `EPHEMERAL=1` or JIT runners), protect
+`main`/`arima`, and treat the host as trusted infrastructure.
+
 ### Do
-- Use self-hosted runners for **private/trusted repositories only**.
+- Prefer self-hosted runners for **private/trusted repositories**; for public repos restrict them to trusted refs/events only and isolate the host.
 - Disable or restrict self-hosted runner use for public repos/forks.
 - Require branch protection and code review before running privileged workflows.
 - Use **ephemeral runners** for less-trusted workloads (`EPHEMERAL=1`).
@@ -142,6 +150,7 @@ Self-hosted runners can execute arbitrary code from workflows. Treat them as sen
 ## Recommended policy for `arima`
 
 - Default CI: GitHub-hosted runners.
-- Self-hosted runners: only for trusted internal workflows, with labels `self-hosted,linux,x64,arima`.
+- Self-hosted runners: only for trusted internal workflows (`push`/`workflow_call`, or manual dispatch from `main`/`arima`; never `pull_request`/`merge_group`), with labels derived for the host: `self-hosted,linux,x64,arima` or `self-hosted,linux,arm64,arima` (Darwin uses `macos`). Isolate the host and prefer ephemeral/JIT registration because the repository is public.
+- `hybrid-runtime-qualification.yml` runs native Rust/DB/outbox/API-smoke qualification on the trusted self-hosted `linux,arm64,arima` lane after hosted checks pass; PRs and merge groups stay hosted-only.
 - Sensitive jobs (publish/deploy): GitHub Environment + reviewers + minimal secrets.
 - Add a dedicated runner group/policy at org level if `arima` is in an organization.

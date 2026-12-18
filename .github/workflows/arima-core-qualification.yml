@@ -28,7 +28,9 @@ permissions:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.head.repo.full_name || github.repository }}-${{ github.event.pull_request.head.ref || github.ref }}
-  cancel-in-progress: true
+  # Never cancel an in-flight trusted main qualification/publish/deploy on a
+  # newer push; superseded PR and merge-group runs can be cancelled safely.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'merge_group' }}
 
 jobs:
   rust-compile:
@@ -357,6 +359,21 @@ jobs:
           docker run --rm --entrypoint sh "$worker_image" -c \
             'test "$(id -u)" = "10001" && test "$(id -g)" = "10001" && test -x /usr/local/bin/arima-outbox-worker'
 
+      - name: Install pinned Trivy
+        shell: bash
+        run: bash scripts/ci/install-trivy.sh "${RUNNER_TEMP}/trivy"
+
+      - name: Scan container images for critical vulnerabilities
+        env:
+          VERSION: ${{ inputs.version }}
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          bash scripts/ci/scan-container-images.sh \
+            "arima-python-api:${VERSION:-qualification}" \
+            "arima-rust-api:${VERSION:-qualification}" \
+            "arima-outbox-worker:${VERSION:-qualification}"
+
       - name: Run Rust qualification
         shell: bash
         run: bash scripts/qualification/run-rust-qualification.sh
@@ -494,11 +511,51 @@ jobs:
             arima-outbox-worker-${{ inputs.version }}.tar.gz
           retention-days: 30
 
+  hybrid-runtime-qualification:
+    name: Hybrid runtime qualification (self-hosted arima)
+    # Trusted refs only: never route pull_request, merge_group or manual dispatch
+    # from an arbitrary branch onto the persistent self-hosted runner.
+    if: >-
+      github.event_name != 'pull_request' &&
+      github.event_name != 'merge_group' &&
+      (github.event_name != 'workflow_dispatch' ||
+        github.ref == 'refs/heads/main' ||
+        github.ref == 'refs/heads/arima')
+    needs: [rust-compile, rust-core-qualification]
+    uses: ./.github/workflows/hybrid-runtime-qualification.yml
+
+  trusted-gate:
+    name: Trusted hybrid gate
+    if: >-
+      always() &&
+      github.event_name != 'pull_request' &&
+      github.event_name != 'merge_group' &&
+      (github.event_name != 'workflow_dispatch' ||
+        github.ref == 'refs/heads/main' ||
+        github.ref == 'refs/heads/arima')
+    needs: [rust-compile, rust-core-qualification, hybrid-runtime-qualification]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      COMPILE_RESULT: ${{ needs.rust-compile.result }}
+      CORE_RESULT: ${{ needs.rust-core-qualification.result }}
+      HYBRID_RESULT: ${{ needs.hybrid-runtime-qualification.result }}
+    steps:
+      - name: Assert all trusted checks succeeded
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          test "$COMPILE_RESULT" = "success"
+          test "$CORE_RESULT" = "success"
+          test "$HYBRID_RESULT" = "success"
 
   publish-images:
     name: Publish staging images to GHCR
-    needs: [rust-compile, rust-core-qualification]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: trusted-gate
+    if: >-
+      github.event_name == 'push' &&
+      github.ref == 'refs/heads/main' &&
+      needs.trusted-gate.result == 'success'
     permissions:
       contents: read
       packages: write
@@ -512,4 +569,21 @@ jobs:
         ghcr.io/${{ github.repository }}/arima-outbox-worker:sha-${{ github.sha }}
         ghcr.io/${{ github.repository }}/arima-outbox-worker:main
       deployment-instructions: |
-        Deploy to staging by dispatching `kubernetes-staging-manifest-validation.yml` on `main` with `deploy=true` and `confirm=arima-staging`.
+        Trusted `main` pushes auto-deploy to staging after trusted-gate succeeds. Manual fallback: dispatch `kubernetes-staging-manifest-validation.yml` on `main` with `deploy=true` and `confirm=arima-staging`.
+
+  auto-deploy-staging:
+    name: Auto-deploy qualified images to staging
+    needs: [trusted-gate, publish-images]
+    if: >-
+      github.event_name == 'push' &&
+      github.ref == 'refs/heads/main' &&
+      needs.publish-images.result == 'success'
+    permissions:
+      contents: read
+      packages: read
+    uses: ./.github/workflows/kubernetes-staging-manifest-validation.yml
+    with:
+      auto-deploy: true
+      confirm: arima-staging
+    secrets:
+      KUBE_CONFIG_STAGING: ${{ secrets.KUBE_CONFIG_STAGING }}

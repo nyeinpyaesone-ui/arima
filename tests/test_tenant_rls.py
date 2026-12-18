@@ -240,6 +240,9 @@ def test_runtime_role_cannot_update_or_delete_outbox(sync_engine) -> None:
             text("SELECT has_table_privilege('arima_runtime', 'public.integration_outbox', 'UPDATE')")
         )
         assert not connection.scalar(
+            text("SELECT has_any_column_privilege('arima_runtime', 'public.integration_outbox', 'UPDATE')")
+        )
+        assert not connection.scalar(
             text("SELECT has_table_privilege('arima_runtime', 'public.integration_outbox', 'DELETE')")
         )
 
@@ -260,10 +263,19 @@ def test_runtime_role_can_only_read_permission_catalog(sync_engine) -> None:
         assert connection.scalar(
             text("SELECT has_table_privilege('arima_runtime', 'public.permissions', 'SELECT')")
         )
-        for privilege in ("INSERT", "UPDATE", "DELETE", "TRUNCATE"):
+        for privilege in ("INSERT", "UPDATE", "DELETE", "TRUNCATE", "REFERENCES", "TRIGGER"):
             assert not connection.scalar(
                 text(
                     "SELECT has_table_privilege("
+                    "'arima_runtime', 'public.permissions', :privilege)"
+                ),
+                {"privilege": privilege},
+            )
+
+        for privilege in ("INSERT", "UPDATE", "REFERENCES"):
+            assert not connection.scalar(
+                text(
+                    "SELECT has_any_column_privilege("
                     "'arima_runtime', 'public.permissions', :privilege)"
                 ),
                 {"privilege": privilege},

@@ -1,102 +1,46 @@
 # ARIMA PHP API client
 
-A small Composer library for PHP applications that integrate with the canonical
-ARIMA Rust/Axum API. It is an HTTP client only: it does not implement ERP
-business rules, connect to PostgreSQL, call Supabase tables, or provision
-tenant memberships.
+A Composer library for PHP applications integrating with the canonical ARIMA Rust/Axum API. It is an HTTP client and domain-service adapter only: it does not implement ERP business rules, connect to PostgreSQL, call Supabase tables, or provision tenant memberships.
 
-## Requirements
+## Requirements and installation
 
-- PHP 8.5+
-- Composer 2
-- Guzzle 7
-
-## Install
-
-From the monorepo root, install the nested package with a Composer path
-repository in the consuming application's `composer.json`:
-
-```json
-{
-  "repositories": [
-    {
-      "type": "path",
-      "url": "./integrations/php-client",
-      "options": { "symlink": true }
-    }
-  ],
-  "require": {
-    "arima/erp-api-client": "^0.1.0"
-  }
-}
-```
-
-Then run `composer install` from the consuming application's root. If the
-application is outside this checkout, point the path repository at the
-corresponding local checkout directory. The package is not published to
-Packagist; a VCS repository at the monorepo root cannot discover this nested
-manifest automatically.
+- PHP 8.5+, Composer 2 and Guzzle 7.
+- Install the nested package using a Composer path repository in the consuming application.
+- Run composer install, composer validate --strict and composer test from this directory.
 
 ## Configure
 
-```php
-use Arima\ErpApi\Client;
-use GuzzleHttp\Client as GuzzleClient;
+    use Arima\ErpApi\Client;
+    use Arima\ErpApi\Services\FinanceService;
+    use GuzzleHttp\Client as GuzzleClient;
 
-$api = new Client(
-    baseUrl: getenv('ARIMA_API_BASE_URL') ?: 'http://127.0.0.1:8080',
-    http: new GuzzleClient(),
-    accessToken: $userAccessToken,
-);
-```
+    $client = new Client(
+        baseUrl: getenv('ARIMA_API_BASE_URL') ?: 'http://127.0.0.1:8080',
+        http: new GuzzleClient(),
+        accessToken: $userOidcAccessToken,
+    );
+    $finance = new FinanceService($client);
+    $periods = $finance->accountingPeriods(['status' => 'open']);
 
-Use the user's Supabase OIDC access token. The client forwards it unchanged as
-a bearer token; it does not decode or trust tenant claims. Rust verifies the
-signature, issuer, audience, expiry, subject and tenant claim, then resolves
-local tenant membership and permissions. Do not use a Supabase service-role
-key as a user token.
+The client forwards the user's Supabase OIDC access token unchanged. Rust validates the token and resolves tenant membership and permissions. Never pass a Supabase service-role key as a user token.
 
-## Requests
+## Domain services
 
-```php
-$identity = $api->me(); // GET /api/v1/me
-$suppliers = $api->get('/api/v1/procurement/suppliers', ['limit' => 50]);
+- ProcurementService: suppliers, purchase orders, approvals, goods receipts and purchase returns.
+- SalesService: customers, orders, confirmation, shipments and sales returns.
+- FinanceService: sales/supplier invoices, customer receipts, supplier payments, accounts, periods and bank accounts.
 
-$created = $api->post(
-    '/api/v1/procurement/suppliers',
-    ['code' => 'SUP-001', 'name' => 'Example Supplier'],
-    'supplier-create-0001',
-);
-```
+Each service maps only to routes documented in docs/integration/API-CONTRACT.md. Responses remain decoded API JSON values. Every mutation requires an 8–200 character idempotency key; mutations are never retried automatically.
 
-Identity is currently exposed at `/api/v1/me`; ERP business routes such as
-`/api/v1/procurement/suppliers`, `/api/v1/sales/orders`, and
-`/api/v1/finance/receivables` are mounted beneath `/api/v1`. The client
-preserves those paths exactly. See
-[`docs/integration/API-CONTRACT.md`](../../docs/integration/API-CONTRACT.md).
-
-## Safety behavior
+## Security and responsibility boundaries
 
 - HTTPS is required except for loopback development hosts.
-- Redirects are disabled so bearer tokens are not forwarded to another origin.
-- Every non-read request requires an 8–200 character `Idempotency-Key`.
-- No automatic retries are performed. A caller may retry a mutation only with
-  the same key and exactly the same logical payload, subject to the API's
-  idempotency contract.
-- Requests have bounded total and connection timeouts.
-- Non-2xx responses throw `ApiException` with status, raw body and headers.
-  Transport failures throw `TransportException`.
-- Tokens are held only in the client instance's memory. Do not log request
-  headers or persist access tokens in source control.
+- Redirects are disabled and bearer tokens are not logged or persisted.
+- No client-supplied tenant identifier is used for authorization.
+- Decimal monetary and quantity values must be sent as strings; do not use PHP floats for ERP money or stock arithmetic.
+- Rust API and PostgreSQL remain authoritative for permissions, business validation, transactions, audit and idempotency.
+- No PHP database connection, duplicate posting logic, service-role token, or privileged cross-tenant access is provided.
 
-## Test
+## Tests
 
-```bash
-composer install --no-interaction --prefer-dist
-composer validate --strict
-composer test
-```
-
-Tests use Guzzle's mock handler; they do not require a live ERP or Supabase
-environment. API integration and tenant-isolation qualification must still be
-run against a disposable ARIMA staging stack before production use.
+Run composer validate --strict --no-check-publish and composer test. Tests use Guzzle mock handlers and do not require a live ERP or Supabase environment. API integration and tenant-isolation qualification must still run against a disposable staging stack before production use.

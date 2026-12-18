@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+
+ROOT_DIR="$(git rev-parse --show-toplevel)"
+cd "$ROOT_DIR"
+
+# Always reject whitespace errors and conflict markers in the staged patch.
+git diff --cached --check
+
+mapfile -d '' staged < <(git diff --cached --name-only --diff-filter=ACMR -z)
+
+has_rust=0
+for path in "${staged[@]}"; do
+  case "$path" in
+    rust-api/*.rs|rust-api/**/*.rs) has_rust=1 ;;
+    *.sh)
+      if [[ -f "$path" ]]; then
+        bash -n "$path"
+      fi
+      ;;
+  esac
+done
+
+if [[ "$has_rust" -eq 1 ]]; then
+  command -v cargo >/dev/null 2>&1 || {
+    echo "Rust files are staged but cargo is unavailable; install the pinned toolchain or run the hook in the Dev Container." >&2
+    exit 1
+  }
+  cargo fmt --manifest-path rust-api/Cargo.toml --all -- --check
+fi
+
+echo "ARIMA pre-commit checks passed. Full tests remain CI responsibilities."

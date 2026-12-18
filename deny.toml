@@ -1,7 +1,6 @@
-# Reference cargo-deny configuration, not enforced by arima's active CI.
-# No workflow or qualification script runs `cargo deny check`, and arima's
-# crate lives at rust-api/Cargo.toml rather than the repository root.
-# Adapt paths and policy before adding a dependency-scanning gate.
+# Cargo-deny policy used by .github/workflows/dependency-security.yml.
+# The workflow checks advisories for rust-api/Cargo.toml with this root config.
+# Licenses, bans and sources are configured for a future broader scan.
 
 [advisories]
 version = 2

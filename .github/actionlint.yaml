@@ -1,0 +1,4 @@
+# Custom labels used by arima's self-hosted runners.
+self-hosted-runner:
+  labels:
+    - arima

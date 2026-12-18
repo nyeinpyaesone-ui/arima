@@ -1,0 +1,64 @@
+name: ARIMA Self-Hosted Runner Validation
+
+# Manual-only: persistent self-hosted runners must never execute untrusted PR code.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: self-hosted-validation-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    name: Validate self-hosted runner (arima labels)
+    runs-on: [self-hosted, linux, x64, arima]
+    timeout-minutes: 30
+    env:
+      CARGO_TERM_COLOR: always
+      RUST_BACKTRACE: "1"
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install pinned Rust toolchain
+        shell: bash
+        run: bash scripts/ci/install-rust-toolchain.sh
+
+      - name: Validate locked Cargo metadata
+        shell: bash
+        run: cargo metadata --manifest-path rust-api/Cargo.toml --locked --no-deps --format-version 1 >/dev/null
+
+      - name: Check formatting
+        shell: bash
+        run: cargo fmt --manifest-path rust-api/Cargo.toml --all -- --check
+
+      - name: Compile all targets and features
+        shell: bash
+        run: cargo check --manifest-path rust-api/Cargo.toml --locked --all-targets --all-features
+
+      - name: Run Clippy with warnings denied
+        shell: bash
+        run: cargo clippy --manifest-path rust-api/Cargo.toml --locked --all-targets --all-features -- -D warnings
+
+      - name: Build release binaries
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          cargo build --manifest-path rust-api/Cargo.toml --locked --release --bin arima-api
+          cargo build --manifest-path rust-api/Cargo.toml --locked --release --bin outbox-worker
+
+      - name: Check OpenAPI route coverage
+        shell: bash
+        run: bash scripts/qualification/check-openapi-coverage.sh
+
+      - name: Verify runner shell tooling
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          bash -n scripts/setup-self-hosted-runner.sh
+          bash -n scripts/remove-self-hosted-runner.sh

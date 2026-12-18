@@ -1,10 +1,11 @@
 # GitHub Actions reference for `arima`
 
 Arima's active CI lives in `.github/workflows/` — primarily
-`arima-core-qualification.yml`, plus release, container-publish, PHP-client and
-Supabase qualification workflows. `AGENTS.md` owns the required job names,
-trigger matrix and workflow-hygiene rules. This page records reusable patterns;
-it is not a second workflow catalog.
+`arima-core-qualification.yml`, plus release, container-publish, PHP-client,
+Supabase qualification, `dependency-security.yml` and
+`self-hosted-runner-validation.yml` workflows. `AGENTS.md` owns the required job
+names, trigger matrix and workflow-hygiene rules. This page records reusable
+patterns; it is not a second workflow catalog.
 
 ## Patterns
 
@@ -38,11 +39,13 @@ artifact names unique per OS/toolchain/SHA.
 
 ### Security jobs
 
-Typical jobs are `cargo audit`, `cargo deny check`, GitHub Dependency Review on
-pull requests, and CodeQL. Pin third-party actions to full commit SHAs, hoist
-`${{ }}` expressions out of `run:` into `env:`, and grant `security-events:
-write` only to the CodeQL job. Note that arima's active CI currently has no
-dependency/image vulnerability scan stage; adding one is a separate scoped change.
+`dependency-security.yml` runs pinned `cargo-audit` against `rust-api/Cargo.lock`
+and `cargo-deny check advisories` against `rust-api/Cargo.toml` on dependency
+changes, weekly, and manual dispatch. Pull requests also run GitHub Dependency
+Review. CodeQL is not enabled, and there is still no container-image vulnerability
+scan. Pin third-party actions to full commit SHAs and hoist `${{ }}` expressions
+out of `run:` into `env:`; grant `security-events: write` only if a CodeQL job is
+added later.
 
 ### Release and publishing
 
@@ -60,7 +63,10 @@ Target them with explicit labels and only for trusted workflows:
 runs-on: [self-hosted, linux, x64, arima]
 ```
 
-See `github-runners.md` for setup and security guidance.
+`self-hosted-runner-validation.yml` is manual-only and uses that label set to
+verify toolchain, locked Cargo metadata, fmt, clippy, release builds, OpenAPI
+coverage and runner-script syntax. See `github-runners.md` for setup and security
+guidance.
 
 ## Repository settings
 

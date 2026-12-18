@@ -50,6 +50,11 @@ Scripts provided:
 - `scripts/setup-self-hosted-runner.sh`
 - `scripts/remove-self-hosted-runner.sh`
 
+After registration, run the manual workflow
+`.github/workflows/self-hosted-runner-validation.yml` with the
+`self-hosted,linux,x64,arima` labels to verify the runner before scheduling other
+work onto it.
+
 ### 1) Get a registration token
 In GitHub: `Repository Settings -> Actions -> Runners -> New self-hosted runner`.
 The token is short-lived.

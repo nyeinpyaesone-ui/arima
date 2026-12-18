@@ -88,7 +88,7 @@ The deployment manifests intentionally reference Secrets and ConfigMaps by name;
 
 ## 5. Build, publish and deploy
 
-1. Qualification: a push to protected `main` runs `.github/workflows/arima-core-qualification.yml`. The hosted `Rust compile and release build` and `Rust and PostgreSQL qualification` jobs are followed by the trusted self-hosted `hybrid-runtime-qualification.yml` lane and `trusted-gate` on non-PR events; pull-request and merge-group events stay hosted-only. The `publish-images` job runs only for `refs/heads/main` and only after `trusted-gate` succeeds; pull-request runs never publish.
+1. Qualification: a push to protected `main` runs `.github/workflows/arima-core-qualification.yml` on GitHub-hosted runners. The required `Rust compile and release build` and `Rust and PostgreSQL qualification` jobs must succeed; trusted non-PR events also pass `trusted-gate`. Pull-request and merge-group events stay read-only and never publish. The `publish-images` job runs only for `refs/heads/main` and only after `trusted-gate` succeeds.
 2. The job builds both images from the repository root and pushes commit-addressed `sha-<full-sha>` tags plus a convenience `main` tag:
    - `ghcr.io/nyeinpyaesone-ui/arima/arima-rust-api:sha-<full-sha>`
    - `ghcr.io/nyeinpyaesone-ui/arima/arima-outbox-worker:sha-<full-sha>`

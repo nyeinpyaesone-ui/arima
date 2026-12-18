@@ -4,7 +4,7 @@
 # Workflows must call this script instead of repeating `rustup toolchain
 # install <channel>`: the manifest is the single source of truth, so a pin
 # bump cannot silently leave CI on an older or newer toolchain. When rustup
-# is absent (for example on a fresh ephemeral self-hosted runner), bootstrap
+# is absent (for example in a fresh GitHub-hosted runner environment), bootstrap
 # a checksum-pinned rustup-init so no host-local Rust installation is assumed.
 set -Eeuo pipefail
 

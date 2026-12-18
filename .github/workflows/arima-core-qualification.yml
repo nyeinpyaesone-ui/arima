@@ -290,8 +290,16 @@ jobs:
           set -Eeuo pipefail
           python -m pip install --disable-pip-version-check -r requirements.txt pytest ruff
           alembic upgrade head
+          # Compare against the single migration head rather than a hardcoded
+          # revision so pending migrations from parallel feature branches do
+          # not cause a semantic failure after rebase/merge.
+          heads="$(alembic heads)"
+          head_count="$(printf '%s\n' "$heads" | grep -c '(head)' || true)"
+          test "$head_count" -eq 1
+          expected_head="$(printf '%s\n' "$heads" | awk '/\(head\)/ {print $1}')"
+          test -n "$expected_head"
           revision="$(psql --host 127.0.0.1 --username postgres --dbname arima_ci --no-psqlrc --tuples-only --no-align --command 'SELECT version_num FROM alembic_version')"
-          test "$revision" = "0026_supplier_advances_force_rls"
+          test "$revision" = "$expected_head"
 
           # Exercise the 0020 registry backfill with events that predate the
           # worker trigger. Two tenants must both be registered on upgrade.
@@ -354,7 +362,7 @@ jobs:
           alembic downgrade 0018_fin_doc_immutable
           alembic upgrade head
           revision="$(psql --host 127.0.0.1 --username postgres --dbname arima_ci --no-psqlrc --tuples-only --no-align --command 'SELECT version_num FROM alembic_version')"
-          test "$revision" = "0026_supplier_advances_force_rls"
+          test "$revision" = "$expected_head"
           echo "Alembic upgrade/backfill/downgrade/upgrade qualified at $revision"
 
       - name: Apply and verify least-privilege runtime grants
@@ -556,24 +564,8 @@ jobs:
             arima-outbox-worker-${{ inputs.version }}.tar.gz
           retention-days: 30
 
-  hybrid-runtime-qualification:
-    name: Hybrid runtime qualification (self-hosted arima)
-    # Trusted refs only: never route pull_request, merge_group or manual dispatch
-    # from an arbitrary branch onto the self-hosted runner. Release tag dispatch
-    # (workflow_dispatch on refs/tags/v*) is also trusted because release.yml
-    # validates the tag/ref pairing before calling this workflow.
-    if: >-
-      github.event_name != 'pull_request' &&
-      github.event_name != 'merge_group' &&
-      (github.event_name != 'workflow_dispatch' ||
-        github.ref == 'refs/heads/main' ||
-        github.ref == 'refs/heads/arima' ||
-        startsWith(github.ref, 'refs/tags/v'))
-    needs: [rust-compile, rust-core-qualification]
-    uses: ./.github/workflows/hybrid-runtime-qualification.yml
-
   trusted-gate:
-    name: Trusted hybrid gate
+    name: Trusted qualification gate
     if: >-
       always() &&
       github.event_name != 'pull_request' &&
@@ -582,13 +574,12 @@ jobs:
         github.ref == 'refs/heads/main' ||
         github.ref == 'refs/heads/arima' ||
         startsWith(github.ref, 'refs/tags/v'))
-    needs: [rust-compile, rust-core-qualification, hybrid-runtime-qualification]
+    needs: [rust-compile, rust-core-qualification]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     env:
       COMPILE_RESULT: ${{ needs.rust-compile.result }}
       CORE_RESULT: ${{ needs.rust-core-qualification.result }}
-      HYBRID_RESULT: ${{ needs.hybrid-runtime-qualification.result }}
     steps:
       - name: Assert all trusted checks succeeded
         shell: bash
@@ -596,7 +587,6 @@ jobs:
           set -Eeuo pipefail
           test "$COMPILE_RESULT" = "success"
           test "$CORE_RESULT" = "success"
-          test "$HYBRID_RESULT" = "success"
 
   publish-images:
     name: Publish staging images to GHCR

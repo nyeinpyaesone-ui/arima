@@ -1,12 +1,11 @@
 # GitHub Actions reference for `arima`
 
 Arima's active CI lives in `.github/workflows/` — primarily
-`arima-core-qualification.yml` plus its trusted-lane reusable workflow
-`hybrid-runtime-qualification.yml`, then release, container-publish,
-PHP-client, Supabase qualification, `dependency-security.yml` and
-`self-hosted-runner-validation.yml` workflows. `AGENTS.md` owns the required job
-names, trigger matrix and workflow-hygiene rules. This page records reusable
-patterns; it is not a second workflow catalog.
+`arima-core-qualification.yml`, then release, container-publish,
+PHP-client, and Supabase qualification, plus `dependency-security.yml`.
+`AGENTS.md` owns the required job names, trigger matrix and workflow-hygiene
+rules. This page records reusable patterns; it is not a second workflow
+catalog.
 
 ## Patterns
 
@@ -50,9 +49,9 @@ and `scripts/ci/scan-container-images.sh`), and `reusable-container-publish.yml`
 builds candidate images locally and scans them before pushing any tag; it
 exposes both hyphenated (`api-digest`, `worker-digest`) and underscore
 (`api_digest`, `worker_digest`) output aliases for caller compatibility, and the
-staging deploy job scans the exact digests again before applying. The hybrid
-lane compares the migrated database revision against the single `alembic heads`
-value rather than a hardcoded revision. A fixable
+staging deploy job scans the exact digests again before applying. Core
+qualification compares the migrated database revision against the single
+`alembic heads` value rather than a hardcoded revision. A fixable
 critical vulnerability fails the job and blocks publish/deploy (unfixed base
 advisories are ignored so pinned base images with `will_not_fix` entries do not
 block the pipeline forever). CodeQL is not enabled. Pin
@@ -68,8 +67,8 @@ Arima's release flow calls the core qualification workflow via `workflow_call`;
 publishing is centralized in `reusable-container-publish.yml`, and GitHub
 Release creation waits for `docker-publish` to finish scanning and publishing.
 Do not add a second release path. Release `workflow_dispatch` runs on the
-validated tag ref still pass through the self-hosted hybrid lane and
-`trusted-gate`. Trusted `main` pushes publish `sha-<commit>`/`main` images and
+validated tag ref still pass through hosted qualification and `trusted-gate`.
+Trusted `main` pushes publish `sha-<commit>`/`main` images and
 then auto-deploy the publisher's exact digests to staging through
 `kubernetes-staging-manifest-validation.yml` (`environment: staging`,
 `confirm=arima-staging`, prod-context refusal, digest pinning, pre-apply scan
@@ -79,31 +78,23 @@ not receive caller secrets implicitly, so the staging deploy caller passes
 `KUBE_CONFIG_STAGING` explicitly and the called workflow declares it as a
 required `workflow_call` secret.
 
-### Self-hosted runners
+### GitHub-hosted runners
 
-Target them with explicit labels and only for trusted workflows:
+All jobs target GitHub-hosted runners with explicit labels (`ubuntu-24.04`):
 
 ```yaml
-runs-on: [self-hosted, linux, arm64, arima] # host-derived arch label; or x64
-runs-on: [self-hosted, linux, arima]        # any Linux arima host (hybrid lane)
+runs-on: ubuntu-24.04
 ```
 
-`self-hosted-runner-validation.yml` is manual-only and uses a `runner-arch`
-choice (`arm64`/`x64`); it targets `linux, arima`, asserts the selected arch
-against `runner.arch` (failing fast instead of queueing forever), verifies
-Docker/psql/Python prerequisites, and validates toolchain, locked Cargo
-metadata, fmt, clippy, release builds, OpenAPI coverage and runner-script
-syntax. `hybrid-runtime-qualification.yml` is `workflow_call`-only, targets
-`linux, arima` so a single host architecture cannot starve the lane, and runs
-the trusted self-hosted native Rust/DB/outbox/API-smoke qualification for
-non-PR events; manual dispatch reaches it only from `main`/`arima` or a release
-tag ref. The self-hosted steps do not rely on host-local tool caches: caches are
-restored and saved through GitHub's Actions cache service via the same pinned
-`actions/cache`, and `scripts/ci/install-rust-toolchain.sh` bootstraps a
-checksum-pinned `rustup-init` when `rustup` is absent. Because this repository
-is public, run the self-hosted lane on an isolated/ephemeral low-privilege
-runner, register ephemerally by default, and never route PR or merge-group
-events to it. See `github-runners.md` for setup and security guidance.
+Jobs that need PostgreSQL or Redis use GitHub Actions service containers with
+digest-pinned images. On GitHub-hosted runners, Docker Engine, Compose, `psql`,
+`pg_isready`, Python, `git`, `curl`, `sha256sum`, and `shellcheck` are
+available without host setup. Caches are restored and saved through GitHub's
+Actions cache service via pinned `actions/cache`; tool archives are
+checksum-verified again after restore, and `scripts/ci/install-rust-toolchain.sh`
+bootstraps a checksum-pinned `rustup-init` when `rustup` is absent. The
+repository uses no persistent runner host or local cache dependency. See
+`github-runners.md` for runner and security details.
 
 ## Repository settings
 

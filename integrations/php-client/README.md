@@ -9,7 +9,7 @@ tenant memberships.
 
 - PHP 8.5+
 - Composer 2
-- Guzzle 7
+- Guzzle 7.10+ or 8.x (matching the Composer constraint)
 
 ## Install
 

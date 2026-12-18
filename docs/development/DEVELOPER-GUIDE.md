@@ -23,6 +23,10 @@ bash scripts/dev-env-setup.sh --in-container
 
 The bootstrap provisions separate local admin, runtime, migration and outbox-worker roles, applies the existing Alembic migration lineage, applies least-privilege grants and runs Python/Rust qualification. It never targets a remote database. Do not delete the local credential file while retaining its PostgreSQL volume; restore the matching credential file instead.
 
+## Local Git hooks
+
+Install the optional staged-change and commit-subject checks with `bash scripts/install-git-hooks.sh`. See the [Git hooks guide](git-hooks.md) for scope, uninstall and bypass policy. These local checks do not replace CI qualification.
+
 ## Rust validation
 
 Run from the repository root:

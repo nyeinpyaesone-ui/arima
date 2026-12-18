@@ -1,6 +1,6 @@
 # ERP domain requirements — review and conformance notes
 
-**Reviewed:** `docs/integration/ERP-DOMAIN-REQUIREMENTS.md` against repository head `8ef78e7`.
+**Reviewed:** `docs/integration/ERP-DOMAIN-REQUIREMENTS.md` against parent revision `89b8d3a`.
 **Purpose:** separate (a) what the scope baseline gets wrong or omits, from (b) where current
 implementation does not yet satisfy the baseline. Evidence is code/migration based.
 
@@ -20,12 +20,12 @@ clarification, not a fix.
 | §2 Audit records "request ID" | `trace_id` exists in the error envelope (`rust-api/src/contract.rs`) but no request-id/correlation middleware populates it; tracing uses `fmt` only | **Not met** |
 | §3 Observability not specified; §2 audit implies correlation | No `/metrics` route; `arima_outbox_metrics()` exists but runtime role is denied EXECUTE | **Gap in doc + code** |
 | §2 Approval: configurable policy, immutable decision history | Approval logic present only in `supplier_advances.rs` and `ai_agent.rs`; no shared workflow/approval engine | **Partial** |
-| §3 Dependency/vulnerability scanning (implied by supply-chain hygiene) | No cargo-audit/trivy stage in CI | **Gap** |
+| §3 Dependency/vulnerability scanning (implied by supply-chain hygiene) | `.github/workflows/dependency-security.yml` runs cargo-audit, cargo-deny and dependency review; pinned Trivy image scans run in core qualification and staging deployment | **Implemented in CI; exact-head results remain release evidence** |
 | §2 Localization: currency; MMK default | `currency` columns with MMK default exist, but no exchange-rate/FX, no revaluation, no tax codes/rates | **Multi-currency & tax not implemented** |
 | §1.1 GL open-period checks | Accounting period tables exist (`0004_finance_core`, `0006_accounting_period_overlap`) | **Partially met** |
 | Legal entity / multi-company | No `legal_entity`, `company_id` or intercompany concept in `rust-api/src` or migrations | **Not modelled** |
-| §2 Idempotency with tenant-scoped keys | Implemented; `idempotency_keys` has no TTL/pruning (per `AGENTS.md` known gaps) | **Met, with lifecycle gap** |
-| §3 p95 < 200 ms, ≥10 concurrent users | No recorded benchmark evidence in repo | **Unverified requirement** |
+| §2 Idempotency with tenant-scoped keys | Migration `0027_idempotency_retention` provides bounded tenant-scoped operator pruning with a 30-day minimum; no automated scheduler exists | **Met, with scheduling gap** |
+| §3 API p95 ≤ 200 ms; NFR-002 throughput/concurrency target of 100 req/s and 200 concurrent sessions | No recorded benchmark evidence in repo | **Unverified requirement** |
 
 ## 2. Capabilities implemented that the baseline under-describes
 
@@ -71,6 +71,6 @@ P2:
 
 - Populate `trace_id` from a request-id middleware and make logs structured/JSON.
 - Add a `/metrics` path or grant a safe metrics contract; decide metric ownership.
-- Add dependency/image vulnerability scanning to CI.
-- Add idempotency-key TTL/pruning policy so replay protection has defined bounds.
+- Maintain the existing dependency/image scanning gates and record exact-head results as release evidence.
+- Add an automated schedule for the existing bounded operator-only idempotency pruning procedure; preserve its tenant scope and 30-day minimum.
 - Introduce a shared approval/workflow primitive before more domains hand-roll approval fields.

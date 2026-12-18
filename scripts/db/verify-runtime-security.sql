@@ -218,7 +218,7 @@ $$;
 -- Global permission catalog is read-only to the runtime role; migrations seed it.
 -- Check effective table and column privileges, including grants inherited through
 -- PUBLIC or role membership, and report the exact privilege that violates the contract.
-DO $
+DO $permissions_acl$
 DECLARE
     runtime_role text := current_setting('arima.runtime_user');
     privilege text;
@@ -241,7 +241,7 @@ BEGIN
         END IF;
     END LOOP;
 END;
-$;
+$permissions_acl$;
 
 -- Alembic ownership must not confer an RLS bypass to the migration principal.
 SELECT 1 / CASE WHEN EXISTS (

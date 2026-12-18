@@ -45,6 +45,11 @@ jobs:
         shell: bash
         run: bash scripts/ci/install-rust-toolchain.sh
 
+      - name: Cache Rust build artifacts
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: rust-api
+
       - name: Verify release metadata consistency
         shell: bash
         run: bash scripts/ci/verify-release-metadata.sh
@@ -146,6 +151,11 @@ jobs:
       - name: Install pinned Rust toolchain
         shell: bash
         run: bash scripts/ci/install-rust-toolchain.sh
+
+      - name: Cache Rust build artifacts
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: rust-api
 
       - name: Provision isolated non-superuser database role
         env:

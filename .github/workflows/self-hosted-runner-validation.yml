@@ -29,6 +29,11 @@ jobs:
         shell: bash
         run: bash scripts/ci/install-rust-toolchain.sh
 
+      - name: Cache Rust build artifacts
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: rust-api
+
       - name: Validate locked Cargo metadata
         shell: bash
         run: cargo metadata --manifest-path rust-api/Cargo.toml --locked --no-deps --format-version 1 >/dev/null

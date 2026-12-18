@@ -34,6 +34,8 @@ jobs:
     name: Cargo audit (rust-api/Cargo.lock)
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    env:
+      CARGO_AUDIT_VERSION: "0.23.0"
     steps:
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -44,9 +46,14 @@ jobs:
         shell: bash
         run: bash scripts/ci/install-rust-toolchain.sh
 
+      - name: Cache cargo-audit binary
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/cargo-security-tools
+          key: cargo-audit-${{ runner.os }}-${{ runner.arch }}-${{ env.CARGO_AUDIT_VERSION }}
+
       - name: Install pinned cargo-audit
         env:
-          CARGO_AUDIT_VERSION: "0.23.0"
           TOOLS_DIR: ${{ runner.temp }}/cargo-security-tools
         shell: bash
         run: |
@@ -64,6 +71,8 @@ jobs:
     name: Cargo deny advisories (rust-api/Cargo.lock)
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    env:
+      CARGO_DENY_VERSION: "0.22.3"
     steps:
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -74,9 +83,14 @@ jobs:
         shell: bash
         run: bash scripts/ci/install-rust-toolchain.sh
 
+      - name: Cache cargo-deny binary
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/cargo-security-tools
+          key: cargo-deny-${{ runner.os }}-${{ runner.arch }}-${{ env.CARGO_DENY_VERSION }}
+
       - name: Install pinned cargo-deny
         env:
-          CARGO_DENY_VERSION: "0.22.3"
           TOOLS_DIR: ${{ runner.temp }}/cargo-security-tools
         shell: bash
         run: |

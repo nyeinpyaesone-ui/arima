@@ -12,5 +12,54 @@
         }
       }
     }
+  },
+  "instructions": [
+    "docs/development/ENGINEERING-PLAYBOOK.md",
+    "docs/development/CODING-STANDARDS.md",
+    "docs/operations/environment-variables.md"
+  ],
+  "watcher": {
+    "ignore": [
+      "target/**",
+      ".venv/**",
+      "node_modules/**",
+      ".devcontainer/.env",
+      "**/*.log"
+    ]
+  },
+  "permissions": [
+    { "action": "shell", "resource": "git push *", "effect": "ask" },
+    { "action": "shell", "resource": "gh workflow run *", "effect": "ask" },
+    { "action": "shell", "resource": "gh pr merge *", "effect": "ask" },
+    { "action": "shell", "resource": "docker compose down *", "effect": "ask" },
+    { "action": "shell", "resource": "rm -rf *", "effect": "ask" },
+    { "action": "shell", "resource": "cargo publish *", "effect": "deny" }
+  ],
+  "agents": {
+    "arima-reviewer": {
+      "description": "Read-only reviewer for arima engineering rules",
+      "mode": "subagent",
+      "system": "Review arima changes against AGENTS.md, docs/development/ENGINEERING-PLAYBOOK.md, and docs/development/CODING-STANDARDS.md. Check Rust/Postgres/CI conventions, tenant scoping, migration safety, SQLx query safety, idempotency/audit constraints, and missing tests. Do not edit files.",
+      "permissions": [
+        { "action": "edit", "resource": "*", "effect": "deny" },
+        { "action": "shell", "resource": "*", "effect": "deny" },
+        { "action": "subagent", "resource": "*", "effect": "deny" }
+      ]
+    }
+  },
+  "commands": {
+    "arima-check": {
+      "description": "Run arima's standard Rust and Python checks",
+      "template": "From the repo root, run the standard arima checks with --locked where applicable: cargo fmt --manifest-path rust-api/Cargo.toml --all -- --check; cargo clippy --manifest-path rust-api/Cargo.toml --locked --all-targets --all-features -- -D warnings; cargo test --manifest-path rust-api/Cargo.toml --locked --all-targets --all-features; cargo build --manifest-path rust-api/Cargo.toml --locked --release --bin arima-api; cargo build --manifest-path rust-api/Cargo.toml --locked --release --bin outbox-worker; then .venv/bin/ruff check app migrations tests and .venv/bin/pytest. Report failures concisely."
+    },
+    "arima-qualify": {
+      "description": "Run DB-backed qualification scripts and report coverage gaps",
+      "template": "Run the arima qualification entrypoints from the repo root: bash scripts/qualification/check-openapi-coverage.sh, bash scripts/qualification/run-rust-qualification.sh, and bash scripts/qualification/test-outbox-worker.sh. Check required DB env vars first, explain any skips, and never treat skipped outbox or Python DB tests as full coverage."
+    },
+    "arima-review": {
+      "description": "Review current changes against arima engineering rules",
+      "agent": "arima-reviewer",
+      "template": "Review the following current diff against AGENTS.md, docs/development/ENGINEERING-PLAYBOOK.md, and docs/development/CODING-STANDARDS.md. Focus on migration safety, tenant scoping, SQLx query safety, idempotency/audit constraints, CI workflow hygiene, and missing tests. Report findings by severity with file and line references.\n\n!`git diff --stat && git diff`"
+    }
   }
 }

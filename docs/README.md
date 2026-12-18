@@ -19,6 +19,7 @@ The current preview is not a general production rollout. Follow the user guide's
 
 - [AGENTS.md](../AGENTS.md) — mandatory repository constraints, commands, architecture boundaries and Git/CI discipline.
 - [Developer guide](development/DEVELOPER-GUIDE.md) — local environment and development workflow.
+- [Local Rust runtime](development/local-runtime.md) — dual API instances, Nginx routing, PostgreSQL topology and local runtime safety.
 - [Coding standards](development/CODING-STANDARDS.md) — code conventions and implementation standards.
 - [Engineering playbook](development/ENGINEERING-PLAYBOOK.md) — review, testing, security, reliability and release practices.
 

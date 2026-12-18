@@ -9,9 +9,12 @@ from app.models import Base
 config = context.config
 if config.config_file_name:
     fileConfig(config.config_file_name)
-url = os.getenv("MIGRATION_DATABASE_URL") or os.getenv("DATABASE_URL")
+url = os.getenv("MIGRATION_DATABASE_URL")
 if not url:
-    raise RuntimeError("MIGRATION_DATABASE_URL or DATABASE_URL must be set to run migrations")
+    raise RuntimeError(
+        "MIGRATION_DATABASE_URL must be set to run migrations; "
+        "DATABASE_URL is not accepted as a migration credential"
+    )
 if url.startswith("postgres://"):
     url = url.replace("postgres://", "postgresql+psycopg://", 1)
 elif url.startswith("postgresql://"):

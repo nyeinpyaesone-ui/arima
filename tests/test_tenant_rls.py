@@ -44,7 +44,7 @@ def _prepare_runtime_role(sync_engine) -> None:
                         SELECT schemaname, tablename
                         FROM pg_tables
                         WHERE schemaname = 'public'
-                          AND tablename <> 'integration_outbox_tenants'
+                          AND tablename NOT IN ('integration_outbox_tenants', 'integration_outbox')
                     LOOP
                         EXECUTE format(
                             'GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE %I.%I TO arima_runtime',
@@ -52,6 +52,9 @@ def _prepare_runtime_role(sync_engine) -> None:
                             table_record.tablename
                         );
                     END LOOP;
+                    -- Match the production runtime ACL: outbox rows are append-only;
+                    -- lease transitions are available only through SECURITY DEFINER worker functions.
+                    GRANT SELECT, INSERT ON TABLE public.integration_outbox TO arima_runtime;
                 END
                 $grant$
                 """
@@ -217,6 +220,18 @@ def _seed_two_tenants(session: Session) -> tuple[UUID, UUID]:
         },
     )
     return tenant_a, tenant_b
+
+
+def test_runtime_role_cannot_update_or_delete_outbox(sync_engine) -> None:
+    _prepare_runtime_role(sync_engine)
+
+    with sync_engine.connect() as connection:
+        assert not connection.scalar(
+            text("SELECT has_table_privilege('arima_runtime', 'public.integration_outbox', 'UPDATE')")
+        )
+        assert not connection.scalar(
+            text("SELECT has_table_privilege('arima_runtime', 'public.integration_outbox', 'DELETE')")
+        )
 
 
 def test_runtime_role_cannot_read_private_outbox_tenant_registry(sync_engine) -> None:

@@ -4,15 +4,17 @@ set -Eeuo pipefail
 ROOT_DIR="$(git rev-parse --show-toplevel)"
 cd "$ROOT_DIR"
 
-# Always reject whitespace errors and conflict markers in the staged patch.
+# Reject whitespace errors in the staged patch.
 git diff --cached --check
 
 mapfile -d '' staged < <(git diff --cached --name-only --diff-filter=ACMR -z)
 
 has_rust=0
 for path in "${staged[@]}"; do
+  if [[ "$path" == rust-api/* && "$path" == *.rs ]]; then
+    has_rust=1
+  fi
   case "$path" in
-    rust-api/*.rs|rust-api/**/*.rs) has_rust=1 ;;
     *.sh)
       if [[ -f "$path" ]]; then
         bash -n "$path"

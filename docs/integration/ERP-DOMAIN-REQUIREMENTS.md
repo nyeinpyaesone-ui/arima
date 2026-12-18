@@ -207,13 +207,13 @@ Targets are requirements, not current measured results. Record baseline and perc
 | Capability | Required behavior | Key controls |
 |---|---|---|
 | Reference dataset | Test dataset with 50 legal entities, 100k items, 1M customers, 10M GL lines, 100M stock movements; platform regression at 500 active tenants | Dataset generator versioned; performance results recorded with hardware and parameters |
-| Async report/export jobs | Requests beyond §11 thresholds queue per tenant with priority, progress, cancel and resume; snapshot `as_of` time and parameters | Result encrypted, expires after 7 days, download audited; tenant cannot starve others through concurrency caps |
+| Async report/export jobs | Requests beyond §5.7 thresholds queue per tenant with priority, progress, cancel and resume; snapshot `as_of` time and parameters | Result encrypted, expires after 7 days, download audited; tenant cannot starve others through concurrency caps |
 | Read models | Reporting and analytics served from projections built from domain events, never from long OLTP scans; rebuildable from event log | Staleness timestamp on each projection; no writes back to OLTP; tenant filter applied at build time |
 | Retention and archival | Large tables partitioned by period or month; closed years archived to cold storage; configurable retention per record class with legal hold override | Deletion jobs audited; legal hold blocks purge; retention defaults require legal review (§6) |
 
 ## 6. Blocking decisions register
 
-Affected requirements remain Draft and cannot be marked Done until the decision is recorded in an ADR and approved by the named owner.
+Affected requirements remain Draft and cannot be marked Verified until the decision is recorded in an ADR and approved by the named owner.
 
 | ID | Decision needed | Domains blocked until decided | Owner role | Decision criteria |
 |---|---|---|---|---|

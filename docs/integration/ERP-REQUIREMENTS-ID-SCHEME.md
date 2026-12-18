@@ -129,6 +129,30 @@
 
 `ERP-NG-*` records are constraints on scope. They do not receive acceptance tests. A proposal that contradicts one requires a CR and explicit approval; if approved, create a new `ERP-<DOMAIN>-...` requirement rather than editing the non-goal.
 
+**Extended v1.1 rows (applied in the baseline revision)**
+
+| ID | Requirement |
+|---|---|
+| `ERP-XD-008` | RLS enforcement per ADR-009 |
+| `ERP-XD-009` | Organization and legal entity (multi-company, intercompany, consolidation) |
+| `ERP-XD-010` | Shared reference data (UoM, FX, tax, numbering) |
+| `ERP-XD-011` | Fiscal period and close management |
+| `ERP-XD-012` | Transactional outbox and consistency |
+| `ERP-XD-013` | API contract (versioning, pagination, rate limits, errors) |
+| `ERP-XD-014` | Observability |
+| `ERP-XD-015` | Security operations |
+
+| ID | Area |
+|---|---|
+| `ERP-NFR-011` | Availability / SLO |
+| `ERP-NFR-012` | Recovery and backup (RTO/RPO, PITR) |
+| `ERP-NFR-013` | Reference sizing / data volume |
+
+These IDs are applied to the §1–§3 tables in `ERP-DOMAIN-REQUIREMENTS.md` as of v1.1. Section 5
+(shared platform domains) rows still require individual ID allocation via CR (suggested new
+capability prefixes such as `ERP-XD-LE-...`, `ERP-XD-FX-...`, `ERP-XD-PER-...`, `ERP-XD-REF-...`,
+`ERP-XD-WFL-...`, `ERP-XD-OUT-...`, `ERP-XD-OBS-...`, `ERP-XD-SEC-...`, `ERP-XD-RPT-...`).
+
 ---
 
 ## 2. Requirement Metadata

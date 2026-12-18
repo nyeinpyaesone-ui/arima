@@ -16,6 +16,7 @@ patterns; it is not a second workflow catalog.
 - Run fmt/clippy/test/build with `--locked` against `rust-api/Cargo.toml`.
 - Set `permissions: contents: read` at workflow level and elevate only where a job needs it.
 - Use `concurrency` to cancel superseded PR/merge-group runs on the same ref, keep `cancel-in-progress: false` on trusted push/publish/deploy paths, and set explicit job timeouts.
+- Cache Rust artifacts with GitHub-owned `actions/cache` (keyed by runner OS/architecture and `rust-api/Cargo.toml`, `rust-api/Cargo.lock`, `rust-toolchain.toml`). This repository's Actions policy rejects non-allowlisted third-party actions such as `Swatinem/rust-cache`; keep security-tool binary caches on the same `actions/cache` pin.
 
 ### Reusable workflows
 

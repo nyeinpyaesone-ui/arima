@@ -35,6 +35,15 @@ ARIMA is a Rust/Axum modular monolith with PostgreSQL as the authoritative busin
 | `docs/architecture/` | Target architecture, boundaries and repository map | Architecture documentation |
 | `docs/development/` | Developer setup, coding and contribution rules | Developer documentation |
 | `docs/integration/` | API contracts, domain requirements and provider integration contracts | Integration documentation |
+
+| `api/openapi.yaml` | Versioned OpenAPI description for the public HTTP contract; keep route coverage and release metadata checks aligned | Active contract |
+| `integrations/php-client/` | Separately versioned PHP client integration and its tests; not part of the Rust API crate | Active integration |
+| `k8s/staging/` | Kubernetes staging manifests and deployment configuration | Staging delivery |
+| `nginx/` | Reverse-proxy configuration for the local multi-instance runtime | Active local runtime |
+| `.github/workflows/` | CI qualification, reusable workflows, integration checks and release automation | Active automation |
+| `.devcontainer/` | Dev Container definition, image and Compose development topology | Active development environment |
+| Root `pyproject.toml`, `requirements*.txt`, `.python-version`, `alembic.ini` | Python compatibility/test dependencies, pinned interpreter and Alembic configuration | Transitional toolchain |
+| Root `Dockerfile`, `rust-api/Dockerfile` | Distinct Python compatibility runtime and Rust API container build definitions | Separate runtime paths |
 | `docs/operations/` | Roadmap, runbooks, environment contracts and delivery handoffs | Operational documentation |
 | Root `Dockerfile` | Current production deployment configuration (Railway production environment `ARIMA Ops / production`; the former Render service `arima-platform-api-5tmh` was removed from GitHub Environments on 2026-12-12 after the owner-confirmed cutover; `render.yaml` was removed in #37 — see the Railway cutover checklist in `docs/operations/environment-variables.md`) | Still Python; do not switch during parity work |
 | Root `requirements*.txt`, `pyproject.toml`, `alembic.ini` | Python compatibility tooling and Alembic configuration | Retained until approved cutover |
@@ -80,3 +89,33 @@ Do not create empty directories or move modules solely to make the tree resemble
 - [ADR-010: API contracts and integrations](adr/ADR-010-api-contracts-and-integrations.md)
 - [Coding standards](../development/CODING-STANDARDS.md)
 - [Developer guide](../development/DEVELOPER-GUIDE.md)
+
+## Organization policy and safe cleanup
+
+The repository is organized by runtime boundary and responsibility, not by file extension. Preserve these established top-level boundaries:
+
+- **Runtime code:** `app/` (Python compatibility implementation), `rust-api/` (Rust target), and `web/` (embedded preview).
+- **Contracts and integrations:** `api/`, `integrations/`, and `supabase/`.
+- **Data lineage:** `migrations/` for the application Alembic history; Supabase-owned migrations remain under `supabase/migrations/`.
+- **Delivery and local infrastructure:** `.github/workflows/`, `.devcontainer/`, `k8s/`, and `nginx/`.
+- **Engineering automation:** `scripts/`, with database, CI and qualification tasks grouped by purpose.
+- **Documentation:** `docs/`, grouped by audience and operational responsibility.
+
+Do not create generic catch-all folders such as `misc/`, `archive/`, `old/` or `config/` merely to reduce root entries. Root-level build and package manifests remain at the root when tools expect them there.
+
+### Cleanup and relocation gates
+
+Before any move, rename, consolidation or deletion:
+
+1. Classify the file as active source, executable entrypoint, authoritative contract, migration history, generated output, fixture, or retired documentation.
+2. Search references in imports, Cargo/Python manifests, Docker build contexts, Compose mounts, workflows, scripts, deployment manifests, tests and documentation.
+3. For migration revisions, preserve the existing Alembic identifiers and dependency graph; never rename or reorder applied revisions.
+4. For runtime and deployment files, preserve entrypoints and paths unless a separately reviewed implementation change proves compatibility.
+5. For duplicate or historical documents, compare their unique information with the canonical owner before retiring them. A filename or age alone is not evidence that a file is disposable.
+6. Make one coherent, reviewable relocation set; update references in the same change and retain Git rename history.
+7. Run the checks required by the affected boundary. Documentation-only map changes do not claim application qualification.
+
+### Known review candidates (not approved for deletion)
+
+- `docs/operations/MASTER-IMPLEMENTATION-PLAN.md` and `docs/operations/REMAINING-IMPLEMENTATION-PLAN.md` are described by `AGENTS.md` as retired snapshots. Keep them until their history and any unique references are checked; the roadmap remains the live delivery source.
+- Root-level manifests and configuration are not automatically misplaced. Their location may be required by Cargo, Python packaging, Docker, Alembic, GitHub Actions or deployment tooling.

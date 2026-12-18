@@ -57,14 +57,14 @@ def _prepare_runtime_role(sync_engine) -> None:
                     GRANT SELECT, INSERT ON TABLE public.integration_outbox TO arima_runtime;
                     -- Remove grants inherited from migrations or earlier fixture setup;
                     -- this fixture must be safe when the role already exists.
-                    REVOKE UPDATE, DELETE ON TABLE public.integration_outbox FROM arima_runtime;
+                    REVOKE UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER ON TABLE public.integration_outbox FROM arima_runtime;
                     -- Idempotency rows may be read/created/updated by the API, but
                     -- retention deletion is restricted to the SECURITY DEFINER function.
                     GRANT SELECT, INSERT, UPDATE ON TABLE public.idempotency_keys TO arima_runtime;
-                    REVOKE DELETE ON TABLE public.idempotency_keys FROM arima_runtime;
+                    REVOKE DELETE, TRUNCATE, REFERENCES, TRIGGER ON TABLE public.idempotency_keys FROM arima_runtime;
                     -- The global permission catalog is readable by the API, never mutable.
                     GRANT SELECT ON TABLE public.permissions TO arima_runtime;
-                    REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON TABLE public.permissions FROM arima_runtime;
+                    REVOKE INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER ON TABLE public.permissions FROM arima_runtime;
                 END
                 $grant$
                 """
@@ -236,14 +236,16 @@ def test_runtime_role_cannot_update_or_delete_outbox(sync_engine) -> None:
     _prepare_runtime_role(sync_engine)
 
     with sync_engine.connect() as connection:
-        assert not connection.scalar(
-            text("SELECT has_table_privilege('arima_runtime', 'public.integration_outbox', 'UPDATE')")
-        )
+        for privilege in ("UPDATE", "DELETE", "TRUNCATE", "REFERENCES", "TRIGGER"):
+            assert not connection.scalar(
+                text(
+                    "SELECT has_table_privilege("
+                    "'arima_runtime', 'public.integration_outbox', :privilege)"
+                ),
+                {"privilege": privilege},
+            )
         assert not connection.scalar(
             text("SELECT has_any_column_privilege('arima_runtime', 'public.integration_outbox', 'UPDATE')")
-        )
-        assert not connection.scalar(
-            text("SELECT has_table_privilege('arima_runtime', 'public.integration_outbox', 'DELETE')")
         )
 
 
@@ -251,9 +253,14 @@ def test_runtime_role_cannot_delete_idempotency_keys(sync_engine) -> None:
     _prepare_runtime_role(sync_engine)
 
     with sync_engine.connect() as connection:
-        assert not connection.scalar(
-            text("SELECT has_table_privilege('arima_runtime', 'public.idempotency_keys', 'DELETE')")
-        )
+        for privilege in ("DELETE", "TRUNCATE", "REFERENCES", "TRIGGER"):
+            assert not connection.scalar(
+                text(
+                    "SELECT has_table_privilege("
+                    "'arima_runtime', 'public.idempotency_keys', :privilege)"
+                ),
+                {"privilege": privilege},
+            )
 
 
 def test_runtime_role_can_only_read_permission_catalog(sync_engine) -> None:

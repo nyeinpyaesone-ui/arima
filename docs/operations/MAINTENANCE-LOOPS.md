@@ -55,6 +55,7 @@ A task is complete only when its acceptance criteria and evidence are recorded. 
 - [ ] Run formatting, linting, compilation and unit tests.
 - [ ] Run PostgreSQL integration, migration and role-qualification tests.
 - [ ] Run container/Dev Container smoke tests where required.
+- [ ] Ensure test-fixture role grants preserve production least-privilege ACLs; fixtures must not widen runtime permissions.
 - [ ] Inspect failed, skipped, cancelled and missing checks.
 - [ ] Confirm each required result belongs to the exact current PR head SHA.
 - [ ] Re-run only after identifying the cause or when evidence is stale.
@@ -75,6 +76,7 @@ A task is complete only when its acceptance criteria and evidence are recorded. 
 - [ ] Verify runtime credentials are non-owner, non-superuser and NOBYPASSRLS.
 - [ ] Keep migration-owner credentials separate from runtime credentials.
 - [ ] Verify outbox-worker privileges are narrowly scoped.
+- [ ] Keep database test fixtures aligned with production role grants, including append-only outbox restrictions.
 - [ ] Test forced RLS, tenant context and cross-tenant denial.
 - [ ] Verify backup and restore procedures against a recoverable test database.
 

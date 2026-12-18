@@ -291,6 +291,27 @@ BEGIN
                'pg_signal_backend'
            )
            OR r.rolname = 'arima_outbox_worker'
+           -- A NOINHERIT membership can still be activated with SET ROLE. Reject
+           -- memberships that would expose any forbidden runtime ACL if activated.
+           OR has_table_privilege(r.rolname, 'public.integration_outbox', 'UPDATE')
+           OR has_table_privilege(r.rolname, 'public.integration_outbox', 'DELETE')
+           OR has_table_privilege(r.rolname, 'public.integration_outbox', 'TRUNCATE')
+           OR has_table_privilege(r.rolname, 'public.integration_outbox', 'REFERENCES')
+           OR has_table_privilege(r.rolname, 'public.integration_outbox', 'TRIGGER')
+           OR has_any_column_privilege(r.rolname, 'public.integration_outbox', 'UPDATE')
+           OR has_table_privilege(r.rolname, 'public.idempotency_keys', 'DELETE')
+           OR has_table_privilege(r.rolname, 'public.idempotency_keys', 'TRUNCATE')
+           OR has_table_privilege(r.rolname, 'public.idempotency_keys', 'REFERENCES')
+           OR has_table_privilege(r.rolname, 'public.idempotency_keys', 'TRIGGER')
+           OR has_table_privilege(r.rolname, 'public.permissions', 'INSERT')
+           OR has_table_privilege(r.rolname, 'public.permissions', 'UPDATE')
+           OR has_table_privilege(r.rolname, 'public.permissions', 'DELETE')
+           OR has_table_privilege(r.rolname, 'public.permissions', 'TRUNCATE')
+           OR has_table_privilege(r.rolname, 'public.permissions', 'REFERENCES')
+           OR has_table_privilege(r.rolname, 'public.permissions', 'TRIGGER')
+           OR has_any_column_privilege(r.rolname, 'public.permissions', 'INSERT')
+           OR has_any_column_privilege(r.rolname, 'public.permissions', 'UPDATE')
+           OR has_any_column_privilege(r.rolname, 'public.permissions', 'REFERENCES')
            OR EXISTS (
                SELECT 1 FROM pg_catalog.pg_class c
                WHERE c.relowner = r.oid

@@ -1,6 +1,6 @@
 # AGENTS.md — ARIMA Operations Platform
 
-Compact repo guidance. Detailed rules live in `README*` and `docs/` (lifecycle/review: `docs/development/ENGINEERING-PLAYBOOK.md`).
+Compact repository instructions. The root `README.md` is an orientation page only; it is not an engineering policy source. Detailed contributor and agent rules live in this file and `docs/`, with lifecycle/review standards in `docs/development/ENGINEERING-PLAYBOOK.md`. End-user instructions live in `docs/user/` and must not be used as substitutes for engineering or operational procedures.
 
 ## Architecture (v0.1.0 MVP target)
 

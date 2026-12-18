@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+
+message_file="${1:?commit message file is required}"
+subject="$(sed -n '1p' "$message_file")"
+
+# Preserve normal merge commits and Git-generated revert messages.
+if [[ "$subject" == Merge\ * || "$subject" == Revert\ \"* ]]; then
+  exit 0
+fi
+
+if ! [[ "$subject" =~ ^(feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert)(\([a-z0-9._/-]+\))?!?:\ .{1,72}$ ]]; then
+  cat >&2 <<'EOF'
+Invalid commit subject.
+Use: type(scope): imperative summary (72 characters max)
+Types: feat, fix, docs, style, refactor, perf, test, build, ci, chore, revert
+Example: fix(db): require dedicated migration credentials
+EOF
+  exit 1
+fi

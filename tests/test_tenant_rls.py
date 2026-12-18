@@ -58,6 +58,7 @@ def _prepare_runtime_role(sync_engine) -> None:
                     -- Idempotency rows may be read/created/updated by the API, but
                     -- retention deletion is restricted to the SECURITY DEFINER function.
                     GRANT SELECT, INSERT, UPDATE ON TABLE public.idempotency_keys TO arima_runtime;
+                    REVOKE DELETE ON TABLE public.idempotency_keys FROM arima_runtime;
                 END
                 $grant$
                 """

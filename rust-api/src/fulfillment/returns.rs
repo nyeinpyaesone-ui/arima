@@ -370,8 +370,13 @@ async fn post_return(
     if src.get::<String, _>("status") != "POSTED" {
         return error(StatusCode::CONFLICT, "source document is not posted");
     };
+    let source_line_col = if is_sales {
+        "shipment_line_id"
+    } else {
+        "goods_receipt_line_id"
+    };
     let lines = sqlx::query(sqlx::AssertSqlSafe(format!(
-        "SELECT * FROM {line_table} WHERE tenant_id=$1 AND return_id=$2 ORDER BY id FOR UPDATE"
+        "SELECT id,{source_line_col},item_id,quantity::text AS quantity FROM {line_table} WHERE tenant_id=$1 AND return_id=$2 ORDER BY id FOR UPDATE"
     )))
     .bind(p.tenant_id)
     .bind(id)
@@ -391,15 +396,10 @@ async fn post_return(
         });
         let item: Uuid = line.get("item_id");
         let amount: String = line.get("quantity");
-        let (source_lines_table, quantity_col, ref_col, warehouse) = if is_sales {
-            (
-                "sales_shipment_lines",
-                "quantity",
-                "shipment_id",
-                Some(src.get::<Uuid, _>("warehouse_id")),
-            )
+        let (source_lines_table, quantity_col, ref_col) = if is_sales {
+            ("sales_shipment_lines", "quantity", "shipment_id")
         } else {
-            ("goods_receipt_lines", "quantity", "goods_receipt_id", None)
+            ("goods_receipt_lines", "quantity", "goods_receipt_id")
         };
         let original=sqlx::query(sqlx::AssertSqlSafe(format!("SELECT quantity::text,item_id{} FROM {} WHERE tenant_id=$1 AND id=$2 AND {}=$3 FOR UPDATE",if is_sales{""}else{",warehouse_id"},source_lines_table,ref_col)))
     .bind(p.tenant_id).bind(source_line_id).bind(source_id).fetch_optional(&mut *tx).await;
@@ -432,7 +432,7 @@ async fn post_return(
             );
         };
         let warehouse_id = if is_sales {
-            warehouse.unwrap()
+            src.get::<Uuid, _>("warehouse_id")
         } else {
             orig.get::<Uuid, _>("warehouse_id")
         };

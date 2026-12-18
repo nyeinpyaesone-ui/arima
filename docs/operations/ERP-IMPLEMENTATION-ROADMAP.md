@@ -1,6 +1,6 @@
 # ARIMA v0.1.0 — ERP implementation roadmap
 
-This is the maintained v0.1.0 execution sequence. Deliver complete, auditable business workflows in dependency order; a route, schema, module folder or passing unit test alone does not make a capability complete.
+This is the maintained v0.1.0 execution sequence. Deliver complete, auditable business workflows in dependency order; a route, schema, module folder or passing unit test alone does not make a capability complete. PR #11 and PR #41 are merged historical checkpoints; current readiness is determined only by exact-head CI and the gates below, not by old branch/run links or retired plan snapshots.
 
 ## Product and architecture guardrails
 
@@ -21,7 +21,7 @@ This is the maintained v0.1.0 execution sequence. Deliver complete, auditable bu
 - [x] Retain Alembic as the only migration authority.
 - [ ] Pass exact-head Dev Container bootstrap, Compose validation and Rust/PostgreSQL qualification.
 - [ ] Verify all required CI jobs start and finish on the same exact PR head; distinguish skipped, queued, startup-failed and passed states.
-- [ ] Complete independent security/domain/accounting review of the current implementation head (PR #11 merged 2026-12-07; do not treat it as an open PR).
+- [ ] Complete independent security/domain/accounting review of the current implementation head.
 
 **Exit gate:** reproducible workspace; clean migration upgrade/downgrade/upgrade; runtime/worker least privilege; Rust fmt, Clippy, build and tests; tenant/RLS and API startup checks; independent approval.
 
@@ -74,15 +74,16 @@ This is the maintained v0.1.0 execution sequence. Deliver complete, auditable bu
 - [x] Persist outbox events in the same PostgreSQL transaction as selected business changes.
 - [x] Implement a separate least-privilege Rust worker, tenant-scoped leased claims, fencing tokens, bounded retries, dead-letter state and delivery signing.
 - [x] Add worker metrics and disposable-PostgreSQL qualification coverage.
-- [ ] Pass exact-head worker/API image builds and worker ACL/recovery tests.
+- [x] Add tested operator-only audited dead-letter requeue script, bounded operator-only idempotency retention pruning, and deterministic inbound receiver contract fixture/tests (ADR-015); runtime role cannot requeue or prune through API privileges.
+- [ ] Pass exact-head worker/API image builds, read-only container smoke, security scans and worker ACL/recovery tests.
 - [ ] Qualify receiver-side idempotency, webhook signature validation, replay protection, crash/restart and multi-worker behavior in isolated staging.
-- [ ] Add operational alert thresholds, dead-letter review/requeue controls and incident runbooks.
+- [ ] Add operational alert thresholds and incident runbooks (dead-letter requeue script exists; full automated replay/reconciliation remains open).
 
 **Exit gate:** at-least-once delivery with verified downstream deduplication; recoverable leases and dead letters; no Redis dependency for durable delivery. Code presence is not staging qualification.
 
 ## Phase 6 — Staging and release qualification
 
-- [ ] Complete OpenAPI/RestAPI/Webhook contract coverage implementation and documented compatibility behavior and Execution tasks.
+- [ ] Complete OpenAPI/RestAPI/Webhook contract coverage implementation and documented compatibility behavior and Execution tasks (OpenAPI 3.1 structural validator and method+path coverage exist; full request/response schemas, handler-shape parity tests and receiver contract fixture are tracked separately).
 - [ ] Run end-to-end workflows across procurement, inventory, sales/returns, POS, payment settlement and finance close.
 - [ ] Establish production-relevant telemetry, audit review, security tests and load baselines.
 - [ ] Provision isolated staging only after the runtime and hosting topology are approved.
@@ -126,59 +127,18 @@ Do not block the core business workflow on HCM/payroll, manufacturing/MRP, CRM/c
 9. Operator/developer documentation, telemetry and recovery implications.
 10. Independent review before merge or release.
 
-## PR #41 implementation checkpoint — 2026-12-09
+## Historical checkpoints (superseded — PR #11 merged 2026-12-07; PR #41 merged 2026-12-10)
 
-The following is source-level progress only. It does not satisfy any phase exit gate until exact-head CI, disposable PostgreSQL integration, tenant-negative tests, browser E2E and independent review pass.
+These dated notes are retained only for audit history and are not current qualification evidence. Do not use their run IDs, branch links or `startup_failure`/zero-job observations to judge current heads. At the time of these checkpoints CI was not executing reliably; later Actions allowlist remediation restored workflow execution. Verify current exact-head checks and code.
 
-- **Phase 0:** pinned toolchain, Dev Container, Compose and role/migration bootstrap are present. Exact-head Rust Core qualification run 48294971963 failed at workflow startup with zero jobs; no Cargo fmt, Clippy, build or test result is available. On exact head `e58112092c151200826a448ce2d82992c5a381ff`, Supabase CLI Migration run 48294969495, Tenant Hook run 48294969526 and RLS ACL run 48294969626 all completed successfully on disposable PostgreSQL fixtures.
-- **Phase 1:** supplier, purchase-order, approval, goods-receipt and source-linked purchase-return handlers exist. Browser procurement now exposes purchase-return draft/post flows. UOM conversion, lot/serial/expiry requirements, partial/over-receipt, return concurrency and full integration qualification remain open.
-- **Phase 2:** movement, reservation, transfer and adjustment handlers plus database-maintained stock balances exist. A read-only `/inventory/stock/reconciliation` endpoint now compares movement-derived on-hand and active reservation totals with balance projections. It does not repair drift; approved operator correction, concurrency qualification and inventory valuation/account mapping remain open.
-- **Phase 3:** customer/order/confirmation/shipment flows and source-linked sales-return handlers exist. Browser Sales & Fulfillment now exposes sales-return draft/post flows. Pricing/tax policy, pick/pack/delivery lifecycle, credit notes, return disposition and order-to-cash atomicity tests remain open.
-- **Phase 4:** finance draft invoice/receipt/payment forms and controlled invoice/settlement posting forms are exposed through existing Rust handlers. The browser supports one invoice allocation per settlement submission and loads tenant bank accounts, accounts and open periods. POS session/tender UI, signed provider webhooks, refund/reversal, variance approval and subledger-to-GL reconciliation qualification remain open.
-- **Phase 5:** transactional outbox and worker implementation exist. Receiver-side deduplication, replay/crash/multi-worker staging qualification, alert thresholds and operator dead-letter workflows remain open.
-- **Phase 6:** API contract documentation and OpenAPI coverage were extended for finance posting, returns and stock reconciliation. Full request/response schemas for every registered route, end-to-end workflow coverage, telemetry/load baselines, recovery rehearsal and independent approval remain open.
+- **2026-12-09 (PR #41 source checkpoint):** procurement purchase-return flows, stock-balance reconciliation endpoint, sales-return flows, finance draft/posting forms and API contract/OpenAPI coverage were extended; all remained subject to exact-head CI, PostgreSQL integration, RLS/concurrency tests, browser E2E and independent review.
+- **2026-12-10 supplier invoice matching:** supplier-invoice posting performs a PO-backed three-way match inside the posting transaction, locks PO lines in stable UUID order, and uses revision `0021_supplier_invoice_match_indexes`; price variance requires an approved PO amendment. Migration `0020_outbox_worker` remains its parent.
+- **2026-12-10 supplier advances:** revision `0023_supplier_advances` added tenant-scoped advance requests, different-user approval, bank-to-advance-asset payment posting and application to posted supplier invoices in one transaction. Refund/reversal compensating journals, reconciliation reporting, concurrency/browser tests and independent accounting review remain open.
+- **2026-12-10 AI foundation and interrupted-run recovery:** added Ollama/OpenAI-compatible planner support with bounded request/response sizes, TLS-only remote endpoints, disabled redirects and bounded timeout; tenant-scoped RLS AI runs with idempotency/audit; one read-only supplier-search tool; proposal-only UI; and revision `0025_ai_run_recovery` with SKIP LOCKED stale-run recovery and its PostgreSQL-backed test. Current head is `0028_ai_provenance` adding immutable server-assigned AI provenance. Further tools, proposal-to-draft workflows, broader PostgreSQL negative/provider tests and browser E2E remain open; native-provider secret management remains deployment configuration.
 
-**Historical PR at this checkpoint:** `nyeinpyaesone-ui/arima#41`, branch `feat/v0-1-nginx-dev-proxy` (merged 2026-12-10). Do not treat source presence, skipped checks, queued workflows or startup failures as qualification. No production Supabase ACL change, live migration, secret/configuration change, deployment or runtime cutover is authorized by this checkpoint.
+No production Supabase ACL change, live migration, secret/configuration change, deployment or runtime cutover is authorized by these historical checkpoints.
 
-## Historical execution boundary (superseded — PR #41 merged 2026-12-10)
-
-Implementation and qualification work moved to subsequent branches/PRs off `main`. Keep existing security and policy gates. This roadmap does not authorize live Supabase changes, production secrets/configuration changes, production migration, deployment or cutover.
-## PR #41 execution update — 2026-12-10
-
-- **Supplier invoice matching:** Rust supplier-invoice posting now performs a PO-backed three-way match inside the posting transaction. Every invoice line must reference a line on the source PO; item and unit price must match the approved PO line; invoice quantity must be positive and not exceed accepted quantity_received less quantities on other POSTED supplier invoices. PO lines are locked in stable UUID order before prior posted consumption is read, preventing concurrent invoice postings from consuming the same receipt quantity. No automatic price/quantity tolerance is enabled; a price variance requires an approved PO amendment.
-- **Query support:** Alembic revision `0021_supplier_invoice_match_indexes` adds a tenant-scoped partial index for PO-line invoice-consumption lookups. Revision `0020_outbox_worker` remains its parent; existing migration history is not rewritten.
-- **Commits:** `b18b102` implements the posting guard; `68dfd65` adds the matching index; `7a72ab4` corrects the partial-index predicate expression.
-- **Qualification:** these changes are committed to the existing PR branch. The Rust Core and PHP workflows again reported `startup_failure` with zero jobs on the implementation head; therefore no Cargo compilation, Clippy, Rust tests, Composer validation or PHPUnit result is claimed. The migration has not been applied to any hosted or production database.
-- **Still open:** supplier prepayment lifecycle and application, supplier credit notes and AP aging/reconciliation, return-to-GL rules, PostgreSQL end-to-end and concurrency tests, full procurement-to-payment qualification, and independent accounting review.
-
-## Supplier advance workflow — 2026-12-10
-
-- The Rust API and Alembic revision 0023_supplier_advances provide tenant-scoped advance requests, different-user approval, bank-to-advance-asset payment posting, and advance application to posted supplier invoices. Journal entries, audit records, allocations and idempotency completion are committed in the same PostgreSQL transaction.
-- The Finance browser screen now exposes request, approval, payment and invoice-application actions and lists tenant-scoped advances. Payment requires an active bank account, an explicit active asset account and an open accounting period. Application requires a posted supplier invoice and an open period; the API derives the AP liability account from that invoice's posted journal.
-- The UI is an authenticated workflow client only. It does not choose tenant identity or accounting mappings and does not replace server-side validation.
-- This is implementation progress, not qualification. The latest exact-head Rust Core and PHP Integration Client workflows (65c467b010d763ae2c445a4a71459e2834352e95) both failed at startup with zero jobs. No Cargo, Clippy, Rust tests, Composer/PHPUnit, Alembic upgrade/downgrade, supplier-advance PostgreSQL integration, concurrency, or browser E2E result is claimed.
-- Still required for this slice: refund/reversal as compensating journals, explicit advance-to-invoice reconciliation reporting, migration and trigger integration tests, concurrent application tests, browser tests for approval separation/idempotent retries/disconnect behavior, and independent accounting review.
-
-
-## AI agent foundation — 2026-12-10
-
-- Added a Rust/Axum AI planning module with Ollama and OpenAI-compatible provider support, bounded request/response sizes, TLS-only remote endpoints, disabled redirects, and configurable timeout.
-- Added tenant-scoped, RLS-protected AI run history with idempotency and audit records. The prompt itself is not persisted.
-- Added one read-only tool: supplier code/name search. It is tenant-scoped, requires the existing `procurement.suppliers.read` permission, caps results at 20, and audits allowed/denied tool use. No arbitrary SQL/HTTP/shell or write tools are registered.
-- Added an AI Agent screen to the authenticated browser workspace. It reuses the existing in-memory OIDC session, supports prompt submission and run history, escapes model output before rendering, and labels every proposal as pending review/not executed.
-- Local Compose defaults to a host-managed Ollama endpoint and model. Compose does not provision or download an LLM; a developer must start the host provider. The provider remains optional and no production AI endpoint or secret is configured.
-- **Qualification outstanding:** Rust Core and PHP jobs continue to report runner `startup_failure` with zero jobs on the current head. No Cargo/Clippy/Rust tests, Alembic migration run, provider connectivity, model-output contract, tenant-permission integration, or browser E2E pass is claimed. The AI slice is not production-ready.
-- Next: restore CI runner startup; run Alembic upgrade/downgrade/re-upgrade; add PostgreSQL tests for AI RLS, idempotency, tool permission denial and cross-tenant isolation; test Ollama/OpenAI-compatible provider contracts; then browser E2E. Add further tools only after permission and ERP domain review.
-
-## AI interrupted-run recovery — 2026-12-10
-
-- Added Alembic revision `0025_ai_run_recovery`. AI runs now retain a tenant-matched FK to their idempotency record; the database guard makes that link immutable.
-- Authenticated AI create/list/detail requests recover up to 25 tenant-local runs older than five minutes using `FOR UPDATE SKIP LOCKED`. Each recovered run becomes `FAILED/interrupted`, its original idempotency response becomes replayable with HTTP 503, and an audit event is committed in the same transaction.
-- Added a PostgreSQL-backed Rust test covering recovery, audit creation and idempotent replay. The Rust Core and migration workflows now assert Alembic head `0025_ai_run_recovery`.
-- Implementation is committed on PR #41's existing branch. The Rust Core and PHP workflows again failed with `startup_failure` and zero jobs on the preceding head; no Rust compile/test or Composer/PHPUnit result is available. The new migration and recovery test are therefore implemented but not yet qualified.
-
-
-## Consolidated post-merge security qualification — PR #51 (2026-12-12)
+## Historical consolidated security qualification — PR #51 (2026-12-12; superseded by later exact-head qualifications)
 
 - Add Alembic revision `0026_supplier_advances_force_rls` to force RLS on supplier advances and their allocations without rewriting an applied revision.
 - Qualify tenant RLS through catalog discovery, explicitly including `public.tenants` (whose tenant key is `id`) and preserving the separately verified outbox tenant-registry boundary.

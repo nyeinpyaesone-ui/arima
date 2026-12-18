@@ -88,7 +88,7 @@ jobs:
     name: Create GitHub Release
     runs-on: ubuntu-24.04
     timeout-minutes: 15
-    needs: [validate-version, qualification]
+    needs: [validate-version, qualification, docker-publish]
     if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || github.event_name == 'workflow_dispatch'
     steps:
       - name: Download Rust binaries
@@ -103,11 +103,73 @@ jobs:
           name: docker-images-${{ needs.validate-version.outputs.version }}
           path: dist/docker
 
+      - name: Resolve build timestamp
+        id: build-timestamp
+        shell: bash
+        run: echo "created=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
+
+      - name: Write release manifest
+        env:
+          VERSION: ${{ needs.validate-version.outputs.version }}
+          COMMIT: ${{ github.sha }}
+          API_DIGEST: ${{ needs.docker-publish.outputs.api_digest }}
+          WORKER_DIGEST: ${{ needs.docker-publish.outputs.worker_digest }}
+          WORKFLOW_RUN_ID: ${{ github.run_id }}
+          WORKFLOW_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          RUN_STARTED_AT: ${{ steps.build-timestamp.outputs.created }}
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          [[ "$API_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]
+          [[ "$WORKER_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]
+          jq -n \
+            --arg version "$VERSION" \
+            --arg tag "v$VERSION" \
+            --arg commit "$COMMIT" \
+            --arg api_digest "$API_DIGEST" \
+            --arg worker_digest "$WORKER_DIGEST" \
+            --arg repository "$GITHUB_REPOSITORY" \
+            --arg run_id "$WORKFLOW_RUN_ID" \
+            --arg run_url "$WORKFLOW_RUN_URL" \
+            --arg created_at "$RUN_STARTED_AT" \
+            --arg alembic_revision "0028_ai_provenance" \
+            '{
+              schema_version: 1,
+              version: $version,
+              tag: $tag,
+              commit: $commit,
+              created_at: $created_at,
+              alembic_revision: $alembic_revision,
+              workflow: {name: "ARIMA Release", run_id: $run_id, run_url: $run_url},
+              required_checks: [
+                {name: "Rust compile and release build", workflow: "ARIMA Release", conclusion: "success"},
+                {name: "Rust and PostgreSQL qualification", workflow: "ARIMA Release", conclusion: "success"}
+              ],
+              security_scans: {
+                cargo_audit: "v0.23.0",
+                trivy: "v0.77.0",
+                failure_severity: "HIGH,CRITICAL",
+                exception_policy: ".github/security-exceptions.md"
+              },
+              images: {
+                api: {repository: ("ghcr.io/" + $repository + "/arima-rust-api"), tag: $version, digest: $api_digest},
+                outbox_worker: {repository: ("ghcr.io/" + $repository + "/arima-outbox-worker"), tag: $version, digest: $worker_digest}
+              },
+              attestations: {
+                sbom: "docker/build-push-action sbom=true",
+                provenance: "docker/build-push-action provenance=mode=max"
+              }
+            }' > release-manifest.json
+          cat release-manifest.json
+
       - name: Prepare release notes
         id: release-notes
         env:
           VERSION: ${{ needs.validate-version.outputs.version }}
           TAG: ${{ needs.validate-version.outputs.tag }}
+          COMMIT: ${{ github.sha }}
+          API_DIGEST: ${{ needs.docker-publish.outputs.api_digest }}
+          WORKER_DIGEST: ${{ needs.docker-publish.outputs.worker_digest }}
         shell: bash
         run: |
           set -Eeuo pipefail
@@ -127,6 +189,14 @@ jobs:
           - `outbox-worker` - Outbox worker binary (linux/amd64)
           - `arima-rust-api-@VERSION@.tar.gz` - Docker image for Rust API
           - `arima-outbox-worker-@VERSION@.tar.gz` - Docker image for outbox worker
+          - `release-manifest.json` - release identity, image digests and validation evidence
+
+          ### Release identity
+          - Commit: `@COMMIT@`
+          - Rust API digest: `@API_DIGEST@`
+          - Outbox worker digest: `@WORKER_DIGEST@`
+          - Alembic head: `0028_ai_provenance`
+          - SBOM/provenance: attached by Buildx (`sbom: true`, `provenance: mode=max`)
 
           ### Installation
           ```bash
@@ -141,6 +211,8 @@ jobs:
           - Dev Container Compose smoke test
           - Alembic migration upgrade/downgrade/upgrade
           - OpenAPI contract coverage
+          - Runtime ACL/RLS audit, idempotency retention and dead-letter requeue qualification
+          - Pinned cargo-audit and Trivy HIGH/CRITICAL scans
           - API startup, readiness, and fail-closed authentication
           - Python domain parity tests
           - PostgreSQL backup/restore recovery
@@ -148,7 +220,9 @@ jobs:
           ### Environment Variables
           See [environment-variables.md](docs/operations/environment-variables.md) for configuration.
           EOF
-          sed -i -e "s/@TAG@/$TAG/g" -e "s/@VERSION@/$VERSION/g" release-notes.md
+          sed -i -e "s/@TAG@/$TAG/g" -e "s/@VERSION@/$VERSION/g" \
+            -e "s/@COMMIT@/$COMMIT/g" -e "s/@API_DIGEST@/$API_DIGEST/g" \
+            -e "s/@WORKER_DIGEST@/$WORKER_DIGEST/g" release-notes.md
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@c95fe1489396fe8a9eb87c0abf8aa5b2ef267fda # v2.2.1
@@ -161,9 +235,10 @@ jobs:
             dist/rust/outbox-worker
             dist/docker/arima-rust-api-${{ needs.validate-version.outputs.version }}.tar.gz
             dist/docker/arima-outbox-worker-${{ needs.validate-version.outputs.version }}.tar.gz
+            release-manifest.json
           draft: false
           prerelease: false
-          make_latest: true
+          make_latest: false
 
   docker-publish:
     name: Publish Docker images to GHCR

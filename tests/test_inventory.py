@@ -243,3 +243,54 @@ def test_stock_movement_ledger_is_append_only(sync_engine) -> None:
             text("UPDATE stock_movements SET quantity = 999 WHERE tenant_id = :tenant_id AND id = :id"),
             {"tenant_id": tenant_id, "id": movement_id},
         )
+
+
+def test_stock_balance_reconciles_with_movement_ledger(sync_engine) -> None:
+    with sync_engine.begin() as connection:
+        tenant_id, user_id, warehouse_id, item_id, _ = _seed_stock(connection)
+        connection.execute(
+            text(
+                """
+                INSERT INTO stock_movements
+                    (id, tenant_id, warehouse_id, item_id, movement_type, direction,
+                     quantity, unit_cost, created_by)
+                VALUES
+                    (:issue_id, :tenant_id, :warehouse_id, :item_id, 'ISSUE', 'OUT', 35, NULL, :created_by),
+                    (:receipt_id, :tenant_id, :warehouse_id, :item_id, 'RECEIPT', 'IN', 12.5, 2.75, :created_by)
+                """
+            ),
+            {
+                "issue_id": uuid4(),
+                "receipt_id": uuid4(),
+                "tenant_id": tenant_id,
+                "warehouse_id": warehouse_id,
+                "item_id": item_id,
+                "created_by": user_id,
+            },
+        )
+        ledger_total = connection.execute(
+            text(
+                """
+                SELECT SUM(CASE WHEN direction = 'IN' THEN quantity ELSE -quantity END)
+                FROM stock_movements
+                WHERE tenant_id = :tenant_id
+                  AND warehouse_id = :warehouse_id
+                  AND item_id = :item_id
+                """
+            ),
+            {"tenant_id": tenant_id, "warehouse_id": warehouse_id, "item_id": item_id},
+        ).scalar_one()
+        balance_quantity = connection.execute(
+            text(
+                """
+                SELECT quantity_on_hand
+                FROM stock_balances
+                WHERE tenant_id = :tenant_id
+                  AND warehouse_id = :warehouse_id
+                  AND item_id = :item_id
+                """
+            ),
+            {"tenant_id": tenant_id, "warehouse_id": warehouse_id, "item_id": item_id},
+        ).scalar_one()
+        assert ledger_total == balance_quantity
+        assert ledger_total == 77.5

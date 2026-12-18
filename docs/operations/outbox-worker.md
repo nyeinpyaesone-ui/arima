@@ -69,7 +69,17 @@ ORDER BY dead_lettered_at;
 COMMIT;
 ```
 
-Example operator requeue (run as an authorized database operator; replace all IDs and the reason. The transaction writes an immutable audit event and aborts unless exactly one dead-letter is requeued):
+Use the tested operator script for requeueing (run it from an approved operator session with an operator-only database connection; never with `RUST_DATABASE_URL` or `ARIMA_OUTBOX_DATABASE_URL`):
+
+```bash
+ARIMA_DB_OPERATOR_URL="postgresql://<operator>@<host>/<db>" \
+  bash scripts/operations/requeue-outbox-dead-letter.sh \
+    '<tenant-uuid>' '<event-uuid>' '<actor-user-uuid>' '<operator reason>'
+```
+
+The script requires three explicit UUIDs and a non-empty single-line reason (at most 500 characters), sets `app.tenant_id` transaction-locally, resets only one unpublished dead-lettered row for that tenant, writes an immutable `audit_events` record (`integration_outbox.requeued`) in the same transaction, and aborts unless exactly one row was updated. It refuses cross-tenant ID confusion and repeated requeue. The runtime API role has no `UPDATE`/`DELETE` privilege on `integration_outbox` and cannot execute this action; the worker role has no direct table access. The legacy `integrations.outbox.reconcile` permission from migration `0020` remains unused by any API route; removing it requires a separate approved forward migration.
+
+Equivalent manual operator SQL for review/audit (replace all IDs and the reason; the transaction writes an immutable audit event and aborts unless exactly one dead-letter is requeued):
 
 ```sql
 BEGIN;
@@ -112,4 +122,4 @@ Do not bulk-reset dead letters. The runtime API role must not expose this operat
 
 ## Qualification
 
-`scripts/qualification/test-outbox-worker.sh` exercises tenant registry visibility, lease expiry/reclaim, stale-token fencing, bounded retry, dead-lettering, acknowledgement, concurrent claims and denial of direct table access against disposable PostgreSQL. Rust tests verify the signed delivery token. These tests do not prove a live destination is available or production delivery SLOs; those require isolated staging with a real receiver and explicit cutover approval.
+`scripts/qualification/test-outbox-worker.sh` exercises tenant registry visibility, lease expiry/reclaim, stale-token fencing, bounded retry, dead-lettering, acknowledgement, concurrent claims and denial of direct table access against disposable PostgreSQL. `scripts/qualification/test-outbox-dead-letter-requeue.sh` qualifies the operator script's single-row tenant-scoped requeue, same-transaction audit evidence, duplicate/cross-tenant rejection and runtime/worker role denial. Rust tests verify the signed delivery token. These tests do not prove a live destination is available or production delivery SLOs; those require isolated staging with a real receiver and explicit cutover approval.

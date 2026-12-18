@@ -2,7 +2,7 @@ use axum::{
     Json, Router,
     extract::{Path, State},
     http::{HeaderMap, StatusCode},
-    response::IntoResponse,
+    response::{IntoResponse, Response},
     routing::{get, post},
 };
 use serde::Deserialize;
@@ -55,15 +55,15 @@ fn idempotency_key(h: &HeaderMap) -> Result<&str, StatusCode> {
         .ok_or(StatusCode::BAD_REQUEST)
 }
 
-fn error(status: StatusCode, detail: &'static str) -> (StatusCode, Json<Value>) {
-    (status, Json(json!({"detail": detail})))
+fn error(status: StatusCode, detail: &'static str) -> Response {
+    crate::contract::error_response(status, detail)
 }
 
 async fn principal(
     headers: &HeaderMap,
     pool: &PgPool,
     permission: &str,
-) -> Result<auth::Principal, (StatusCode, Json<Value>)> {
+) -> Result<auth::Principal, Response> {
     let authorization = headers
         .get(axum::http::header::AUTHORIZATION)
         .and_then(|v| v.to_str().ok());

@@ -14,6 +14,8 @@ mod finance_statement_reports;
 mod fulfillment;
 mod inventory;
 mod invoice_posting;
+mod logging;
+mod observability;
 mod operations;
 mod org_inventory_setup;
 mod pos;
@@ -22,27 +24,40 @@ mod procurement;
 mod settlement;
 mod stock_ops;
 mod supplier_advances;
+#[cfg(test)]
+mod test_support;
 mod treasury;
 
-use std::{env, net::SocketAddr};
+use std::{env, net::SocketAddr, sync::Arc, time::Duration};
 
 use axum::{
     Json, Router,
     extract::State,
     http::{HeaderMap, StatusCode, header},
+    middleware,
     response::{Html, IntoResponse},
     routing::get,
 };
 use serde::Serialize;
 use sqlx::{PgPool, postgres::PgPoolOptions};
-use tokio::net::TcpListener;
-use tracing_subscriber::EnvFilter;
+use tokio::{net::TcpListener, time::timeout};
 
 const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
+const DATABASE_MAX_CONNECTIONS: u32 = 10;
 
-#[derive(Clone, Default)]
+#[derive(Clone)]
 pub(crate) struct AppState {
     pub(crate) database: Option<PgPool>,
+    pub(crate) metrics: Arc<observability::Metrics>,
+}
+
+impl Default for AppState {
+    fn default() -> Self {
+        Self {
+            database: None,
+            metrics: Arc::new(observability::Metrics::default()),
+        }
+    }
 }
 
 #[derive(Serialize)]
@@ -50,11 +65,22 @@ struct ServiceInfo {
     name: &'static str,
     version: &'static str,
     status: &'static str,
+    revision: &'static str,
 }
 
 #[derive(Serialize)]
 struct Health {
     status: &'static str,
+    version: &'static str,
+    revision: &'static str,
+}
+
+fn health(status: &'static str) -> Health {
+    Health {
+        status,
+        version: APP_VERSION,
+        revision: logging::build_revision(),
+    }
 }
 
 async fn root() -> Json<ServiceInfo> {
@@ -62,6 +88,7 @@ async fn root() -> Json<ServiceInfo> {
         name: "ARIMA Operations Platform API",
         version: APP_VERSION,
         status: "foundation",
+        revision: logging::build_revision(),
     })
 }
 
@@ -84,40 +111,63 @@ async fn preview_script() -> impl IntoResponse {
 }
 
 async fn liveness() -> Json<Health> {
-    Json(Health { status: "alive" })
+    Json(health("alive"))
+}
+
+async fn startup() -> Json<Health> {
+    Json(health("started"))
 }
 
 async fn readiness(State(state): State<AppState>) -> impl IntoResponse {
     let Some(pool) = state.database.as_ref() else {
-        return (
-            StatusCode::SERVICE_UNAVAILABLE,
-            Json(Health {
-                status: "not_ready",
-            }),
-        );
+        return (StatusCode::SERVICE_UNAVAILABLE, Json(health("not_ready")));
     };
 
-    if sqlx::query_scalar::<_, i32>("SELECT 1")
-        .fetch_one(pool)
-        .await
-        .is_ok_and(|value| value == 1)
+    if timeout(
+        Duration::from_secs(2),
+        sqlx::query_scalar::<_, i32>("SELECT 1").fetch_one(pool),
+    )
+    .await
+    .is_ok_and(|result| result.is_ok_and(|value| value == 1))
     {
-        (StatusCode::OK, Json(Health { status: "ready" }))
+        (StatusCode::OK, Json(health("ready")))
     } else {
-        (
-            StatusCode::SERVICE_UNAVAILABLE,
-            Json(Health {
-                status: "not_ready",
-            }),
-        )
+        (StatusCode::SERVICE_UNAVAILABLE, Json(health("not_ready")))
     }
+}
+
+async fn metrics(State(state): State<AppState>) -> impl IntoResponse {
+    let database_ready = match state.database.as_ref() {
+        Some(pool) => timeout(
+            Duration::from_secs(2),
+            sqlx::query_scalar::<_, i32>("SELECT 1").fetch_one(pool),
+        )
+        .await
+        .is_ok_and(|result| result.is_ok_and(|value| value == 1)),
+        None => false,
+    };
+    let pool_connections = state.database.as_ref().map(|pool| {
+        (
+            pool.size(),
+            pool.num_idle() as u32,
+            DATABASE_MAX_CONNECTIONS,
+        )
+    });
+    let body = state.metrics.render(database_ready, pool_connections);
+    (
+        [(
+            header::CONTENT_TYPE,
+            "text/plain; version=0.0.4; charset=utf-8",
+        )],
+        body,
+    )
 }
 
 async fn current_user(State(state): State<AppState>, headers: HeaderMap) -> impl IntoResponse {
     let Some(pool) = state.database.as_ref() else {
-        return (
+        return contract::error_response(
             StatusCode::SERVICE_UNAVAILABLE,
-            Json(serde_json::json!({"detail":"database is not configured"})),
+            "database is not configured",
         );
     };
     let authorization = headers
@@ -131,30 +181,33 @@ async fn current_user(State(state): State<AppState>, headers: HeaderMap) -> impl
                 "tenant_id": principal.tenant_id.to_string(),
                 "permissions": principal.permissions,
             })),
-        ),
-        Err(auth::AuthError::Configuration) => (
+        )
+            .into_response(),
+        Err(auth::AuthError::Configuration) => contract::error_response(
             StatusCode::SERVICE_UNAVAILABLE,
-            Json(serde_json::json!({"detail":"OIDC authentication is not configured"})),
+            "OIDC authentication is not configured",
         ),
-        Err(auth::AuthError::InvalidToken) => (
-            StatusCode::UNAUTHORIZED,
-            Json(serde_json::json!({"detail":"Invalid access token"})),
-        ),
-        Err(auth::AuthError::Database) => (
+        Err(auth::AuthError::InvalidToken) => {
+            contract::error_response(StatusCode::UNAUTHORIZED, "Invalid access token")
+        }
+        Err(auth::AuthError::Database) => contract::error_response(
             StatusCode::SERVICE_UNAVAILABLE,
-            Json(serde_json::json!({"detail":"identity store unavailable"})),
+            "identity store unavailable",
         ),
     }
 }
 
 fn app(state: AppState) -> Router {
+    let metrics_layer = state.metrics.clone();
     Router::new()
         .route("/", get(root))
         .route("/app/", get(preview))
         .route("/app/styles.css", get(preview_styles))
         .route("/app/app.js", get(preview_script))
         .route("/health/live", get(liveness))
+        .route("/health/startup", get(startup))
         .route("/health/ready", get(readiness))
+        .route("/metrics", get(metrics))
         .route("/api/v1/me", get(current_user))
         .nest(
             "/api/v1",
@@ -181,15 +234,15 @@ fn app(state: AppState) -> Router {
                 .merge(erp_extensions::routes()),
         )
         .with_state(state)
+        .layer(middleware::from_fn_with_state(
+            metrics_layer,
+            observability::request_layer,
+        ))
 }
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    tracing_subscriber::fmt()
-        .with_env_filter(
-            EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info")),
-        )
-        .init();
+    logging::init("arima-api");
 
     let database_url = env::var("RUST_DATABASE_URL")
         .or_else(|_| env::var("DATABASE_URL"))
@@ -208,11 +261,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
 
     let database = PgPoolOptions::new()
-        .max_connections(10)
-        .acquire_timeout(std::time::Duration::from_secs(5))
+        .max_connections(DATABASE_MAX_CONNECTIONS)
+        .acquire_timeout(Duration::from_secs(5))
         .connect_lazy(&database_url)?;
     let state = AppState {
         database: Some(database),
+        ..AppState::default()
     };
 
     let port = env::var("PORT")
@@ -326,15 +380,25 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn liveness_is_independent_of_database_availability() {
+    async fn liveness_and_startup_are_independent_of_database_availability() {
         let live = liveness().await;
         assert_eq!(live.0.status, "alive");
+        assert_eq!(live.0.version, APP_VERSION);
+        assert!(!live.0.revision.is_empty());
+        let started = startup().await;
+        assert_eq!(started.0.status, "started");
+        assert_eq!(started.0.version, APP_VERSION);
     }
 
     #[tokio::test]
     async fn readiness_fails_closed_without_a_database() {
         let response = readiness(State(AppState::default())).await.into_response();
         assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+        let body = axum::body::to_bytes(response.into_body(), 4096)
+            .await
+            .expect("readiness error body must be readable");
+        let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(json["status"], "not_ready");
     }
 
     #[tokio::test]
@@ -349,10 +413,17 @@ mod tests {
             .expect("PostgreSQL test service must accept connections");
         let response = readiness(State(AppState {
             database: Some(pool),
+            ..AppState::default()
         }))
         .await
         .into_response();
         assert_eq!(response.status(), StatusCode::OK);
+        let body = axum::body::to_bytes(response.into_body(), 4096)
+            .await
+            .expect("readiness body must be readable");
+        let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(json["status"], "ready");
+        assert_eq!(json["version"], APP_VERSION);
     }
 
     #[tokio::test]
@@ -361,5 +432,91 @@ mod tests {
         assert_eq!(response.0.name, "ARIMA Operations Platform API");
         assert_eq!(response.0.version, APP_VERSION);
         assert_eq!(response.0.status, "foundation");
+        assert!(!response.0.revision.is_empty());
+    }
+
+    use axum::body::Body;
+    use axum::http::Request;
+    use tower::ServiceExt;
+
+    #[tokio::test]
+    async fn error_responses_include_stable_envelope_and_correlated_request_id() {
+        let response = app(AppState::default())
+            .oneshot(
+                Request::builder()
+                    .uri("/api/v1/me")
+                    .header("x-request-id", "client-request-123")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .expect("router must respond");
+        assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(
+            response.headers().get("x-request-id").unwrap(),
+            "client-request-123"
+        );
+        let body = axum::body::to_bytes(response.into_body(), 4096)
+            .await
+            .unwrap();
+        let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(json["type"], "about:blank");
+        assert_eq!(json["status"], 503);
+        assert_eq!(json["code"], "SERVICE_UNAVAILABLE");
+        assert_eq!(json["detail"], "database is not configured");
+        assert_eq!(json["trace_id"], "client-request-123");
+    }
+
+    #[tokio::test]
+    async fn generated_request_ids_are_propagated_to_success_headers() {
+        let response = app(AppState::default())
+            .oneshot(
+                Request::builder()
+                    .uri("/health/live")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .expect("router must respond");
+        assert_eq!(response.status(), StatusCode::OK);
+        let generated = response
+            .headers()
+            .get("x-request-id")
+            .and_then(|value| value.to_str().ok())
+            .expect("request id must be generated");
+        assert!(!generated.is_empty());
+        assert!(generated.len() <= 128);
+    }
+
+    #[tokio::test]
+    async fn metrics_exposes_bounded_service_health_without_outbox_role_bypass() {
+        let state = AppState::default();
+        let response = app(state)
+            .oneshot(
+                Request::builder()
+                    .uri("/metrics")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .expect("router must respond");
+        assert_eq!(response.status(), StatusCode::OK);
+        assert!(
+            response
+                .headers()
+                .get(header::CONTENT_TYPE)
+                .unwrap()
+                .to_str()
+                .unwrap()
+                .starts_with("text/plain")
+        );
+        let body = axum::body::to_bytes(response.into_body(), 64 * 1024)
+            .await
+            .unwrap();
+        let body = String::from_utf8(body.to_vec()).unwrap();
+        assert!(body.contains("arima_build_info{version="));
+        assert!(body.contains("arima_database_ready 0"));
+        assert!(body.contains("arima_http_requests_total"));
+        assert!(!body.contains("arima_outbox"));
     }
 }

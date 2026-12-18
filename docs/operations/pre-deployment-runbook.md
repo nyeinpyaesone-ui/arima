@@ -41,7 +41,7 @@ Then re-apply grants and verify, as the bootstrap/migration administrator:
 
 ```bash
 psql "$ADMIN_URL" -v ON_ERROR_STOP=1 -f scripts/db/grant-runtime-privileges.sql
-psql "$ADMIN_URL" -v ON_ERROR_STOP=1 -f scripts/db/qualification/rls-audit.sql
+psql "$ADMIN_URL" -v ON_ERROR_STOP=1 -f scripts/qualification/rls-audit.sql
 ```
 
 `grant-runtime-privileges.sql` is required after **every** schema change: it re-grants

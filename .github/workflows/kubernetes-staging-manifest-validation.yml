@@ -9,8 +9,11 @@ on:
       - "rust-api/Cargo.toml"
       - "rust-api/Cargo.lock"
       - "Dockerfile.outbox-worker"
+      - "scripts/operations/staging-deploy-preflight.py"
+      - "tests/test_staging_deploy_preflight.py"
       - "docs/operations/KUBERNETES-STAGING-PLAN.md"
       - "docs/architecture/adr/ADR-011-kubernetes-staging-platform.md"
+      - "docs/architecture/adr/ADR-014-release-container-staging-policy.md"
       - ".github/workflows/kubernetes-staging-manifest-validation.yml"
   workflow_dispatch:
     inputs:
@@ -72,6 +75,11 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12.16"
+
       - name: Render Kustomize resources
         shell: bash
         run: |
@@ -96,6 +104,18 @@ jobs:
             ghcr.io/yannh/kubeconform:v0.6.7@sha256:0925177fb05b44ce18574076141b5c3d83235e1904d3f952182ac99ddc45762c \
             -strict -summary -kubernetes-version 1.32.0 /work/arima-staging-rendered.yaml
 
+      - name: Run deploy preflight regression tests and reject template deployment
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          python3 -m pip install --disable-pip-version-check "PyYAML>=6.0,<7.0" pytest
+          python3 -m pytest -q --noconftest tests/test_staging_deploy_preflight.py
+          if python3 scripts/operations/staging-deploy-preflight.py "$RUNNER_TEMP/arima-staging-rendered.yaml" > "$RUNNER_TEMP/preflight.log" 2>&1; then
+            echo "Checked-in staging template unexpectedly passed deploy preflight." >&2
+            exit 1
+          fi
+          grep -q "zero digest placeholder" "$RUNNER_TEMP/preflight.log"
+
       - name: Enforce staging safety invariants
         shell: bash
         run: |
@@ -115,6 +135,7 @@ jobs:
           grep -q 'minAvailable: 1' "$rendered"
           grep -q 'containerPort: 10001' "$rendered"
           grep -q 'path: /health/live' "$rendered"
+          grep -q 'path: /health/startup' "$rendered"
           grep -q 'path: /health/ready' "$rendered"
           if grep -Eiq 'kind: Ingress|type: LoadBalancer|hostNetwork: true|privileged: true' "$rendered"; then
             echo "Public ingress, LoadBalancer, host networking and privileged containers are not allowed in this staging foundation."

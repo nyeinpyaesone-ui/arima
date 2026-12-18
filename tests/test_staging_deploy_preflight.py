@@ -1,0 +1,227 @@
+from __future__ import annotations
+
+import subprocess
+import sys
+from pathlib import Path
+
+import yaml
+
+ROOT = Path(__file__).resolve().parents[1]
+SCRIPT = ROOT / "scripts/operations/staging-deploy-preflight.py"
+VALID_DIGEST = "sha256:" + ("a" * 64)
+ZERO_DIGEST = "sha256:" + ("0" * 64)
+
+
+def _api_deployment(digest: str = VALID_DIGEST) -> dict:
+    return {
+        "apiVersion": "apps/v1",
+        "kind": "Deployment",
+        "metadata": {"name": "arima-api", "namespace": "arima-staging"},
+        "spec": {
+            "template": {
+                "spec": {
+                    "automountServiceAccountToken": False,
+                    "securityContext": {
+                        "runAsNonRoot": True,
+                        "runAsUser": 10001,
+                        "runAsGroup": 10001,
+                        "seccompProfile": {"type": "RuntimeDefault"},
+                    },
+                    "containers": [
+                        {
+                            "name": "api",
+                            "image": f"ghcr.io/example/arima-rust-api@{digest}",
+                            "securityContext": {
+                                "allowPrivilegeEscalation": False,
+                                "readOnlyRootFilesystem": True,
+                                "capabilities": {"drop": ["ALL"]},
+                            },
+                            "resources": {
+                                "requests": {"cpu": "100m", "memory": "128Mi"},
+                                "limits": {"cpu": "1", "memory": "512Mi"},
+                            },
+                            "startupProbe": {
+                                "httpGet": {"path": "/health/startup", "port": "http"}
+                            },
+                            "livenessProbe": {
+                                "httpGet": {"path": "/health/live", "port": "http"}
+                            },
+                            "readinessProbe": {
+                                "httpGet": {"path": "/health/ready", "port": "http"}
+                            },
+                        }
+                    ],
+                }
+            }
+        },
+    }
+
+
+def _worker_deployment(digest: str = VALID_DIGEST) -> dict:
+    return {
+        "apiVersion": "apps/v1",
+        "kind": "Deployment",
+        "metadata": {"name": "arima-outbox-worker", "namespace": "arima-staging"},
+        "spec": {
+            "template": {
+                "spec": {
+                    "automountServiceAccountToken": False,
+                    "securityContext": {
+                        "runAsNonRoot": True,
+                        "runAsUser": 10001,
+                        "runAsGroup": 10001,
+                        "seccompProfile": {"type": "RuntimeDefault"},
+                    },
+                    "containers": [
+                        {
+                            "name": "worker",
+                            "image": f"ghcr.io/example/arima-outbox-worker@{digest}",
+                            "securityContext": {
+                                "allowPrivilegeEscalation": False,
+                                "readOnlyRootFilesystem": True,
+                                "capabilities": {"drop": ["ALL"]},
+                            },
+                            "resources": {
+                                "requests": {"cpu": "50m", "memory": "96Mi"},
+                                "limits": {"cpu": "500m", "memory": "256Mi"},
+                            },
+                            "startupProbe": {
+                                "httpGet": {"path": "/health/live", "port": "health"}
+                            },
+                            "livenessProbe": {
+                                "httpGet": {"path": "/health/live", "port": "health"}
+                            },
+                            "readinessProbe": {
+                                "httpGet": {"path": "/health/ready", "port": "health"}
+                            },
+                        }
+                    ],
+                }
+            }
+        },
+    }
+
+
+def _default_deny() -> dict:
+    return {
+        "apiVersion": "networking.k8s.io/v1",
+        "kind": "NetworkPolicy",
+        "metadata": {"name": "default-deny", "namespace": "arima-staging"},
+        "spec": {
+            "podSelector": {},
+            "policyTypes": ["Ingress", "Egress"],
+        },
+    }
+
+
+def _valid_documents() -> list[dict]:
+    return [
+        {
+            "apiVersion": "v1",
+            "kind": "Namespace",
+            "metadata": {
+                "name": "arima-staging",
+                "labels": {
+                    "pod-security.kubernetes.io/enforce": "restricted",
+                    "pod-security.kubernetes.io/audit": "restricted",
+                    "pod-security.kubernetes.io/warn": "restricted",
+                },
+            },
+        },
+        _api_deployment(),
+        _worker_deployment(),
+        _default_deny(),
+    ]
+
+
+def _write_manifest(tmp_path: Path, documents: list[dict]) -> Path:
+    path = tmp_path / "rendered.yaml"
+    path.write_text(yaml.safe_dump_all(documents, sort_keys=False), encoding="utf-8")
+    return path
+
+
+def _run_preflight(path: Path) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        [sys.executable, str(SCRIPT), str(path)],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+
+
+def test_valid_rendered_staging_manifest_passes(tmp_path: Path) -> None:
+    result = _run_preflight(_write_manifest(tmp_path, _valid_documents()))
+    assert result.returncode == 0, result.stderr
+    assert "PASS: staging deploy preflight satisfied" in result.stdout
+
+
+def test_zero_digest_placeholder_is_rejected(tmp_path: Path) -> None:
+    documents = _valid_documents()
+    documents[1] = _api_deployment(ZERO_DIGEST)
+    result = _run_preflight(_write_manifest(tmp_path, documents))
+    assert result.returncode == 1
+    assert "zero digest placeholder is not deployable" in result.stderr
+
+
+def test_mutable_tag_and_missing_digest_are_rejected(tmp_path: Path) -> None:
+    documents = _valid_documents()
+    documents[1]["spec"]["template"]["spec"]["containers"][0]["image"] = (
+        "ghcr.io/example/arima-rust-api:staging"
+    )
+    result = _run_preflight(_write_manifest(tmp_path, documents))
+    assert result.returncode == 1
+    assert "immutable @sha256 digest reference" in result.stderr
+
+
+def test_missing_default_deny_network_policy_is_rejected(tmp_path: Path) -> None:
+    documents = _valid_documents()[:-1]
+    result = _run_preflight(_write_manifest(tmp_path, documents))
+    assert result.returncode == 1
+    assert "default-deny policy" in result.stderr
+
+
+def test_broad_egress_cidr_is_rejected(tmp_path: Path) -> None:
+    documents = _valid_documents()
+    documents.append(
+        {
+            "apiVersion": "networking.k8s.io/v1",
+            "kind": "NetworkPolicy",
+            "metadata": {"name": "broad-egress", "namespace": "arima-staging"},
+            "spec": {
+                "podSelector": {"matchLabels": {"app.kubernetes.io/name": "arima-api"}},
+                "policyTypes": ["Egress"],
+                "egress": [
+                    {
+                        "to": [{"ipBlock": {"cidr": "0.0.0.0/0"}}],
+                    }
+                ],
+            },
+        }
+    )
+    result = _run_preflight(_write_manifest(tmp_path, documents))
+    assert result.returncode == 1
+    assert "must not allow broad CIDR 0.0.0.0/0" in result.stderr
+
+
+def test_missing_probe_and_writable_rootfs_are_rejected(tmp_path: Path) -> None:
+    documents = _valid_documents()
+    container = documents[2]["spec"]["template"]["spec"]["containers"][0]
+    container["readinessProbe"]["httpGet"]["path"] = "/health/live"
+    container["securityContext"]["readOnlyRootFilesystem"] = False
+    result = _run_preflight(_write_manifest(tmp_path, documents))
+    assert result.returncode == 1
+    assert "readinessProbe must target HTTP GET /health/ready" in result.stderr
+    assert "readOnlyRootFilesystem must be true" in result.stderr
+
+
+def test_checked_in_template_keeps_zero_digests_and_no_network_policy() -> None:
+    kustomization = yaml.safe_load(
+        (ROOT / "k8s/staging/kustomization.yaml").read_text(encoding="utf-8")
+    )
+    assert kustomization["images"]
+    assert all(image["digest"] == ZERO_DIGEST for image in kustomization["images"])
+    for name in ("namespace.yaml", "api.yaml", "outbox-worker.yaml", "worker-config.yaml"):
+        docs = yaml.safe_load_all(
+            (ROOT / "k8s/staging" / name).read_text(encoding="utf-8")
+        )
+        assert not any(doc and doc.get("kind") == "NetworkPolicy" for doc in docs)

@@ -1,0 +1,276 @@
+#!/usr/bin/env python3
+"""Reject non-deployable or unsafe rendered Kubernetes staging manifests.
+
+The checked-in Kustomize template intentionally contains zero-digest image
+placeholders and no NetworkPolicy. An operator must render the template with
+real immutable GHCR digests, an approved default-deny NetworkPolicy and narrow
+exceptions. This preflight fails closed before deployment.
+"""
+from __future__ import annotations
+
+import re
+import sys
+from pathlib import Path
+from typing import Any
+
+import yaml
+
+NAMESPACE = "arima-staging"
+WORKLOAD_KINDS = {"Deployment", "StatefulSet", "DaemonSet"}
+NAMESPACED_KINDS = WORKLOAD_KINDS | {
+    "ConfigMap",
+    "Secret",
+    "Service",
+    "PodDisruptionBudget",
+    "NetworkPolicy",
+    "Ingress",
+}
+ZERO_DIGEST = "sha256:" + ("0" * 64)
+DIGEST_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
+REPO_DIGEST_RE = re.compile(r"^[A-Za-z0-9._/-]+@sha256:[0-9a-f]{64}$")
+BROAD_CIDRS = {"0.0.0.0/0", "::/0"}
+
+EXPECTED_DEPLOYMENTS = {
+    "arima-api": {
+        "probes": {
+            "startupProbe": "/health/startup",
+            "livenessProbe": "/health/live",
+            "readinessProbe": "/health/ready",
+        },
+    },
+    "arima-outbox-worker": {
+        "probes": {
+            "startupProbe": "/health/live",
+            "livenessProbe": "/health/live",
+            "readinessProbe": "/health/ready",
+        },
+    },
+}
+
+
+def _as_dict(value: Any) -> dict[str, Any]:
+    return value if isinstance(value, dict) else {}
+
+
+def _as_list(value: Any) -> list[Any]:
+    return value if isinstance(value, list) else []
+
+
+def _metadata(document: dict[str, Any]) -> dict[str, Any]:
+    return _as_dict(document.get("metadata"))
+
+
+def _validate_image(image: Any, context: str, errors: list[str]) -> None:
+    if not isinstance(image, str) or not image.strip():
+        errors.append(f"{context}: image reference is required")
+        return
+    if image.lower().endswith(":" + "latest"):
+        errors.append(f"{context}: mutable image tag is not allowed: {image}")
+        return
+    if "@sha256:" not in image:
+        errors.append(
+            f"{context}: image must use an immutable @sha256 digest reference, got {image}"
+        )
+        return
+    repository, digest = image.rsplit("@", 1)
+    if not DIGEST_RE.fullmatch(digest):
+        errors.append(f"{context}: image digest has invalid format: {digest}")
+        return
+    if digest == ZERO_DIGEST:
+        errors.append(f"{context}: zero digest placeholder is not deployable: {image}")
+        return
+    if not REPO_DIGEST_RE.fullmatch(image) or not repository:
+        errors.append(f"{context}: image digest reference is malformed: {image}")
+        return
+    last_segment = repository.rsplit("/", 1)[-1]
+    if ":" in last_segment:
+        errors.append(f"{context}: mutable tag is not allowed alongside digest: {image}")
+
+
+def _validate_pod_security(
+    deployment: dict[str, Any],
+    name: str,
+    expected_probes: dict[str, str],
+    errors: list[str],
+) -> None:
+    spec = _as_dict(deployment.get("spec"))
+    template = _as_dict(spec.get("template"))
+    pod_spec = _as_dict(template.get("spec"))
+    context = f"Deployment/{name}"
+    if not pod_spec:
+        errors.append(f"{context}: pod template spec is missing")
+        return
+    if pod_spec.get("automountServiceAccountToken") is not False:
+        errors.append(f"{context}: automountServiceAccountToken must be false")
+    for flag in ("hostNetwork", "hostPID", "hostIPC"):
+        if pod_spec.get(flag) is True:
+            errors.append(f"{context}: {flag} must not be enabled")
+
+    pod_security = _as_dict(pod_spec.get("securityContext"))
+    if pod_security.get("runAsNonRoot") is not True:
+        errors.append(f"{context}: pod securityContext.runAsNonRoot must be true")
+    if pod_security.get("runAsUser") != 10001:
+        errors.append(f"{context}: pod securityContext.runAsUser must be 10001")
+    if pod_security.get("runAsGroup") != 10001:
+        errors.append(f"{context}: pod securityContext.runAsGroup must be 10001")
+    seccomp = _as_dict(pod_security.get("seccompProfile"))
+    if seccomp.get("type") != "RuntimeDefault":
+        errors.append(f"{context}: pod seccompProfile.type must be RuntimeDefault")
+
+    containers = _as_list(pod_spec.get("containers"))
+    if not containers:
+        errors.append(f"{context}: at least one container is required")
+        return
+    for index, container in enumerate(containers):
+        container = _as_dict(container)
+        container_name = container.get("name") or f"container[{index}]"
+        container_context = f"{context}/{container_name}"
+        _validate_image(container.get("image"), container_context, errors)
+        security = _as_dict(container.get("securityContext"))
+        if security.get("allowPrivilegeEscalation") is not False:
+            errors.append(f"{container_context}: allowPrivilegeEscalation must be false")
+        if security.get("readOnlyRootFilesystem") is not True:
+            errors.append(f"{container_context}: readOnlyRootFilesystem must be true")
+        if security.get("privileged") is True:
+            errors.append(f"{container_context}: privileged containers are not allowed")
+        capabilities = _as_dict(security.get("capabilities"))
+        drops = [str(item).upper() for item in _as_list(capabilities.get("drop"))]
+        if "ALL" not in drops:
+            errors.append(f"{container_context}: capabilities.drop must include ALL")
+        resources = _as_dict(container.get("resources"))
+        if not _as_dict(resources.get("requests")) or not _as_dict(resources.get("limits")):
+            errors.append(f"{container_context}: resource requests and limits are required")
+
+    for probe_name, expected_path in expected_probes.items():
+        probe = _as_dict(_as_dict(containers[0]).get(probe_name))
+        http_get = _as_dict(probe.get("httpGet"))
+        if http_get.get("path") != expected_path:
+            errors.append(
+                f"{context}: {probe_name} must target HTTP GET {expected_path}"
+            )
+
+
+def validate_documents(documents: list[Any]) -> list[str]:
+    errors: list[str] = []
+    docs: list[dict[str, Any]] = []
+    for index, document in enumerate(documents):
+        if document is None:
+            continue
+        if not isinstance(document, dict):
+            errors.append(f"document[{index}]: expected a YAML mapping")
+            continue
+        docs.append(document)
+
+    if not docs:
+        return ["rendered manifest must contain at least one Kubernetes resource"]
+
+    namespaces: dict[str, dict[str, Any]] = {}
+    deployments: dict[str, dict[str, Any]] = {}
+    network_policies: list[dict[str, Any]] = []
+    for document in docs:
+        kind = document.get("kind")
+        metadata = _metadata(document)
+        name = metadata.get("name")
+        namespace = metadata.get("namespace")
+        if kind == "Namespace":
+            if isinstance(name, str):
+                namespaces[name] = document
+            continue
+        if kind in NAMESPACED_KINDS and namespace != NAMESPACE:
+            errors.append(
+                f"{kind}/{name}: namespace must be {NAMESPACE}, got {namespace!r}"
+            )
+        if kind == "Deployment" and isinstance(name, str):
+            deployments[name] = document
+        if kind == "Ingress":
+            errors.append(f"Ingress/{name}: public ingress is not allowed in staging foundation")
+        if kind == "Service":
+            service_type = _as_dict(document.get("spec")).get("type", "ClusterIP")
+            if service_type != "ClusterIP":
+                errors.append(
+                    f"Service/{name}: only ClusterIP services are allowed, got {service_type!r}"
+                )
+        if kind == "NetworkPolicy":
+            network_policies.append(document)
+
+    namespace_doc = namespaces.get(NAMESPACE)
+    if namespace_doc is None:
+        errors.append(f"Namespace/{NAMESPACE} is missing")
+    else:
+        namespace_labels = _as_dict(_metadata(namespace_doc).get("labels"))
+        for label in (
+            "pod-security.kubernetes.io/enforce",
+            "pod-security.kubernetes.io/audit",
+            "pod-security.kubernetes.io/warn",
+        ):
+            if namespace_labels.get(label) != "restricted":
+                errors.append(f"Namespace/{NAMESPACE}: {label} must be restricted")
+
+    for name, expected in EXPECTED_DEPLOYMENTS.items():
+        deployment = deployments.get(name)
+        if deployment is None:
+            errors.append(f"Deployment/{name} is missing")
+            continue
+        _validate_pod_security(deployment, name, expected["probes"], errors)
+
+    if not any(
+        _as_dict(policy.get("spec")).get("podSelector") == {}
+        and set(_as_list(_as_dict(policy.get("spec")).get("policyTypes")))
+        >= {"Ingress", "Egress"}
+        and not _as_list(_as_dict(policy.get("spec")).get("ingress"))
+        and not _as_list(_as_dict(policy.get("spec")).get("egress"))
+        for policy in network_policies
+    ):
+        errors.append(
+            "NetworkPolicy: a default-deny policy selecting all pods with "
+            "policyTypes [Ingress, Egress] and no rules is required"
+        )
+
+    for policy in network_policies:
+        policy_name = _metadata(policy).get("name", "<unnamed>")
+        spec = _as_dict(policy.get("spec"))
+        for direction in ("ingress", "egress"):
+            for rule_index, rule in enumerate(_as_list(spec.get(direction))):
+                rule = _as_dict(rule)
+                for peer_key in ("from", "to"):
+                    for peer in _as_list(rule.get(peer_key)):
+                        peer = _as_dict(peer)
+                        cidr = _as_dict(peer.get("ipBlock")).get("cidr")
+                        if cidr in BROAD_CIDRS:
+                            errors.append(
+                                f"NetworkPolicy/{policy_name}: {direction}[{rule_index}] "
+                                f"must not allow broad CIDR {cidr}"
+                            )
+    return errors
+
+
+def main(argv: list[str]) -> int:
+    if len(argv) != 2:
+        print(
+            f"usage: {Path(argv[0]).name} RENDERED_MANIFEST.yaml",
+            file=sys.stderr,
+        )
+        return 2
+    manifest_path = Path(argv[1])
+    if not manifest_path.is_file():
+        print(f"rendered manifest not found: {manifest_path}", file=sys.stderr)
+        return 2
+    try:
+        documents = list(yaml.safe_load_all(manifest_path.read_text(encoding="utf-8")))
+    except yaml.YAMLError as error:
+        print(f"FAIL: rendered manifest is not valid YAML: {error}", file=sys.stderr)
+        return 1
+    errors = validate_documents(documents)
+    if errors:
+        for error in errors:
+            print(f"FAIL: {error}", file=sys.stderr)
+        return 1
+    print(
+        "PASS: staging deploy preflight satisfied (immutable digests, restricted "
+        "workload security, probes, default-deny NetworkPolicy)."
+    )
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv))

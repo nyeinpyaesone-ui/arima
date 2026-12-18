@@ -77,9 +77,9 @@ flowchart TB
 | Identity/security | OIDC/JWKS verification, tenant resolution and RBAC | `rust-api/src/auth.rs`; fail closed and derive tenant identity from trusted claims plus database mapping |
 | Application/domain | Use-case orchestration and finance, inventory, procurement, POS and operations invariants | Existing modules under `rust-api/src/`; keep business rules out of transport handlers and preserve explicit transaction boundaries |
 | Persistence | SQLx access, repositories and transaction-scoped tenant context | PostgreSQL plus the existing Alembic migration lineage; constraints and RLS enforce isolation; runtime role is non-owner and NOBYPASSRLS |
-| Messaging | Transactional outbox and optional broker adapters | Outbox persistence/enqueue and the separate leased outbox worker (`rust-api/src/bin/outbox-worker.rs`) exist; optional broker adapters and subscriptions are not implemented |
-| Workers | Retryable asynchronous work and external integrations | Outbox worker entrypoint exists at `rust-api/src/bin/outbox-worker.rs`; additional standalone workers remain target capability only |
-| Observability | Logs, metrics, traces and health | Tracing and health endpoints provide a foundation; production metrics, distributed traces, SLOs and alerting remain qualification work |
+| Messaging | Transactional outbox and optional broker adapters | Outbox persistence/enqueue and the separate leased outbox worker (`rust-api/src/bin/outbox-worker.rs`) exist; operator dead-letter requeue script/test and bounded idempotency pruning exist; optional broker adapters and subscriptions are not implemented |
+| Workers | Retryable asynchronous work and external integrations | Only the outbox worker entrypoint exists at `rust-api/src/bin/outbox-worker.rs`; additional standalone workers remain target capability only and require an accepted ADR |
+| Observability | Logs, metrics, traces and health | Correlated JSON logs (`X-Request-Id`/`trace_id`), `/health/startup|live|ready` identity and internal Prometheus `/metrics` exist as a foundation; distributed traces, SLOs, alerting and load baselines remain qualification work |
 
 ## Data ownership and consistency
 
@@ -109,7 +109,7 @@ flowchart TB
 - Validate issuer, audience, signature, expiry and trusted tenant mapping for access tokens.
 - Do not log credentials, authorization headers, payment secrets or unrestricted personal data.
 - External integration credentials are managed by deployment secret stores, never committed.
-- AI or automation integrations cannot directly commit authoritative financial or inventory state outside normal use cases and policies.
+- AI or automation integrations cannot directly commit authoritative financial or inventory state outside normal use cases and policies. AI runs/proposals carry server-assigned immutable `ai_generated` provenance; the shared runtime DB pool remains a dated deferral (see `docs/integration/AI-AGENT.md`) with allowlist/strict-schema/no-write-tool controls.
 
 ## Implementation and cutover gates
 
@@ -117,12 +117,12 @@ flowchart TB
 |---|---|---|
 | Rust API foundation | Axum service, health endpoints, PostgreSQL connectivity and route modules | Present in repository; exact-head CI qualification is required for each proposed head |
 | Domain parity | Contract-by-contract parity against current API and business behavior | In progress; not certified |
-| Persistence/security | Migration-compatible schema, RLS tests, non-owner runtime role and tenant isolation tests | Partial foundation; not certified |
-| Finance and inventory integrity | Concurrency, idempotency, immutable posting, reconciliation and rollback tests | Source modules exist; complete qualification is not certified |
-| Async processing | Transactional outbox, retry-safe workers and external adapter tests | Outbox persistence/enqueue and separate leased outbox worker exist; live destination/staging qualification, multi-worker behavior and automated dead-letter replay remain open |
-| Observability | Correlated structured logs, metrics, distributed traces and alertable SLOs | Partial foundation; production coverage not certified |
-| Container/deployment | Multi-platform Rust image, non-root runtime, health checks and reproducible build | Rust Dockerfile exists; root production runtime remains Python |
-| Recovery | Backup/restore drill, migration recovery, worker replay and reconciliation evidence | Database backup/restore smoke exists; manual operator-only SQL dead-letter requeue is documented, but no automated replay script/test or worker replay qualification exists |
+| Persistence/security | Migration-compatible schema, RLS tests, non-owner runtime role and tenant isolation tests | Catalog audit records 67/67 tenant tables forced RLS with USING/WITH CHECK, non-owner NOBYPASSRLS runtime/worker roles, runtime read-only global permissions and revoked idempotency/outbox mutations; staging/full ERP negative/concurrency qualification not certified |
+| Finance and inventory integrity | Concurrency, idempotency, immutable posting, reconciliation and rollback tests | Source modules and foundational unit/DB tests exist; complete invariant/concurrency qualification is not certified |
+| Async processing | Transactional outbox, retry-safe workers and external adapter tests | Outbox persistence/enqueue, separate leased worker, operator requeue script/test and receiver contract fixture exist; live destination/staging qualification, multi-worker behavior and full replay/reconciliation automation remain open |
+| Observability | Correlated structured logs, metrics, distributed traces and alertable SLOs | Correlated JSON logs, health identity/startup/readiness and internal Prometheus metrics foundation exist; distributed traces, alerting, SLOs and load baselines remain open |
+| Container/deployment | Multi-platform Rust image, non-root runtime, health checks and reproducible build | Both Rust API/worker Dockerfiles have numeric UID 10001, OCI labels, read-only smoke and pinned HIGH/CRITICAL scans; release manifest/digests and SBOM/provenance requested; staging preflight exists; exact-head image/staging qualification pending, root production runtime remains Python |
+| Recovery | Backup/restore drill, migration recovery, worker replay and reconciliation evidence | Database backup/restore smoke and tested single-row operator dead-letter requeue script exist; staging worker replay/reconciliation, rollback rehearsal and full worker recovery qualification remain open |
 | Production cutover | Staging sign-off, independent review, verified image digest and explicit release approval | Blocked pending all prior gates |
 
 ## Delivery sequence
@@ -140,6 +140,7 @@ flowchart TB
 
 - The current root `Dockerfile` still selects the Python application. The guided cutover to the existing Railway production environment (`ARIMA Ops / production`, which already deployed `main` successfully) was confirmed by the owner on 2026-12-12 — public URL, health endpoints, and production variables verified in the dashboards — and the GitHub Render environment was then deleted; deleting the Render service in its own dashboard remains the owner's step if not already done (`render.yaml` was removed in #37; checklist in `docs/operations/environment-variables.md`).
 - Alembic remains the active migration lineage. Do not delete it or switch the production entrypoint until an equivalent, tested migration and rollback/recovery path is approved.
-- The Rust crate currently depends on Axum, Tokio, SQLx/PostgreSQL, OIDC-related JWT/JWKS support, Serde and tracing. It also builds the standalone outbox worker binary (`rust-api/src/bin/outbox-worker.rs`); Redis and a message broker are not wired into this crate.
+- The Rust crate currently depends on Axum, Tokio, SQLx/PostgreSQL, OIDC-related JWT/JWKS support, Serde and tracing (including JSON formatting). It also builds the standalone outbox worker binary (`rust-api/src/bin/outbox-worker.rs`); Redis and a message broker are not wired into this crate.
 - `web/` is a dependency-free embedded browser preview served at `/app/`, with static fixtures and limited workflow screens; do not claim a production frontend or that all screens are wired.
-- Work from a clean branch off `origin/main`; old PR #11/#41 branch instructions are historical — verify exact-head required checks for each new head.
+- Rust images and release workflow requests emit digest-pinned artifacts with SBOM/provenance and no `:latest`; `k8s/staging/` remains intentionally non-deployable until real digests and an approved default-deny NetworkPolicy are supplied and `scripts/operations/staging-deploy-preflight.py` passes.
+- Work from a clean branch off `origin/main`; old PR #11/#41 instructions are historical, and `MASTER-`/`REMAINING-IMPLEMENTATION-PLAN.md` are retired snapshots — verify exact-head required checks for each new head.

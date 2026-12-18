@@ -1,0 +1,109 @@
+name: Security Scans
+
+on:
+  pull_request:
+    branches: [arima, main]
+    paths:
+      - "rust-api/Cargo.lock"
+      - "rust-api/Dockerfile"
+      - "Dockerfile.outbox-worker"
+      - ".github/workflows/security-scans.yml"
+      - ".github/security-exceptions.md"
+  push:
+    branches: [arima, main]
+    paths:
+      - "rust-api/Cargo.lock"
+      - "rust-api/Dockerfile"
+      - "Dockerfile.outbox-worker"
+      - ".github/workflows/security-scans.yml"
+      - ".github/security-exceptions.md"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.head.repo.full_name || github.repository }}-${{ github.event.pull_request.head.ref || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  cargo-audit:
+    name: Rust dependency security scan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install pinned cargo-audit and scan lockfile
+        env:
+          CARGO_AUDIT_SHA256: b77993532b253fcbf550996d7716465ec3d734d4e74e7f87bfb65a19add0fb59
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          curl --fail --silent --show-error --location \
+            --output "$RUNNER_TEMP/cargo-audit.tgz" \
+            https://github.com/rustsec/rustsec/releases/download/cargo-audit/v0.23.0/cargo-audit-x86_64-unknown-linux-gnu-v0.23.0.tgz
+          printf '%s  %s\n' "$CARGO_AUDIT_SHA256" "$RUNNER_TEMP/cargo-audit.tgz" | sha256sum --check --status
+          mkdir -p "$RUNNER_TEMP/cargo-audit-bin"
+          tar -xzf "$RUNNER_TEMP/cargo-audit.tgz" -C "$RUNNER_TEMP/cargo-audit-bin" --strip-components=1
+          # RUSTSEC-2026-0459: unreachable optional sqlx-sqlite dependency; see the
+          # active exception record in .github/security-exceptions.md (expires 2027-03-31).
+          "$RUNNER_TEMP/cargo-audit-bin/cargo-audit" audit --file rust-api/Cargo.lock \
+            --ignore RUSTSEC-2026-0459
+
+  container-scan:
+    name: Container vulnerability scan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Resolve build timestamp
+        id: build-timestamp
+        shell: bash
+        run: echo "created=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
+
+      - name: Build API and worker images for scanning
+        env:
+          OCI_VERSION: scan
+          OCI_REVISION: ${{ github.sha }}
+          OCI_CREATED: ${{ steps.build-timestamp.outputs.created }}
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          docker build --file rust-api/Dockerfile \
+            --build-arg OCI_VERSION="$OCI_VERSION" \
+            --build-arg OCI_REVISION="$OCI_REVISION" \
+            --build-arg OCI_CREATED="$OCI_CREATED" \
+            --tag arima-rust-api:scan .
+          docker build --file Dockerfile.outbox-worker \
+            --build-arg OCI_VERSION="$OCI_VERSION" \
+            --build-arg OCI_REVISION="$OCI_REVISION" \
+            --build-arg OCI_CREATED="$OCI_CREATED" \
+            --tag arima-outbox-worker:scan .
+
+      - name: Install pinned Trivy and fail on HIGH or CRITICAL findings
+        env:
+          TRIVY_SHA256: c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          curl --fail --silent --show-error --location \
+            --output "$RUNNER_TEMP/trivy.tgz" \
+            https://github.com/aquasecurity/trivy/releases/download/v0.77.0/trivy_0.77.0_Linux-64bit.tar.gz
+          printf '%s  %s\n' "$TRIVY_SHA256" "$RUNNER_TEMP/trivy.tgz" | sha256sum --check --status
+          mkdir -p "$RUNNER_TEMP/trivy-bin"
+          tar -xzf "$RUNNER_TEMP/trivy.tgz" -C "$RUNNER_TEMP/trivy-bin" trivy
+          for image in arima-rust-api:scan arima-outbox-worker:scan; do
+            "$RUNNER_TEMP/trivy-bin/trivy" image \
+              --severity HIGH,CRITICAL \
+              --exit-code 1 \
+              --no-progress \
+              "$image"
+          done

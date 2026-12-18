@@ -1,0 +1,53 @@
+from __future__ import annotations
+
+import ast
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+VERSIONS = ROOT / "migrations/versions"
+
+
+def _load_revisions() -> list[tuple[Path, str, tuple[str, ...]]]:
+    revisions: list[tuple[Path, str, tuple[str, ...]]] = []
+    for path in sorted(VERSIONS.glob("*.py")):
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        revision = None
+        down_revision = None
+        for node in tree.body:
+            if (
+                isinstance(node, ast.Assign)
+                and len(node.targets) == 1
+                and isinstance(node.targets[0], ast.Name)
+            ):
+                if node.targets[0].id == "revision":
+                    revision = ast.literal_eval(node.value)
+                elif node.targets[0].id == "down_revision":
+                    down_revision = ast.literal_eval(node.value)
+        assert isinstance(revision, str), f"{path} must declare a string revision"
+        if down_revision is None:
+            parents: tuple[str, ...] = ()
+        elif isinstance(down_revision, str):
+            parents = (down_revision,)
+        else:
+            parents = tuple(down_revision)
+        revisions.append((path, revision, parents))
+    return revisions
+
+
+def test_alembic_lineage_has_one_head_at_expected_revision() -> None:
+    revisions = _load_revisions()
+    by_revision = {revision: (path, parents) for path, revision, parents in revisions}
+    assert len(by_revision) == len(revisions), "duplicate Alembic revision identifiers found"
+
+    referenced: set[str] = set()
+    for path, revision, parents in revisions:
+        for parent in parents:
+            assert parent in by_revision, (
+                f"{path.name} references unknown down_revision {parent!r}"
+            )
+            referenced.add(parent)
+
+    heads = sorted(set(by_revision) - referenced)
+    assert heads == ["0028_ai_provenance"], f"unexpected Alembic heads: {heads}"
+    assert by_revision["0027_idempotency_retention"][1] == ("0026_supplier_advances_force_rls",)
+    assert by_revision["0028_ai_provenance"][1] == ("0027_idempotency_retention",)

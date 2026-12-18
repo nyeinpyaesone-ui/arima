@@ -1,8 +1,7 @@
-# Reference cargo-deny configuration for a root `workspace_app` crate.
-# Not enforced by arima's active CI: no workflow or qualification script runs
-# `cargo deny check`. The template consumer is
-# docs/operations/workflow-examples/security.yml.
-# arima's actual crate lives at rust-api/Cargo.toml; adapt before enabling.
+# Reference cargo-deny configuration, not enforced by arima's active CI.
+# No workflow or qualification script runs `cargo deny check`, and arima's
+# crate lives at rust-api/Cargo.toml rather than the repository root.
+# Adapt paths and policy before adding a dependency-scanning gate.
 
 [advisories]
 version = 2

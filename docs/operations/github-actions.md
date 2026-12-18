@@ -1,131 +1,75 @@
-# GitHub Actions setup for `arima`
+# GitHub Actions reference for `arima`
 
-This page documents a generic set of GitHub Actions templates originally written for a root `workspace_app` crate, with `arima` used as the assumed repository name. It is reference material, not a description of arima's active CI.
+Arima's active CI lives in `.github/workflows/` — primarily
+`arima-core-qualification.yml`, plus release, container-publish, PHP-client and
+Supabase qualification workflows. `AGENTS.md` owns the required job names,
+trigger matrix and workflow-hygiene rules. This page records reusable patterns;
+it is not a second workflow catalog.
 
-> **Reference only.** The workflow files described here are kept under
-> `workflow-examples/` and are **not** active in `.github/workflows/`. They are
-> generic templates for a root `workspace_app` crate, whereas `arima` builds
-> from `rust-api/Cargo.toml` and already has its own qualified workflows in
-> `.github/workflows/`. They also use floating action tags and broad
-> permissions that do not meet this repository's workflow-hygiene rules. Do not
-> copy them into `.github/workflows/` without adapting the paths, pinning
-> third-party actions to commit SHAs, and tightening permissions.
+## Patterns
 
-## Workflows
+### Primary checks
 
-### 1) `ci.yml` (primary CI)
-Runs on pushes/PRs and manual dispatch.
+- Checkout and install the pinned toolchain from `rust-toolchain.toml`.
+- Run fmt/clippy/test/build with `--locked` against `rust-api/Cargo.toml`.
+- Set `permissions: contents: read` at workflow level and elevate only where a job needs it.
+- Use `concurrency` to cancel superseded runs on the same ref, and explicit job timeouts.
 
-- Checks out code (`actions/checkout@v4`)
-- Installs stable Rust (`dtolnay/rust-toolchain@stable`) with `rustfmt` and `clippy`
-- Caches Cargo/target artifacts (`Swatinem/rust-cache@v2`)
-- Runs:
-  - `cargo fmt --all -- --check`
-  - `cargo clippy --all-targets --all-features --locked -- -D warnings`
-  - `cargo test --all-features --locked`
-  - `cargo build --release --locked`
-- Uploads the built binary as a workflow artifact
+### Reusable workflows
 
-Security/ops features:
-- least-privilege `permissions: contents: read`
-- `concurrency` to cancel superseded runs on the same ref
-- explicit timeout
-
-### 2) `reusable-rust-ci.yml` (reusable workflow)
-A `workflow_call` reusable workflow that can be consumed by other workflows in this repo or by other repos (when made accessible).
-
-Inputs:
-- `rust-toolchain` (default `stable`)
-- `run-tests` (default `true`)
-- `upload-artifact` (default `false`)
-- `artifact-name`
-
-Secrets:
-- optional `CARGO_REGISTRY_TOKEN` (for downstream publish flows)
-
-Once the reusable file is promoted into `.github/workflows/`, call it from another workflow with a root-relative path. GitHub only resolves local reusable workflows from that directory; a path under `docs/` is not valid:
+A `workflow_call` workflow can accept typed inputs and optional secrets. Local
+calls must use a path directly under `.github/workflows/`; subdirectories and
+paths under `docs/` are not valid:
 
 ```yaml
 jobs:
   ci:
-    uses: ./.github/workflows/reusable-rust-ci.yml
+    uses: ./.github/workflows/reusable-workflow.yml
     with:
       rust-toolchain: stable
       run-tests: true
 ```
 
-### 3) `advanced-ci.yml` (matrix + reusable)
-Demonstrates advanced patterns:
-- calls the reusable workflow for a fast/stable Linux gate
-- matrix across OSes (`ubuntu`, `macos`, `windows`)
-- toolchain matrix/include examples (`stable`, MSRV example `1.75.0`, `nightly`)
-- `fail-fast: false` and `continue-on-error` for experimental nightly
-- per-matrix artifact naming (`arima-<os>-<toolchain>-<sha>`)
+### Matrix builds
 
-Adjust the MSRV (`1.75.0`) to the project's actual minimum supported Rust version.
+Use `strategy.matrix` with `fail-fast: false`, an `include` entry for variants,
+and `continue-on-error` only for explicitly experimental combinations. Keep
+artifact names unique per OS/toolchain/SHA.
 
-### 4) `security.yml` (audit/scanning)
-Runs on PRs, pushes, schedule, and manual dispatch.
+### Security jobs
 
-- `cargo audit` for RustSec advisories
-- `cargo deny check` for advisories/licenses/bans/sources (uses `deny.toml`)
-- GitHub Dependency Review action on pull requests
-- CodeQL analysis job (Rust) for code scanning
+Typical jobs are `cargo audit`, `cargo deny check`, GitHub Dependency Review on
+pull requests, and CodeQL. Pin third-party actions to full commit SHAs, hoist
+`${{ }}` expressions out of `run:` into `env:`, and grant `security-events:
+write` only to the CodeQL job. Note that arima's active CI currently has no
+dependency/image vulnerability scan stage; adding one is a separate scoped change.
 
-Notes:
-- CodeQL Rust support/availability can vary by GitHub plan/org configuration. If it fails in your environment, disable that job or use a supported configuration.
-- `dependency-review-action` only runs on `pull_request` events.
+### Release and publishing
 
-### 5) `release.yml` (tagged releases + artifacts)
-Triggers on version tags like `v1.2.3` (and manual dispatch).
+Tag-triggered builds should produce an immutable artifact, attach it to a
+GitHub Release, and keep publication behind an environment with reviewers.
+Arima's release flow calls the core qualification workflow via `workflow_call`;
+publishing is centralized in `reusable-container-publish.yml`. Do not add a
+second release path.
 
-- builds release binaries on a target matrix (Linux/macOS/Windows)
-- packages artifacts with OS-appropriate archives
-- uploads build artifacts
-- creates a GitHub Release and attaches assets
-- includes an optional manual `cargo publish --dry-run` job gated by workflow input and the `crates-io` environment
+### Self-hosted runners
 
-Before enabling real publishing:
-- create a `crates-io` environment in GitHub
-- add `CARGO_REGISTRY_TOKEN` as an environment secret
-- add required reviewers for the environment (recommended)
-- remove `--dry-run` in the publish step when ready
-
-### 6) `self-hosted-runner-example.yml`
-Manual workflow showing how to target self-hosted runners with labels:
+Target them with explicit labels and only for trusted workflows:
 
 ```yaml
 runs-on: [self-hosted, linux, x64, arima]
 ```
 
-It also demonstrates:
-- running normal build steps on a self-hosted runner
-- using a Docker-based GitHub Action (`docker://rust:...`)
-- using the local Docker CLI on the runner
+See `github-runners.md` for setup and security guidance.
 
-## Required GitHub repository settings (recommended)
+## Repository settings
 
-- Protect `main`/`master` branch and require CI checks to pass.
-- Enable Dependabot alerts and security updates.
-- Enable code scanning (CodeQL) if available.
-- Use GitHub Environments for sensitive secrets (e.g. crates.io publishing).
-- Restrict workflow token permissions at org/repo level where possible.
-
-## Secrets and environments
-
-This repo's workflows are designed to work without secrets for CI. Optional secrets:
-
-- `CARGO_REGISTRY_TOKEN` (environment secret in `crates-io`) for publishing releases
-
-Best practices:
-- prefer environment secrets over repository-wide secrets for sensitive operations
-- never print secrets in logs
-- use least-privilege `permissions` per workflow/job
-- avoid passing secrets to untrusted fork PR workflows
+- Protect `main` and require the qualification checks named in `AGENTS.md`.
+- Keep workflow permissions least-privilege; no `pull_request_target`.
+- Use GitHub Environments with reviewers for publishing or deployment secrets.
+- Re-check ruleset enforcement via the GitHub API before relying on a merge gate.
 
 ## Local equivalent checks
-
-The commands above are the template's root-crate equivalents. In `arima`, run the crate-scoped commands from `AGENTS.md` instead:
 
 ```bash
 cargo fmt --manifest-path rust-api/Cargo.toml --all -- --check

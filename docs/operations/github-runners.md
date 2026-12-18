@@ -16,7 +16,7 @@ Cons:
 - less control over hardware/network
 - limited customization persistence
 
-Current workflows use GitHub-hosted runners by default (`ubuntu-latest`, plus macOS/Windows in matrix/release).
+Arima's active workflows use GitHub-hosted runners by default.
 
 ### Self-hosted runners (advanced / controlled environments)
 Use when you need:
@@ -74,6 +74,15 @@ RUN_AS_USER=actions-runner \
 ./scripts/setup-self-hosted-runner.sh
 ```
 
+The setup script requires HTTPS for `RUNNER_URL`, validates the release version,
+and verifies the downloaded tarball against a pinned sha256 before extraction.
+For a version other than the default, supply `RUNNER_SHA256` from the
+`actions/runner` release asset digest:
+
+```bash
+RUNNER_VERSION=<x.y.z> RUNNER_SHA256=<64-hex-digest> ... ./scripts/setup-self-hosted-runner.sh
+```
+
 ### 3) Remove the runner
 
 ```bash
@@ -83,7 +92,7 @@ RUNNER_TOKEN=<short-lived-removal-token> \
 
 ## Docker-based actions on self-hosted runners
 
-`self-hosted-runner-example.yml` includes Docker examples. Requirements:
+Docker-based steps on a self-hosted runner require:
 
 - Docker Engine installed and running
 - runner user has permission to access the Docker daemon (typically `docker` group)
@@ -115,7 +124,7 @@ Self-hosted runners can execute arbitrary code from workflows. Treat them as sen
 - Run as a dedicated low-privilege user (never root).
 - Use GitHub Environments with required reviewers for production/secrets.
 - Limit secrets to only the jobs that need them.
-- Pin third-party actions to full commit SHAs and keep runner/OS patched. The reference examples under `workflow-examples/` use floating tags on purpose and must not be copied as-is.
+- Pin third-party actions to full commit SHAs and keep runner/OS patched.
 - Isolate runners (VM/container/host hardening), restrict network egress, and monitor logs.
 - Clean workspace/state between jobs (ephemeral runners do this by design).
 

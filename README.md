@@ -13,7 +13,7 @@ Use the document that owns the information you need:
 | Current implementation progress, priorities, blockers, phase status, and acceptance gates | [ERP implementation roadmap](docs/operations/ERP-IMPLEMENTATION-ROADMAP.md) |
 | Agent/contributor instructions, repository constraints, commands, and Git/CI discipline | [AGENTS.md](AGENTS.md) |
 | Engineering workflow, review standards, and cross-cutting controls | [Engineering Playbook](docs/development/ENGINEERING-PLAYBOOK.md) |
-| Accepted technical decisions | [Architecture decision records](docs/architecture/adr/) |
+| Accepted technical decisions | [Architecture decision records](docs/README.md#architecture-and-decisions) |
 | File ownership and repository organization | [Repository structure](docs/architecture/repository-structure.md) |
 | Documentation catalogue | [Documentation index](docs/README.md) |
 
@@ -50,7 +50,7 @@ Capabilities outside the current MVP—including HCM/payroll, manufacturing/MRP,
 | Background delivery | A separate Rust outbox worker delivers PostgreSQL outbox events. Delivery is at-least-once; receivers must deduplicate using the stable event identity. |
 | Optional cache/coordination | Redis is optional and non-authoritative. It must not own financial or inventory truth, idempotency, or durable outbox delivery. |
 
-Keep the modular-monolith boundary. A new service, broker, mandatory infrastructure dependency, frontend build system, or alternative schema-migration system requires a demonstrated need and an accepted architecture decision. See the [target architecture](docs/architecture/ARIMA-TARGET-ARCHITECTURE.md) and [accepted ADRs](docs/architecture/adr/).
+Keep the modular-monolith boundary. A new service, broker, mandatory infrastructure dependency, frontend build system, or alternative schema-migration system requires a demonstrated need and an accepted architecture decision. See the [target architecture](docs/architecture/ARIMA-TARGET-ARCHITECTURE.md) and [accepted ADRs](docs/README.md#architecture-and-decisions).
 
 ## Getting started
 

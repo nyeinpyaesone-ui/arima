@@ -16,7 +16,16 @@ case "$action" in
 esac
 [[ "$#" -le 1 ]] || { usage >&2; exit 2; }
 
-hooks_dir="$(git rev-parse --git-path hooks)"
+configured_hooks_dir="$(git config --path --get core.hooksPath || true)"
+if [[ -n "$configured_hooks_dir" ]]; then
+  if [[ "$configured_hooks_dir" = /* ]]; then
+    hooks_dir="$configured_hooks_dir"
+  else
+    hooks_dir="$ROOT_DIR/$configured_hooks_dir"
+  fi
+else
+  hooks_dir="$(git rev-parse --git-path hooks)"
+fi
 mkdir -p "$hooks_dir"
 
 for hook in pre-commit commit-msg; do

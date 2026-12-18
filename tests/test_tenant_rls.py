@@ -44,7 +44,7 @@ def _prepare_runtime_role(sync_engine) -> None:
                         SELECT schemaname, tablename
                         FROM pg_tables
                         WHERE schemaname = 'public'
-                          AND tablename NOT IN ('integration_outbox_tenants', 'integration_outbox', 'idempotency_keys')
+                          AND tablename NOT IN ('integration_outbox_tenants', 'integration_outbox', 'idempotency_keys', 'permissions')
                     LOOP
                         EXECUTE format(
                             'GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE %I.%I TO arima_runtime',
@@ -62,6 +62,9 @@ def _prepare_runtime_role(sync_engine) -> None:
                     -- retention deletion is restricted to the SECURITY DEFINER function.
                     GRANT SELECT, INSERT, UPDATE ON TABLE public.idempotency_keys TO arima_runtime;
                     REVOKE DELETE ON TABLE public.idempotency_keys FROM arima_runtime;
+                    -- The global permission catalog is readable by the API, never mutable.
+                    GRANT SELECT ON TABLE public.permissions TO arima_runtime;
+                    REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON TABLE public.permissions FROM arima_runtime;
                 END
                 $grant$
                 """
@@ -248,6 +251,23 @@ def test_runtime_role_cannot_delete_idempotency_keys(sync_engine) -> None:
         assert not connection.scalar(
             text("SELECT has_table_privilege('arima_runtime', 'public.idempotency_keys', 'DELETE')")
         )
+
+
+def test_runtime_role_can_only_read_permission_catalog(sync_engine) -> None:
+    _prepare_runtime_role(sync_engine)
+
+    with sync_engine.connect() as connection:
+        assert connection.scalar(
+            text("SELECT has_table_privilege('arima_runtime', 'public.permissions', 'SELECT')")
+        )
+        for privilege in ("INSERT", "UPDATE", "DELETE", "TRUNCATE"):
+            assert not connection.scalar(
+                text(
+                    "SELECT has_table_privilege("
+                    "'arima_runtime', 'public.permissions', :privilege)"
+                ),
+                {"privilege": privilege},
+            )
 
 
 def test_runtime_role_cannot_read_private_outbox_tenant_registry(sync_engine) -> None:

@@ -28,6 +28,12 @@ on:
       worker-digest:
         description: "Registry-reported digest for the published outbox worker image"
         value: ${{ jobs.publish.outputs.worker-digest }}
+      api_digest:
+        description: "Compatibility alias for callers using underscore output names"
+        value: ${{ jobs.publish.outputs.api-digest }}
+      worker_digest:
+        description: "Compatibility alias for callers using underscore output names"
+        value: ${{ jobs.publish.outputs.worker-digest }}
 
 permissions:
   contents: read

@@ -103,8 +103,17 @@ jobs:
           set -Eeuo pipefail
           python -m pip install --disable-pip-version-check -r requirements.txt pytest
           alembic upgrade head
+          # Compare against the single migration head rather than a hardcoded
+          # revision so pending migrations from parallel feature branches do
+          # not cause a semantic failure after rebase/merge.
+          heads="$(alembic heads)"
+          head_count="$(printf '%s\n' "$heads" | grep -c '(head)' || true)"
+          test "$head_count" -eq 1
+          expected_head="$(printf '%s\n' "$heads" | awk '/\(head\)/ {print $1}')"
+          test -n "$expected_head"
           revision="$(psql --host 127.0.0.1 --username postgres --dbname arima_ci --no-psqlrc --tuples-only --no-align --command 'SELECT version_num FROM alembic_version')"
-          test "$revision" = "0026_supplier_advances_force_rls"
+          test "$revision" = "$expected_head"
+          echo "Alembic head qualified at $revision"
 
       - name: Apply and verify least-privilege runtime grants
         env:

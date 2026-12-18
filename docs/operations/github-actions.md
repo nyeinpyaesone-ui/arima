@@ -46,8 +46,12 @@ changes, weekly, and manual dispatch. Pull requests also run GitHub Dependency
 Review. Core qualification scans the locally built Python API, Rust API and
 outbox worker images with checksum-pinned Trivy (`scripts/ci/install-trivy.sh`
 and `scripts/ci/scan-container-images.sh`), and `reusable-container-publish.yml`
-builds candidate images locally and scans them before pushing any tag; the
-staging deploy job scans the exact digests again before applying. A fixable
+builds candidate images locally and scans them before pushing any tag; it
+exposes both hyphenated (`api-digest`, `worker-digest`) and underscore
+(`api_digest`, `worker_digest`) output aliases for caller compatibility, and the
+staging deploy job scans the exact digests again before applying. The hybrid
+lane compares the migrated database revision against the single `alembic heads`
+value rather than a hardcoded revision. A fixable
 critical vulnerability fails the job and blocks publish/deploy (unfixed base
 advisories are ignored so pinned base images with `will_not_fix` entries do not
 block the pipeline forever). CodeQL is not enabled. Pin

@@ -16,5 +16,8 @@ Use them as reference only. Before promoting any of them into
 SHAs, apply least-privilege permissions, hoist `${{ }}` expressions out of
 `run:` into `env:`, and reconcile them with the existing qualification gates.
 
+Owner: OpenCode/DevOps setup (unassigned). Review for removal if these templates
+are still unused at the next CI cleanup; status last checked 2026-12-18.
+
 See `../github-actions.md` for the workflow walkthrough and
 `../github-runners.md` for self-hosted runner setup.

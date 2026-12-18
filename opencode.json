@@ -59,7 +59,7 @@
     "arima-review": {
       "description": "Review current changes against arima engineering rules",
       "agent": "arima-reviewer",
-      "template": "Review the following current diff against AGENTS.md, docs/development/ENGINEERING-PLAYBOOK.md, and docs/development/CODING-STANDARDS.md. Focus on migration safety, tenant scoping, SQLx query safety, idempotency/audit constraints, CI workflow hygiene, and missing tests. Report findings by severity with file and line references.\n\n!`git diff --stat && git diff`"
+      "template": "Review the working-tree changes against AGENTS.md, docs/development/ENGINEERING-PLAYBOOK.md, and docs/development/CODING-STANDARDS.md. Use git status --short to identify staged, unstaged, and untracked files, and read the full content of every changed or new file, including untracked files. Focus on migration safety, tenant scoping, SQLx query safety, idempotency/audit constraints, CI workflow hygiene, and missing tests. Report findings by severity with file and line references.\n\n!`git status --short && git diff && git diff --cached`"
     }
   }
 }

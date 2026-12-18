@@ -1,6 +1,8 @@
-# cargo-deny configuration for the arima Rust project.
-# Used by .github/workflows/security.yml (`cargo deny check`).
-# Adjust policies to match your license/compliance requirements.
+# Reference cargo-deny configuration for a root `workspace_app` crate.
+# Not enforced by arima's active CI: no workflow or qualification script runs
+# `cargo deny check`. The template consumer is
+# docs/operations/workflow-examples/security.yml.
+# arima's actual crate lives at rust-api/Cargo.toml; adapt before enabling.
 
 [advisories]
 version = 2

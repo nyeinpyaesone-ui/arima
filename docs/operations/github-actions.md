@@ -1,6 +1,6 @@
 # GitHub Actions setup for `arima`
 
-This workspace includes a practical GitHub Actions setup for the Rust project in this repository (`workspace_app` package, repo name assumed as `arima` for workflow/release naming).
+This page documents a generic set of GitHub Actions templates originally written for a root `workspace_app` crate, with `arima` used as the assumed repository name. It is reference material, not a description of arima's active CI.
 
 > **Reference only.** The workflow files described here are kept under
 > `workflow-examples/` and are **not** active in `.github/workflows/`. They are
@@ -43,12 +43,12 @@ Inputs:
 Secrets:
 - optional `CARGO_REGISTRY_TOKEN` (for downstream publish flows)
 
-Use it from another workflow:
+Once the reusable file is promoted into `.github/workflows/`, call it from another workflow with a root-relative path. GitHub only resolves local reusable workflows from that directory; a path under `docs/` is not valid:
 
 ```yaml
 jobs:
   ci:
-    uses: ./docs/operations/workflow-examples/reusable-rust-ci.yml
+    uses: ./.github/workflows/reusable-rust-ci.yml
     with:
       rust-toolchain: stable
       run-tests: true
@@ -125,9 +125,12 @@ Best practices:
 
 ## Local equivalent checks
 
+The commands above are the template's root-crate equivalents. In `arima`, run the crate-scoped commands from `AGENTS.md` instead:
+
 ```bash
-cargo fmt --all -- --check
-cargo clippy --all-targets --all-features --locked -- -D warnings
-cargo test --all-features --locked
-cargo build --release --locked
+cargo fmt --manifest-path rust-api/Cargo.toml --all -- --check
+cargo clippy --manifest-path rust-api/Cargo.toml --locked --all-targets --all-features -- -D warnings
+cargo test --manifest-path rust-api/Cargo.toml --locked --all-targets --all-features
+cargo build --manifest-path rust-api/Cargo.toml --locked --release --bin arima-api
+cargo build --manifest-path rust-api/Cargo.toml --locked --release --bin outbox-worker
 ```

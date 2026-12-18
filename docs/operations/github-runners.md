@@ -115,7 +115,7 @@ Self-hosted runners can execute arbitrary code from workflows. Treat them as sen
 - Run as a dedicated low-privilege user (never root).
 - Use GitHub Environments with required reviewers for production/secrets.
 - Limit secrets to only the jobs that need them.
-- Pin action versions (as done in workflows) and keep runner/OS patched.
+- Pin third-party actions to full commit SHAs and keep runner/OS patched. The reference examples under `workflow-examples/` use floating tags on purpose and must not be copied as-is.
 - Isolate runners (VM/container/host hardening), restrict network egress, and monitor logs.
 - Clean workspace/state between jobs (ephemeral runners do this by design).
 

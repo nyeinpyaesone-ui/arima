@@ -47,20 +47,21 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Install pinned Rust toolchain
-        shell: bash
-        run: bash scripts/ci/install-rust-toolchain.sh
-
-      - name: Cache Rust build artifacts
+      - name: Cache Rust toolchain and build artifacts
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
+            ~/.rustup
             ~/.cargo/registry
             ~/.cargo/git
             rust-api/target
           key: ${{ runner.os }}-${{ runner.arch }}-rust-${{ hashFiles('rust-api/Cargo.toml', 'rust-api/Cargo.lock', 'rust-toolchain.toml') }}
           restore-keys: |
             ${{ runner.os }}-${{ runner.arch }}-rust-
+
+      - name: Install pinned Rust toolchain
+        shell: bash
+        run: bash scripts/ci/install-rust-toolchain.sh
 
       - name: Provision isolated non-superuser database role
         env:

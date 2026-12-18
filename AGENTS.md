@@ -37,7 +37,7 @@ MIGRATION_DATABASE_URL=... .venv/bin/alembic upgrade head
 
 - OpenCode shortcuts: `/arima-check`, `/arima-qualify`, `/arima-review`.
 - `arima-rust.sh build|check|run` only `compose exec app-1` — bring the stack up first; `setup|start|up` bring it up themselves. CI's Compose smoke uses `dev-env-setup.sh --in-container --skip-rust-checks` to avoid duplicating dedicated Rust steps.
-- CI already caches Rust build artifacts and Cargo registry data via pinned `actions/cache` (keyed by OS/arch and `Cargo.toml`/`Cargo.lock`/toolchain) and security-tool binaries via `actions/cache`; pip and Buildx caches are configured. Do not add a second cargo cache. Repository Actions policy only permits GitHub-owned or verified allowed actions, so do not introduce third-party cache actions.
+- CI caches the pinned Rust toolchain (`~/.rustup`), Cargo registry/git data, `rust-api/target`, and downloaded pinned tool archives (Trivy, actionlint, Supabase CLI) via pinned `actions/cache`; pip, security-tool binary, and Buildx GHA caches are configured. Restored tool archives are checksum-verified again; never cache the Trivy vulnerability DB (`~/.cache/trivy`). Do not add a second cargo cache. Repository Actions policy only permits GitHub-owned or verified allowed actions, so do not introduce third-party cache actions.
 
 ## Local stack and routing
 

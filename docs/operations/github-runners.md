@@ -86,6 +86,15 @@ confirm the host has a running Docker daemon with Compose, `psql`, `pg_isready`,
 `python3`, `curl`, `git` and `sha256sum`; `self-hosted-runner-validation.yml`
 checks these prerequisites, verifies the selected architecture against the
 actual runner and fails fast on a mismatch.
+
+No preinstalled Rust toolchain or host-local cache is required: workflows
+restore the pinned Rust toolchain/Cargo/build caches and tool archives through
+GitHub's Actions cache service (`actions/cache`), and
+`scripts/ci/install-rust-toolchain.sh` bootstraps a checksum-pinned `rustup-init`
+when `rustup` is absent. Restored archives are checksum-verified again before
+use. Keep Trivy's vulnerability database (`~/.cache/trivy`) out of caches so
+every image scan downloads current advisories; ephemeral registration cleans
+host state between jobs.
 For a version other than the default, supply `RUNNER_SHA256` from the
 `actions/runner` release asset digest:
 

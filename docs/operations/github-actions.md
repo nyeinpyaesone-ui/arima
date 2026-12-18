@@ -16,7 +16,7 @@ patterns; it is not a second workflow catalog.
 - Run fmt/clippy/test/build with `--locked` against `rust-api/Cargo.toml`.
 - Set `permissions: contents: read` at workflow level and elevate only where a job needs it.
 - Use `concurrency` to cancel superseded PR/merge-group runs on the same ref, keep `cancel-in-progress: false` on trusted push/publish/deploy paths, and set explicit job timeouts.
-- Cache Rust artifacts with GitHub-owned `actions/cache` (keyed by runner OS/architecture and `rust-api/Cargo.toml`, `rust-api/Cargo.lock`, `rust-toolchain.toml`). This repository's Actions policy rejects non-allowlisted third-party actions such as `Swatinem/rust-cache`; keep security-tool binary caches on the same `actions/cache` pin.
+- Cache the Rust toolchain (`~/.rustup`), Cargo registry/git data and build artifacts with GitHub-owned `actions/cache` (keyed by runner OS/architecture and `rust-api/Cargo.toml`, `rust-api/Cargo.lock`, `rust-toolchain.toml`). Cache downloaded pinned tool archives (Trivy, actionlint, Supabase CLI) with `actions/cache` too, and re-verify their pinned sha256 after restore before extracting. This repository's Actions policy rejects non-allowlisted third-party actions such as `Swatinem/rust-cache`; keep security-tool binary caches on the same `actions/cache` pin. Never cache Trivy's vulnerability database (`~/.cache/trivy`): each scan must download current advisories.
 
 ### Reusable workflows
 
@@ -97,10 +97,13 @@ syntax. `hybrid-runtime-qualification.yml` is `workflow_call`-only, targets
 `linux, arima` so a single host architecture cannot starve the lane, and runs
 the trusted self-hosted native Rust/DB/outbox/API-smoke qualification for
 non-PR events; manual dispatch reaches it only from `main`/`arima` or a release
-tag ref. Because this repository is public, run the self-hosted lane on an
-isolated/ephemeral low-privilege runner, register ephemerally by default, and
-never route PR or merge-group events to it. See `github-runners.md` for setup
-and security guidance.
+tag ref. The self-hosted steps do not rely on host-local tool caches: caches are
+restored and saved through GitHub's Actions cache service via the same pinned
+`actions/cache`, and `scripts/ci/install-rust-toolchain.sh` bootstraps a
+checksum-pinned `rustup-init` when `rustup` is absent. Because this repository
+is public, run the self-hosted lane on an isolated/ephemeral low-privilege
+runner, register ephemerally by default, and never route PR or merge-group
+events to it. See `github-runners.md` for setup and security guidance.
 
 ## Repository settings
 

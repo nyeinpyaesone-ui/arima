@@ -139,9 +139,18 @@ jobs:
           cache-from: type=gha,scope=arima-outbox-worker
           cache-to: type=gha,mode=max,scope=arima-outbox-worker
 
+      - name: Cache pinned Trivy archive
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/arima-ci/trivy
+          key: trivy-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/ci/install-trivy.sh') }}
+
       - name: Install pinned Trivy
         shell: bash
-        run: bash scripts/ci/install-trivy.sh "${RUNNER_TEMP}/trivy"
+        run: |
+          set -Eeuo pipefail
+          TRIVY_CACHE_DIR="${HOME}/.cache/arima-ci/trivy" \
+            bash scripts/ci/install-trivy.sh "${RUNNER_TEMP}/trivy"
 
       - name: Scan candidate images for critical vulnerabilities before push
         env:

@@ -37,20 +37,20 @@ jobs:
     name: Rust compile and release build
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    env:
+      ACTIONLINT_VERSION: "1.7.12"
+      ACTIONLINT_SHA256: "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8"
     steps:
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - name: Install pinned Rust toolchain
-        shell: bash
-        run: bash scripts/ci/install-rust-toolchain.sh
-
-      - name: Cache Rust build artifacts
+      - name: Cache Rust toolchain and build artifacts
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
+            ~/.rustup
             ~/.cargo/registry
             ~/.cargo/git
             rust-api/target
@@ -58,25 +58,48 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-${{ runner.arch }}-rust-
 
+      - name: Install pinned Rust toolchain
+        shell: bash
+        run: bash scripts/ci/install-rust-toolchain.sh
+
       - name: Verify release metadata consistency
         shell: bash
         run: bash scripts/ci/verify-release-metadata.sh
 
+      - name: Cache pinned actionlint archive
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/arima-ci/actionlint
+          key: actionlint-${{ runner.os }}-${{ runner.arch }}-${{ env.ACTIONLINT_VERSION }}
+
       - name: Install pinned actionlint
-        env:
-          ACTIONLINT_VERSION: "1.7.12"
-          ACTIONLINT_SHA256: "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8"
         shell: bash
         run: |
           set -Eeuo pipefail
           asset="actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz"
           base="https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}"
-          archive="${RUNNER_TEMP}/${asset}"
+          archive_dir="${HOME}/.cache/arima-ci/actionlint"
+          archive="${archive_dir}/${asset}"
           install_dir="${RUNNER_TEMP}/actionlint-${ACTIONLINT_VERSION}"
-          mkdir -p "$install_dir"
-          curl --fail --silent --show-error --location --retry 3 \
-            --output "$archive" "${base}/${asset}"
-          echo "${ACTIONLINT_SHA256}  ${archive}" | sha256sum --check --strict
+          verify_archive() {
+            printf '%s  %s\n' "$ACTIONLINT_SHA256" "$1" | sha256sum --check --strict >/dev/null
+          }
+          mkdir -p "$archive_dir" "$install_dir"
+          if [[ -f "$archive" ]] && ! verify_archive "$archive"; then
+            rm -f "$archive"
+          fi
+          if [[ ! -f "$archive" ]]; then
+            partial="${archive}.partial.$$"
+            curl --fail --silent --show-error --location --retry 3 \
+              --proto '=https' --tlsv1.2 --output "$partial" "${base}/${asset}"
+            if ! verify_archive "$partial"; then
+              rm -f "$partial"
+              echo "actionlint archive checksum verification failed for ${asset}." >&2
+              exit 1
+            fi
+            mv "$partial" "$archive"
+          fi
+          verify_archive "$archive"
           tar --extract --gzip --file "$archive" --directory "$install_dir" --no-same-owner actionlint
           test -x "${install_dir}/actionlint"
           echo "${install_dir}" >> "$GITHUB_PATH"
@@ -156,20 +179,21 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Install pinned Rust toolchain
-        shell: bash
-        run: bash scripts/ci/install-rust-toolchain.sh
-
-      - name: Cache Rust build artifacts
+      - name: Cache Rust toolchain and build artifacts
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
+            ~/.rustup
             ~/.cargo/registry
             ~/.cargo/git
             rust-api/target
           key: ${{ runner.os }}-${{ runner.arch }}-rust-${{ hashFiles('rust-api/Cargo.toml', 'rust-api/Cargo.lock', 'rust-toolchain.toml') }}
           restore-keys: |
             ${{ runner.os }}-${{ runner.arch }}-rust-
+
+      - name: Install pinned Rust toolchain
+        shell: bash
+        run: bash scripts/ci/install-rust-toolchain.sh
 
       - name: Provision isolated non-superuser database role
         env:
@@ -371,9 +395,18 @@ jobs:
           docker run --rm --entrypoint sh "$worker_image" -c \
             'test "$(id -u)" = "10001" && test "$(id -g)" = "10001" && test -x /usr/local/bin/arima-outbox-worker'
 
+      - name: Cache pinned Trivy archive
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/arima-ci/trivy
+          key: trivy-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/ci/install-trivy.sh') }}
+
       - name: Install pinned Trivy
         shell: bash
-        run: bash scripts/ci/install-trivy.sh "${RUNNER_TEMP}/trivy"
+        run: |
+          set -Eeuo pipefail
+          TRIVY_CACHE_DIR="${HOME}/.cache/arima-ci/trivy" \
+            bash scripts/ci/install-trivy.sh "${RUNNER_TEMP}/trivy"
 
       - name: Scan container images for critical vulnerabilities
         env:

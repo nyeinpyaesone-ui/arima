@@ -249,6 +249,46 @@ def test_runtime_role_cannot_update_or_delete_outbox(sync_engine) -> None:
         )
 
 
+def test_runtime_role_cannot_escalate_outbox_acl_through_set_role(sync_engine) -> None:
+    _prepare_runtime_role(sync_engine)
+    probe_role = f"arima_acl_probe_{uuid4().hex}"
+    quoted_probe_role = f'"{probe_role}"'
+
+    with sync_engine.begin() as connection:
+        connection.execute(text(f"CREATE ROLE {quoted_probe_role} NOLOGIN"))
+        try:
+            connection.execute(
+                text(f"GRANT UPDATE ON TABLE public.integration_outbox TO {quoted_probe_role}")
+            )
+            connection.execute(
+                text(f"GRANT {quoted_probe_role} TO arima_runtime WITH INHERIT FALSE, SET TRUE")
+            )
+            assert connection.scalar(
+                text(
+                    """
+                    SELECT EXISTS (
+                        SELECT 1
+                        FROM pg_catalog.pg_roles AS candidate
+                        WHERE candidate.rolname = :probe_role
+                          AND pg_catalog.pg_has_role('arima_runtime', candidate.oid, 'SET')
+                          AND has_table_privilege(
+                              candidate.rolname,
+                              'public.integration_outbox',
+                              'UPDATE'
+                          )
+                    )
+                    """
+                ),
+                {"probe_role": probe_role},
+            )
+        finally:
+            connection.execute(text(f"REVOKE {quoted_probe_role} FROM arima_runtime"))
+            connection.execute(
+                text(f"REVOKE UPDATE ON TABLE public.integration_outbox FROM {quoted_probe_role}")
+            )
+            connection.execute(text(f"DROP ROLE {quoted_probe_role}"))
+
+
 def test_runtime_role_cannot_delete_idempotency_keys(sync_engine) -> None:
     _prepare_runtime_role(sync_engine)
 

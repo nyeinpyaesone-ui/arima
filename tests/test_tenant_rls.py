@@ -44,7 +44,7 @@ def _prepare_runtime_role(sync_engine) -> None:
                         SELECT schemaname, tablename
                         FROM pg_tables
                         WHERE schemaname = 'public'
-                          AND tablename NOT IN ('integration_outbox_tenants', 'integration_outbox')
+                          AND tablename NOT IN ('integration_outbox_tenants', 'integration_outbox', 'idempotency_keys')
                     LOOP
                         EXECUTE format(
                             'GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE %I.%I TO arima_runtime',
@@ -55,6 +55,9 @@ def _prepare_runtime_role(sync_engine) -> None:
                     -- Match the production runtime ACL: outbox rows are append-only;
                     -- lease transitions are available only through SECURITY DEFINER worker functions.
                     GRANT SELECT, INSERT ON TABLE public.integration_outbox TO arima_runtime;
+                    -- Idempotency rows may be read/created/updated by the API, but
+                    -- retention deletion is restricted to the SECURITY DEFINER function.
+                    GRANT SELECT, INSERT, UPDATE ON TABLE public.idempotency_keys TO arima_runtime;
                 END
                 $grant$
                 """
@@ -231,6 +234,15 @@ def test_runtime_role_cannot_update_or_delete_outbox(sync_engine) -> None:
         )
         assert not connection.scalar(
             text("SELECT has_table_privilege('arima_runtime', 'public.integration_outbox', 'DELETE')")
+        )
+
+
+def test_runtime_role_cannot_delete_idempotency_keys(sync_engine) -> None:
+    _prepare_runtime_role(sync_engine)
+
+    with sync_engine.connect() as connection:
+        assert not connection.scalar(
+            text("SELECT has_table_privilege('arima_runtime', 'public.idempotency_keys', 'DELETE')")
         )
 
 

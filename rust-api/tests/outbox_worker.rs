@@ -72,15 +72,28 @@ async fn fail(
 
 #[tokio::test]
 async fn outbox_worker_enforces_claim_fencing_retry_and_dead_letter() {
-    let Ok(admin_url) = std::env::var("ARIMA_DB_ADMIN_URL") else {
-        eprintln!("skipping PostgreSQL outbox integration test: ARIMA_DB_ADMIN_URL is unset");
-        return;
+    let require = std::env::var("ARIMA_REQUIRE_OUTBOX_TEST").is_ok_and(|value| value == "1");
+    let admin_url = match std::env::var("ARIMA_DB_ADMIN_URL") {
+        Ok(value) => value,
+        Err(_) if require => {
+            panic!("ARIMA_DB_ADMIN_URL is required when ARIMA_REQUIRE_OUTBOX_TEST=1")
+        }
+        Err(_) => {
+            eprintln!("skipping PostgreSQL outbox integration test: ARIMA_DB_ADMIN_URL is unset");
+            return;
+        }
     };
-    let Ok(worker_url) = std::env::var("ARIMA_OUTBOX_DATABASE_URL") else {
-        eprintln!(
-            "skipping PostgreSQL outbox integration test: ARIMA_OUTBOX_DATABASE_URL is unset"
-        );
-        return;
+    let worker_url = match std::env::var("ARIMA_OUTBOX_DATABASE_URL") {
+        Ok(value) => value,
+        Err(_) if require => {
+            panic!("ARIMA_OUTBOX_DATABASE_URL is required when ARIMA_REQUIRE_OUTBOX_TEST=1")
+        }
+        Err(_) => {
+            eprintln!(
+                "skipping PostgreSQL outbox integration test: ARIMA_OUTBOX_DATABASE_URL is unset"
+            );
+            return;
+        }
     };
 
     let admin = PgPoolOptions::new()

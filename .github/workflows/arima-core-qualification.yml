@@ -28,18 +28,35 @@ permissions:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.head.repo.full_name || github.repository }}-${{ github.event.pull_request.head.ref || github.ref }}
-  cancel-in-progress: true
+  # Never cancel an in-flight trusted main qualification/publish/deploy on a
+  # newer push; superseded PR and merge-group runs can be cancelled safely.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'merge_group' }}
 
 jobs:
   rust-compile:
     name: Rust compile and release build
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    env:
+      ACTIONLINT_VERSION: "1.7.12"
+      ACTIONLINT_SHA256: "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8"
     steps:
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      - name: Cache Rust toolchain and build artifacts
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.rustup
+            ~/.cargo/registry
+            ~/.cargo/git
+            rust-api/target
+          key: ${{ runner.os }}-${{ runner.arch }}-rust-${{ hashFiles('rust-api/Cargo.toml', 'rust-api/Cargo.lock', 'rust-toolchain.toml') }}
+          restore-keys: |
+            ${{ runner.os }}-${{ runner.arch }}-rust-
 
       - name: Install pinned Rust toolchain
         shell: bash
@@ -49,21 +66,40 @@ jobs:
         shell: bash
         run: bash scripts/ci/verify-release-metadata.sh
 
+      - name: Cache pinned actionlint archive
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/arima-ci/actionlint
+          key: actionlint-${{ runner.os }}-${{ runner.arch }}-${{ env.ACTIONLINT_VERSION }}
+
       - name: Install pinned actionlint
-        env:
-          ACTIONLINT_VERSION: "1.7.12"
-          ACTIONLINT_SHA256: "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8"
         shell: bash
         run: |
           set -Eeuo pipefail
           asset="actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz"
           base="https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}"
-          archive="${RUNNER_TEMP}/${asset}"
+          archive_dir="${HOME}/.cache/arima-ci/actionlint"
+          archive="${archive_dir}/${asset}"
           install_dir="${RUNNER_TEMP}/actionlint-${ACTIONLINT_VERSION}"
-          mkdir -p "$install_dir"
-          curl --fail --silent --show-error --location --retry 3 \
-            --output "$archive" "${base}/${asset}"
-          echo "${ACTIONLINT_SHA256}  ${archive}" | sha256sum --check --strict
+          verify_archive() {
+            printf '%s  %s\n' "$ACTIONLINT_SHA256" "$1" | sha256sum --check --strict >/dev/null
+          }
+          mkdir -p "$archive_dir" "$install_dir"
+          if [[ -f "$archive" ]] && ! verify_archive "$archive"; then
+            rm -f "$archive"
+          fi
+          if [[ ! -f "$archive" ]]; then
+            partial="${archive}.partial.$$"
+            curl --fail --silent --show-error --location --retry 3 \
+              --proto '=https' --tlsv1.2 --output "$partial" "${base}/${asset}"
+            if ! verify_archive "$partial"; then
+              rm -f "$partial"
+              echo "actionlint archive checksum verification failed for ${asset}." >&2
+              exit 1
+            fi
+            mv "$partial" "$archive"
+          fi
+          verify_archive "$archive"
           tar --extract --gzip --file "$archive" --directory "$install_dir" --no-same-owner actionlint
           test -x "${install_dir}/actionlint"
           echo "${install_dir}" >> "$GITHUB_PATH"
@@ -136,12 +172,25 @@ jobs:
       ARIMA_DB_RUNTIME_USER: arima_runtime
       ARIMA_DB_MIGRATOR_USER: arima_migrator
       ARIMA_OUTBOX_DATABASE_URL: postgres://arima_outbox_worker:${{ github.run_id }}-${{ github.run_attempt }}-outbox-ci@127.0.0.1:5432/arima_ci
+      ARIMA_REQUIRE_OUTBOX_TEST: "1"
 
     steps:
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      - name: Cache Rust toolchain and build artifacts
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.rustup
+            ~/.cargo/registry
+            ~/.cargo/git
+            rust-api/target
+          key: ${{ runner.os }}-${{ runner.arch }}-rust-${{ hashFiles('rust-api/Cargo.toml', 'rust-api/Cargo.lock', 'rust-toolchain.toml') }}
+          restore-keys: |
+            ${{ runner.os }}-${{ runner.arch }}-rust-
 
       - name: Install pinned Rust toolchain
         shell: bash
@@ -242,8 +291,16 @@ jobs:
           set -Eeuo pipefail
           python -m pip install --disable-pip-version-check -r requirements.txt pytest ruff
           alembic upgrade head
+          # Compare against the single migration head rather than a hardcoded
+          # revision so pending migrations from parallel feature branches do
+          # not cause a semantic failure after rebase/merge.
+          heads="$(alembic heads)"
+          head_count="$(printf '%s\n' "$heads" | grep -c '(head)' || true)"
+          test "$head_count" -eq 1
+          expected_head="$(printf '%s\n' "$heads" | awk '/\(head\)/ {print $1}')"
+          test -n "$expected_head"
           revision="$(psql --host 127.0.0.1 --username postgres --dbname arima_ci --no-psqlrc --tuples-only --no-align --command 'SELECT version_num FROM alembic_version')"
-          test "$revision" = "0026_supplier_advances_force_rls"
+          test "$revision" = "$expected_head"
 
           # Exercise the 0020 registry backfill with events that predate the
           # worker trigger. Two tenants must both be registered on upgrade.
@@ -306,7 +363,7 @@ jobs:
           alembic downgrade 0018_fin_doc_immutable
           alembic upgrade head
           revision="$(psql --host 127.0.0.1 --username postgres --dbname arima_ci --no-psqlrc --tuples-only --no-align --command 'SELECT version_num FROM alembic_version')"
-          test "$revision" = "0026_supplier_advances_force_rls"
+          test "$revision" = "$expected_head"
           echo "Alembic upgrade/backfill/downgrade/upgrade qualified at $revision"
 
       - name: Apply and verify least-privilege runtime grants
@@ -318,8 +375,16 @@ jobs:
           set -Eeuo pipefail
           psql "$ARIMA_DB_ADMIN_URL" --set ON_ERROR_STOP=1 --file scripts/db/grant-runtime-privileges.sql
           psql "$ARIMA_DB_ADMIN_URL" --set ON_ERROR_STOP=1 --file scripts/db/verify-runtime-security.sql
+          psql "$ARIMA_DB_ADMIN_URL" --set ON_ERROR_STOP=1 --file scripts/qualification/rls-audit.sql
           bash scripts/qualification/test-outbox-worker.sh
+          bash scripts/qualification/test-outbox-dead-letter-requeue.sh
           PGPASSWORD="$OUTBOX_PGPASSWORD" psql "$ARIMA_OUTBOX_DATABASE_URL" --set ON_ERROR_STOP=1 --command 'SELECT public.arima_outbox_tenant_ids() LIMIT 0' >/dev/null
+          bash scripts/qualification/test-idempotency-retention.sh
+
+      - name: Resolve build timestamp
+        id: build-timestamp
+        shell: bash
+        run: echo "created=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
 
       - name: Build non-root Python API image
         run: docker build --file Dockerfile --tag "arima-python-api:${VERSION:-qualification}" .
@@ -347,9 +412,37 @@ jobs:
           docker run --rm --entrypoint sh "$worker_image" -c \
             'test "$(id -u)" = "10001" && test "$(id -g)" = "10001" && test -x /usr/local/bin/arima-outbox-worker'
 
+      - name: Cache pinned Trivy archive
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/arima-ci/trivy
+          key: trivy-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/ci/install-trivy.sh') }}
+
+      - name: Install pinned Trivy
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          TRIVY_CACHE_DIR="${HOME}/.cache/arima-ci/trivy" \
+            bash scripts/ci/install-trivy.sh "${RUNNER_TEMP}/trivy"
+
+      - name: Scan container images for critical vulnerabilities
+        env:
+          VERSION: ${{ inputs.version }}
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          bash scripts/ci/scan-container-images.sh \
+            "arima-python-api:${VERSION:-qualification}" \
+            "arima-rust-api:${VERSION:-qualification}" \
+            "arima-outbox-worker:${VERSION:-qualification}"
+
       - name: Run Rust qualification
         shell: bash
         run: bash scripts/qualification/run-rust-qualification.sh
+
+      - name: Validate OpenAPI contract structure
+        shell: bash
+        run: python3 scripts/qualification/validate-openapi.py
 
       - name: Verify Rust routes against the OpenAPI contract
         shell: bash
@@ -392,10 +485,25 @@ jobs:
         env:
           DATABASE_URL: postgresql+psycopg://postgres:${{ github.run_id }}-${{ github.run_attempt }}-core-ci@127.0.0.1:5432/arima_ci
           PGPASSWORD: ${{ github.run_id }}-${{ github.run_attempt }}-core-ci
+          ARIMA_REQUIRE_DB_TESTS: "1"
         shell: bash
         run: |
           set -Eeuo pipefail
-          pytest -q
+          pytest -q --junitxml=/tmp/arima-pytest.xml
+          python3 scripts/qualification/verify-pytest-results.py \
+            --junitxml /tmp/arima-pytest.xml \
+            --forbid-skipped \
+            --require tests/test_finance.py::test_balanced_journal_posts \
+            --require tests/test_finance.py::test_unbalanced_journal_cannot_post \
+            --require tests/test_finance.py::test_posted_journal_lines_are_immutable \
+            --require tests/test_finance_api.py::test_accounting_api_idempotency_posting_and_period_close \
+            --require tests/test_finance_api.py::test_concurrent_distinct_key_journal_posting_posts_once \
+            --require tests/test_inventory.py::test_stock_balance_reconciles_with_movement_ledger \
+            --require tests/test_inventory_api.py::test_concurrent_stock_issues_cannot_oversell \
+            --require tests/test_inventory_api.py::test_inventory_api_cross_tenant_isolation \
+            --require tests/test_tenant_rls.py::test_rls_filters_tenant_rows_and_requires_context \
+            --require tests/test_openapi_contract.py::test_repository_openapi_contract_is_valid \
+            --require tests/test_migration_lineage.py::test_alembic_lineage_has_one_head_at_expected_revision
 
       - name: Run recovery URL safety regression tests
         shell: bash
@@ -484,11 +592,37 @@ jobs:
             arima-outbox-worker-${{ inputs.version }}.tar.gz
           retention-days: 30
 
+  trusted-gate:
+    name: Trusted qualification gate
+    if: >-
+      always() &&
+      github.event_name != 'pull_request' &&
+      github.event_name != 'merge_group' &&
+      (github.event_name != 'workflow_dispatch' ||
+        github.ref == 'refs/heads/main' ||
+        github.ref == 'refs/heads/arima' ||
+        startsWith(github.ref, 'refs/tags/v'))
+    needs: [rust-compile, rust-core-qualification]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      COMPILE_RESULT: ${{ needs.rust-compile.result }}
+      CORE_RESULT: ${{ needs.rust-core-qualification.result }}
+    steps:
+      - name: Assert all trusted checks succeeded
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          test "$COMPILE_RESULT" = "success"
+          test "$CORE_RESULT" = "success"
 
   publish-images:
     name: Publish staging images to GHCR
-    needs: [rust-compile, rust-core-qualification]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: trusted-gate
+    if: >-
+      github.event_name == 'push' &&
+      github.ref == 'refs/heads/main' &&
+      needs.trusted-gate.result == 'success'
     permissions:
       contents: read
       packages: write
@@ -502,4 +636,23 @@ jobs:
         ghcr.io/${{ github.repository }}/arima-outbox-worker:sha-${{ github.sha }}
         ghcr.io/${{ github.repository }}/arima-outbox-worker:main
       deployment-instructions: |
-        Deploy to staging by dispatching `kubernetes-staging-manifest-validation.yml` on `main` with `deploy=true` and `confirm=arima-staging`.
+        Trusted `main` pushes auto-deploy to staging after trusted-gate succeeds. Manual fallback: dispatch `kubernetes-staging-manifest-validation.yml` on `main` with `deploy=true` and `confirm=arima-staging`.
+
+  auto-deploy-staging:
+    name: Auto-deploy qualified images to staging
+    needs: [trusted-gate, publish-images]
+    if: >-
+      github.event_name == 'push' &&
+      github.ref == 'refs/heads/main' &&
+      needs.publish-images.result == 'success'
+    permissions:
+      contents: read
+      packages: read
+    uses: ./.github/workflows/kubernetes-staging-manifest-validation.yml
+    with:
+      auto-deploy: true
+      confirm: arima-staging
+      api-digest: ${{ needs.publish-images.outputs.api-digest }}
+      worker-digest: ${{ needs.publish-images.outputs.worker-digest }}
+    secrets:
+      KUBE_CONFIG_STAGING: ${{ secrets.KUBE_CONFIG_STAGING }}

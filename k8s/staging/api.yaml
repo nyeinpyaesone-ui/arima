@@ -67,7 +67,7 @@ spec:
                   key: RUST_DATABASE_URL
           startupProbe:
             httpGet:
-              path: /health/live
+              path: /health/startup
               port: http
             periodSeconds: 5
             failureThreshold: 30

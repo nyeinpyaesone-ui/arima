@@ -3,7 +3,7 @@
 ## API base and current implementation boundary
 
 - Identity endpoint: `/api/v1/me`.
-- ERP business routes are mounted under `/api/v1`; use paths such as `/api/v1/procurement/suppliers` and `/api/v1/sales/orders`. Health probes remain at the API origin (`/health/live` and `/health/ready`).
+- ERP business routes are mounted under `/api/v1`; use paths such as `/api/v1/procurement/suppliers` and `/api/v1/sales/orders`. Health and internal observability endpoints remain at the API origin: `/health/live`, `/health/startup`, `/health/ready` and `/metrics`.
 - Local Rust API: `http://localhost:8000`.
 - Rust source implements identity, accounting, inventory, procurement, customer/sales-order and shipment workflows.
 - Finance, inventory and procurement handlers are not yet qualified until exact-head formatting, Clippy, compilation, PostgreSQL integration, tenant-isolation and API contract tests pass. Python/FastAPI remains the parity reference until those gates pass.
@@ -14,6 +14,16 @@
 Protected endpoints require `Authorization: Bearer <OIDC access token>`. The token must pass issuer, audience, signature, expiry, subject and tenant-claim validation. The API resolves the issuer/subject mapping to an active local user and tenant, then checks tenant-scoped permissions.
 
 Every mutation requires an `Idempotency-Key` (8–200 characters). Reuse it only to retry the same logical request. Decimal quantities and prices are strings; PostgreSQL NUMERIC is authoritative. Never use floating-point arithmetic for money or stock quantities.
+
+## Versioning, correlation and errors
+
+- **Versioning:** the path segment `/api/v1` is the major API version and cannot change incompatibly inside `v1`. Additive changes (new optional response fields, new routes, new error envelope fields) are allowed within `v1`. Removing/renaming fields, changing types, changing idempotency semantics or changing status codes incompatibly requires a new major path version (or an accepted ADR) and an updated `api/openapi.yaml` with a matching release version. `info.version` in `api/openapi.yaml` tracks the application release version and must match `rust-api/Cargo.toml` for tagged releases.
+- **Request correlation:** every HTTP response includes `X-Request-Id`. A client may send a bounded safe `X-Request-Id` (1–128 ASCII alphanumeric characters plus `-`, `_`, `.`, `:`); invalid or missing values are replaced with a generated UUID. The same value is recorded as `trace_id` in JSON error bodies and in structured request logs. Clients should include their request id when reporting failures.
+- **Error envelope:** error responses are JSON objects with `type` (`about:blank`), `title`, `status` (matching the HTTP status), stable `code` (for example `INVALID_REQUEST`, `UNAUTHENTICATED`, `PERMISSION_DENIED`, `CONFLICT`, `SERVICE_UNAVAILABLE`), optional human-readable `detail`, and `trace_id`. The envelope was adopted additively: existing `detail` strings are preserved, and `web/` plus the PHP client continue to read `detail`. New clients should branch on `code`/`status`, not parse `detail`.
+- **Health identity:** `/health/live` (process liveness, no database access), `/health/startup` (process initialized and serving HTTP, no database access) and `/health/ready` (bounded PostgreSQL `SELECT 1`; `503` with a `not_ready` health payload when unavailable) include `status`, `version` and non-secret `revision` (`ARIMA_BUILD_REVISION`, or `unknown` when unset). `/metrics` is a Prometheus text exposition endpoint for internal cluster scraping only; it exposes aggregate/build/pool/readiness metrics and must never be publicly routed or treated as business data. The runtime role cannot execute worker-only outbox functions, so API metrics do not query `arima_outbox_metrics()`.
+- **Logging:** services emit structured JSON logs by default (`ARIMA_LOG_FORMAT=text` selects developer text output). Request logs contain request id, method, matched endpoint class, status and duration; authorization headers, request/response bodies, credentials and tenant business payloads are not logged.
+- **Partial updates:** current mutation endpoints are full create/state-transition operations and do not implement `PATCH`/`PUT` partial-update semantics. A future partial update must use explicit field-presence rules, optimistic concurrency or version checks, idempotency, and audit evidence; until then clients must send the complete documented request object. This is a dated deferral for v0.1.0, not an implicit merge-patch contract.
+- **Idempotency retention:** idempotency records are durable for at least the replay window defined by the retention policy. Pruning is an operator-only bounded batch function after the retention window (minimum 30 days, default policy target 30 days pending finance/operations sign-off) and never inside active replay guarantees; AI-run-linked idempotency records are retained with immutable run history. Clients should not reuse keys across retention boundaries and must only retry the same logical request.
 
 ## PHP integration client
 

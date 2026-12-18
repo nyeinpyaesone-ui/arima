@@ -14,7 +14,7 @@ This document is the single runtime map for the existing ARIMA Rust implementati
 | Finance | Double-entry ledger, journals, invoice posting and settlement | Use PostgreSQL numeric values for money; post business and ledger effects atomically. |
 | Inventory | Receipts, issues, reservations, transfers and adjustments | Use the existing inventory and stock-operation handlers and tenant-scoped records. |
 | ERP workflows | Procurement, sales/commerce, fulfillment, returns, POS and treasury | Extend the existing domain modules and API contracts; do not create a second implementation of an existing workflow. |
-| Operations | Audit events, idempotency, liveness and readiness | Write audit and idempotency records in the same transaction as the business mutation. Readiness checks PostgreSQL; liveness does not. |
+| Operations | Audit events, idempotency, liveness, readiness and internal metrics | Write audit and idempotency records in the same transaction as the business mutation. Readiness checks PostgreSQL; liveness/startup do not. Idempotency pruning and dead-letter requeue are operator-only, bounded, tenant-scoped and audited; runtime/worker roles cannot perform them through API privileges. |
 
 ## Existing source map
 
@@ -29,8 +29,9 @@ This document is the single runtime map for the existing ARIMA Rust implementati
 - POS and shift close: `pos.rs`, `pos_close.rs`
 - Treasury: `treasury.rs`
 - Shared operational documents and operational routes: `operations.rs`
-- API contract: `rust-api/src/contract.rs` and `api/openapi.yaml`
-- Durable outbox worker: `rust-api/src/bin/outbox-worker.rs`
+- AI planner, provider and read-only tools: `ai_agent.rs`, `ai_provider.rs`, `ai_tools.rs` (bounded, provenance-tagged, no write tools; shared runtime DB pool is a dated deferral in `docs/integration/AI-AGENT.md`)
+- API contract and transport/observability primitives: `contract.rs`, `observability.rs`, `logging.rs` and `api/openapi.yaml`
+- Durable outbox worker: `rust-api/src/bin/outbox-worker.rs` (operator requeue script: `scripts/operations/requeue-outbox-dead-letter.sh`)
 
 The modules above are already registered by the single router in `main.rs`. Add new behavior to the owning module and shared domain primitives; do not register duplicate routes or copy domain logic into another module.
 
@@ -66,14 +67,20 @@ bash scripts/arima-rust.sh down
 
 The committed `rust-api/Cargo.lock` and `--locked` build/test commands are the reproducibility boundary. Do not broaden dependency versions or regenerate the lockfile casually.
 
-## Health contract
+## Health and observability contract
 
 - `GET /health/live`: process liveness only; it must remain independent of PostgreSQL availability.
-- `GET /health/ready`: readiness; returns success only when the configured PostgreSQL connection can execute `SELECT 1`.
+- `GET /health/startup`: process initialization complete and HTTP serving; no database dependency.
+- `GET /health/ready`: readiness; returns success only when the configured PostgreSQL connection can execute a bounded `SELECT 1`; failure returns `503` with a `not_ready` health payload.
+- Health responses include `status`, `version` and the non-secret build `revision`.
+- `GET /metrics`: internal Prometheus text metrics for build identity, bounded HTTP request/latency/error counters, database readiness and pool size/idle/max. It is never exposed publicly and does not call worker-only outbox metrics functions.
+- Request correlation uses `X-Request-Id`; error responses carry a stable envelope plus matching `trace_id`, and structured JSON logging is the default (`ARIMA_LOG_FORMAT=text` for local text output).
 - `GET /api/v1/me`: authenticated identity and effective permission view.
 
 ## Qualification and release boundary
 
-Rust Core qualification is **exact-head**: check the required checks (`Rust compile and release build`, `Rust and PostgreSQL qualification`) on the current PR SHA; a historical run observation (such as PR #41's `startup_failure`) is not current evidence. PHP integration qualification is likewise commit-specific until Composer and PHPUnit execute. Supabase RLS ACL, tenant-hook and migration successes are commit-specific checks and do not replace Rust business qualification or prove production cutover readiness.
+Rust Core qualification is **exact-head**: check the required checks (`Rust compile and release build`, `Rust and PostgreSQL qualification`) on the current PR SHA and verify critical DB-backed tests were not skipped; historical runs, zero-job/`startup_failure` observations or stale-head successes are not current evidence. `security-scans.yml` is path-filtered to lockfile/Dockerfile/policy changes, so its green runs apply only to those exact heads. PHP integration qualification is likewise commit-specific until Composer and PHPUnit execute. Supabase RLS ACL, tenant-hook and migration successes are commit-specific checks and do not replace Rust business qualification or prove production cutover readiness.
+
+Images and release artifacts follow ADR-014: numeric UID 10001, OCI labels, read-only/dropped-capability smoke, pinned cargo-audit/Trivy HIGH/CRITICAL scans, version-only GHCR tags captured as digests in `release-manifest.json`, and SBOM/provenance requests. Staging manifests remain zero-digest templates until the operator supplies real digests and an approved default-deny NetworkPolicy and passes `scripts/operations/staging-deploy-preflight.py`.
 
 Keep the Python API and current production deployment unchanged until Rust API parity, security review, staging smoke tests, backup/restore, rollback and operational ownership are independently evidenced. This document does not authorize a production deployment or hosted Supabase mutation.

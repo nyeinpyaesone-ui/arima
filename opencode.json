@@ -12,5 +12,52 @@
         }
       }
     }
+  },
+  "instructions": [
+    "docs/development/CODING-STANDARDS.md"
+  ],
+  "watcher": {
+    "ignore": [
+      "target/**",
+      ".venv/**",
+      "node_modules/**",
+      ".devcontainer/.env",
+      "**/*.log"
+    ]
+  },
+  "permissions": [
+    { "action": "shell", "resource": "git push *", "effect": "ask" },
+    { "action": "shell", "resource": "gh workflow run *", "effect": "ask" },
+    { "action": "shell", "resource": "gh pr merge *", "effect": "ask" },
+    { "action": "shell", "resource": "docker compose down *", "effect": "ask" },
+    { "action": "shell", "resource": "rm -rf *", "effect": "ask" },
+    { "action": "shell", "resource": "cargo publish *", "effect": "deny" }
+  ],
+  "agents": {
+    "arima-reviewer": {
+      "description": "Read-only reviewer for arima engineering rules",
+      "mode": "subagent",
+      "system": "Read-only reviewer. Read AGENTS.md and, when relevant, docs/development/ENGINEERING-PLAYBOOK.md and CODING-STANDARDS.md. Review only lines introduced by the change; verify a realistic failure path before calling something a bug. Report [SEVERITY] title, Scenario, Impact, Evidence, Fix. State which checks were run and which were skipped or unavailable. Do not edit files.",
+      "permissions": [
+        { "action": "edit", "resource": "*", "effect": "deny" },
+        { "action": "shell", "resource": "*", "effect": "deny" },
+        { "action": "subagent", "resource": "*", "effect": "deny" }
+      ]
+    }
+  },
+  "commands": {
+    "arima-check": {
+      "description": "Run arima's standard Rust and Python checks",
+      "template": "From the repo root, run the standard checks as one fail-fast chain: cargo fmt --manifest-path rust-api/Cargo.toml --all -- --check && cargo clippy --manifest-path rust-api/Cargo.toml --locked --all-targets --all-features -- -D warnings && cargo test --manifest-path rust-api/Cargo.toml --locked --all-targets --all-features && cargo build --manifest-path rust-api/Cargo.toml --locked --release --bin arima-api && cargo build --manifest-path rust-api/Cargo.toml --locked --release --bin outbox-worker && .venv/bin/ruff check app migrations tests && .venv/bin/pytest. Stop at the first failure, report the exact failing command and its error, and distinguish skipped DB tests from passes."
+    },
+    "arima-qualify": {
+      "description": "Run DB-backed qualification scripts and report coverage gaps",
+      "template": "From the repo root, run these qualification entrypoints as a fail-fast chain: bash scripts/qualification/check-openapi-coverage.sh && bash scripts/qualification/run-rust-qualification.sh && bash scripts/qualification/test-outbox-worker.sh. Check the required DB env vars first; stop at the first failure and report the exact command and error. Explain every skip, and never treat a skipped outbox or Python DB test as full coverage."
+    },
+    "arima-review": {
+      "description": "Review current changes against arima engineering rules",
+      "agent": "arima-reviewer",
+      "template": "Review the working-tree changes against AGENTS.md, docs/development/ENGINEERING-PLAYBOOK.md, and docs/development/CODING-STANDARDS.md. Use git status --short to identify staged, unstaged, and untracked files, and read the full content of every changed or new file, including untracked files. Focus on migration safety, tenant scoping, SQLx query safety, idempotency/audit constraints, CI workflow hygiene, and missing tests. Report findings by severity with file and line references.\n\n!`git status --short && git diff && git diff --cached`"
+    }
   }
 }

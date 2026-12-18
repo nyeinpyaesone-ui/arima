@@ -173,9 +173,13 @@ run_admin_sql scripts/db/bootstrap-roles.sql
 command -v python3 >/dev/null || { echo "python3 is required for Alembic and parity tests." >&2; exit 1; }
 if [[ ! -x .venv/bin/python ]]; then
   python3 -m venv .venv
+  .venv/bin/python -m pip install --disable-pip-version-check --no-input --upgrade pip
 fi
-.venv/bin/python -m pip install --upgrade pip
-.venv/bin/python -m pip install -r requirements.txt ruff pytest
+# Avoid version-check traffic on every bootstrap; pip still installs only missing
+# or changed requirements from the repository requirements file.
+export PIP_DISABLE_PIP_VERSION_CHECK=1
+export PIP_NO_INPUT=1
+.venv/bin/python -m pip install --disable-pip-version-check --no-input -r requirements.txt ruff pytest
 
 echo "Applying the existing Alembic migration lineage..."
 MIGRATION_DATABASE_URL="$MIGRATION_DATABASE_URL" .venv/bin/alembic upgrade head

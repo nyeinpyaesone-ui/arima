@@ -17,43 +17,6 @@ concurrency:
 jobs:
   rls-acl-fixture:
     name: Supabase event-trigger ACL migration on disposable PostgreSQL
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    services:
-      postgres:
-        image: postgres:17-alpine
-        env:
-          POSTGRES_USER: arima_admin
-          POSTGRES_PASSWORD: ${{ github.run_id }}-${{ github.run_attempt }}-acl-ci
-          POSTGRES_DB: arima_dev
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U arima_admin -d arima_dev"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 20
-    env:
-      ARIMA_DB_NAME: arima_dev
-      ARIMA_DB_ADMIN_URL: postgresql://arima_admin:${{ github.run_id }}-${{ github.run_attempt }}-acl-ci@127.0.0.1:5432/arima_dev
-      ARIMA_RLS_ACL_ALLOW_DISPOSABLE: "1"
-    steps:
-      - name: Check out source
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Set up Python
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version-file: ".python-version"
-
-      - name: Install PostgreSQL client
-        run: |
-          sudo apt-get update
-          sudo apt-get install --yes postgresql-client
-
-      - name: Validate and execute isolated Supabase RLS ACL fixture
-        run: |
-          bash -n scripts/qualification/test-supabase-rls-auto-enable-acl.sh
-          bash scripts/qualification/test-supabase-rls-auto-enable-acl.sh
+    uses: ./.github/workflows/reusable-supabase-disposable-postgres.yml
+    with:
+      script: scripts/qualification/test-supabase-rls-auto-enable-acl.sh

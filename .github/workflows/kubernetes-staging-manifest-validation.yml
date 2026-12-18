@@ -15,20 +15,6 @@ on:
       - "docs/architecture/adr/ADR-011-kubernetes-staging-platform.md"
       - "docs/architecture/adr/ADR-014-release-container-staging-policy.md"
       - ".github/workflows/kubernetes-staging-manifest-validation.yml"
-  push:
-    branches: [main]
-    paths:
-      - "k8s/staging/**"
-      - "rust-api/src/bin/outbox-worker.rs"
-      - "rust-api/Cargo.toml"
-      - "rust-api/Cargo.lock"
-      - "Dockerfile.outbox-worker"
-      - "scripts/operations/staging-deploy-preflight.py"
-      - "tests/test_staging_deploy_preflight.py"
-      - "docs/operations/KUBERNETES-STAGING-PLAN.md"
-      - "docs/architecture/adr/ADR-011-kubernetes-staging-platform.md"
-      - "docs/architecture/adr/ADR-014-release-container-staging-policy.md"
-      - ".github/workflows/kubernetes-staging-manifest-validation.yml"
   workflow_dispatch:
     inputs:
       deploy:
@@ -41,14 +27,42 @@ on:
         required: false
         type: string
         default: ""
+  workflow_call:
+    inputs:
+      auto-deploy:
+        description: "Deploy the qualified main images after validation"
+        required: false
+        type: boolean
+        default: false
+      confirm:
+        description: "Type arima-staging to confirm the staging deployment"
+        required: false
+        type: string
+        default: ""
+      api-digest:
+        description: "Publisher-reported immutable digest for the Rust API image (auto-deploy path)"
+        required: false
+        type: string
+        default: ""
+      worker-digest:
+        description: "Publisher-reported immutable digest for the outbox worker image (auto-deploy path)"
+        required: false
+        type: string
+        default: ""
+    secrets:
+      KUBE_CONFIG_STAGING:
+        description: "Staging cluster kubeconfig passed from the calling workflow environment"
+        required: true
 
 permissions:
   contents: read
   packages: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.head.repo.full_name || github.repository }}-${{ github.event.pull_request.head.ref || github.ref }}
-  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
+  # Literal prefix: a called workflow sees the caller's github.workflow and
+  # must not share its concurrency group or it would cancel the caller run.
+  group: k8s-staging-manifest-${{ github.event.pull_request.head.repo.full_name || github.repository }}-${{ github.event.pull_request.head.ref || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   validate-manifests:
@@ -87,7 +101,7 @@ jobs:
           set -Eeuo pipefail
           docker run --rm \
             --volume "$RUNNER_TEMP:/work:ro" \
-            ghcr.io/yannh/kubeconform:v0.6.7 \
+            ghcr.io/yannh/kubeconform:v0.6.7@sha256:0925177fb05b44ce18574076141b5c3d83235e1904d3f952182ac99ddc45762c \
             -strict -summary -kubernetes-version 1.32.0 /work/arima-staging-rendered.yaml
 
       - name: Run deploy preflight regression tests and reject template deployment
@@ -140,9 +154,11 @@ jobs:
     timeout-minutes: 20
     needs: validate-manifests
     if: >-
-      github.event_name == 'workflow_dispatch' &&
-      github.event.inputs.deploy == 'true' &&
-      github.ref == 'refs/heads/main'
+      github.ref == 'refs/heads/main' &&
+      (
+        (github.event_name == 'workflow_dispatch' && github.event.inputs.deploy == 'true') ||
+        (github.event_name == 'push' && inputs['auto-deploy'] == true)
+      )
     environment: staging
     permissions:
       contents: read
@@ -154,6 +170,8 @@ jobs:
       API_IMAGE: ghcr.io/${{ github.repository }}/arima-rust-api
       WORKER_IMAGE: ghcr.io/${{ github.repository }}/arima-outbox-worker
       IMAGE_TAG: sha-${{ github.sha }}
+      API_DIGEST_INPUT: ${{ inputs['api-digest'] }}
+      WORKER_DIGEST_INPUT: ${{ inputs['worker-digest'] }}
       KUBE_NAMESPACE: arima-staging
     steps:
       - name: Check out source
@@ -166,7 +184,7 @@ jobs:
         env:
           KUBE_CONFIG_B64: ${{ secrets.KUBE_CONFIG_STAGING }}
           KUBE_CONTEXT: ${{ vars.STAGING_KUBE_CONTEXT }}
-          CONFIRM: ${{ github.event.inputs.confirm }}
+          CONFIRM: ${{ github.event.inputs.confirm || inputs.confirm }}
         shell: bash
         run: |
           set -Eeuo pipefail
@@ -182,12 +200,10 @@ jobs:
             echo "::error::The staging environment has no STAGING_KUBE_CONTEXT variable."
             exit 1
           fi
-          case "${KUBE_CONTEXT}" in
-            *prod*|*production*)
-              echo "::error::Refusing a production kube context."
-              exit 1
-              ;;
-          esac
+          if [[ "${KUBE_CONTEXT,,}" == *prod* ]]; then
+            echo "::error::Refusing a production kube context."
+            exit 1
+          fi
           command -v kubectl
           command -v docker
 
@@ -203,16 +219,45 @@ jobs:
         shell: bash
         run: |
           set -Eeuo pipefail
-          api_digest="$(docker buildx imagetools inspect "${API_IMAGE}:${IMAGE_TAG}" | awk '/^Digest:/ {print $2; exit}')"
-          worker_digest="$(docker buildx imagetools inspect "${WORKER_IMAGE}:${IMAGE_TAG}" | awk '/^Digest:/ {print $2; exit}')"
+          if [[ -n "$API_DIGEST_INPUT" ]]; then
+            api_digest="$API_DIGEST_INPUT"
+          else
+            api_digest="$(docker buildx imagetools inspect "${API_IMAGE}:${IMAGE_TAG}" | awk '/^Digest:/ {print $2; exit}')"
+          fi
+          if [[ -n "$WORKER_DIGEST_INPUT" ]]; then
+            worker_digest="$WORKER_DIGEST_INPUT"
+          else
+            worker_digest="$(docker buildx imagetools inspect "${WORKER_IMAGE}:${IMAGE_TAG}" | awk '/^Digest:/ {print $2; exit}')"
+          fi
           for digest in "$api_digest" "$worker_digest"; do
             if [[ ! "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]; then
-              echo "::error::Image tag ${IMAGE_TAG} did not resolve to an immutable digest."
+              echo "::error::Image reference did not resolve to an immutable digest."
               exit 1
             fi
           done
           echo "API_DIGEST=${api_digest}" >> "$GITHUB_ENV"
           echo "WORKER_DIGEST=${worker_digest}" >> "$GITHUB_ENV"
+
+      - name: Cache pinned Trivy archive
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/arima-ci/trivy
+          key: trivy-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/ci/install-trivy.sh') }}
+
+      - name: Install pinned Trivy
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          TRIVY_CACHE_DIR="${HOME}/.cache/arima-ci/trivy" \
+            bash scripts/ci/install-trivy.sh "${RUNNER_TEMP}/trivy"
+
+      - name: Scan exact digests before deployment
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          bash scripts/ci/scan-container-images.sh \
+            "${API_IMAGE}@${API_DIGEST}" \
+            "${WORKER_IMAGE}@${WORKER_DIGEST}"
 
       - name: Configure and verify the staging cluster identity
         env:
@@ -231,18 +276,26 @@ jobs:
             echo "::error::Expected kube context ${KUBE_CONTEXT}, got ${actual}."
             exit 1
           fi
-          case "$actual" in
-            *prod*|*production*)
-              echo "::error::Refusing to deploy with a production kube context."
-              exit 1
-              ;;
-          esac
+          if [[ "${actual,,}" == *prod* ]]; then
+            echo "::error::Refusing to deploy with a production kube context."
+            exit 1
+          fi
           if [[ "$(kubectl auth can-i create deployments -n "$KUBE_NAMESPACE")" != "yes" ]]; then
             echo "::error::The staging identity cannot manage deployments in ${KUBE_NAMESPACE}."
             exit 1
           fi
-          if [[ "$(kubectl auth can-i get secrets -n kube-system)" == "yes" ]]; then
-            echo "::error::The staging identity can read kube-system secrets; refusing a cluster-wide identity."
+          if [[ "$(kubectl auth can-i get secrets --all-namespaces)" == "yes" ]] ||
+             [[ "$(kubectl auth can-i get secrets -n kube-system)" == "yes" ]]; then
+            echo "::error::The staging identity can read secrets outside its namespace; refusing a cluster-wide identity."
+            exit 1
+          fi
+          if [[ "$(kubectl auth can-i create namespaces)" == "yes" ]] ||
+             [[ "$(kubectl auth can-i create clusterrolebindings)" == "yes" ]]; then
+            echo "::error::The staging identity has cluster-scoped write privileges; refusing it."
+            exit 1
+          fi
+          if ! kubectl get networkpolicy -n "$KUBE_NAMESPACE" --no-headers 2>/dev/null | grep -q .; then
+            echo "::error::No NetworkPolicy exists in ${KUBE_NAMESPACE}; configure default-deny isolation before deploying."
             exit 1
           fi
 
@@ -288,10 +341,28 @@ jobs:
           PY
           kubectl kustomize "$workdir" > "${RUNNER_TEMP}/arima-staging-rendered.yaml"
           test -s "${RUNNER_TEMP}/arima-staging-rendered.yaml"
-          if grep -q 'kind: Namespace' "${RUNNER_TEMP}/arima-staging-rendered.yaml"; then
-            echo "::error::The deploy render must not contain cluster-scoped Namespace resources."
-            exit 1
-          fi
+          python3 - "${RUNNER_TEMP}/arima-staging-rendered.yaml" <<'PY'
+          import re
+          import sys
+
+          text = open(sys.argv[1], encoding="utf-8").read()
+          allowed_namespaced_kinds = {
+              "ConfigMap",
+              "Deployment",
+              "Service",
+              "PodDisruptionBudget",
+              "NetworkPolicy",
+          }
+          kinds = re.findall(r"(?m)^kind:\s*([A-Za-z][A-Za-z0-9]*)\s*$", text)
+          if not kinds:
+              raise SystemExit("rendered manifest contains no resources")
+          unexpected = sorted(set(kinds) - allowed_namespaced_kinds)
+          if unexpected:
+              raise SystemExit(
+                  "Refusing cluster-scoped or unexpected resource kinds in deploy render: "
+                  + ", ".join(unexpected)
+              )
+          PY
           grep -Fq "image: ${API_IMAGE}@${API_DIGEST}" "${RUNNER_TEMP}/arima-staging-rendered.yaml"
           grep -Fq "image: ${WORKER_IMAGE}@${WORKER_DIGEST}" "${RUNNER_TEMP}/arima-staging-rendered.yaml"
           if grep -Fq "sha256:0000000000000000000000000000000000000000000000000000000000000000" "${RUNNER_TEMP}/arima-staging-rendered.yaml"; then
@@ -305,7 +376,32 @@ jobs:
           set -Eeuo pipefail
           kubectl apply --dry-run=server -k "${RUNNER_TEMP}/k8s-staging"
 
+      - name: Record pre-deploy deployment revisions
+        id: previous
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          for name in arima-api arima-outbox-worker; do
+            case "$name" in
+              arima-api) prefix="API" ;;
+              arima-outbox-worker) prefix="WORKER" ;;
+            esac
+            if kubectl get deployment "$name" -n "$KUBE_NAMESPACE" >/dev/null 2>&1; then
+              revision="$(kubectl get deployment "$name" -n "$KUBE_NAMESPACE" -o jsonpath='{.metadata.annotations.deployment\.kubernetes\.io/revision}')"
+              if [[ ! "$revision" =~ ^[0-9]+$ ]]; then
+                echo "::error::Cannot determine current revision of deployment/${name}; refusing ambiguous rollback."
+                exit 1
+              fi
+              echo "PREV_${prefix}_EXISTS=true" >> "$GITHUB_ENV"
+              echo "PREV_${prefix}_REVISION=${revision}" >> "$GITHUB_ENV"
+            else
+              echo "PREV_${prefix}_EXISTS=false" >> "$GITHUB_ENV"
+              echo "PREV_${prefix}_REVISION=" >> "$GITHUB_ENV"
+            fi
+          done
+
       - name: Apply and wait for rollout
+        id: apply
         shell: bash
         run: |
           set -Eeuo pipefail
@@ -314,13 +410,109 @@ jobs:
           kubectl rollout status deployment/arima-outbox-worker -n "$KUBE_NAMESPACE" --timeout=5m
           kubectl get pods -n "$KUBE_NAMESPACE" -o wide
 
+      - name: Smoke-test staging API
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          port_forward_log="${RUNNER_TEMP}/arima-staging-port-forward.log"
+          kubectl port-forward -n "$KUBE_NAMESPACE" svc/arima-api 18080:80 >"$port_forward_log" 2>&1 &
+          pf_pid=$!
+          cleanup() {
+            kill "$pf_pid" 2>/dev/null || true
+            wait "$pf_pid" 2>/dev/null || true
+          }
+          trap cleanup EXIT
+          ready=0
+          for _ in $(seq 1 30); do
+            if curl --fail --silent http://127.0.0.1:18080/health/live >/dev/null; then
+              ready=1
+              break
+            fi
+            if ! kill -0 "$pf_pid" 2>/dev/null; then
+              cat "$port_forward_log"
+              exit 1
+            fi
+            sleep 1
+          done
+          test "$ready" = "1"
+          curl --fail --silent http://127.0.0.1:18080/health/ready >/dev/null
+          anonymous_status="$(curl --silent --output "${RUNNER_TEMP}/arima-staging-me.json" --write-out '%{http_code}' http://127.0.0.1:18080/api/v1/me)"
+          test "$anonymous_status" = "401"
+
+      - name: Roll back failed staging rollout
+        if: (failure() || cancelled()) && steps.apply.outcome != 'skipped'
+        shell: bash
+        run: |
+          set +e
+          failed=0
+          rollback_deployment() {
+            local name="$1" key="$2"
+            local exists_var="PREV_${key}_EXISTS"
+            local revision_var="PREV_${key}_REVISION"
+            local existed="${!exists_var:-false}"
+            local previous_revision="${!revision_var:-}"
+            if [[ "$existed" != "true" ]]; then
+              if kubectl get deployment "$name" -n "$KUBE_NAMESPACE" >/dev/null 2>&1; then
+                if ! kubectl delete deployment "$name" -n "$KUBE_NAMESPACE" --wait=true --timeout=3m; then
+                  echo "::error::Failed to remove first-deployment deployment/${name} during rollback."
+                  failed=1
+                fi
+              fi
+              return
+            fi
+            local current_revision
+            current_revision="$(kubectl get deployment "$name" -n "$KUBE_NAMESPACE" -o jsonpath='{.metadata.annotations.deployment\.kubernetes\.io/revision}' 2>/dev/null)"
+            if [[ "$current_revision" == "$previous_revision" ]]; then
+              echo "Deployment ${name} stayed at revision ${previous_revision}; no rollback needed."
+              return
+            fi
+            if ! kubectl rollout undo deployment/"$name" -n "$KUBE_NAMESPACE" --to-revision="$previous_revision"; then
+              echo "::error::Failed to roll back deployment/${name} to revision ${previous_revision}."
+              failed=1
+              return
+            fi
+            if ! kubectl rollout status deployment/"$name" -n "$KUBE_NAMESPACE" --timeout=3m; then
+              echo "::error::Rollback of deployment/${name} did not become ready."
+              failed=1
+            fi
+          }
+          rollback_deployment arima-api API
+          rollback_deployment arima-outbox-worker WORKER
+          if [[ "$failed" -ne 0 ]]; then
+            echo "::error::Staging rollback encountered errors; inspect diagnostics before retrying."
+            exit 1
+          fi
+          if kubectl get deployment arima-api -n "$KUBE_NAMESPACE" >/dev/null 2>&1; then
+            port_forward_log="${RUNNER_TEMP}/arima-staging-rollback-port-forward.log"
+            kubectl port-forward -n "$KUBE_NAMESPACE" svc/arima-api 18081:80 >"$port_forward_log" 2>&1 &
+            pf_pid=$!
+            healthy=0
+            for _ in $(seq 1 30); do
+              if curl --fail --silent http://127.0.0.1:18081/health/live >/dev/null; then
+                healthy=1
+                break
+              fi
+              if ! kill -0 "$pf_pid" 2>/dev/null; then
+                cat "$port_forward_log"
+                break
+              fi
+              sleep 1
+            done
+            kill "$pf_pid" 2>/dev/null
+            wait "$pf_pid" 2>/dev/null
+            if [[ "$healthy" != "1" ]]; then
+              echo "::error::Rolled-back staging API did not pass a liveness smoke check."
+              exit 1
+            fi
+          fi
+
       - name: Collect staging diagnostics
-        if: failure()
+        if: failure() || cancelled()
         shell: bash
         run: |
           set +e
           kubectl config current-context
-          kubectl get pods,deploy,svc,pdb -n "$KUBE_NAMESPACE" -o wide
+          kubectl get pods,deploy,svc,pdb,networkpolicy -n "$KUBE_NAMESPACE" -o wide
           kubectl get events -n "$KUBE_NAMESPACE" --sort-by=.lastTimestamp | tail -n 25
           exit 0
 

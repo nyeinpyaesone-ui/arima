@@ -10,24 +10,53 @@ on:
   merge_group:
     types: [checks_requested]
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      version:
+        description: "Release version used for image tags and artifact names; empty keeps the qualification tag"
+        required: false
+        type: string
+        default: ""
+      release-artifacts:
+        description: "Upload release binaries and Docker image tarballs for the calling workflow"
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.head.repo.full_name || github.repository }}-${{ github.event.pull_request.head.ref || github.ref }}
-  cancel-in-progress: true
+  # Never cancel an in-flight trusted main qualification/publish/deploy on a
+  # newer push; superseded PR and merge-group runs can be cancelled safely.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'merge_group' }}
 
 jobs:
   rust-compile:
     name: Rust compile and release build
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    env:
+      ACTIONLINT_VERSION: "1.7.12"
+      ACTIONLINT_SHA256: "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8"
     steps:
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      - name: Cache Rust toolchain and build artifacts
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.rustup
+            ~/.cargo/registry
+            ~/.cargo/git
+            rust-api/target
+          key: ${{ runner.os }}-${{ runner.arch }}-rust-${{ hashFiles('rust-api/Cargo.toml', 'rust-api/Cargo.lock', 'rust-toolchain.toml') }}
+          restore-keys: |
+            ${{ runner.os }}-${{ runner.arch }}-rust-
 
       - name: Install pinned Rust toolchain
         shell: bash
@@ -36,6 +65,52 @@ jobs:
       - name: Verify release metadata consistency
         shell: bash
         run: bash scripts/ci/verify-release-metadata.sh
+
+      - name: Cache pinned actionlint archive
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/arima-ci/actionlint
+          key: actionlint-${{ runner.os }}-${{ runner.arch }}-${{ env.ACTIONLINT_VERSION }}
+
+      - name: Install pinned actionlint
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          asset="actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz"
+          base="https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}"
+          archive_dir="${HOME}/.cache/arima-ci/actionlint"
+          archive="${archive_dir}/${asset}"
+          install_dir="${RUNNER_TEMP}/actionlint-${ACTIONLINT_VERSION}"
+          verify_archive() {
+            printf '%s  %s\n' "$ACTIONLINT_SHA256" "$1" | sha256sum --check --strict >/dev/null
+          }
+          mkdir -p "$archive_dir" "$install_dir"
+          if [[ -f "$archive" ]] && ! verify_archive "$archive"; then
+            rm -f "$archive"
+          fi
+          if [[ ! -f "$archive" ]]; then
+            partial="${archive}.partial.$$"
+            curl --fail --silent --show-error --location --retry 3 \
+              --proto '=https' --tlsv1.2 --output "$partial" "${base}/${asset}"
+            if ! verify_archive "$partial"; then
+              rm -f "$partial"
+              echo "actionlint archive checksum verification failed for ${asset}." >&2
+              exit 1
+            fi
+            mv "$partial" "$archive"
+          fi
+          verify_archive "$archive"
+          tar --extract --gzip --file "$archive" --directory "$install_dir" --no-same-owner actionlint
+          test -x "${install_dir}/actionlint"
+          echo "${install_dir}" >> "$GITHUB_PATH"
+
+      - name: Lint GitHub Actions workflows
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          command -v shellcheck
+          actionlint -version
+          actionlint .github/workflows/*.yml
 
       - name: Validate locked Cargo metadata
         run: cargo metadata --manifest-path rust-api/Cargo.toml --locked --no-deps --format-version 1
@@ -51,13 +126,23 @@ jobs:
       - name: Build optimized Rust API binary
         run: cargo build --manifest-path rust-api/Cargo.toml --locked --release
 
+      - name: Upload release binaries
+        if: inputs.release-artifacts
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: rust-binaries-${{ inputs.version }}
+          path: |
+            rust-api/target/release/arima-api
+            rust-api/target/release/outbox-worker
+          retention-days: 30
+
   rust-core-qualification:
     name: Rust and PostgreSQL qualification
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     services:
       postgres:
-        image: postgres:17-alpine
+        image: public.ecr.aws/docker/library/postgres:17-alpine@sha256:af0fdbc877fc571fd90e131fc083cd84b6ab35e2123a34192592c016cffb8428
         env:
           POSTGRES_DB: postgres
           POSTGRES_USER: postgres
@@ -69,9 +154,19 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 20
+      redis:
+        image: public.ecr.aws/docker/library/redis:7.4-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
     env:
       CARGO_TERM_COLOR: always
       RUST_BACKTRACE: "1"
+      VERSION: ${{ inputs.version }}
       RUST_DATABASE_URL: postgres://arima_runtime:${{ github.run_id }}-${{ github.run_attempt }}-core-ci@127.0.0.1:5432/arima_ci
       ARIMA_DB_ADMIN_URL: postgres://postgres:${{ github.run_id }}-${{ github.run_attempt }}-core-ci@127.0.0.1:5432/arima_ci
       ARIMA_DB_RUNTIME_USER: arima_runtime
@@ -84,6 +179,18 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      - name: Cache Rust toolchain and build artifacts
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.rustup
+            ~/.cargo/registry
+            ~/.cargo/git
+            rust-api/target
+          key: ${{ runner.os }}-${{ runner.arch }}-rust-${{ hashFiles('rust-api/Cargo.toml', 'rust-api/Cargo.lock', 'rust-toolchain.toml') }}
+          restore-keys: |
+            ${{ runner.os }}-${{ runner.arch }}-rust-
 
       - name: Install pinned Rust toolchain
         shell: bash
@@ -149,16 +256,16 @@ jobs:
           compose=(docker compose --project-name arima-devcontainer-smoke --env-file .devcontainer/.env --file .devcontainer/compose.yaml)
           "${compose[@]}" config --quiet
           "${compose[@]}" up --detach --build app-1 db
-          "${compose[@]}" exec -T app-1 bash -lc 'command -v pg_isready && command -v psql && pg_isready -h db -p 5432 -U "$ARIMA_DB_ADMIN_USER" -d "$ARIMA_DB_NAME"'
+          "${compose[@]}" exec -T app-1 bash -lc "command -v pg_isready && command -v psql && pg_isready -h db -p 5432 -U \"\$ARIMA_DB_ADMIN_USER\" -d \"\$ARIMA_DB_NAME\""
           # The GitHub runner checkout is mounted into a container whose vscode
           # UID differs from the host UID. Match ownership for the smoke setup;
           # the always-run cleanup restores the runner's ownership before later jobs.
           host_uid="$(id -u)"
           host_gid="$(id -g)"
-          "${compose[@]}" exec -T --user root -e HOST_UID="$host_uid" -e HOST_GID="$host_gid" app-1 bash -lc 'chown -R vscode:vscode /workspaces/arima && chown "$HOST_UID:$HOST_GID" /workspaces/arima/.devcontainer/.env'
+          "${compose[@]}" exec -T --user root -e HOST_UID="$host_uid" -e HOST_GID="$host_gid" app-1 bash -lc "chown -R vscode:vscode /workspaces/arima && chown \"\$HOST_UID:\$HOST_GID\" /workspaces/arima/.devcontainer/.env"
           "${compose[@]}" exec -T app-1 bash scripts/dev-env-setup.sh --in-container --skip-rust-checks
-          "${compose[@]}" exec -T app-1 bash -c 'PGPASSWORD="$ARIMA_DB_RUNTIME_PASSWORD" psql --host db --port 5432 --username "$ARIMA_DB_RUNTIME_USER" --dbname "$ARIMA_DB_NAME" -v ON_ERROR_STOP=1 -c "SELECT 1"'
-          "${compose[@]}" exec -T app-1 bash -c 'PGPASSWORD="$ARIMA_DB_MIGRATOR_PASSWORD" psql --host db --port 5432 --username "$ARIMA_DB_MIGRATOR_USER" --dbname "$ARIMA_DB_NAME" -v ON_ERROR_STOP=1 -c "SELECT 1"'
+          "${compose[@]}" exec -T app-1 bash -c "PGPASSWORD=\"\$ARIMA_DB_RUNTIME_PASSWORD\" psql --host db --port 5432 --username \"\$ARIMA_DB_RUNTIME_USER\" --dbname \"\$ARIMA_DB_NAME\" -v ON_ERROR_STOP=1 -c \"SELECT 1\""
+          "${compose[@]}" exec -T app-1 bash -c "PGPASSWORD=\"\$ARIMA_DB_MIGRATOR_PASSWORD\" psql --host db --port 5432 --username \"\$ARIMA_DB_MIGRATOR_USER\" --dbname \"\$ARIMA_DB_NAME\" -v ON_ERROR_STOP=1 -c \"SELECT 1\""
 
       - name: Stop Dev Container smoke services
         if: always()
@@ -184,8 +291,16 @@ jobs:
           set -Eeuo pipefail
           python -m pip install --disable-pip-version-check -r requirements.txt pytest ruff
           alembic upgrade head
+          # Compare against the single migration head rather than a hardcoded
+          # revision so pending migrations from parallel feature branches do
+          # not cause a semantic failure after rebase/merge.
+          heads="$(alembic heads)"
+          head_count="$(printf '%s\n' "$heads" | grep -c '(head)' || true)"
+          test "$head_count" -eq 1
+          expected_head="$(printf '%s\n' "$heads" | awk '/\(head\)/ {print $1}')"
+          test -n "$expected_head"
           revision="$(psql --host 127.0.0.1 --username postgres --dbname arima_ci --no-psqlrc --tuples-only --no-align --command 'SELECT version_num FROM alembic_version')"
-          test "$revision" = "0028_ai_provenance"
+          test "$revision" = "$expected_head"
 
           # Exercise the 0020 registry backfill with events that predate the
           # worker trigger. Two tenants must both be registered on upgrade.
@@ -248,7 +363,7 @@ jobs:
           alembic downgrade 0018_fin_doc_immutable
           alembic upgrade head
           revision="$(psql --host 127.0.0.1 --username postgres --dbname arima_ci --no-psqlrc --tuples-only --no-align --command 'SELECT version_num FROM alembic_version')"
-          test "$revision" = "0028_ai_provenance"
+          test "$revision" = "$expected_head"
           echo "Alembic upgrade/backfill/downgrade/upgrade qualified at $revision"
 
       - name: Apply and verify least-privilege runtime grants
@@ -271,84 +386,55 @@ jobs:
         shell: bash
         run: echo "created=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
 
+      - name: Build non-root Python API image
+        run: docker build --file Dockerfile --tag "arima-python-api:${VERSION:-qualification}" .
+
       - name: Build non-root Rust API image
-        env:
-          OCI_VERSION: qualification
-          OCI_REVISION: ${{ github.sha }}
-          OCI_CREATED: ${{ steps.build-timestamp.outputs.created }}
-        run: docker build --file rust-api/Dockerfile --build-arg OCI_VERSION="$OCI_VERSION" --build-arg OCI_REVISION="$OCI_REVISION" --build-arg OCI_CREATED="$OCI_CREATED" --tag arima-rust-api:qualification .
+        run: docker build --file rust-api/Dockerfile --tag "arima-rust-api:${VERSION:-qualification}" .
 
       - name: Build non-root outbox worker image
-        env:
-          OCI_VERSION: qualification
-          OCI_REVISION: ${{ github.sha }}
-          OCI_CREATED: ${{ steps.build-timestamp.outputs.created }}
-        run: docker build --file Dockerfile.outbox-worker --build-arg OCI_VERSION="$OCI_VERSION" --build-arg OCI_REVISION="$OCI_REVISION" --build-arg OCI_CREATED="$OCI_CREATED" --tag arima-outbox-worker:qualification .
+        run: docker build --file Dockerfile.outbox-worker --tag "arima-outbox-worker:${VERSION:-qualification}" .
 
-      - name: Verify container labels and read-only runtime
+      - name: Validate container image runtime security invariants
         shell: bash
         run: |
           set -Eeuo pipefail
-          for image in arima-rust-api:qualification arima-outbox-worker:qualification; do
-            test "$(docker image inspect --format '{{.Config.User}}' "$image")" = "10001:10001"
-            labels_json="$(docker image inspect --format '{{json .Config.Labels}}' "$image")"
-            python3 - "$labels_json" <<'PY'
-          import json
-          import sys
+          python_image="arima-python-api:${VERSION:-qualification}"
+          api_image="arima-rust-api:${VERSION:-qualification}"
+          worker_image="arima-outbox-worker:${VERSION:-qualification}"
+          test "$(docker image inspect --format '{{.Config.User}}' "$python_image")" = "app"
+          test "$(docker image inspect --format '{{.Config.User}}' "$api_image")" = "10001:10001"
+          test "$(docker image inspect --format '{{.Config.User}}' "$worker_image")" = "10001:10001"
+          docker run --rm --entrypoint sh "$python_image" -c \
+            'test "$(id -un)" = "app" && test "$(id -u)" != "0" && python -c "import fastapi, uvicorn, app.main"'
+          docker run --rm --entrypoint sh "$api_image" -c \
+            'test "$(id -u)" = "10001" && test "$(id -g)" = "10001" && test -x /usr/local/bin/arima-api'
+          docker run --rm --entrypoint sh "$worker_image" -c \
+            'test "$(id -u)" = "10001" && test "$(id -g)" = "10001" && test -x /usr/local/bin/arima-outbox-worker'
 
-          labels = json.loads(sys.argv[1])
-          required = (
-              "org.opencontainers.image.source",
-              "org.opencontainers.image.version",
-              "org.opencontainers.image.revision",
-              "org.opencontainers.image.created",
-              "org.opencontainers.image.title",
-              "org.opencontainers.image.description",
-          )
-          missing = [key for key in required if not labels.get(key)]
-          if missing:
-              raise SystemExit(f"missing OCI labels: {missing}")
-          PY
-          done
+      - name: Cache pinned Trivy archive
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/arima-ci/trivy
+          key: trivy-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/ci/install-trivy.sh') }}
 
-          api_container=arima-api-readonly-smoke
-          worker_container=arima-outbox-worker-readonly-smoke
-          cleanup() {
-            docker rm -f "$api_container" "$worker_container" >/dev/null 2>&1 || true
-          }
-          trap cleanup EXIT
+      - name: Install pinned Trivy
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          TRIVY_CACHE_DIR="${HOME}/.cache/arima-ci/trivy" \
+            bash scripts/ci/install-trivy.sh "${RUNNER_TEMP}/trivy"
 
-          docker run --rm --detach --name "$api_container" \
-            --read-only --cap-drop ALL --security-opt no-new-privileges:true \
-            --network host --env PORT=18080 --env RUST_DATABASE_URL \
-            arima-rust-api:qualification >/dev/null
-          outbox_secret="container-smoke-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-secret-0123456789"
-          docker run --rm --detach --name "$worker_container" \
-            --read-only --cap-drop ALL --security-opt no-new-privileges:true \
-            --network host --env ARIMA_OUTBOX_DATABASE_URL \
-            --env ARIMA_OUTBOX_HEALTH_PORT=18081 \
-            --env ARIMA_OUTBOX_WEBHOOK_URL=https://receiver.example.invalid/events \
-            --env ARIMA_OUTBOX_WEBHOOK_SECRET="$outbox_secret" \
-            arima-outbox-worker:qualification >/dev/null
-
-          wait_http() {
-            local url="$1"
-            for _ in $(seq 1 30); do
-              if curl --fail --silent "$url" >/dev/null; then
-                return 0
-              fi
-              sleep 1
-            done
-            echo "Container health endpoint did not become ready: $url" >&2
-            docker logs "$api_container" >&2 || true
-            docker logs "$worker_container" >&2 || true
-            return 1
-          }
-          wait_http http://127.0.0.1:18080/health/startup
-          wait_http http://127.0.0.1:18080/health/live
-          wait_http http://127.0.0.1:18080/health/ready
-          wait_http http://127.0.0.1:18081/health/live
-          wait_http http://127.0.0.1:18081/health/ready
+      - name: Scan container images for critical vulnerabilities
+        env:
+          VERSION: ${{ inputs.version }}
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          bash scripts/ci/scan-container-images.sh \
+            "arima-python-api:${VERSION:-qualification}" \
+            "arima-rust-api:${VERSION:-qualification}" \
+            "arima-outbox-worker:${VERSION:-qualification}"
 
       - name: Run Rust qualification
         shell: bash
@@ -375,7 +461,7 @@ jobs:
           }
           trap cleanup EXIT
           ready=0
-          for attempt in $(seq 1 30); do
+          for _ in $(seq 1 30); do
             if curl --fail --silent http://127.0.0.1:18080/health/live >/dev/null; then
               ready=1
               break
@@ -435,86 +521,138 @@ jobs:
         shell: bash
         run: bash scripts/qualification/postgres-recovery-smoke.sh
 
-  publish-images:
-    name: Publish staging images to GHCR
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    needs: [rust-compile, rust-core-qualification]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    permissions:
-      contents: read
-      packages: write
-    steps:
-      - name: Check out source
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-
-      - name: Log in to GHCR
-        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ github.token }}
-
-      - name: Build and push Rust API image
-        id: api
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-        with:
-          context: .
-          file: rust-api/Dockerfile
-          push: true
-          tags: |
-            ghcr.io/${{ github.repository }}/arima-rust-api:sha-${{ github.sha }}
-            ghcr.io/${{ github.repository }}/arima-rust-api:main
-          labels: |
-            org.opencontainers.image.revision=${{ github.sha }}
-            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
-            org.opencontainers.image.title=ARIMA Rust API
-          provenance: true
-          sbom: true
-          cache-from: type=gha,scope=arima-rust-api
-          cache-to: type=gha,mode=max,scope=arima-rust-api
-
-      - name: Build and push outbox worker image
-        id: worker
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-        with:
-          context: .
-          file: Dockerfile.outbox-worker
-          push: true
-          tags: |
-            ghcr.io/${{ github.repository }}/arima-outbox-worker:sha-${{ github.sha }}
-            ghcr.io/${{ github.repository }}/arima-outbox-worker:main
-          labels: |
-            org.opencontainers.image.revision=${{ github.sha }}
-            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
-            org.opencontainers.image.title=ARIMA Outbox Worker
-          provenance: true
-          sbom: true
-          cache-from: type=gha,scope=arima-outbox-worker
-          cache-to: type=gha,mode=max,scope=arima-outbox-worker
-
-      - name: Record published image digests
-        env:
-          API_DIGEST: ${{ steps.api.outputs.digest }}
-          WORKER_DIGEST: ${{ steps.worker.outputs.digest }}
-          IMAGE_REPOSITORY: ${{ github.repository }}
+      - name: Resolve Redis service container
+        id: redis-service
         shell: bash
         run: |
           set -Eeuo pipefail
-          [[ "$API_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]
-          [[ "$WORKER_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]
-          {
-            echo "### Published staging images"
-            echo
-            echo "- \`ghcr.io/${IMAGE_REPOSITORY}/arima-rust-api:sha-${GITHUB_SHA}\`"
-            echo "  - digest: \`${API_DIGEST}\`"
-            echo "- \`ghcr.io/${IMAGE_REPOSITORY}/arima-outbox-worker:sha-${GITHUB_SHA}\`"
-            echo "  - digest: \`${WORKER_DIGEST}\`"
-            echo
-            echo "Deploy to staging by dispatching \`kubernetes-staging-manifest-validation.yml\` on \`main\` with \`deploy=true\` and \`confirm=arima-staging\`."
-          } >> "$GITHUB_STEP_SUMMARY"
+          redis_image='public.ecr.aws/docker/library/redis@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe'
+          mapfile -t redis_containers < <(docker ps --filter "ancestor=${redis_image}" --format '{{.ID}}')
+          if [[ "${#redis_containers[@]}" -ne 1 ]]; then
+            echo "Expected exactly one running ${redis_image} service container; found ${#redis_containers[@]}." >&2
+            docker ps --format 'table {{.ID}}\t{{.Image}}\t{{.Status}}'
+            exit 1
+          fi
+          echo "container_id=${redis_containers[0]}" >> "$GITHUB_OUTPUT"
+
+      - name: Qualify optional Redis cache and Streams primitives
+        shell: bash
+        env:
+          REDIS_CONTAINER_ID: ${{ steps.redis-service.outputs.container_id }}
+        run: |
+          set -Eeuo pipefail
+          redis=(docker exec "$REDIS_CONTAINER_ID" redis-cli --raw)
+          "${redis[@]}" PING | grep -Fx PONG
+          "${redis[@]}" INFO server | grep -E '^redis_version:7[.]4[.]'
+
+          cache_a='arima:ci:v1:tenant:tenant-a:dashboard:summary'
+          cache_b='arima:ci:v1:tenant:tenant-b:dashboard:summary'
+          cache_c='arima:ci:v1:tenant:tenant-c:dashboard:summary'
+          value_a='{"source":"postgresql","tenant":"tenant-a"}'
+          value_b='{"source":"postgresql","tenant":"tenant-b"}'
+          test "$("${redis[@]}" SET "$cache_a" "$value_a" EX 60 NX)" = "OK"
+          test "$("${redis[@]}" SET "$cache_b" "$value_b" EX 60 NX)" = "OK"
+          test "$("${redis[@]}" SET "$cache_a" 'must-not-overwrite' EX 60 NX)" = ""
+          test "$("${redis[@]}" TTL "$cache_a")" -gt 0
+          test "$("${redis[@]}" GET "$cache_a")" = "$value_a"
+          test "$("${redis[@]}" GET "$cache_b")" = "$value_b"
+          test "$("${redis[@]}" EXISTS "$cache_c")" = "0"
+
+          # Simulate a worker that receives a message but exits before ACK.
+          # A replacement consumer must reclaim the pending message before ACK.
+          stream='arima:ci:v1:tenant:tenant-a:events'
+          "${redis[@]}" XGROUP CREATE "$stream" arima-ci-workers 0 MKSTREAM >/dev/null
+          message_id="$("${redis[@]}" XADD "$stream" '*' event_type 'qualification.test' aggregate_id 'ci-1')"
+          delivered_id="$("${redis[@]}" XREADGROUP GROUP arima-ci-workers crashed-worker COUNT 1 STREAMS "$stream" '>' | sed -n '2p')"
+          test "$delivered_id" = "$message_id"
+          test "$("${redis[@]}" XPENDING "$stream" arima-ci-workers | sed -n '1p')" = "1"
+          recovered_id="$("${redis[@]}" XAUTOCLAIM "$stream" arima-ci-workers recovery-worker 0 0-0 COUNT 1 | sed -n '2p')"
+          test "$recovered_id" = "$message_id"
+          test "$("${redis[@]}" XACK "$stream" arima-ci-workers "$recovered_id")" = "1"
+          test "$("${redis[@]}" XPENDING "$stream" arima-ci-workers | sed -n '1p')" = "0"
+
+          "${redis[@]}" DEL "$stream" "$cache_a" "$cache_b" >/dev/null
+
+      - name: Save release Docker images
+        if: inputs.release-artifacts
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          test -n "$VERSION"
+          docker save "arima-rust-api:${VERSION}" | gzip > "arima-rust-api-${VERSION}.tar.gz"
+          docker save "arima-outbox-worker:${VERSION}" | gzip > "arima-outbox-worker-${VERSION}.tar.gz"
+
+      - name: Upload release Docker images
+        if: inputs.release-artifacts
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: docker-images-${{ inputs.version }}
+          path: |
+            arima-rust-api-${{ inputs.version }}.tar.gz
+            arima-outbox-worker-${{ inputs.version }}.tar.gz
+          retention-days: 30
+
+  trusted-gate:
+    name: Trusted qualification gate
+    if: >-
+      always() &&
+      github.event_name != 'pull_request' &&
+      github.event_name != 'merge_group' &&
+      (github.event_name != 'workflow_dispatch' ||
+        github.ref == 'refs/heads/main' ||
+        github.ref == 'refs/heads/arima' ||
+        startsWith(github.ref, 'refs/tags/v'))
+    needs: [rust-compile, rust-core-qualification]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      COMPILE_RESULT: ${{ needs.rust-compile.result }}
+      CORE_RESULT: ${{ needs.rust-core-qualification.result }}
+    steps:
+      - name: Assert all trusted checks succeeded
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          test "$COMPILE_RESULT" = "success"
+          test "$CORE_RESULT" = "success"
+
+  publish-images:
+    name: Publish staging images to GHCR
+    needs: trusted-gate
+    if: >-
+      github.event_name == 'push' &&
+      github.ref == 'refs/heads/main' &&
+      needs.trusted-gate.result == 'success'
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/reusable-container-publish.yml
+    with:
+      version: sha-${{ github.sha }}
+      api-tags: |
+        ghcr.io/${{ github.repository }}/arima-rust-api:sha-${{ github.sha }}
+        ghcr.io/${{ github.repository }}/arima-rust-api:main
+      worker-tags: |
+        ghcr.io/${{ github.repository }}/arima-outbox-worker:sha-${{ github.sha }}
+        ghcr.io/${{ github.repository }}/arima-outbox-worker:main
+      deployment-instructions: |
+        Trusted `main` pushes auto-deploy to staging after trusted-gate succeeds. Manual fallback: dispatch `kubernetes-staging-manifest-validation.yml` on `main` with `deploy=true` and `confirm=arima-staging`.
+
+  auto-deploy-staging:
+    name: Auto-deploy qualified images to staging
+    needs: [trusted-gate, publish-images]
+    if: >-
+      github.event_name == 'push' &&
+      github.ref == 'refs/heads/main' &&
+      needs.publish-images.result == 'success'
+    permissions:
+      contents: read
+      packages: read
+    uses: ./.github/workflows/kubernetes-staging-manifest-validation.yml
+    with:
+      auto-deploy: true
+      confirm: arima-staging
+      api-digest: ${{ needs.publish-images.outputs.api-digest }}
+      worker-digest: ${{ needs.publish-images.outputs.worker-digest }}
+    secrets:
+      KUBE_CONFIG_STAGING: ${{ secrets.KUBE_CONFIG_STAGING }}

@@ -37,37 +37,57 @@ jobs:
     name: Apply migrations with a local platform prerequisite fixture
     runs-on: ubuntu-24.04
     timeout-minutes: 25
+    env:
+      SUPABASE_CLI_VERSION: "2.122.1"
+      SUPABASE_CLI_SHA256: "3e54b98e5ead7be0a3b0753526833d4cc9a55304e4d57da0d72f1efc342738ea"
     steps:
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
+      - name: Cache pinned Supabase CLI archive
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/arima-ci/supabase-cli
+          key: supabase-cli-${{ runner.os }}-${{ runner.arch }}-${{ env.SUPABASE_CLI_VERSION }}
+
       # supabase/setup-cli is a composite action that runs actions/setup-node and
       # oven-sh/setup-bun, which the repository action allow-list does not permit.
       # Install a pinned CLI release directly (version + sha256) instead.
       - name: Install Supabase CLI
-        env:
-          SUPABASE_CLI_VERSION: "2.122.1"
-          SUPABASE_CLI_SHA256: "3e54b98e5ead7be0a3b0753526833d4cc9a55304e4d57da0d72f1efc342738ea"
         shell: bash
         run: |
           set -euo pipefail
           asset="supabase_${SUPABASE_CLI_VERSION}_linux_amd64.tar.gz"
           base="https://github.com/supabase/cli/releases/download/v${SUPABASE_CLI_VERSION}"
-          download="${RUNNER_TEMP}/supabase-cli-download"
+          archive_dir="${HOME}/.cache/arima-ci/supabase-cli"
+          archive="${archive_dir}/${asset}"
           install="${RUNNER_TEMP}/supabase-cli"
-          mkdir -p "${download}" "${install}"
-          curl --fail --silent --show-error --location --retry 3 \
-            --output "${download}/${asset}" "${base}/${asset}"
-          echo "${SUPABASE_CLI_SHA256}  ${download}/${asset}" | sha256sum --check --strict
-          tar --extract --gzip --file "${download}/${asset}" \
+          verify_archive() {
+            printf '%s  %s\n' "$SUPABASE_CLI_SHA256" "$1" | sha256sum --check --strict >/dev/null
+          }
+          mkdir -p "${archive_dir}" "${install}"
+          if [[ -f "$archive" ]] && ! verify_archive "$archive"; then
+            rm -f "$archive"
+          fi
+          if [[ ! -f "$archive" ]]; then
+            partial="${archive}.partial.$$"
+            curl --fail --silent --show-error --location --retry 3 \
+              --proto '=https' --tlsv1.2 --output "$partial" "${base}/${asset}"
+            if ! verify_archive "$partial"; then
+              rm -f "$partial"
+              echo "Supabase CLI archive checksum verification failed for ${asset}." >&2
+              exit 1
+            fi
+            mv "$partial" "$archive"
+          fi
+          verify_archive "$archive"
+          tar --extract --gzip --file "$archive" \
             --directory "${install}" --no-same-owner
           echo "${install}" >> "${GITHUB_PATH}"
 
       - name: Verify installed CLI
-        env:
-          SUPABASE_CLI_VERSION: "2.122.1"
         shell: bash
         run: |
           set -euo pipefail

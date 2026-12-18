@@ -130,6 +130,16 @@
     delete form.dataset.requestSignature;
     delete form.dataset.requestKey;
   };
+  const clearAiSession = (message = "Session disconnected. AI records are cleared from this page.") => {
+    $("#ai-auth-state").textContent = "Not connected";
+    $("#ai-auth-state").className = "auth-state";
+    $("#ai-agent-runs").innerHTML = '<tr><td colspan="5" class="empty-cell">Connect to load AI run history.</td></tr>';
+    $("#ai-agent-result").textContent = "No AI run yet.";
+    $("#ai-agent-message").textContent = message;
+    $("#ai-agent-message").className = "procurement-message";
+    $("#ai-agent-form").reset();
+    clearRequestKey($("#ai-agent-form"));
+  };
   async function procurementRequest(path, options = {}) {
     if (!accessToken) throw new Error("Connect with an authorized OIDC access token first.");
     const headers = { Accept: "application/json", Authorization: "Bearer " + accessToken, ...(options.body ? { "Content-Type": "application/json" } : {}), ...(options.mutate ? { "Idempotency-Key": options.idempotencyKey || idempotencyKey() } : {}), ...(options.headers || {}) };
@@ -377,6 +387,7 @@
       $("#finance-token").value = "";
       $("#finance-auth-state").textContent = "Not connected";
       $("#finance-auth-state").className = "auth-state";
+      clearAiSession();
       financeMessage(error.message, "error");
     }
   });
@@ -406,15 +417,8 @@
       if (generation !== sessionGeneration || accessToken !== candidate) return;
       accessToken = "";
       $("#sales-token").value = "";
-      $("#ai-auth-state").textContent = "Not connected";
-    $("#ai-auth-state").className = "auth-state";
-    $("#ai-agent-runs").innerHTML = '<tr><td colspan="5" class="empty-cell">Connect to load AI run history.</td></tr>';
-    $("#ai-agent-result").textContent = "No AI run yet.";
-    $("#ai-agent-message").textContent = "Session disconnected. AI records are cleared from this page.";
-    $("#ai-agent-message").className = "procurement-message";
-    $("#ai-agent-form").reset();
-    clearRequestKey($("#ai-agent-form"));
-    $("#procurement-auth-state").textContent = "Not connected";
+      clearAiSession();
+      $("#procurement-auth-state").textContent = "Not connected";
       $("#procurement-auth-state").className = "auth-state";
       $("#sales-auth-state").textContent = "Not connected";
       $("#sales-auth-state").className = "auth-state";
@@ -453,6 +457,7 @@
       $("#sales-auth-state").className = "auth-state";
       $("#procurement-auth-state").textContent = "Not connected";
       $("#procurement-auth-state").className = "auth-state";
+      clearAiSession();
       procurementMessage(error.message, "error");
     }
   });
@@ -462,6 +467,7 @@
     purchaseOrderLineRequest += 1;
     accessToken = "";
     purchaseOrderCache = [];
+    clearAiSession();
     $("#procurement-token").value = "";
     $("#sales-token").value = "";
     $("#sales-auth-state").textContent = "Not connected";
@@ -894,6 +900,8 @@
       if (!options.silent) aiAgentMessage("Loaded " + rows.length + " tenant-scoped AI run(s).", "success");
     } catch (error) {
       if (generation !== sessionGeneration || !accessToken) return;
+      $("#ai-agent-runs").innerHTML = '<tr><td colspan="5" class="empty-cell">AI history unavailable for this session.</td></tr>';
+      $("#ai-agent-result").textContent = "No AI run yet.";
       if (!options.silent) aiAgentMessage("AI history unavailable: " + error.message + ". The run endpoint separately requires ai.agent.read.", "error");
     }
   }

@@ -44,7 +44,7 @@ The Dev Container Compose stack starts the database and development workspace. S
 PORT=8000 RUST_DATABASE_URL="$RUST_DATABASE_URL" cargo run --manifest-path rust-api/Cargo.toml --bin arima-api
 ```
 
-The API binds to the configured `PORT`; local development forwards port 8000. Readiness and authentication behavior are qualified by the CI workflow. OIDC-protected routes remain fail-closed until a valid issuer, audience and JWKS configuration is supplied.
+The API binds to the configured `PORT`; local development forwards port 8000. Readiness and authentication behavior are qualified by the CI workflow. OIDC-protected routes remain fail-closed until a valid issuer, audience and JWKS configuration is supplied. For the dual-instance Nginx topology, host ports, runner commands and database safety details, see the [local Rust runtime guide](local-runtime.md).
 
 ## Optional outbox worker
 

@@ -52,8 +52,9 @@ restore_db="${ARIMA_DB_NAME}_restore_${RANDOM}"
 admin_url="${ARIMA_DB_ADMIN_URL%/*}/postgres"
 restore_url="${ARIMA_DB_ADMIN_URL%/*}/$restore_db"
 tmp_dir="$(mktemp -d)"
+postgres_image='public.ecr.aws/docker/library/postgres:17-alpine@sha256:af0fdbc877fc571fd90e131fc083cd84b6ab35e2123a34192592c016cffb8428'
 cleanup() {
-  docker run --rm --network host -e DB_URL="$admin_url" -e RESTORE_DB="$restore_db" postgres:17-alpine \
+  docker run --rm --network host -e DB_URL="$admin_url" -e RESTORE_DB="$restore_db" "$postgres_image" \
     sh -ec 'psql "$DB_URL" -v ON_ERROR_STOP=1 -c "DROP DATABASE IF EXISTS $RESTORE_DB WITH (FORCE)"' >/dev/null 2>&1 || true
   rm -rf "$tmp_dir"
 }
@@ -61,7 +62,7 @@ trap cleanup EXIT
 
 docker run --rm --network host -e DB_URL="$ARIMA_DB_ADMIN_URL" -e ADMIN_URL="$admin_url" \
   -e RESTORE_URL="$restore_url" -e RESTORE_DB="$restore_db" \
-  -v "$tmp_dir:/backup" postgres:17-alpine sh -ec '
+  -v "$tmp_dir:/backup" "$postgres_image" sh -ec '
     source_version="$(psql "$DB_URL" -v ON_ERROR_STOP=1 -Atc "SELECT version_num FROM alembic_version")"
     test -n "$source_version"
     pg_dump --format=custom --no-owner --no-acl "$DB_URL" --file /backup/arima.dump

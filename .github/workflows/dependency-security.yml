@@ -1,0 +1,124 @@
+name: ARIMA Dependency Security
+
+on:
+  push:
+    branches:
+      - arima
+      - main
+    paths:
+      - "rust-api/Cargo.toml"
+      - "rust-api/Cargo.lock"
+      - "deny.toml"
+      - ".github/workflows/dependency-security.yml"
+  pull_request:
+    branches: [arima, main]
+    paths:
+      - "rust-api/Cargo.toml"
+      - "rust-api/Cargo.lock"
+      - "deny.toml"
+      - ".github/workflows/dependency-security.yml"
+  schedule:
+    # Weekly scan catches advisories disclosed after the last dependency change.
+    - cron: "17 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dependency-security-${{ github.workflow }}-${{ github.event.pull_request.head.repo.full_name || github.repository }}-${{ github.event.pull_request.head.ref || github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  cargo-audit:
+    name: Cargo audit (rust-api/Cargo.lock)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      CARGO_AUDIT_VERSION: "0.23.0"
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install pinned Rust toolchain
+        shell: bash
+        run: bash scripts/ci/install-rust-toolchain.sh
+
+      - name: Cache cargo-audit binary
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/cargo-security-tools
+          key: cargo-audit-${{ runner.os }}-${{ runner.arch }}-${{ env.CARGO_AUDIT_VERSION }}
+
+      - name: Install pinned cargo-audit
+        env:
+          TOOLS_DIR: ${{ runner.temp }}/cargo-security-tools
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          cargo install cargo-audit --locked --version "$CARGO_AUDIT_VERSION" --root "$TOOLS_DIR"
+          echo "$TOOLS_DIR/bin" >> "$GITHUB_PATH"
+
+      - name: Audit committed lockfile
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          cargo audit --file rust-api/Cargo.lock
+
+  cargo-deny:
+    name: Cargo deny advisories (rust-api/Cargo.lock)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      CARGO_DENY_VERSION: "0.22.3"
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install pinned Rust toolchain
+        shell: bash
+        run: bash scripts/ci/install-rust-toolchain.sh
+
+      - name: Cache cargo-deny binary
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/cargo-security-tools
+          key: cargo-deny-${{ runner.os }}-${{ runner.arch }}-${{ env.CARGO_DENY_VERSION }}
+
+      - name: Install pinned cargo-deny
+        env:
+          TOOLS_DIR: ${{ runner.temp }}/cargo-security-tools
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          cargo install cargo-deny --locked --version "$CARGO_DENY_VERSION" --root "$TOOLS_DIR"
+          echo "$TOOLS_DIR/bin" >> "$GITHUB_PATH"
+
+      - name: Check advisories for the arima crate graph
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          cargo deny --locked --manifest-path rust-api/Cargo.toml check advisories
+
+  dependency-review:
+    name: Dependency review
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Review dependency changes
+        uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+        with:
+          fail-on-severity: high

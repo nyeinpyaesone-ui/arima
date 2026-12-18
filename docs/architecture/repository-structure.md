@@ -21,27 +21,28 @@ ARIMA is a Rust/Axum modular monolith with PostgreSQL as the authoritative busin
 | `rust-api/src/auth.rs` | OIDC/JWKS authentication and tenant identity boundary | Active foundation |
 | `rust-api/src/finance*.rs`, `invoice_posting.rs`, `settlement.rs`, `treasury.rs` | Finance, ledger posting, settlement and treasury capabilities | Rust port in progress |
 | `rust-api/src/inventory.rs`, `stock_ops.rs`, `procurement/`, `fulfillment/`, `commerce.rs`, `pos*.rs`, `operations.rs`, `org_inventory_setup.rs` | Operational and ERP domain capabilities (`procurement/` and `fulfillment/` are split per flow: suppliers/purchase orders/goods receipts and shipments/returns) | Rust port in progress |
-| `rust-api/src/domain.rs`, `erp_extensions.rs` | Shared domain contracts and extension/outbox persistence routes | Active; outbox worker entrypoint is `rust-api/src/bin/outbox-worker.rs` |
-| `web/` | Embedded dependency-free browser preview served at `/app/` | Preview; limited workflow screens, not a production frontend |
+| `rust-api/src/domain.rs`, `erp_extensions.rs`, `rust-api/src/bin/outbox-worker.rs` | Shared domain contracts, extension/outbox persistence routes and standalone worker entrypoint | Active |
 | `app/` | Existing Python/FastAPI compatibility implementation and parity baseline | Retained; not the target runtime |
-| `migrations/` | Alembic environment and ordered PostgreSQL schema history | Authoritative during migration |
-| `supabase/` | Supabase project configuration, source-controlled auth hook migration and database tests | Identity integration assets; remote application is separate |
+| `web/` | Embedded dependency-free browser preview served at `/app/` | Preview; limited workflow screens, not a production frontend |
+| `api/openapi.yaml` | Versioned OpenAPI description for the public HTTP contract; keep route coverage and release metadata checks aligned | Active contract |
+| `integrations/php-client/` | Separately versioned PHP client integration and its tests; not part of the Rust API crate | Active integration |
+| `supabase/` | Supabase project configuration, integration-specific migrations, auth hooks and database tests | Identity integration assets; remote application is separate |
+| `migrations/` | Alembic environment and ordered PostgreSQL application-schema history | Authoritative during migration |
 | `tests/` | Python compatibility, API, tenant and database qualification tests | Active |
 | `scripts/dev-env-setup.sh` | Reproducible local/Dev Container bootstrap | Active |
 | `scripts/db/` | Local database role provisioning, grants and security verification SQL | Active |
-| `scripts/operations/` | Operator-only audited outbox dead-letter requeue and fail-closed staging deploy preflight | Active |
-| `scripts/qualification/` | Rust/PostgreSQL, OpenAPI, RLS catalog, retention, outbox and recovery qualification entrypoints | Active |
-| `k8s/staging/` | Staging Kustomize template with deliberate zero-digest placeholders and NetworkPolicy prerequisite; never deployable as checked in | Staging preparation only |
-| `rust-api/Dockerfile`, `Dockerfile.outbox-worker` | Hardened Rust API and outbox worker images (numeric UID 10001, OCI labels, read-only contract) | Active build artifacts |
-| `.github/workflows/`, `.github/security-exceptions.md` | Pull-request/push qualification, release identity, pinned security scans and documented exception policy | Active |
-| `.devcontainer/` | Isolated development environment and Compose topology | Active |
+| `scripts/qualification/` | Rust/PostgreSQL and recovery qualification entrypoints | Active |
+| `.github/workflows/` | Pull-request/push qualification, reusable integration workflows and release automation | Active |
+| `.devcontainer/` | Dev Container definition, image and Compose development topology | Active |
+| `k8s/staging/` | Kubernetes staging manifests and deployment configuration | Staging delivery |
+| `nginx/` | Reverse-proxy configuration for the local multi-instance runtime | Active local runtime |
+| Root `Dockerfile`, `rust-api/Dockerfile`, `Dockerfile.outbox-worker` | Distinct Python compatibility API, Rust API and Rust outbox-worker image builds | Separate runtime paths |
+| Root `pyproject.toml`, `requirements*.txt`, `.python-version`, `alembic.ini` | Python compatibility/test dependencies, pinned interpreter and Alembic configuration | Transitional toolchain |
 | `docs/architecture/adr/` | Accepted architecture decisions and their history | Canonical decisions |
-| `docs/architecture/` | Target architecture, boundaries, transaction/RLS/module audits and repository map | Architecture documentation |
-| `docs/development/` | Developer setup, coding and contribution rules | Developer documentation |
+| `docs/architecture/` | Target architecture, boundaries and repository map | Architecture documentation |
+| `docs/development/` | Developer setup, local runtime, coding and contribution rules | Developer documentation |
 | `docs/integration/` | API contracts, domain requirements and provider integration contracts | Integration documentation |
 | `docs/operations/` | Roadmap, runbooks, environment contracts and delivery handoffs | Operational documentation |
-| Root `Dockerfile` | Current production deployment configuration (Railway production environment `ARIMA Ops / production`; the former Render service `arima-platform-api-5tmh` was removed from GitHub Environments on 2026-12-12 after the owner-confirmed cutover; `render.yaml` was removed in #37 — see the Railway cutover checklist in `docs/operations/environment-variables.md`) | Still Python; do not switch during parity work |
-| Root `requirements*.txt`, `pyproject.toml`, `alembic.ini` | Python compatibility tooling and Alembic configuration | Retained until approved cutover |
 
 ## Target Rust source organization
 
@@ -92,3 +93,33 @@ Do not create empty directories or move modules solely to make the tree resemble
 - [ADR-015: inbound webhook receiver scope](adr/ADR-015-inbound-webhook-receiver-scope.md)
 - [Coding standards](../development/CODING-STANDARDS.md)
 - [Developer guide](../development/DEVELOPER-GUIDE.md)
+
+## Organization policy and safe cleanup
+
+The repository is organized by runtime boundary and responsibility, not by file extension. Preserve these established top-level boundaries:
+
+- **Runtime code:** `app/` (Python compatibility implementation), `rust-api/` (Rust target), and `web/` (embedded preview).
+- **Contracts and integrations:** `api/`, `integrations/`, and `supabase/`.
+- **Data lineage:** `migrations/` for the application Alembic history; Supabase-owned migrations remain under `supabase/migrations/`.
+- **Delivery and local infrastructure:** `.github/workflows/`, `.devcontainer/`, `k8s/`, and `nginx/`.
+- **Engineering automation:** `scripts/`, with database, CI and qualification tasks grouped by purpose.
+- **Documentation:** `docs/`, grouped by audience and operational responsibility.
+
+Do not create generic catch-all folders such as `misc/`, `archive/`, `old/` or `config/` merely to reduce root entries. Root-level build and package manifests remain at the root when tools expect them there.
+
+### Cleanup and relocation gates
+
+Before any move, rename, consolidation or deletion:
+
+1. Classify the file as active source, executable entrypoint, authoritative contract, migration history, generated output, fixture, or retired documentation.
+2. Search references in imports, Cargo/Python manifests, Docker build contexts, Compose mounts, workflows, scripts, deployment manifests, tests and documentation.
+3. For migration revisions, preserve the existing Alembic identifiers and dependency graph; never rename or reorder applied revisions.
+4. For runtime and deployment files, preserve entrypoints and paths unless a separately reviewed implementation change proves compatibility.
+5. For duplicate or historical documents, compare their unique information with the canonical owner before retiring them. A filename or age alone is not evidence that a file is disposable.
+6. Make one coherent, reviewable relocation set; update references in the same change and retain Git rename history.
+7. Run the checks required by the affected boundary. Documentation-only map changes do not claim application qualification.
+
+### Known review candidates (not approved for deletion)
+
+- `docs/operations/MASTER-IMPLEMENTATION-PLAN.md` and `docs/operations/REMAINING-IMPLEMENTATION-PLAN.md` are described by `AGENTS.md` as retired snapshots. Keep them until their history and any unique references are checked; the roadmap remains the live delivery source.
+- Root-level manifests and configuration are not automatically misplaced. Their location may be required by Cargo, Python packaging, Docker, Alembic, GitHub Actions or deployment tooling.

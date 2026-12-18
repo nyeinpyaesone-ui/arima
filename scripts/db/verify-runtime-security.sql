@@ -161,8 +161,26 @@ BEGIN
     IF has_table_privilege(runtime_role, 'public.integration_outbox', 'DELETE') THEN
         RAISE EXCEPTION 'runtime role % must not DELETE integration_outbox', runtime_role;
     END IF;
+    IF has_table_privilege(runtime_role, 'public.integration_outbox', 'TRUNCATE') THEN
+        RAISE EXCEPTION 'runtime role % must not TRUNCATE integration_outbox', runtime_role;
+    END IF;
+    IF has_table_privilege(runtime_role, 'public.integration_outbox', 'REFERENCES') THEN
+        RAISE EXCEPTION 'runtime role % must not have REFERENCES on integration_outbox', runtime_role;
+    END IF;
+    IF has_table_privilege(runtime_role, 'public.integration_outbox', 'TRIGGER') THEN
+        RAISE EXCEPTION 'runtime role % must not have TRIGGER on integration_outbox', runtime_role;
+    END IF;
     IF has_table_privilege(runtime_role, 'public.idempotency_keys', 'DELETE') THEN
         RAISE EXCEPTION 'runtime role % must not DELETE idempotency_keys', runtime_role;
+    END IF;
+    IF has_table_privilege(runtime_role, 'public.idempotency_keys', 'TRUNCATE') THEN
+        RAISE EXCEPTION 'runtime role % must not TRUNCATE idempotency_keys', runtime_role;
+    END IF;
+    IF has_table_privilege(runtime_role, 'public.idempotency_keys', 'REFERENCES') THEN
+        RAISE EXCEPTION 'runtime role % must not have REFERENCES on idempotency_keys', runtime_role;
+    END IF;
+    IF has_table_privilege(runtime_role, 'public.idempotency_keys', 'TRIGGER') THEN
+        RAISE EXCEPTION 'runtime role % must not have TRIGGER on idempotency_keys', runtime_role;
     END IF;
     IF has_function_privilege(runtime_role, 'public.arima_prune_idempotency_keys(uuid,interval,integer)', 'EXECUTE') THEN
         RAISE EXCEPTION 'runtime role % must not EXECUTE arima_prune_idempotency_keys', runtime_role;

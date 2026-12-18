@@ -8,6 +8,21 @@ A Composer library for PHP applications integrating with the canonical ARIMA Rus
 - Install the nested package using a Composer path repository in the consuming application.
 - Run composer install, composer validate --strict and composer test from this directory.
 
+## Install
+
+From the consuming application's composer.json, add a path repository:
+
+    {
+      "repositories": [{
+        "type": "path",
+        "url": "./integrations/php-client",
+        "options": { "symlink": true }
+      }],
+      "require": { "arima/erp-api-client": "^0.1.0" }
+    }
+
+Then run composer install. For an application outside this checkout, point the path repository at the local checkout. The nested package is not automatically discoverable as a Packagist package from the monorepo root.
+
 ## Configure
 
     use Arima\ErpApi\Client;

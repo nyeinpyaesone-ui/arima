@@ -55,6 +55,27 @@ WHERE proname IN ('arima_apply_stock_movement','arima_apply_stock_reservation')
   AND prosecdef
   AND proconfig @> ARRAY['search_path=pg_catalog, pg_temp'];
 
+SELECT 1 / CASE WHEN
+    has_function_privilege(:'runtime_user','public.arima_repair_stock_balances(uuid)','EXECUTE')
+    AND NOT has_function_privilege('arima_outbox_worker','public.arima_repair_stock_balances(uuid)','EXECUTE')
+    AND EXISTS (
+        SELECT 1 FROM pg_proc
+        WHERE oid = 'public.arima_repair_stock_balances(uuid)'::regprocedure
+          AND prosecdef
+          AND proconfig @> ARRAY['search_path=pg_catalog, pg_temp']
+    )
+    AND NOT EXISTS (
+        SELECT 1
+        FROM pg_proc AS p
+        CROSS JOIN LATERAL aclexplode(
+            COALESCE(p.proacl, acldefault('f', p.proowner))
+        ) AS acl
+        WHERE p.oid = 'public.arima_repair_stock_balances(uuid)'::regprocedure
+          AND acl.grantee = 0
+          AND acl.privilege_type = 'EXECUTE'
+    )
+THEN 1 ELSE 0 END;
+
 
 -- The outbox worker is a dedicated NOBYPASSRLS principal. It has no direct
 -- table access; its only cross-tenant surface is the narrowly granted worker API.

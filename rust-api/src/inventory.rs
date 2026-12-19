@@ -843,90 +843,30 @@ async fn repair_stock_balances(
     let IdempotencyResult::New(iid) = claim else {
         unreachable!()
     };
-    if sqlx::query(
-        "SELECT id FROM stock_balances WHERE tenant_id=$1 ORDER BY warehouse_id,item_id FOR UPDATE",
-    )
-    .bind(p.tenant_id)
-    .fetch_all(&mut *tx)
-    .await
-    .is_err()
-    {
-        return error(
-            StatusCode::SERVICE_UNAVAILABLE,
-            "stock balances could not be locked",
-        );
-    }
     let rows = sqlx::query(
-        "WITH movement_totals AS (
-            SELECT tenant_id,warehouse_id,item_id,
-                   SUM(CASE WHEN direction='IN' THEN quantity ELSE -quantity END) AS on_hand
-            FROM stock_movements WHERE tenant_id=$1
-            GROUP BY tenant_id,warehouse_id,item_id
-        ), reservation_totals AS (
-            SELECT tenant_id,warehouse_id,item_id,
-                   SUM(quantity) FILTER (WHERE status='ACTIVE') AS reserved
-            FROM stock_reservations WHERE tenant_id=$1
-            GROUP BY tenant_id,warehouse_id,item_id
-        ), balance_keys AS (
-            SELECT tenant_id,warehouse_id,item_id FROM stock_balances WHERE tenant_id=$1
-            UNION
-            SELECT tenant_id,warehouse_id,item_id FROM movement_totals
-            UNION
-            SELECT tenant_id,warehouse_id,item_id FROM reservation_totals
-        )
-        SELECT k.warehouse_id,k.item_id,
-               COALESCE(b.quantity_on_hand,0)::text AS balance_on_hand,
-               COALESCE(m.on_hand,0)::text AS ledger_on_hand,
-               COALESCE(b.quantity_reserved,0)::text AS balance_reserved,
-               COALESCE(r.reserved,0)::text AS active_reserved
-        FROM balance_keys k
-        LEFT JOIN stock_balances b USING (tenant_id,warehouse_id,item_id)
-        LEFT JOIN movement_totals m USING (tenant_id,warehouse_id,item_id)
-        LEFT JOIN reservation_totals r USING (tenant_id,warehouse_id,item_id)
-        WHERE COALESCE(b.quantity_on_hand,0) <> COALESCE(m.on_hand,0)
-           OR COALESCE(b.quantity_reserved,0) <> COALESCE(r.reserved,0)
-        ORDER BY k.warehouse_id,k.item_id",
+        "SELECT out_warehouse_id AS warehouse_id,
+                out_item_id AS item_id,
+                out_previous_on_hand::text AS previous_on_hand,
+                out_ledger_on_hand::text AS ledger_on_hand,
+                out_previous_reserved::text AS previous_reserved,
+                out_active_reserved::text AS active_reserved
+         FROM public.arima_repair_stock_balances($1)",
     )
     .bind(p.tenant_id)
     .fetch_all(&mut *tx)
     .await;
     let rows = match rows {
         Ok(v) => v,
-        Err(_) => {
-            return error(
-                StatusCode::SERVICE_UNAVAILABLE,
-                "stock reconciliation query failed",
-            );
-        }
-    };
-    let repair_id = Uuid::new_v4();
-    let mut repaired = Vec::new();
-    for row in &rows {
-        let warehouse_id = row.get::<Uuid, _>("warehouse_id");
-        let item_id = row.get::<Uuid, _>("item_id");
-        let previous_on_hand = row.get::<String, _>("balance_on_hand");
-        let ledger_on_hand = row.get::<String, _>("ledger_on_hand");
-        let previous_reserved = row.get::<String, _>("balance_reserved");
-        let active_reserved = row.get::<String, _>("active_reserved");
-        let upsert = sqlx::query(
-            "INSERT INTO stock_balances
-             (id,tenant_id,warehouse_id,item_id,quantity_on_hand,quantity_reserved,updated_at)
-             VALUES($1,$2,$3,$4,$5::numeric,$6::numeric,now())
-             ON CONFLICT (tenant_id,warehouse_id,item_id)
-             DO UPDATE SET quantity_on_hand=EXCLUDED.quantity_on_hand,
-                           quantity_reserved=EXCLUDED.quantity_reserved,
-                           updated_at=now()",
-        )
-        .bind(Uuid::new_v4())
-        .bind(p.tenant_id)
-        .bind(warehouse_id)
-        .bind(item_id)
-        .bind(&ledger_on_hand)
-        .bind(&active_reserved)
-        .execute(&mut *tx)
-        .await;
-        if let Err(err) = upsert {
+        Err(err) => {
             return match &err {
+                sqlx::Error::Database(db)
+                    if matches!(db.code().as_deref(), Some("40001" | "40P01")) =>
+                {
+                    error(
+                        StatusCode::CONFLICT,
+                        "concurrent stock change detected; retry stock reconciliation repair",
+                    )
+                }
                 sqlx::Error::Database(db)
                     if matches!(db.code().as_deref(), Some("23503" | "23505" | "23514")) =>
                 {
@@ -937,17 +877,21 @@ async fn repair_stock_balances(
                 }
                 _ => error(
                     StatusCode::SERVICE_UNAVAILABLE,
-                    "stock projection repair update failed",
+                    "stock projection repair failed",
                 ),
             };
         }
+    };
+    let repair_id = Uuid::new_v4();
+    let mut repaired = Vec::new();
+    for row in &rows {
         repaired.push(json!({
-            "warehouse_id": warehouse_id,
-            "item_id": item_id,
-            "previous_on_hand": previous_on_hand,
-            "ledger_on_hand": ledger_on_hand,
-            "previous_reserved": previous_reserved,
-            "active_reserved": active_reserved
+            "warehouse_id": row.get::<Uuid, _>("warehouse_id"),
+            "item_id": row.get::<Uuid, _>("item_id"),
+            "previous_on_hand": row.get::<String, _>("previous_on_hand"),
+            "ledger_on_hand": row.get::<String, _>("ledger_on_hand"),
+            "previous_reserved": row.get::<String, _>("previous_reserved"),
+            "active_reserved": row.get::<String, _>("active_reserved")
         }));
     }
     let repaired_count = repaired.len();

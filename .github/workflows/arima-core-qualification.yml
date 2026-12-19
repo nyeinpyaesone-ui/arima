@@ -286,6 +286,7 @@ jobs:
           DATABASE_URL: postgresql+psycopg://postgres:${{ github.run_id }}-${{ github.run_attempt }}-core-ci@127.0.0.1:5432/arima_ci
           MIGRATION_DATABASE_URL: postgresql+psycopg://arima_migrator:${{ github.run_id }}-${{ github.run_attempt }}-migrator-ci@127.0.0.1:5432/arima_ci
           PGPASSWORD: ${{ github.run_id }}-${{ github.run_attempt }}-core-ci
+          ARIMA_DB_ADMIN_URL: postgresql://postgres:${{ github.run_id }}-${{ github.run_attempt }}-core-ci@127.0.0.1:5432/arima_ci
         shell: bash
         run: |
           set -Eeuo pipefail

@@ -1,3 +1,6 @@
+import os
+import subprocess
+from pathlib import Path
 from uuid import UUID, uuid4
 
 import pytest
@@ -251,42 +254,100 @@ def test_runtime_role_cannot_update_or_delete_outbox(sync_engine) -> None:
 
 def test_runtime_role_cannot_escalate_outbox_acl_through_set_role(sync_engine) -> None:
     _prepare_runtime_role(sync_engine)
+
+    # Run the production verifier as the bootstrap administrator, not a copied
+    # SQL assertion. CI supplies ARIMA_DB_ADMIN_URL; DATABASE_URL is the local
+    # disposable-admin fallback used by the Python PostgreSQL qualification.
+    admin_url = os.environ.get("ARIMA_DB_ADMIN_URL") or os.environ.get("DATABASE_URL")
+    if not admin_url:
+        pytest.skip("ARIMA_DB_ADMIN_URL or DATABASE_URL is required to run the runtime verifier")
+    runtime_user = os.environ.get("ARIMA_DB_RUNTIME_USER", "arima_runtime")
+    migrator_user = os.environ.get("ARIMA_DB_MIGRATOR_USER", "arima_migrator")
+    assert runtime_user == "arima_runtime", (
+        "the tenant RLS fixture provisions arima_runtime; verifier identity must match it"
+    )
+
+    verifier = (
+        Path(__file__).resolve().parents[1]
+        / "scripts"
+        / "db"
+        / "verify-runtime-security.sql"
+    )
+    assert verifier.is_file(), f"runtime security verifier not found: {verifier}"
+
+    verifier_env = os.environ.copy()
+    verifier_env["ARIMA_DB_RUNTIME_USER"] = runtime_user
+    verifier_env["ARIMA_DB_MIGRATOR_USER"] = migrator_user
+
+    def run_verifier() -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [
+                "psql",
+                admin_url,
+                "--set",
+                "ON_ERROR_STOP=1",
+                "--file",
+                str(verifier),
+            ],
+            check=False,
+            capture_output=True,
+            text=True,
+            env=verifier_env,
+        )
+
+    baseline = run_verifier()
+    assert baseline.returncode == 0, (
+        "runtime security verifier must pass before the escalation probe:\\n"
+        f"stdout:\\n{baseline.stdout}\\nstderr:\\n{baseline.stderr}"
+    )
+
     probe_role = f"arima_acl_probe_{uuid4().hex}"
     quoted_probe_role = f'"{probe_role}"'
+    probe_created = False
+    escalated: subprocess.CompletedProcess[str] | None = None
 
-    with sync_engine.begin() as connection:
-        connection.execute(text(f"CREATE ROLE {quoted_probe_role} NOLOGIN"))
-        try:
+    try:
+        with sync_engine.begin() as connection:
+            connection.execute(text(f"CREATE ROLE {quoted_probe_role} NOLOGIN"))
             connection.execute(
                 text(f"GRANT UPDATE ON TABLE public.integration_outbox TO {quoted_probe_role}")
             )
             connection.execute(
                 text(f"GRANT {quoted_probe_role} TO arima_runtime WITH INHERIT FALSE, SET TRUE")
             )
-            assert connection.scalar(
-                text(
-                    """
-                    SELECT EXISTS (
-                        SELECT 1
-                        FROM pg_catalog.pg_roles AS candidate
-                        WHERE candidate.rolname = :probe_role
-                          AND pg_catalog.pg_has_role('arima_runtime', candidate.oid, 'SET')
-                          AND has_table_privilege(
-                              candidate.rolname,
-                              'public.integration_outbox',
-                              'UPDATE'
-                          )
+        probe_created = True
+
+        # The verifier runs in a separate psql session, so the role and grant
+        # must be committed before invoking it.
+        escalated = run_verifier()
+    finally:
+        if probe_created:
+            with sync_engine.begin() as connection:
+                connection.execute(text(f"REVOKE {quoted_probe_role} FROM arima_runtime"))
+                connection.execute(
+                    text(
+                        f"REVOKE UPDATE ON TABLE public.integration_outbox "
+                        f"FROM {quoted_probe_role}"
                     )
-                    """
-                ),
-                {"probe_role": probe_role},
-            )
-        finally:
-            connection.execute(text(f"REVOKE {quoted_probe_role} FROM arima_runtime"))
-            connection.execute(
-                text(f"REVOKE UPDATE ON TABLE public.integration_outbox FROM {quoted_probe_role}")
-            )
-            connection.execute(text(f"DROP ROLE {quoted_probe_role}"))
+                )
+                connection.execute(text(f"DROP ROLE {quoted_probe_role}"))
+
+    assert escalated is not None
+    escalation_output = f"{escalated.stdout}\\n{escalated.stderr}"
+    assert escalated.returncode != 0, (
+        "runtime security verifier unexpectedly accepted SET ROLE escalation; "
+        f"stdout:\\n{escalated.stdout}\\nstderr:\\n{escalated.stderr}"
+    )
+    assert "effective membership in privileged role" in escalation_output, (
+        "verifier failed for a reason other than the expected role-escalation finding: "
+        f"{escalation_output}"
+    )
+
+    recovered = run_verifier()
+    assert recovered.returncode == 0, (
+        "runtime security verifier must pass after probe membership and ACL cleanup:\\n"
+        f"stdout:\\n{recovered.stdout}\\nstderr:\\n{recovered.stderr}"
+    )
 
 
 def test_runtime_role_cannot_delete_idempotency_keys(sync_engine) -> None:

@@ -317,11 +317,7 @@ jobs:
             ('20000000-0000-4000-8000-000000000201', '20000000-0000-4000-8000-000000000101', 'qualification.backfill', 'qualification', '20000000-0000-4000-8000-000000000201', '{"tenant":"a"}'),
             ('20000000-0000-4000-8000-000000000202', '20000000-0000-4000-8000-000000000102', 'qualification.backfill', 'qualification', '20000000-0000-4000-8000-000000000202', '{"tenant":"b"}');
           SQL
-          # Disable RLS on integration_outbox so the 0020 backfill can see all tenants
-          # (migration 0020 only disables FORCE RLS, not RLS itself)
-          psql "$ARIMA_DB_ADMIN_URL" --set ON_ERROR_STOP=1 -c "ALTER TABLE public.integration_outbox DISABLE ROW LEVEL SECURITY"
           alembic upgrade head
-          psql "$ARIMA_DB_ADMIN_URL" --set ON_ERROR_STOP=1 -c "ALTER TABLE public.integration_outbox ENABLE ROW LEVEL SECURITY; ALTER TABLE public.integration_outbox FORCE ROW LEVEL SECURITY"
           psql "$ARIMA_DB_ADMIN_URL" --set ON_ERROR_STOP=1 <<'SQL'
           DO $$
           BEGIN

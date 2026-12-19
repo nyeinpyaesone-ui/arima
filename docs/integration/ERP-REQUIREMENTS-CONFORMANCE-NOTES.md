@@ -19,7 +19,7 @@ clarification, not a fix.
 |---|---|---|
 | §2 Audit records "request ID" | `trace_id` exists in the error envelope (`rust-api/src/contract.rs`) but no request-id/correlation middleware populates it; tracing uses `fmt` only | **Not met** |
 | §3 Observability not specified; §2 audit implies correlation | No `/metrics` route; `arima_outbox_metrics()` exists but runtime role is denied EXECUTE | **Gap in doc + code** |
-| §2 Approval: configurable policy, immutable decision history | Approval logic present only in `supplier_advances.rs` and `ai_agent.rs`; no shared workflow/approval engine | **Partial** |
+| §2 Approval: configurable policy, immutable decision history | Approval logic exists in `supplier_advances.rs`, `ai_agent.rs` and the routed `approve_purchase_order` handler in `procurement/purchase_orders.rs`; no shared workflow/approval engine | **Partial** |
 | §3 Dependency/vulnerability scanning (implied by supply-chain hygiene) | `.github/workflows/dependency-security.yml` runs cargo-audit, cargo-deny and dependency review; pinned Trivy image scans run in core qualification and staging deployment | **Implemented in CI; exact-head results remain release evidence** |
 | §2 Localization: currency; MMK default | `currency` columns with MMK default exist, but no exchange-rate/FX, no revaluation, no tax codes/rates | **Multi-currency & tax not implemented** |
 | §1.1 GL open-period checks | Accounting period tables exist (`0004_finance_core`, `0006_accounting_period_overlap`) | **Partially met** |

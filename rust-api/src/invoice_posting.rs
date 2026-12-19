@@ -25,7 +25,7 @@ struct InvoicePostingInput {
 }
 
 fn error(status: StatusCode, detail: &'static str) -> Response {
-    (status, Json(json!({"detail": detail}))).into_response()
+    crate::contract::error_response(status, detail)
 }
 
 fn idempotency_key(headers: &HeaderMap) -> Result<&str, StatusCode> {
@@ -385,12 +385,15 @@ async fn post_invoice(
         }
     }
 
-    if tax_is_positive && input.tax_account_id.is_none() {
-        return error(
-            StatusCode::UNPROCESSABLE_ENTITY,
-            "tax account is required when tax amount is positive",
-        );
-    }
+    let tax_account_id = match (tax_is_positive, input.tax_account_id) {
+        (true, None) => {
+            return error(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "tax account is required when tax amount is positive",
+            );
+        }
+        (_, tax_account_id) => tax_account_id,
+    };
 
     let period = sqlx::query(
         "SELECT status,($3::date BETWEEN starts_on AND ends_on) AS date_valid FROM accounting_periods WHERE tenant_id=$1 AND id=$2 FOR UPDATE"
@@ -448,11 +451,11 @@ async fn post_invoice(
         .any(|t| account_type(input.debit_account_id).as_deref() == Some(*t))
         || account_type(input.credit_account_id).as_deref() != Some(credit_type)
         || (tax_is_positive
-            && account_type(input.tax_account_id.unwrap()).as_deref()
+            && tax_account_id.and_then(&account_type).as_deref()
                 != Some(if sales { "LIABILITY" } else { "ASSET" }))
         || input.debit_account_id == input.credit_account_id
-        || input.tax_account_id == Some(input.debit_account_id)
-        || input.tax_account_id == Some(input.credit_account_id)
+        || tax_account_id == Some(input.debit_account_id)
+        || tax_account_id == Some(input.credit_account_id)
     {
         return error(
             StatusCode::UNPROCESSABLE_ENTITY,
@@ -481,13 +484,13 @@ async fn post_invoice(
     if sales {
         lines.push((input.debit_account_id, &total_amount, "0"));
         lines.push((input.credit_account_id, "0", &subtotal));
-        if tax_is_positive {
-            lines.push((input.tax_account_id.unwrap(), "0", &tax_amount));
+        if tax_is_positive && let Some(tax_account_id) = tax_account_id {
+            lines.push((tax_account_id, "0", &tax_amount));
         }
     } else {
         lines.push((input.debit_account_id, &subtotal, "0"));
-        if tax_is_positive {
-            lines.push((input.tax_account_id.unwrap(), &tax_amount, "0"));
+        if tax_is_positive && let Some(tax_account_id) = tax_account_id {
+            lines.push((tax_account_id, &tax_amount, "0"));
         }
         lines.push((input.credit_account_id, "0", &total_amount));
     }

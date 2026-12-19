@@ -88,6 +88,10 @@ MIGRATION_DATABASE_URL=... .venv/bin/alembic upgrade head
 - `docs/architecture/repository-structure.md` — module boundaries
 - `docs/integration/API-CONTRACT.md` — Python/Rust parity contract
 - `docs/operations/environment-variables.md` — env/secret contract
+- `docs/operations/pre-deployment-runbook.md` — merge order, hosted schema rollout, release and staging gates
+- `docs/operations/idempotency-retention.md` — operator pruning window/runbook
+- `docs/operations/outbox-worker.md` — worker contract, metrics grant list, replay runbook
+- `docs/operations/KUBERNETES-STAGING-PLAN.md` — staging prerequisites/preflight
 - `docs/development/ENGINEERING-PLAYBOOK.md` — lifecycle/review procedure
 - `docs/development/CODING-STANDARDS.md` — coding standards
 - `docs/development/DEVELOPER-GUIDE.md` — developer guide

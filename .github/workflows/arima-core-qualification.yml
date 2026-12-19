@@ -172,6 +172,7 @@ jobs:
       ARIMA_DB_RUNTIME_USER: arima_runtime
       ARIMA_DB_MIGRATOR_USER: arima_migrator
       ARIMA_OUTBOX_DATABASE_URL: postgres://arima_outbox_worker:${{ github.run_id }}-${{ github.run_attempt }}-outbox-ci@127.0.0.1:5432/arima_ci
+      ARIMA_REQUIRE_OUTBOX_TEST: "1"
 
     steps:
       - name: Check out source
@@ -406,8 +407,16 @@ jobs:
           set -Eeuo pipefail
           psql "$ARIMA_DB_ADMIN_URL" --set ON_ERROR_STOP=1 --file scripts/db/grant-runtime-privileges.sql
           psql "$ARIMA_DB_ADMIN_URL" --set ON_ERROR_STOP=1 --file scripts/db/verify-runtime-security.sql
+          psql "$ARIMA_DB_ADMIN_URL" --set ON_ERROR_STOP=1 --file scripts/qualification/rls-audit.sql
           bash scripts/qualification/test-outbox-worker.sh
+          bash scripts/qualification/test-outbox-dead-letter-requeue.sh
           PGPASSWORD="$OUTBOX_PGPASSWORD" psql "$ARIMA_OUTBOX_DATABASE_URL" --set ON_ERROR_STOP=1 --command 'SELECT public.arima_outbox_tenant_ids() LIMIT 0' >/dev/null
+          bash scripts/qualification/test-idempotency-retention.sh
+
+      - name: Resolve build timestamp
+        id: build-timestamp
+        shell: bash
+        run: echo "created=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
 
       - name: Build non-root Python API image
         run: docker build --file Dockerfile --tag "arima-python-api:${VERSION:-qualification}" .
@@ -463,6 +472,10 @@ jobs:
         shell: bash
         run: bash scripts/qualification/run-rust-qualification.sh
 
+      - name: Validate OpenAPI contract structure
+        shell: bash
+        run: python3 scripts/qualification/validate-openapi.py
+
       - name: Verify Rust routes against the OpenAPI contract
         shell: bash
         run: bash scripts/qualification/check-openapi-coverage.sh
@@ -504,10 +517,25 @@ jobs:
         env:
           DATABASE_URL: postgresql+psycopg://postgres:${{ github.run_id }}-${{ github.run_attempt }}-core-ci@127.0.0.1:5432/arima_ci
           PGPASSWORD: ${{ github.run_id }}-${{ github.run_attempt }}-core-ci
+          ARIMA_REQUIRE_DB_TESTS: "1"
         shell: bash
         run: |
           set -Eeuo pipefail
-          pytest -q
+          pytest -q --junitxml=/tmp/arima-pytest.xml
+          python3 scripts/qualification/verify-pytest-results.py \
+            --junitxml /tmp/arima-pytest.xml \
+            --forbid-skipped \
+            --require tests/test_finance.py::test_balanced_journal_posts \
+            --require tests/test_finance.py::test_unbalanced_journal_cannot_post \
+            --require tests/test_finance.py::test_posted_journal_lines_are_immutable \
+            --require tests/test_finance_api.py::test_accounting_api_idempotency_posting_and_period_close \
+            --require tests/test_finance_api.py::test_concurrent_distinct_key_journal_posting_posts_once \
+            --require tests/test_inventory.py::test_stock_balance_reconciles_with_movement_ledger \
+            --require tests/test_inventory_api.py::test_concurrent_stock_issues_cannot_oversell \
+            --require tests/test_inventory_api.py::test_inventory_api_cross_tenant_isolation \
+            --require tests/test_tenant_rls.py::test_rls_filters_tenant_rows_and_requires_context \
+            --require tests/test_openapi_contract.py::test_repository_openapi_contract_is_valid \
+            --require tests/test_migration_lineage.py::test_alembic_lineage_has_one_head_at_expected_revision
 
       - name: Run recovery URL safety regression tests
         shell: bash

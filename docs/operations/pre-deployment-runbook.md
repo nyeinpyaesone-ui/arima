@@ -1,0 +1,104 @@
+# Pre-deployment runbook
+
+Repository-side sequence for shipping a merged change to a running environment. It is an
+operator checklist, not an authorization: production (`ARIMA Ops / production`, Railway,
+root Python `Dockerfile`) still requires explicit owner approval per
+`docs/operations/secure-deployment-onboarding.md`, and staging remains gated by
+`docs/operations/KUBERNETES-STAGING-PLAN.md`.
+
+## 1. Before merging
+
+- Required checks on the **exact** PR head SHA: `Rust compile and release build` and
+  `Rust and PostgreSQL qualification`. A green run on an older head proves nothing.
+  Confirm the DB-backed tests actually ran instead of skipping
+  (`scripts/qualification/verify-pytest-results.py` and `ARIMA_REQUIRE_OUTBOX_TEST` enforce
+  this in CI).
+- `bash scripts/qualification/check-openapi-coverage.sh` and
+  `python3 scripts/qualification/validate-openapi.py` pass.
+- Merge order matters when two branches touch the same files. Land dependency/CI PRs first,
+  then feature PRs, rebasing each one onto the new `main`.
+- Record the Alembic head the merge introduces (`migrations/versions/`, currently
+  `0028_ai_provenance`).
+
+## 2. Schema rollout (hosted database)
+
+The root `Dockerfile` starts `uvicorn` only; **it never runs migrations**. Apply them as the
+migration identity before the new application behaviour is exercised.
+
+```bash
+export MIGRATION_DATABASE_URL=...        # arima_migrator (schema owner), never a runtime URL
+export ARIMA_DB_RUNTIME_USER=arima_runtime   # required: migration 0027 grants/revokes against it
+alembic current
+alembic upgrade head
+alembic current                          # must print the expected head
+```
+
+`ARIMA_DB_RUNTIME_USER` must be the **actual** non-owner runtime role of that database.
+Migration `0027_idempotency_retention` fails closed without it, and using the wrong name
+would revoke `DELETE` on `idempotency_keys` from the wrong role.
+
+Then re-apply grants and verify, as the bootstrap/migration administrator:
+
+```bash
+psql "$ADMIN_URL" -v ON_ERROR_STOP=1 -f scripts/db/grant-runtime-privileges.sql
+psql "$ADMIN_URL" -v ON_ERROR_STOP=1 -f scripts/qualification/rls-audit.sql
+```
+
+`grant-runtime-privileges.sql` is required after **every** schema change: it re-grants
+baseline DML and re-applies the append-only carve-outs (audit events, stock movements and
+balances, `alembic_version`, `idempotency_keys` DELETE, `integration_outbox`
+UPDATE/DELETE, read-only `permissions`). `scripts/db/verify-runtime-security.sql` asserts
+the full CI role topology, including the `arima_outbox_worker` role; run it only where that
+role exists, otherwise its worker assertions fail on an absent role rather than on a real
+privilege regression.
+
+### What this lineage adds
+
+| Revision | Effect | Runtime compatibility |
+|---|---|---|
+| `0027_idempotency_retention` | Adds `arima_prune_idempotency_keys(uuid, interval, integer)`, a `SECURITY DEFINER` operator-only function (≥30 days, batch 1–1000, excludes AI-linked rows); revokes `DELETE` on `idempotency_keys` from the runtime role | Python parity runtime and Rust API only insert/update replay evidence, never delete it |
+| `0028_ai_provenance` | Adds `ai_agent_runs.provenance` (`NOT NULL DEFAULT 'ai_generated'`) plus a check constraint | Additive with a server default; inserts that omit the column keep working |
+
+Both revisions are reversible (`alembic downgrade 0026_supplier_advances_force_rls`
+restores the prior grants). Prefer rolling forward; a downgrade drops the pruning function
+and its revocations.
+
+## 3. Application rollout
+
+- Production deploys the repository-root Python `Dockerfile` on a push to `main`; the Rust
+  images are not wired into the production service.
+- After the deploy, verify `GET /health/live`, `GET /health/ready` and authenticated traffic
+  against a real tenant before announcing completion.
+- Rollback is a redeploy of the previous known-good image, not a code revert on `main`.
+  If the schema must also roll back, downgrade the database first and expect the previous
+  application version to restore the old privileges.
+
+## 4. Versioned release images
+
+```bash
+git tag -s vX.Y.Z <sha> && git push origin vX.Y.Z
+# or: Actions -> ARIMA Release -> Run workflow -> tag: vX.Y.Z
+```
+
+`release.yml` validates `scripts/ci/verify-release-metadata.sh` against the tag, publishes
+version tags only (no `:latest`, `make_latest: false`), records both image digests plus the
+Alembic head and validation evidence in `release-manifest.json`, and requests Buildx SBOM
+and `provenance: mode=max`. GitHub `latest` must not be repointed by hand.
+
+## 5. Staging (Kubernetes)
+
+Blocked until every item below exists; do not deploy a mutable tag or the checked-in
+placeholder manifests.
+
+| Requirement | Current state |
+|---|---|
+| `staging` environment secret `KUBE_CONFIG_STAGING` (base64 kubeconfig) | absent — deploy job fails closed |
+| `staging` environment variable `STAGING_KUBE_CONTEXT` (non-production) | absent |
+| Published release API and worker images with digests | produced by tag-driven `release.yml` via `reusable-container-publish.yml`; dispatch staging with `image-tag=<published tag>` |
+| Approved default-deny NetworkPolicy plus narrow API/worker, DNS, database and webhook exceptions | missing; `scripts/operations/staging-deploy-preflight.py` rejects it |
+| Staging PostgreSQL with separate runtime/worker/migration roles, staging OIDC issuer, approved webhook receiver and secret delivery | operator-supplied |
+| `python3 scripts/operations/staging-deploy-preflight.py <rendered.yaml>` passes on the operator-rendered manifest | passes only after digests and NetworkPolicy are supplied |
+
+The deploy workflow pins registry-reported digests into a temporary copy, refuses a
+production-looking kube context, requires the `arima-staging` confirmation input, and waits
+for rollout. A successful rollout is not ERP acceptance.

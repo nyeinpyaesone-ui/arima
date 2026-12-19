@@ -12,7 +12,7 @@ use uuid::Uuid;
 use crate::{AppState, domain};
 
 fn error(status: StatusCode, detail: &'static str) -> Response {
-    (status, Json(json!({ "detail": detail }))).into_response()
+    crate::contract::error_response(status, detail)
 }
 
 pub(crate) fn routes() -> Router<AppState> {

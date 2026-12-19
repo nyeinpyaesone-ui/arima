@@ -42,9 +42,12 @@ Rust outbox worker (1 replica)
 - `k8s/staging/kustomization.yaml`: staging resource composition and image references.
 - `k8s/staging/api.yaml`: API Deployment, ClusterIP Service and PodDisruptionBudget.
 - `k8s/staging/outbox-worker.yaml`: separate worker Deployment.
+- `scripts/operations/staging-deploy-preflight.py`: fail-closed operator preflight for rendered staging manifests.
+- `tests/test_staging_deploy_preflight.py`: regression tests for placeholder, digest, security, probe and NetworkPolicy rejection.
 - `docs/architecture/adr/ADR-011-kubernetes-staging-platform.md`: accepted staging decision and boundaries.
+- `docs/architecture/adr/ADR-014-release-container-staging-policy.md`: container, release and staging hardening policy.
 
-The image digests in the checked-in Kustomize file are deliberately invalid zero-digest placeholders. This makes the manifests non-deployable until an operator replaces both with the exact GHCR image digests produced by the approved build. Do not deploy a mutable tag.
+The image digests in the checked-in Kustomize file are deliberately invalid zero-digest placeholders. This makes the manifests non-deployable until an operator replaces both with the exact GHCR image digests produced by the approved build. Do not deploy a mutable tag. The deploy preflight also rejects missing default-deny NetworkPolicy or broad egress; it must fail against the checked-in template and pass only against the operator-rendered deployment manifest after the NetworkPolicy prerequisite is approved and supplied.
 
 ## 3. Required staging inputs
 
@@ -78,7 +81,9 @@ Create Kubernetes Secret `arima-outbox-worker-secrets` with:
 - `ARIMA_OUTBOX_WEBHOOK_URL`: staging-only HTTPS receiver URL; no credentials, query string or fragment.
 - `ARIMA_OUTBOX_WEBHOOK_SECRET`: at least 32 characters, unique to staging and shared only with the staging receiver.
 
-The API ConfigMap contains non-secret settings: `PORT=10000`, `RUST_LOG=info`, staging `SUPABASE_URL`, `SUPABASE_JWKS_URL`, `ARIMA_OIDC_AUDIENCE=authenticated`, and `ARIMA_OIDC_TENANT_CLAIM=tenant_id`. Confirm the issuer matches the staging token's exact `iss`; set `ARIMA_OIDC_ISSUER` explicitly if issuer derivation from `SUPABASE_URL` is not exact.
+The API ConfigMap contains non-secret settings: `PORT=10000`, `RUST_LOG=info`, staging `SUPABASE_URL`, `SUPABASE_JWKS_URL`, `ARIMA_OIDC_AUDIENCE=authenticated`, and `ARIMA_OIDC_TENANT_CLAIM=tenant_id`. Confirm the issuer matches the staging token's exact `iss`; set `ARIMA_OIDC_ISSUER` explicitly if issuer derivation from `SUPABASE_URL` is not exact. Set `ARIMA_BUILD_REVISION` to the immutable commit/digest identity for staging so health and metrics expose a non-secret build revision.
+
+API health contract: Kubernetes startup, liveness and readiness probes target `/health/startup`, `/health/live` and `/health/ready` respectively. Liveness and startup do not query PostgreSQL; readiness uses a bounded `SELECT 1`. `/metrics` is an internal Prometheus scrape target reachable only inside the cluster/service network and must never be exposed through a public Ingress or LoadBalancer; alerting and scrape configuration are staging prerequisites.
 
 Worker non-secret settings are bounded: poll interval 1000 ms, batch size 20, lease 60 seconds, max attempts 10, base retry delay 2 seconds, max retry delay 900 seconds, max in-flight 8. Tune only with measured staging results.
 
@@ -109,7 +114,11 @@ The deployment manifests intentionally reference Secrets and ConfigMaps by name;
 3. Create/verify the ConfigMap and the two Secrets out-of-band.
 4. Provision the staging PostgreSQL database, TLS, roles and grants. Verify the API and worker roles are NOBYPASSRLS, not table owners and not members of the migration role.
 5. Take a staging database snapshot. Run the existing Alembic upgrade using a one-off migration job or controlled operator session with `MIGRATION_DATABASE_URL`; verify the expected Alembic head and runtime ACL scripts. Do not run migrations from API startup.
-6. Render and validate manifests; inspect image digests, namespaces, Secret references, resource limits and service exposure. The gated deploy job repeats these checks after pinning registry digests.
+6. Render and validate manifests; inspect image digests, namespaces, Secret references, resource limits and service exposure. The gated deploy job repeats these checks after pinning registry digests. Render the template only to inspect resources; after pinning both digests and the default-deny NetworkPolicy in a temporary copy (§10), run the deploy preflight and stop on any failure:
+   ```bash
+   kubectl kustomize "$TEMP_STAGING_DIR" > /tmp/arima-staging-rendered.yaml
+   python3 scripts/operations/staging-deploy-preflight.py /tmp/arima-staging-rendered.yaml
+   ```
 7. Apply the namespaced resources to staging only, through the gated workflow or the reviewed commands in §10. Provision the `arima-staging` namespace separately; the deploy identity is namespace-scoped and the workflow does not create cluster-scoped resources. Do not apply the zero-digest template directly.
 8. Verify rollout, API liveness/readiness, database readiness, auth fail-closed behavior and internal Service connectivity.
 9. Run tenant-isolation, RBAC, accounting/inventory invariants, procurement/receiving, sales/fulfillment, POS/payment and treasury workflows against staging fixtures.
@@ -165,8 +174,11 @@ kubectl kustomize k8s/staging
 TEMP_STAGING_DIR="$(mktemp -d)/staging"
 cp -R k8s/staging/. "$TEMP_STAGING_DIR/"
 sed -i '/^  - namespace\.yaml$/d' "$TEMP_STAGING_DIR/kustomization.yaml"
-# After pinning both digests, render and server-side dry-run the copy. Never
-# edit the checked-in digests and never apply the unmodified template.
+# After pinning both digests, fail closed on the deploy preflight, render the
+# copy and server-side dry-run it. Never edit the checked-in digests and never
+# apply the unmodified template.
+kubectl kustomize "$TEMP_STAGING_DIR" > /tmp/arima-staging-rendered.yaml
+python3 scripts/operations/staging-deploy-preflight.py /tmp/arima-staging-rendered.yaml
 kubectl apply --dry-run=server -k "$TEMP_STAGING_DIR"
 kubectl apply -k "$TEMP_STAGING_DIR"
 kubectl rollout status deployment/arima-api -n arima-staging --timeout=5m

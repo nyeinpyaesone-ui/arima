@@ -32,7 +32,7 @@ struct SettlementInput {
 }
 
 fn error(status: StatusCode, detail: &'static str) -> Response {
-    (status, Json(json!({"detail": detail}))).into_response()
+    crate::contract::error_response(status, detail)
 }
 
 fn key(headers: &HeaderMap) -> Result<&str, StatusCode> {

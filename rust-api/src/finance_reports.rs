@@ -18,7 +18,7 @@ struct AsOfQuery {
 }
 
 fn error(status: StatusCode, detail: &'static str) -> Response {
-    (status, Json(json!({ "detail": detail }))).into_response()
+    crate::contract::error_response(status, detail)
 }
 
 async fn begin_report<'a>(

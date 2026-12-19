@@ -143,6 +143,68 @@ SELECT 1 / CASE WHEN
     AND NOT has_function_privilege(:'runtime_user','public.arima_outbox_claim(uuid,integer,integer,integer)','EXECUTE')
 THEN 1 ELSE 0 END;
 
+-- Idempotency replay evidence is append/update-only for the runtime role; bounded
+-- operator pruning is exposed only through the tenant-scoped SECURITY DEFINER function.
+-- Use named assertions so CI identifies the exact privilege drift instead of an opaque
+-- division-by-zero failure.
+SELECT set_config('arima.runtime_user', :'runtime_user', false);
+
+DO $$
+DECLARE
+    runtime_role text := current_setting('arima.runtime_user');
+    prune_function oid;
+BEGIN
+    IF has_table_privilege(runtime_role, 'public.integration_outbox', 'UPDATE') THEN
+        RAISE EXCEPTION 'runtime role % must not UPDATE integration_outbox', runtime_role;
+    END IF;
+    IF has_table_privilege(runtime_role, 'public.integration_outbox', 'DELETE') THEN
+        RAISE EXCEPTION 'runtime role % must not DELETE integration_outbox', runtime_role;
+    END IF;
+    IF has_table_privilege(runtime_role, 'public.idempotency_keys', 'DELETE') THEN
+        RAISE EXCEPTION 'runtime role % must not DELETE idempotency_keys', runtime_role;
+    END IF;
+    IF has_function_privilege(runtime_role, 'public.arima_prune_idempotency_keys(uuid,interval,integer)', 'EXECUTE') THEN
+        RAISE EXCEPTION 'runtime role % must not EXECUTE arima_prune_idempotency_keys', runtime_role;
+    END IF;
+    IF has_function_privilege('arima_outbox_worker', 'public.arima_prune_idempotency_keys(uuid,interval,integer)', 'EXECUTE') THEN
+        RAISE EXCEPTION 'outbox worker must not EXECUTE arima_prune_idempotency_keys';
+    END IF;
+
+    IF EXISTS (
+        SELECT 1
+        FROM pg_catalog.pg_proc AS p
+        CROSS JOIN LATERAL aclexplode(
+            COALESCE(p.proacl, acldefault('f', p.proowner))
+        ) AS acl
+        WHERE p.oid = to_regprocedure('public.arima_prune_idempotency_keys(uuid,interval,integer)')
+          AND acl.grantee = 0
+          AND acl.privilege_type = 'EXECUTE'
+    ) THEN
+        RAISE EXCEPTION 'PUBLIC must not EXECUTE arima_prune_idempotency_keys';
+    END IF;
+
+    SELECT p.oid
+      INTO prune_function
+      FROM pg_catalog.pg_proc AS p
+     WHERE p.oid = to_regprocedure('public.arima_prune_idempotency_keys(uuid,interval,integer)')
+       AND p.prosecdef
+       AND p.proconfig @> ARRAY['search_path=pg_catalog, public'];
+
+    IF prune_function IS NULL THEN
+        RAISE EXCEPTION 'arima_prune_idempotency_keys must exist as SECURITY DEFINER with fixed search_path';
+    END IF;
+END;
+$$;
+
+-- Global permission catalog is read-only to the runtime role; migrations seed it.
+SELECT 1 / CASE WHEN
+    has_table_privilege(:'runtime_user','public.permissions','SELECT')
+    AND NOT has_table_privilege(:'runtime_user','public.permissions','INSERT')
+    AND NOT has_table_privilege(:'runtime_user','public.permissions','UPDATE')
+    AND NOT has_table_privilege(:'runtime_user','public.permissions','DELETE')
+    AND NOT has_table_privilege(:'runtime_user','public.permissions','TRUNCATE')
+THEN 1 ELSE 0 END;
+
 -- Alembic ownership must not confer an RLS bypass to the migration principal.
 SELECT 1 / CASE WHEN EXISTS (
     SELECT 1 FROM pg_roles

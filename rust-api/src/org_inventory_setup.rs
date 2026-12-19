@@ -34,7 +34,7 @@ struct ConversionInput {
     factor: String,
 }
 fn error(s: StatusCode, d: &'static str) -> Response {
-    (s, Json(json!({"detail":d}))).into_response()
+    crate::contract::error_response(s, d)
 }
 fn key(h: &HeaderMap) -> Result<&str, StatusCode> {
     h.get("idempotency-key")

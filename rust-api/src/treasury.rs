@@ -44,7 +44,7 @@ struct StatementImportInput {
 }
 
 fn error(status: StatusCode, detail: &'static str) -> Response {
-    (status, Json(json!({"detail":detail}))).into_response()
+    crate::contract::error_response(status, detail)
 }
 fn key(h: &HeaderMap) -> Result<&str, StatusCode> {
     h.get("idempotency-key")

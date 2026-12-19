@@ -106,22 +106,22 @@
 
 ## 14. Blocking decisions register
 
-> Adjusted: D-06 removed — tenant isolation is settled by ADR-009 (RLS, forced tables,
+> Adjusted: D6 removed — tenant isolation is settled by ADR-009 (RLS, forced tables,
 > non-owner/NOBYPASSRLS runtime role). Replace with an open item only for the exception policy.
 
 | ID | Decision needed | Domains blocked until decided | Owner role | Decision criteria |
 |---|---|---|---|---|
-| D-01 | Inventory costing method (FIFO, weighted average, standard) | Inventory valuation, COGS, manufacturing costing, margin reporting | Finance Controller | Statutory/tax acceptability, volume of movements, variance policy, migration effort |
-| D-02 | Payroll tax jurisdictions, statutory tables and filing calendar | Payroll calculation, payslips, tax remittance reporting, HCM compliance | Head of Payroll with Tax Director | Operating jurisdictions, register of statutory updates, liability and audit exposure |
-| D-03 | Depreciation method, useful-life bands and component policy | Fixed assets schedules, GL posting, tax depreciation reports | Finance Controller | Accounting standard, tax rules, asset class population |
-| D-04 | Legal retention schedule and statutory archive locations | Document retention, purge jobs, audit trail retention, privacy deletion | Legal counsel | Per-jurisdiction statutes, litigation hold practice, data residency |
-| D-05 | Consolidation translation and elimination policy, minority interest treatment | Consolidation runs, intercompany eliminations, group reporting | Group Finance Controller | Ownership structure, reporting standards, audit materiality |
-| D-07 | Fiscal calendar model and adjustment-period policy | Period tables, posting guards, close checklist, reporting comparatives | Finance Controller | Entity calendars, statutory deadlines, system complexity |
-| D-08 | Tax rounding level, compound tax and e-invoicing integration requirements | Tax engine, invoice output, jurisdiction integrations | Tax Director | Jurisdiction rules, invoice clearance mandates, reconciliation effort |
-| D-09 | Approval thresholds and segregation-of-duties matrix across entities | Approval workflows for AP, procurement, payroll, journals | Internal Control lead | Materiality, org design, audit findings |
-| D-10 | Gapless versus gap-tolerant numbering by document type, and statutory sequences | Document numbering service and audit reporting | Compliance lead | Statutory requirement per jurisdiction, throughput, exception handling |
-| D-11 | Entity structure and jurisdictions in initial deployment | Legal entity setup, tax, payroll, consolidation, localization | Programme owner with CFO | Business scope, licensing, operational readiness |
-| D-12 | Primary region and backup region for data residency | Infrastructure, backup, DR, tenancy onboarding | Platform owner with Legal | Residency obligations, latency, cost |
+| D1 | Inventory costing method (FIFO, weighted average, standard) | Inventory valuation, COGS, manufacturing costing, margin reporting | Finance Controller | Statutory/tax acceptability, volume of movements, variance policy, migration effort |
+| D2 | Payroll tax jurisdictions, statutory tables and filing calendar | Payroll calculation, payslips, tax remittance reporting, HCM compliance | Head of Payroll with Tax Director | Operating jurisdictions, register of statutory updates, liability and audit exposure |
+| D3 | Depreciation method, useful-life bands and component policy | Fixed assets schedules, GL posting, tax depreciation reports | Finance Controller | Accounting standard, tax rules, asset class population |
+| D4 | Legal retention schedule and statutory archive locations | Document retention, purge jobs, audit trail retention, privacy deletion | Legal counsel | Per-jurisdiction statutes, litigation hold practice, data residency |
+| D5 | Consolidation translation and elimination policy, minority interest treatment | Consolidation runs, intercompany eliminations, group reporting | Group Finance Controller | Ownership structure, reporting standards, audit materiality |
+| D7 | Fiscal calendar model and adjustment-period policy | Period tables, posting guards, close checklist, reporting comparatives | Finance Controller | Entity calendars, statutory deadlines, system complexity |
+| D8 | Tax rounding level, compound tax and e-invoicing integration requirements | Tax engine, invoice output, jurisdiction integrations | Tax Director | Jurisdiction rules, invoice clearance mandates, reconciliation effort |
+| D9 | Approval thresholds and segregation-of-duties matrix across entities | Approval workflows for AP, procurement, payroll, journals | Internal Control lead | Materiality, org design, audit findings |
+| D10 | Gapless versus gap-tolerant numbering by document type, and statutory sequences | Document numbering service and audit reporting | Compliance lead | Statutory requirement per jurisdiction, throughput, exception handling |
+| D11 | Entity structure and jurisdictions in initial deployment | Legal entity setup, tax, payroll, consolidation, localization | Programme owner with CFO | Business scope, licensing, operational readiness |
+| D12 | Primary region and backup region for data residency | Infrastructure, backup, DR, tenancy onboarding | Platform owner with Legal | Residency obligations, latency, cost |
 
 ## 15. Replacement and additional rows for §3
 

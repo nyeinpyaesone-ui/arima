@@ -15,7 +15,7 @@ clarification, not a fix.
 
 ## 1. Requirements vs. repository evidence (conformance gaps)
 
-| Requirement (doc) | Evidence in repo (head `8ef78e7`) | Status |
+| Requirement (doc) | Evidence in repo (parent revision `89b8d3aba75f6ff2e95e2927fb81bd044ac44e85`) | Status |
 |---|---|---|
 | §2 Audit records "request ID" | `trace_id` exists in the error envelope (`rust-api/src/contract.rs`) but no request-id/correlation middleware populates it; tracing uses `fmt` only | **Not met** |
 | §3 Observability not specified; §2 audit implies correlation | No `/metrics` route; `arima_outbox_metrics()` exists but runtime role is denied EXECUTE | **Gap in doc + code** |
@@ -39,6 +39,9 @@ missing scope:
 - Customer master with credit limit and currency; treasury bank accounts and statement-line import.
 - POS, stock transfer/adjustment posting, invoice posting and settlement slices (partial, documented
   in `docs/operations/business-modules.md`).
+- PO-backed supplier invoice posting performs a three-way check against accepted receipts, item, price and remaining quantity (`rust-api/src/invoice_posting.rs`); tolerance/exception handling and payment controls remain gaps.
+- Sales returns already link to posted shipments and post inbound stock movements (`rust-api/src/fulfillment/returns.rs`); inspection/disposition and credit-note/refund linkage remain gaps.
+- Procurement returns already link to posted goods receipts and post outbound stock movements (`rust-api/src/fulfillment/returns.rs`); PO revision history and debit-note/AP integration remain gaps.
 
 ## 3. Recommended edits to the scope baseline itself
 

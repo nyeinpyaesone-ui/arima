@@ -256,6 +256,9 @@ jobs:
           "${compose[@]}" config --quiet
           # Remove any host-created .venv so the container's vscode user (UID 1000) creates it with correct ownership
           rm -rf .venv
+          # Make workspace world-writable so container's vscode user (UID 1000) can write to bind-mounted volume
+          # GitHub Actions runner is UID 1001; container runs as vscode UID 1000
+          chmod -R o+w .
           "${compose[@]}" up --detach --build app-1 db
           "${compose[@]}" exec -T app-1 bash -lc "command -v pg_isready && command -v psql && pg_isready -h db -p 5432 -U \"\$ARIMA_DB_ADMIN_USER\" -d \"\$ARIMA_DB_NAME\""
           # Ensure .devcontainer/.env is readable by vscode user (UID 1000) without root chown

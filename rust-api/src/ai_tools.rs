@@ -6,6 +6,9 @@ use uuid::Uuid;
 
 use crate::domain;
 
+pub const SEARCH_SUPPLIERS_TOOL: &str = "procurement.search_suppliers";
+pub const SUPPLIERS_READ_PERMISSION: &str = "procurement.suppliers.read";
+
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct SupplierSearchArgs {
@@ -25,8 +28,79 @@ pub struct ToolExecution {
     pub executed: bool,
 }
 
+pub struct ToolAuditContext {
+    pub entity_type: &'static str,
+    pub entity_id: Uuid,
+    pub executed_action: &'static str,
+    pub denied_action: &'static str,
+}
+
+impl ToolAuditContext {
+    pub fn ai_agent_run(run_id: Uuid) -> Self {
+        Self {
+            entity_type: "ai_agent_run",
+            entity_id: run_id,
+            executed_action: "ai.agent.tool.executed",
+            denied_action: "ai.agent.tool.denied",
+        }
+    }
+
+    pub fn mcp_tool_call(call_id: Uuid) -> Self {
+        Self {
+            entity_type: "mcp_tool_call",
+            entity_id: call_id,
+            executed_action: "mcp.tool.executed",
+            denied_action: "mcp.tool.denied",
+        }
+    }
+}
+
+pub fn is_registered_tool(name: &str) -> bool {
+    name == SEARCH_SUPPLIERS_TOOL
+}
+
+pub fn can_use_tool(name: &str, permissions: &[String]) -> bool {
+    match name {
+        SEARCH_SUPPLIERS_TOOL => permissions
+            .iter()
+            .any(|permission| permission == SUPPLIERS_READ_PERMISSION || permission == "admin:*"),
+        _ => false,
+    }
+}
+
+pub fn tool_descriptors(permissions: &[String]) -> Vec<Value> {
+    let mut tools = Vec::new();
+    if can_use_tool(SEARCH_SUPPLIERS_TOOL, permissions) {
+        tools.push(json!({
+            "name": SEARCH_SUPPLIERS_TOOL,
+            "title": "Search suppliers",
+            "description": "Search the caller's tenant-scoped suppliers by code or name. Requires procurement.suppliers.read and returns at most 20 rows. Read-only; never creates or changes ERP records.",
+            "inputSchema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["query"],
+                "properties": {
+                    "query": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 120,
+                        "description": "Supplier code or name substring to search for."
+                    }
+                }
+            },
+            "annotations": {
+                "readOnlyHint": true,
+                "destructiveHint": false,
+                "idempotentHint": true,
+                "openWorldHint": false
+            }
+        }));
+    }
+    tools
+}
+
 pub fn validate_tool_call(call: &ToolCall) -> bool {
-    if call.name != "procurement.search_suppliers" {
+    if !is_registered_tool(&call.name) {
         return false;
     }
     let Ok(args) = serde_json::from_value::<SupplierSearchArgs>(call.arguments.clone()) else {
@@ -40,8 +114,8 @@ pub async fn execute_read_tool(
     tenant: Uuid,
     actor: Uuid,
     headers: &HeaderMap,
-    run_id: Uuid,
     call: &ToolCall,
+    audit: ToolAuditContext,
 ) -> Result<ToolExecution, StatusCode> {
     if !validate_tool_call(call) {
         return Err(StatusCode::BAD_REQUEST);
@@ -59,7 +133,7 @@ pub async fn execute_read_tool(
     domain::set_tenant(&mut tx, tenant)
         .await
         .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
-    match domain::authorize_in_transaction(headers, &mut tx, "procurement.suppliers.read").await {
+    match domain::authorize_in_transaction(headers, &mut tx, SUPPLIERS_READ_PERMISSION).await {
         Ok(principal) if principal.tenant_id == tenant && principal.user_id == actor => {}
         Ok(_) => return Err(StatusCode::FORBIDDEN),
         Err(StatusCode::FORBIDDEN) => {
@@ -67,9 +141,9 @@ pub async fn execute_read_tool(
                 &mut tx,
                 tenant,
                 actor,
-                "ai.agent.tool.denied",
-                "ai_agent_run",
-                run_id,
+                audit.denied_action,
+                audit.entity_type,
+                audit.entity_id,
                 json!({"tool":&call.name,"reason":"permission_denied","query_hash":query_hash}),
             )
             .await
@@ -114,9 +188,9 @@ pub async fn execute_read_tool(
         &mut tx,
         tenant,
         actor,
-        "ai.agent.tool.executed",
-        "ai_agent_run",
-        run_id,
+        audit.executed_action,
+        audit.entity_type,
+        audit.entity_id,
         json!({"tool":call.name,"result_count":result_count,"query_hash":query_hash}),
     )
     .await
@@ -162,5 +236,21 @@ mod tests {
             arguments: json!({"query":"x".repeat(121)}),
         };
         assert!(!validate_tool_call(&long));
+    }
+
+    #[test]
+    fn mcp_tool_descriptors_filter_by_caller_permission_and_stay_read_only() {
+        let allowed = vec!["procurement.suppliers.read".to_owned()];
+        let tools = tool_descriptors(&allowed);
+        assert_eq!(tools.len(), 1);
+        assert_eq!(tools[0]["name"], SEARCH_SUPPLIERS_TOOL);
+        assert_eq!(tools[0]["annotations"]["readOnlyHint"], true);
+        assert_eq!(tools[0]["inputSchema"]["additionalProperties"], false);
+
+        assert!(tool_descriptors(&["ai.agent.use".to_owned()]).is_empty());
+        assert_eq!(
+            tool_descriptors(&["admin:*".to_owned()])[0]["name"],
+            SEARCH_SUPPLIERS_TOOL
+        );
     }
 }

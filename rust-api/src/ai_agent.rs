@@ -548,8 +548,8 @@ async fn create_run(
             actor.tenant_id,
             actor.user_id,
             &headers,
-            run_id,
             call,
+            ai_tools::ToolAuditContext::ai_agent_run(run_id),
         )
         .await
         {

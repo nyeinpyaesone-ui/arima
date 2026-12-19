@@ -1,11 +1,11 @@
 # Proposed additions to ERP-DOMAIN-REQUIREMENTS (draft)
 
-> Draft output from review offload, pending reconciliation with repo head 8ef78e7.
-> Note: "tenant isolation mechanism" is NOT an open decision — ADR-009 / AGENTS.md already
-> require PostgreSQL RLS with forced tenant tables and non-owner NOBYPASSRLS runtime roles;
-> §3 below should reference that decision rather than reopen it. Accounting periods, UOM
-> conversions, branches and the outbox worker already exist and should be reflected as current
-> platform capabilities rather than net-new scope.
+> Historical working draft. Its shared-platform requirements have been reconciled into
+> §5 of `ERP-DOMAIN-REQUIREMENTS.md` for Draft v1.1. This file is retained for design history
+> only and is not an independent or competing requirements baseline.
+> ADR-009 / AGENTS.md already require PostgreSQL RLS with forced tenant tables and non-owner
+> NOBYPASSRLS runtime roles. Existing accounting-period, UOM, branch and outbox capabilities
+> must be treated as current implementation evidence, not automatically as new scope.
 
 ## 5. Legal entity and multi-company
 

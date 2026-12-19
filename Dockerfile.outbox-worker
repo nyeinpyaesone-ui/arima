@@ -8,7 +8,8 @@ FROM public.ecr.aws/docker/library/debian:bookworm-slim@sha256:e67eeead736ff7bbe
 RUN apt-get update \
     && apt-get install --no-install-recommends -y ca-certificates \
     && rm -rf /var/lib/apt/lists/* \
-    && useradd --system --uid 10001 --home-dir /nonexistent --shell /usr/sbin/nologin arima
+    && groupadd --system --gid 10001 arima \
+    && useradd --system --uid 10001 --gid 10001 --home-dir /nonexistent --shell /usr/sbin/nologin arima
 COPY --from=builder /workspace/rust-api/target/release/outbox-worker /usr/local/bin/arima-outbox-worker
 USER 10001:10001
 ENTRYPOINT ["/usr/local/bin/arima-outbox-worker"]

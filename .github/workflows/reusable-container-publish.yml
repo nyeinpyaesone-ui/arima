@@ -94,11 +94,10 @@ jobs:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
-      # Build both images locally and scan them before any registry tag is
-      # pushed. The push steps below reuse the same BuildKit cache and only run
-      # after both local images pass the vulnerability gate.
-      - name: Build Rust API candidate image locally
-        id: api-local
+      # Build each image ONCE, load locally, scan, then tag and push.
+      # Avoids double build while still scanning before any registry push.
+      - name: Build and load Rust API image
+        id: api-build
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
@@ -106,7 +105,9 @@ jobs:
           push: false
           load: true
           platforms: linux/amd64
-          tags: arima-rust-api:ci-candidate-${{ github.run_id }}-${{ github.run_attempt }}
+          tags: |
+            arima-rust-api:ci-candidate-${{ github.run_id }}-${{ github.run_attempt }}
+            ${{ inputs.api-tags }}
           labels: |
             org.opencontainers.image.revision=${{ github.sha }}
             org.opencontainers.image.version=${{ inputs.version }}
@@ -118,8 +119,8 @@ jobs:
           cache-from: type=gha,scope=arima-rust-api
           cache-to: type=gha,mode=max,scope=arima-rust-api
 
-      - name: Build outbox worker candidate image locally
-        id: worker-local
+      - name: Build and load outbox worker image
+        id: worker-build
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
@@ -127,7 +128,9 @@ jobs:
           push: false
           load: true
           platforms: linux/amd64
-          tags: arima-outbox-worker:ci-candidate-${{ github.run_id }}-${{ github.run_attempt }}
+          tags: |
+            arima-outbox-worker:ci-candidate-${{ github.run_id }}-${{ github.run_attempt }}
+            ${{ inputs.worker-tags }}
           labels: |
             org.opencontainers.image.revision=${{ github.sha }}
             org.opencontainers.image.version=${{ inputs.version }}
@@ -152,7 +155,7 @@ jobs:
           TRIVY_CACHE_DIR="${HOME}/.cache/arima-ci/trivy" \
             bash scripts/ci/install-trivy.sh "${RUNNER_TEMP}/trivy"
 
-      - name: Scan candidate images for critical vulnerabilities before push
+      - name: Scan loaded images for critical vulnerabilities before push
         env:
           API_CANDIDATE_IMAGE: arima-rust-api:ci-candidate-${{ github.run_id }}-${{ github.run_attempt }}
           WORKER_CANDIDATE_IMAGE: arima-outbox-worker:ci-candidate-${{ github.run_id }}-${{ github.run_attempt }}
@@ -170,45 +173,25 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ github.token }}
 
-      - name: Build and push Rust API image
+      - name: Push Rust API image
         id: api
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-        with:
-          context: .
-          file: rust-api/Dockerfile
-          push: true
-          platforms: linux/amd64
-          tags: ${{ inputs.api-tags }}
-          labels: |
-            org.opencontainers.image.revision=${{ github.sha }}
-            org.opencontainers.image.version=${{ inputs.version }}
-            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
-            org.opencontainers.image.title=ARIMA Rust API
-            org.opencontainers.image.description=ARIMA Operations Platform Rust API
-          provenance: true
-          sbom: true
-          cache-from: type=gha,scope=arima-rust-api
-          cache-to: type=gha,mode=max,scope=arima-rust-api
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          echo "api-digest=$(docker buildx imagetools inspect arima-rust-api:ci-candidate-${{ github.run_id }}-${{ github.run_attempt }} | awk '/^Digest:/ {print $2; exit}')" >> "$GITHUB_OUTPUT"
+          while IFS= read -r tag; do
+            [[ -n "$tag" ]] && docker push "$tag"
+          done <<< "${{ inputs.api-tags }}"
 
-      - name: Build and push outbox worker image
+      - name: Push outbox worker image
         id: worker
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-        with:
-          context: .
-          file: Dockerfile.outbox-worker
-          push: true
-          platforms: linux/amd64
-          tags: ${{ inputs.worker-tags }}
-          labels: |
-            org.opencontainers.image.revision=${{ github.sha }}
-            org.opencontainers.image.version=${{ inputs.version }}
-            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
-            org.opencontainers.image.title=ARIMA Outbox Worker
-            org.opencontainers.image.description=ARIMA Operations Platform Outbox Worker
-          provenance: true
-          sbom: true
-          cache-from: type=gha,scope=arima-outbox-worker
-          cache-to: type=gha,mode=max,scope=arima-outbox-worker
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          echo "worker-digest=$(docker buildx imagetools inspect arima-outbox-worker:ci-candidate-${{ github.run_id }}-${{ github.run_attempt }} | awk '/^Digest:/ {print $2; exit}')" >> "$GITHUB_OUTPUT"
+          while IFS= read -r tag; do
+            [[ -n "$tag" ]] && docker push "$tag"
+          done <<< "${{ inputs.worker-tags }}"
 
       - name: Verify registry digests and record summary
         env:

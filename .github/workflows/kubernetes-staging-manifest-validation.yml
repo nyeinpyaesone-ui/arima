@@ -72,12 +72,18 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Render Kustomize resources
+      - name: Render Kustomize resources with dynamic repo
         shell: bash
         run: |
           set -Eeuo pipefail
           command -v kubectl
-          kubectl kustomize k8s/staging > "$RUNNER_TEMP/arima-staging-rendered.yaml"
+          workdir="${RUNNER_TEMP}/k8s-staging-validation"
+          rm -rf "$workdir"
+          mkdir -p "$workdir"
+          cp -R k8s/staging/. "$workdir/"
+          # Substitute repository in kustomization.yaml for fork compatibility
+          sed -i "s|ghcr.io/nyeinpyaesone-ui/arima/|ghcr.io/${{ github.repository }}/|g" "$workdir/kustomization.yaml"
+          kubectl kustomize "$workdir" > "$RUNNER_TEMP/arima-staging-rendered.yaml"
           test -s "$RUNNER_TEMP/arima-staging-rendered.yaml"
 
       - name: Authenticate to GHCR for public validator image
@@ -110,8 +116,8 @@ jobs:
           grep -q 'allowPrivilegeEscalation: false' "$rendered"
           grep -q 'readOnlyRootFilesystem: true' "$rendered"
           grep -q 'type: ClusterIP' "$rendered"
-          grep -q 'ghcr.io/nyeinpyaesone-ui/arima/arima-rust-api@sha256:' "$rendered"
-          grep -q 'ghcr.io/nyeinpyaesone-ui/arima/arima-outbox-worker@sha256:' "$rendered"
+          grep -q "ghcr.io/${{ github.repository }}/arima-rust-api@sha256:" "$rendered"
+          grep -q "ghcr.io/${{ github.repository }}/arima-outbox-worker@sha256:" "$rendered"
           grep -q 'minAvailable: 1' "$rendered"
           grep -q 'containerPort: 10001' "$rendered"
           grep -q 'path: /health/live' "$rendered"

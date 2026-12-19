@@ -40,6 +40,7 @@ The current preview is not a general production rollout. Follow the user guide's
 
 ## Operations and support
 
+- [Engineering maintenance loops](operations/MAINTENANCE-LOOPS.md) — recurring repository, environment, CI, database, security, domain, delivery, documentation and release-maintenance checks.
 - [Environment variables and secrets](operations/environment-variables.md)
 - [Business modules](operations/business-modules.md)
 - [Kubernetes staging deployment plan](operations/KUBERNETES-STAGING-PLAN.md)

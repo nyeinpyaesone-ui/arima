@@ -646,13 +646,14 @@ mod tests {
             StatusCode::CONFLICT,
             "return quantity must not exceed unreturned receipt quantity"
         );
-        let over_return_state: String =
-            sqlx::query_scalar("SELECT status FROM purchase_returns WHERE tenant_id=$1 AND id=$2")
-                .bind(tenant)
-                .bind(&over_return_id)
-                .fetch_one(&admin)
-                .await
-                .expect("read rejected purchase return state");
+        let over_return_state: String = sqlx::query_scalar(
+            "SELECT status FROM purchase_returns WHERE tenant_id=$1 AND id=$2::uuid",
+        )
+        .bind(tenant)
+        .bind(&over_return_id)
+        .fetch_one(&admin)
+        .await
+        .expect("read rejected purchase return state");
         assert_eq!(over_return_state, "DRAFT");
         let final_balance: String = sqlx::query_scalar(
             "SELECT quantity_on_hand::text FROM stock_balances

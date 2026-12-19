@@ -258,6 +258,7 @@ jobs:
           "${compose[@]}" exec -T app-1 bash -lc "command -v pg_isready && command -v psql && pg_isready -h db -p 5432 -U \"\$ARIMA_DB_ADMIN_USER\" -d \"\$ARIMA_DB_NAME\""
           # Ensure .devcontainer/.env is readable by vscode user (UID 1000) without root chown
           chmod 644 .devcontainer/.env
+          chmod -R a+rX .venv 2>/dev/null || true
           "${compose[@]}" exec -T app-1 bash scripts/dev-env-setup.sh --in-container --skip-rust-checks
           "${compose[@]}" exec -T app-1 bash -c "PGPASSWORD=\"\$ARIMA_DB_RUNTIME_PASSWORD\" psql --host db --port 5432 --username \"\$ARIMA_DB_RUNTIME_USER\" --dbname \"\$ARIMA_DB_NAME\" -v ON_ERROR_STOP=1 -c \"SELECT 1\""
           "${compose[@]}" exec -T app-1 bash -c "PGPASSWORD=\"\$ARIMA_DB_MIGRATOR_PASSWORD\" psql --host db --port 5432 --username \"\$ARIMA_DB_MIGRATOR_USER\" --dbname \"\$ARIMA_DB_NAME\" -v ON_ERROR_STOP=1 -c \"SELECT 1\""

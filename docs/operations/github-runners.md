@@ -68,5 +68,6 @@ qualification jobs (`Rust compile and release build` and
 `Rust and PostgreSQL qualification`). A manual runner-validation workflow is
 unnecessary because GitHub manages runner lifecycle and host images. Trusted
 non-PR qualification is gated by `trusted-gate` after both required hosted jobs
-succeed; trusted `main` pushes and release tags then publish through
-`reusable-container-publish.yml`.
+succeed; tag-driven release tags then publish through
+`reusable-container-publish.yml`, while `main` pushes do not publish or
+auto-deploy.

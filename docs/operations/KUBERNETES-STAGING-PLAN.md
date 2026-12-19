@@ -88,16 +88,17 @@ The deployment manifests intentionally reference Secrets and ConfigMaps by name;
 
 ## 5. Build, publish and deploy
 
-1. Qualification: a push to protected `main` runs `.github/workflows/arima-core-qualification.yml` on GitHub-hosted runners. The required `Rust compile and release build` and `Rust and PostgreSQL qualification` jobs must succeed; trusted non-PR events also pass `trusted-gate`. Pull-request and merge-group events stay read-only and never publish. The `publish-images` job runs only for `refs/heads/main` and only after `trusted-gate` succeeds.
-2. The job builds both images from the repository root and pushes commit-addressed `sha-<full-sha>` tags plus a convenience `main` tag:
-   - `ghcr.io/nyeinpyaesone-ui/arima/arima-rust-api:sha-<full-sha>`
-   - `ghcr.io/nyeinpyaesone-ui/arima/arima-outbox-worker:sha-<full-sha>`
-3. The publisher builds both candidate images locally, scans them with checksum-pinned Trivy before pushing any tag, then authenticates with the job-scoped `GITHUB_TOKEN` (`packages: write`), pushes the tags, records the registry-reported digests in the job summary, and attaches SBOM and provenance attestations. No PAT or pull-request code receives registry credentials.
-4. Staging deployment: trusted `main` pushes call the reusable `kubernetes-staging-manifest-validation.yml` workflow automatically after `publish-images` succeeds and pass the publisher's exact digests as inputs. Manual fallback: dispatch the workflow on `main` with `deploy=true` and `confirm=arima-staging`; it resolves the commit tag to digests and scans those exact digests before applying. The `deploy-staging` job is bound to the `staging` GitHub Environment, whose deployment branch policy is restricted to `main`, and requires:
+1. Qualification: a push to protected `main` runs `.github/workflows/arima-core-qualification.yml` on GitHub-hosted runners. The required `Rust compile and release build` and `Rust and PostgreSQL qualification` jobs must succeed; trusted non-PR events also pass `trusted-gate`. Pull-request and merge-group events stay read-only and never publish. `main` pushes do not publish images or deploy staging.
+2. Publication: tag-driven `release.yml` qualifies the release tag, then calls `reusable-container-publish.yml` to build both images from the repository root and push the release version plus `latest`:
+   - `ghcr.io/nyeinpyaesone-ui/arima/arima-rust-api:<version>`
+   - `ghcr.io/nyeinpyaesone-ui/arima/arima-outbox-worker:<version>`
+   - matching `:latest` tags
+3. The publisher builds both candidate images locally, scans them with checksum-pinned Trivy before pushing any tag, then authenticates with the job-scoped `GITHUB_TOKEN` (`packages: write`), pushes the tags with SBOM/provenance attestations, records the registry-reported digests in the job summary, and verifies each pushed tag resolves to the reported digest. No PAT or pull-request code receives registry credentials.
+4. Staging deployment: dispatch `kubernetes-staging-manifest-validation.yml` on `main` with `deploy=true`, `confirm=arima-staging`, and `image-tag=<published tag>`; it resolves that tag to digests and scans those exact digests before applying. A `workflow_call` caller may instead pass the publisher's exact `api-digest`/`worker-digest` inputs. The `deploy-staging` job is bound to the `staging` GitHub Environment, whose deployment branch policy is restricted to `main`, and requires:
    - environment secret `KUBE_CONFIG_STAGING`: base64-encoded kubeconfig for a staging-only identity;
    - environment variable `STAGING_KUBE_CONTEXT`: the exact expected context name (case-insensitive refusal of `prod`/`production`);
    - an existing `arima-staging` namespace with at least one NetworkPolicy configured. The job refuses cluster-wide identities and does not create or patch the Namespace object.
-5. The deploy job consumes the publisher-provided digests (or resolves the commit tag for manual dispatch), re-scans those exact digests, pins them in a temporary copy of `k8s/staging`, renders and server-side dry-runs the allowlisted namespaced resources, records the current deployment revisions, applies them, and waits for both rollouts. On failure or cancellation it rolls back to the captured prior revisions (or removes first-deployment Deployments) and verifies API liveness. It never applies the zero-digest placeholders in version control and never deploys `latest` or a mutable branch tag.
+5. The deploy job consumes the publisher-provided digests (or resolves the manual-dispatch `image-tag`), re-scans those exact digests, pins them in a temporary copy of `k8s/staging`, renders and server-side dry-runs the allowlisted namespaced resources, records the current deployment revisions, applies them, and waits for both rollouts. On failure or cancellation it rolls back to the captured prior revisions (or removes first-deployment Deployments) and verifies API liveness. It never applies the zero-digest placeholders in version control and never deploys `latest` or a mutable branch tag.
 6. The job does not create Secrets/ConfigMaps, run Alembic, or provision PostgreSQL, OIDC or the webhook receiver; complete those out-of-band prerequisites first. Core qualification scans locally built images, the reusable publisher scans candidate images before pushing tags, and the deploy job scans exact digests before applying; all use checksum-pinned Trivy and fail on fixable critical vulnerabilities (unfixed base advisories are ignored). The remaining gates in §7 stay release requirements, and a successful rollout is not ERP acceptance.
 7. Production remains excluded: the workflow has no production environment, credential or kube context. `environment: staging` must not be repointed at a production cluster.
 
@@ -147,9 +148,9 @@ This plan does not authorize production cluster creation, production database ch
 ## 10. Operator commands (after prerequisites are supplied)
 
 ```bash
-# Preferred: run the gated workflow from main after the commit's images are published.
+# Preferred: run the gated workflow from main after the release images are published.
 gh workflow run kubernetes-staging-manifest-validation.yml \
-  --ref main -f deploy=true -f confirm=arima-staging
+  --ref main -f deploy=true -f confirm=arima-staging -f image-tag=<published tag>
 
 # Verify context before any manual operation; expected context is the staging context.
 kubectl config current-context
@@ -160,7 +161,7 @@ kubectl kustomize k8s/staging
 
 # For a reviewed manual deploy, copy the manifests to a temporary directory
 # outside the repository, remove the cluster-scoped Namespace resource, and
-# replace both digest placeholders with the published `sha-<commit>` digests.
+# replace both digest placeholders with the published release digests.
 TEMP_STAGING_DIR="$(mktemp -d)/staging"
 cp -R k8s/staging/. "$TEMP_STAGING_DIR/"
 sed -i '/^  - namespace\.yaml$/d' "$TEMP_STAGING_DIR/kustomization.yaml"
@@ -173,4 +174,4 @@ kubectl rollout status deployment/arima-outbox-worker -n arima-staging --timeout
 kubectl get pods,svc,pdb -n arima-staging
 ```
 
-Never run these commands with a production context. The workflow fails closed when `KUBE_CONFIG_STAGING`, `STAGING_KUBE_CONTEXT`, the `sha-<commit>` image tag or the digest resolution is missing.
+Never run these commands with a production context. The workflow fails closed when `KUBE_CONFIG_STAGING`, `STAGING_KUBE_CONTEXT`, the manual-dispatch `image-tag` or the digest resolution is missing.

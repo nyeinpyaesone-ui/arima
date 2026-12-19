@@ -24,6 +24,11 @@ on:
         required: false
         type: string
         default: ""
+      image-tag:
+        description: "Published GHCR image tag to resolve for manual staging deployment (defaults to sha-<commit>)"
+        required: false
+        type: string
+        default: ""
   workflow_call:
     inputs:
       auto-deploy:
@@ -73,6 +78,8 @@ jobs:
           persist-credentials: false
 
       - name: Render Kustomize resources with dynamic repo
+        env:
+          REPOSITORY: ${{ github.repository }}
         shell: bash
         run: |
           set -Eeuo pipefail
@@ -81,8 +88,10 @@ jobs:
           rm -rf "$workdir"
           mkdir -p "$workdir"
           cp -R k8s/staging/. "$workdir/"
-          # Substitute repository in kustomization.yaml for fork compatibility
-          sed -i "s|ghcr.io/nyeinpyaesone-ui/arima/|ghcr.io/${{ github.repository }}/|g" "$workdir/kustomization.yaml"
+          # Rewrite image repository references in all copied manifests for fork compatibility
+          for manifest in "$workdir"/*.yaml; do
+            sed -i "s|ghcr.io/nyeinpyaesone-ui/arima/|ghcr.io/${REPOSITORY}/|g" "$manifest"
+          done
           kubectl kustomize "$workdir" > "$RUNNER_TEMP/arima-staging-rendered.yaml"
           test -s "$RUNNER_TEMP/arima-staging-rendered.yaml"
 
@@ -103,6 +112,8 @@ jobs:
             -strict -summary -kubernetes-version 1.32.0 /work/arima-staging-rendered.yaml
 
       - name: Enforce staging safety invariants
+        env:
+          REPOSITORY: ${{ github.repository }}
         shell: bash
         run: |
           set -Eeuo pipefail
@@ -116,8 +127,8 @@ jobs:
           grep -q 'allowPrivilegeEscalation: false' "$rendered"
           grep -q 'readOnlyRootFilesystem: true' "$rendered"
           grep -q 'type: ClusterIP' "$rendered"
-          grep -q "ghcr.io/${{ github.repository }}/arima-rust-api@sha256:" "$rendered"
-          grep -q "ghcr.io/${{ github.repository }}/arima-outbox-worker@sha256:" "$rendered"
+          grep -q "ghcr.io/${REPOSITORY}/arima-rust-api@sha256:" "$rendered"
+          grep -q "ghcr.io/${REPOSITORY}/arima-outbox-worker@sha256:" "$rendered"
           grep -q 'minAvailable: 1' "$rendered"
           grep -q 'containerPort: 10001' "$rendered"
           grep -q 'path: /health/live' "$rendered"
@@ -154,7 +165,7 @@ jobs:
     env:
       API_IMAGE: ghcr.io/${{ github.repository }}/arima-rust-api
       WORKER_IMAGE: ghcr.io/${{ github.repository }}/arima-outbox-worker
-      IMAGE_TAG: sha-${{ github.sha }}
+      IMAGE_TAG: ${{ github.event.inputs.image-tag || format('sha-{0}', github.sha) }}
       API_DIGEST_INPUT: ${{ inputs['api-digest'] }}
       WORKER_DIGEST_INPUT: ${{ inputs['worker-digest'] }}
       KUBE_NAMESPACE: arima-staging

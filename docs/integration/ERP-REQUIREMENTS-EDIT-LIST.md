@@ -27,7 +27,7 @@ Effort: **S** ≤ 1 day, **M** 2–5 days, **L** > 1 week.
 
 ### P0-3 — Add requirement IDs, owners, priorities, acceptance mapping and DoD
 - **Location:** All §1 tables, §2 bullets, §3 rows; add "Requirement conventions" subsection.
-- **Issue:** No stable IDs, named owners, priority, verification/acceptance-test mapping or Definition of Done, so requirements cannot be traced or signed off.
+- **Issue:** No stable IDs, named owners, priority, verification/acceptance-test mapping or Definition of Verified, so requirements cannot be traced or signed off.
 - **Edit:** Require every requirement to have: `ID` (e.g., `FIN-GL-001`, `XD-001`, `NFR-PERF-001`), `Requirement` (shall statement), `Owner` (role), `Priority` (Must/Should/Could), `Phase`, `Verification method` (test/analysis/demo/inspection), `Acceptance test ID`. Add DoD: *"Implemented; automated tests including negative/cross-tenant cases pass; audit, idempotency and authorization assertions pass; migration and rollback documented; observability and runbook updated; threat/privacy review completed where applicable; acceptance owner signs off."* Maintain a traceability matrix from requirement ID to test/evidence.
 - **Effort:** M
 
@@ -79,7 +79,7 @@ Effort: **S** ≤ 1 day, **M** 2–5 days, **L** > 1 week.
 ### P0-11 — Convert blocking non-goals into explicit decision gates
 - **Location:** §4 bullet 4; affected rows in §1.1, §1.2, §1.3, §1.4; new "Blocking decisions" subsection.
 - **Issue:** Inventory costing, payroll tax jurisdiction, depreciation method and retention schedule are deferred, but affected requirements cannot be completed or accepted without them; no owner, date, impact list or done-gate.
-- **Edit:** Replace the bullet with a decision register: *"Affected requirements remain Draft and cannot be marked Done until the decision is recorded in an ADR and approved by the named owner: D1 inventory costing/valuation method — blocks Inventory valuation, Manufacturing costing/WIP-variance and COGS posting; D2 payroll tax jurisdictions and statutory rules — blocks Payroll, payroll→GL and tax remittance; D3 depreciation method/useful-life policy — blocks Fixed Assets schedules, disposal and GL postings; D4 legal retention schedule and legal hold rules — blocks privacy deletion/retention, audit retention and archival."* Include Owner, Required-by gate, Status, Target date.
+- **Edit:** Replace the bullet with a decision register: *"Affected requirements remain Draft and cannot be marked Verified until the decision is recorded in an ADR and approved by the named owner: D1 inventory costing/valuation method — blocks Inventory valuation, Manufacturing costing/WIP-variance and COGS posting; D2 payroll tax jurisdictions and statutory rules — blocks Payroll, payroll→GL and tax remittance; D3 depreciation method/useful-life policy — blocks Fixed Assets schedules, disposal and GL postings; D4 legal retention schedule and legal hold rules — blocks privacy deletion/retention, audit retention and archival."* Include Owner, Required-by gate, Status, Target date.
 - **Effort:** M
 
 ### P0-12 — Close Finance control gaps

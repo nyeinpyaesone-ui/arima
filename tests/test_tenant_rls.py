@@ -12,6 +12,57 @@ from app.models import Account, InventoryItem, StockBalance, Tenant, User, UserI
 from app.tenant_context import set_tenant_context
 
 
+def _libpq_database_url(value: str) -> str:
+    scheme, separator, remainder = value.partition("://")
+    if not separator:
+        return value
+    return f"{scheme.split('+', 1)[0]}://{remainder}"
+
+
+def test_libpq_database_url_removes_sqlalchemy_driver_suffix() -> None:
+    assert _libpq_database_url("postgresql+asyncpg://u:p@h/db") == "postgresql://u:p@h/db"
+    assert _libpq_database_url("postgresql+psycopg://u:p@h/db") == "postgresql://u:p@h/db"
+    assert _libpq_database_url("postgresql://u:p@h/db") == "postgresql://u:p@h/db"
+    assert _libpq_database_url("postgres://u:p@h/db") == "postgres://u:p@h/db"
+
+
+def _run_runtime_security_verifier() -> subprocess.CompletedProcess[str]:
+    admin_url = os.environ.get("ARIMA_DB_ADMIN_URL") or os.environ.get("DATABASE_URL")
+    if not admin_url:
+        pytest.skip("ARIMA_DB_ADMIN_URL or DATABASE_URL is required to run the runtime verifier")
+    runtime_user = os.environ.get("ARIMA_DB_RUNTIME_USER", "arima_runtime")
+    migrator_user = os.environ.get("ARIMA_DB_MIGRATOR_USER", "arima_migrator")
+    assert runtime_user == "arima_runtime", (
+        "the tenant RLS fixture provisions arima_runtime; verifier identity must match it"
+    )
+
+    verifier = (
+        Path(__file__).resolve().parents[1]
+        / "scripts"
+        / "db"
+        / "verify-runtime-security.sql"
+    )
+    assert verifier.is_file(), f"runtime security verifier not found: {verifier}"
+
+    verifier_env = os.environ.copy()
+    verifier_env["ARIMA_DB_RUNTIME_USER"] = runtime_user
+    verifier_env["ARIMA_DB_MIGRATOR_USER"] = migrator_user
+    return subprocess.run(
+        [
+            "psql",
+            _libpq_database_url(admin_url),
+            "--set",
+            "ON_ERROR_STOP=1",
+            "--file",
+            str(verifier),
+        ],
+        check=False,
+        capture_output=True,
+        text=True,
+        env=verifier_env,
+    )
+
+
 def _prepare_runtime_role(sync_engine) -> None:
     with sync_engine.begin() as connection:
         connection.execute(
@@ -258,44 +309,7 @@ def test_runtime_role_cannot_escalate_outbox_acl_through_set_role(sync_engine) -
     # Run the production verifier as the bootstrap administrator, not a copied
     # SQL assertion. CI supplies ARIMA_DB_ADMIN_URL; DATABASE_URL is the local
     # disposable-admin fallback used by the Python PostgreSQL qualification.
-    admin_url = os.environ.get("ARIMA_DB_ADMIN_URL") or os.environ.get("DATABASE_URL")
-    if not admin_url:
-        pytest.skip("ARIMA_DB_ADMIN_URL or DATABASE_URL is required to run the runtime verifier")
-    runtime_user = os.environ.get("ARIMA_DB_RUNTIME_USER", "arima_runtime")
-    migrator_user = os.environ.get("ARIMA_DB_MIGRATOR_USER", "arima_migrator")
-    assert runtime_user == "arima_runtime", (
-        "the tenant RLS fixture provisions arima_runtime; verifier identity must match it"
-    )
-
-    verifier = (
-        Path(__file__).resolve().parents[1]
-        / "scripts"
-        / "db"
-        / "verify-runtime-security.sql"
-    )
-    assert verifier.is_file(), f"runtime security verifier not found: {verifier}"
-
-    verifier_env = os.environ.copy()
-    verifier_env["ARIMA_DB_RUNTIME_USER"] = runtime_user
-    verifier_env["ARIMA_DB_MIGRATOR_USER"] = migrator_user
-
-    def run_verifier() -> subprocess.CompletedProcess[str]:
-        return subprocess.run(
-            [
-                "psql",
-                admin_url,
-                "--set",
-                "ON_ERROR_STOP=1",
-                "--file",
-                str(verifier),
-            ],
-            check=False,
-            capture_output=True,
-            text=True,
-            env=verifier_env,
-        )
-
-    baseline = run_verifier()
+    baseline = _run_runtime_security_verifier()
     assert baseline.returncode == 0, (
         "runtime security verifier must pass before the escalation probe:\n"
         f"stdout:\n{baseline.stdout}\nstderr:\n{baseline.stderr}"
@@ -319,7 +333,7 @@ def test_runtime_role_cannot_escalate_outbox_acl_through_set_role(sync_engine) -
 
         # The verifier runs in a separate psql session, so the role and grant
         # must be committed before invoking it.
-        escalated = run_verifier()
+        escalated = _run_runtime_security_verifier()
     finally:
         if probe_created:
             with sync_engine.begin() as connection:
@@ -343,10 +357,172 @@ def test_runtime_role_cannot_escalate_outbox_acl_through_set_role(sync_engine) -
         f"{escalation_output}"
     )
 
-    recovered = run_verifier()
+    recovered = _run_runtime_security_verifier()
     assert recovered.returncode == 0, (
         "runtime security verifier must pass after probe membership and ACL cleanup:\n"
         f"stdout:\n{recovered.stdout}\nstderr:\n{recovered.stderr}"
+    )
+
+
+@pytest.mark.parametrize("table_name", ["integration_outbox", "idempotency_keys"])
+def test_runtime_role_rejects_direct_column_references_grant(
+    sync_engine, table_name: str
+) -> None:
+    _prepare_runtime_role(sync_engine)
+    baseline = _run_runtime_security_verifier()
+    assert baseline.returncode == 0, (
+        "runtime security verifier must pass before the column grant probe:\n"
+        f"stdout:\n{baseline.stdout}\nstderr:\n{baseline.stderr}"
+    )
+
+    granted = False
+    rejected: subprocess.CompletedProcess[str] | None = None
+    try:
+        with sync_engine.begin() as connection:
+            connection.execute(
+                text(
+                    f"GRANT REFERENCES (id) ON TABLE public.{table_name} "
+                    "TO arima_runtime"
+                )
+            )
+        granted = True
+        rejected = _run_runtime_security_verifier()
+    finally:
+        if granted:
+            with sync_engine.begin() as connection:
+                connection.execute(
+                    text(
+                        f"REVOKE REFERENCES (id) ON TABLE public.{table_name} "
+                        "FROM arima_runtime"
+                    )
+                )
+
+    assert rejected is not None
+    output = f"{rejected.stdout}\n{rejected.stderr}"
+    assert rejected.returncode != 0, (
+        f"runtime security verifier unexpectedly accepted column-level REFERENCES on {table_name}; "
+        f"stdout:\n{rejected.stdout}\nstderr:\n{rejected.stderr}"
+    )
+    assert f"must not have REFERENCES on {table_name}" in output, (
+        "verifier failed for a reason other than the expected column REFERENCES finding: "
+        f"{output}"
+    )
+    recovered = _run_runtime_security_verifier()
+    assert recovered.returncode == 0, (
+        "runtime security verifier must pass after column grant cleanup:\n"
+        f"stdout:\n{recovered.stdout}\nstderr:\n{recovered.stderr}"
+    )
+
+
+@pytest.mark.parametrize("table_name", ["integration_outbox", "idempotency_keys"])
+def test_runtime_verifier_rejects_member_role_column_references_grant(
+    sync_engine, table_name: str
+) -> None:
+    _prepare_runtime_role(sync_engine)
+    baseline = _run_runtime_security_verifier()
+    assert baseline.returncode == 0, (
+        "runtime security verifier must pass before the member column grant probe:\n"
+        f"stdout:\n{baseline.stdout}\nstderr:\n{baseline.stderr}"
+    )
+
+    probe_role = f"arima_reference_probe_{uuid4().hex}"
+    quoted_probe_role = f'"{probe_role}"'
+    probe_created = False
+    rejected: subprocess.CompletedProcess[str] | None = None
+    try:
+        with sync_engine.begin() as connection:
+            connection.execute(text(f"CREATE ROLE {quoted_probe_role} NOLOGIN"))
+            connection.execute(
+                text(
+                    f"GRANT REFERENCES (id) ON TABLE public.{table_name} "
+                    f"TO {quoted_probe_role}"
+                )
+            )
+            connection.execute(
+                text(f"GRANT {quoted_probe_role} TO arima_runtime WITH INHERIT FALSE, SET TRUE")
+            )
+        probe_created = True
+        rejected = _run_runtime_security_verifier()
+    finally:
+        if probe_created:
+            with sync_engine.begin() as connection:
+                connection.execute(text(f"REVOKE {quoted_probe_role} FROM arima_runtime"))
+                connection.execute(
+                    text(
+                        f"REVOKE REFERENCES (id) ON TABLE public.{table_name} "
+                        f"FROM {quoted_probe_role}"
+                    )
+                )
+                connection.execute(text(f"DROP ROLE {quoted_probe_role}"))
+
+    assert rejected is not None
+    output = f"{rejected.stdout}\n{rejected.stderr}"
+    assert rejected.returncode != 0, (
+        "runtime security verifier unexpectedly accepted member-role column REFERENCES "
+        f"on {table_name}; stdout:\n{rejected.stdout}\nstderr:\n{rejected.stderr}"
+    )
+    assert "effective membership in privileged role" in output, (
+        "verifier failed for a reason other than the expected role-escalation finding: "
+        f"{output}"
+    )
+    recovered = _run_runtime_security_verifier()
+    assert recovered.returncode == 0, (
+        "runtime security verifier must pass after member column grant cleanup:\n"
+        f"stdout:\n{recovered.stdout}\nstderr:\n{recovered.stderr}"
+    )
+
+
+def test_runtime_verifier_allows_permitted_column_grants(sync_engine) -> None:
+    _prepare_runtime_role(sync_engine)
+    probe_role = f"arima_allowed_probe_{uuid4().hex}"
+    quoted_probe_role = f'"{probe_role}"'
+    probe_created = False
+    allowed: subprocess.CompletedProcess[str] | None = None
+    try:
+        with sync_engine.begin() as connection:
+            connection.execute(text(f"CREATE ROLE {quoted_probe_role} NOLOGIN"))
+            connection.execute(
+                text(
+                    "GRANT SELECT (id), INSERT (id) ON TABLE public.integration_outbox "
+                    f"TO {quoted_probe_role}"
+                )
+            )
+            connection.execute(
+                text(
+                    "GRANT SELECT (id), INSERT (id), UPDATE (id) "
+                    "ON TABLE public.idempotency_keys "
+                    f"TO {quoted_probe_role}"
+                )
+            )
+            connection.execute(
+                text(f"GRANT {quoted_probe_role} TO arima_runtime WITH INHERIT FALSE, SET TRUE")
+            )
+        probe_created = True
+        allowed = _run_runtime_security_verifier()
+    finally:
+        if probe_created:
+            with sync_engine.begin() as connection:
+                connection.execute(text(f"REVOKE {quoted_probe_role} FROM arima_runtime"))
+                connection.execute(
+                    text(
+                        "REVOKE SELECT (id), INSERT (id) "
+                        "ON TABLE public.integration_outbox "
+                        f"FROM {quoted_probe_role}"
+                    )
+                )
+                connection.execute(
+                    text(
+                        "REVOKE SELECT (id), INSERT (id), UPDATE (id) "
+                        "ON TABLE public.idempotency_keys "
+                        f"FROM {quoted_probe_role}"
+                    )
+                )
+                connection.execute(text(f"DROP ROLE {quoted_probe_role}"))
+
+    assert allowed is not None
+    assert allowed.returncode == 0, (
+        "runtime security verifier must allow permitted column grants; "
+        f"stdout:\n{allowed.stdout}\nstderr:\n{allowed.stderr}"
     )
 
 

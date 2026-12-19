@@ -71,7 +71,7 @@ A task is complete only when its acceptance criteria and evidence are recorded. 
 - [ ] Confirm revision parent links form the intended lineage.
 - [ ] Preserve already-applied migrations; do not rewrite deployed history.
 - [ ] Reconcile competing migration branches before integration.
-- [ ] Test upgrade, downgrade and re-upgrade on disposable PostgreSQL.
+- [ ] Test upgrade, downgrade and re-upgrade on disposable PostgreSQL; where downgrade is unsafe, verify a documented forward-recovery strategy instead.
 - [ ] Verify constraints, indexes, transaction boundaries and data consistency.
 - [ ] Verify runtime credentials are non-owner, non-superuser and NOBYPASSRLS.
 - [ ] Keep migration-owner credentials separate from runtime credentials.

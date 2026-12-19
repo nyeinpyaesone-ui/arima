@@ -164,8 +164,9 @@ BEGIN
     IF has_table_privilege(runtime_role, 'public.integration_outbox', 'TRUNCATE') THEN
         RAISE EXCEPTION 'runtime role % must not TRUNCATE integration_outbox', runtime_role;
     END IF;
-    IF has_table_privilege(runtime_role, 'public.integration_outbox', 'REFERENCES') THEN
-        RAISE EXCEPTION 'runtime role % must not have REFERENCES on integration_outbox', runtime_role;
+    IF has_table_privilege(runtime_role, 'public.integration_outbox', 'REFERENCES')
+       OR has_any_column_privilege(runtime_role, 'public.integration_outbox', 'REFERENCES') THEN
+        RAISE EXCEPTION 'runtime role % must not have REFERENCES on integration_outbox at table or column level', runtime_role;
     END IF;
     IF has_table_privilege(runtime_role, 'public.integration_outbox', 'TRIGGER') THEN
         RAISE EXCEPTION 'runtime role % must not have TRIGGER on integration_outbox', runtime_role;
@@ -176,8 +177,9 @@ BEGIN
     IF has_table_privilege(runtime_role, 'public.idempotency_keys', 'TRUNCATE') THEN
         RAISE EXCEPTION 'runtime role % must not TRUNCATE idempotency_keys', runtime_role;
     END IF;
-    IF has_table_privilege(runtime_role, 'public.idempotency_keys', 'REFERENCES') THEN
-        RAISE EXCEPTION 'runtime role % must not have REFERENCES on idempotency_keys', runtime_role;
+    IF has_table_privilege(runtime_role, 'public.idempotency_keys', 'REFERENCES')
+       OR has_any_column_privilege(runtime_role, 'public.idempotency_keys', 'REFERENCES') THEN
+        RAISE EXCEPTION 'runtime role % must not have REFERENCES on idempotency_keys at table or column level', runtime_role;
     END IF;
     IF has_table_privilege(runtime_role, 'public.idempotency_keys', 'TRIGGER') THEN
         RAISE EXCEPTION 'runtime role % must not have TRIGGER on idempotency_keys', runtime_role;
@@ -299,9 +301,11 @@ BEGIN
            OR has_table_privilege(r.rolname, 'public.integration_outbox', 'REFERENCES')
            OR has_table_privilege(r.rolname, 'public.integration_outbox', 'TRIGGER')
            OR has_any_column_privilege(r.rolname, 'public.integration_outbox', 'UPDATE')
+           OR has_any_column_privilege(r.rolname, 'public.integration_outbox', 'REFERENCES')
            OR has_table_privilege(r.rolname, 'public.idempotency_keys', 'DELETE')
            OR has_table_privilege(r.rolname, 'public.idempotency_keys', 'TRUNCATE')
            OR has_table_privilege(r.rolname, 'public.idempotency_keys', 'REFERENCES')
+           OR has_any_column_privilege(r.rolname, 'public.idempotency_keys', 'REFERENCES')
            OR has_table_privilege(r.rolname, 'public.idempotency_keys', 'TRIGGER')
            OR has_table_privilege(r.rolname, 'public.permissions', 'INSERT')
            OR has_table_privilege(r.rolname, 'public.permissions', 'UPDATE')

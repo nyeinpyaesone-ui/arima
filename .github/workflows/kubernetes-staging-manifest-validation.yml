@@ -35,7 +35,7 @@ on:
   workflow_call:
     inputs:
       auto-deploy:
-        description: "Deploy the qualified main images after validation"
+        description: "Deploy the caller-provided digests after validation on main (requires confirm=arima-staging)"
         required: false
         type: boolean
         default: false
@@ -45,12 +45,12 @@ on:
         type: string
         default: ""
       api-digest:
-        description: "Publisher-reported immutable digest for the Rust API image (auto-deploy path)"
+        description: "Publisher-reported immutable digest for the Rust API image (workflow_call deployment path)"
         required: false
         type: string
         default: ""
       worker-digest:
-        description: "Publisher-reported immutable digest for the outbox worker image (auto-deploy path)"
+        description: "Publisher-reported immutable digest for the outbox worker image (workflow_call deployment path)"
         required: false
         type: string
         default: ""
@@ -75,6 +75,18 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
+      - name: Reject deployment request outside main
+        if: inputs.deploy == true || inputs['auto-deploy'] == true
+        env:
+          EVENT_REF: ${{ github.ref }}
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          if [[ "$EVENT_REF" != "refs/heads/main" ]]; then
+            echo "::error::Staging deployment is only allowed from refs/heads/main (got ${EVENT_REF})."
+            exit 1
+          fi
+
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -170,11 +182,14 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     needs: validate-manifests
+    # `inputs` holds the inputs for the triggering event: `deploy` for manual
+    # dispatch, `auto-deploy` for workflow_call. Do not branch on
+    # github.event_name here: called workflows inherit the caller's event.
     if: >-
       github.ref == 'refs/heads/main' &&
       (
-        (github.event_name == 'workflow_dispatch' && github.event.inputs.deploy == 'true') ||
-        (github.event_name == 'push' && inputs['auto-deploy'] == true)
+        inputs.deploy == true ||
+        inputs['auto-deploy'] == true
       )
     environment: staging
     permissions:
@@ -186,7 +201,7 @@ jobs:
     env:
       API_IMAGE: ghcr.io/${{ github.repository }}/arima-rust-api
       WORKER_IMAGE: ghcr.io/${{ github.repository }}/arima-outbox-worker
-      IMAGE_TAG: ${{ github.event.inputs.image-tag }}
+      IMAGE_TAG: ${{ inputs['image-tag'] }}
       API_DIGEST_INPUT: ${{ inputs['api-digest'] }}
       WORKER_DIGEST_INPUT: ${{ inputs['worker-digest'] }}
       KUBE_NAMESPACE: arima-staging
@@ -201,8 +216,8 @@ jobs:
         env:
           KUBE_CONFIG_B64: ${{ secrets.KUBE_CONFIG_STAGING }}
           KUBE_CONTEXT: ${{ vars.STAGING_KUBE_CONTEXT }}
-          CONFIRM: ${{ github.event.inputs.confirm || inputs.confirm }}
-          IMAGE_TAG: ${{ github.event.inputs.image-tag }}
+          CONFIRM: ${{ inputs.confirm }}
+          IMAGE_TAG: ${{ inputs['image-tag'] }}
           API_DIGEST_INPUT: ${{ inputs['api-digest'] }}
           WORKER_DIGEST_INPUT: ${{ inputs['worker-digest'] }}
         shell: bash

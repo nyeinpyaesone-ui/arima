@@ -98,7 +98,7 @@ The deployment manifests intentionally reference Secrets and ConfigMaps by name;
    - `ghcr.io/nyeinpyaesone-ui/arima/arima-rust-api:<version>`
    - `ghcr.io/nyeinpyaesone-ui/arima/arima-outbox-worker:<version>`
 3. The publisher builds both candidate images locally, scans them with checksum-pinned Trivy before pushing any tag, then authenticates with the job-scoped `GITHUB_TOKEN` (`packages: write`), pushes the tags with SBOM/provenance attestations, records the registry-reported digests in the job summary, and verifies each pushed tag resolves to the reported digest. No PAT or pull-request code receives registry credentials.
-4. Staging deployment: dispatch `kubernetes-staging-manifest-validation.yml` on `main` with `deploy=true`, `confirm=arima-staging`, and `image-tag=<published tag>`; it resolves that tag to digests and scans those exact digests before applying. A `workflow_call` caller may instead pass the publisher's exact `api-digest`/`worker-digest` inputs. The `deploy-staging` job is bound to the `staging` GitHub Environment, whose deployment branch policy is restricted to `main`, and requires:
+4. Staging deployment: dispatch `kubernetes-staging-manifest-validation.yml` on `main` with `deploy=true`, `confirm=arima-staging`, and `image-tag=<published tag>`; it resolves that tag to digests and scans those exact digests before applying. A `workflow_call` caller on `main` may instead pass `auto-deploy=true`, `confirm=arima-staging`, the publisher's exact `api-digest`/`worker-digest` inputs, and the explicit `KUBE_CONFIG_STAGING` secret; a deployment request outside `main` fails closed instead of being skipped. The `deploy-staging` job is bound to the `staging` GitHub Environment, whose deployment branch policy is restricted to `main`, and requires:
    - environment secret `KUBE_CONFIG_STAGING`: base64-encoded kubeconfig for a staging-only identity;
    - environment variable `STAGING_KUBE_CONTEXT`: the exact expected context name (case-insensitive refusal of `prod`/`production`);
    - an existing `arima-staging` namespace with at least one NetworkPolicy configured. The job refuses cluster-wide identities and does not create or patch the Namespace object.
@@ -185,4 +185,4 @@ kubectl rollout status deployment/arima-outbox-worker -n arima-staging --timeout
 kubectl get pods,svc,pdb -n arima-staging
 ```
 
-Never run these commands with a production context. The workflow fails closed when `KUBE_CONFIG_STAGING`, `STAGING_KUBE_CONTEXT`, the manual-dispatch `image-tag` or the digest resolution is missing.
+Never run these commands with a production context. The workflow fails closed when a deployment is requested but `KUBE_CONFIG_STAGING`, `STAGING_KUBE_CONTEXT`, `confirm=arima-staging`, the manual-dispatch `image-tag` or caller digests are missing, or the request targets a ref other than `main`.

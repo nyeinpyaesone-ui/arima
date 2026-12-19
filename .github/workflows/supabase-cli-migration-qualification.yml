@@ -112,7 +112,7 @@ jobs:
           mkdir -p "$test_migrations_dir"
           for m in supabase/migrations/*.sql; do
             base="$(basename "$m")"
-            if [[ ! " ${platform_migrations[*]} " =~ " ${base} " ]]; then
+            if [[ ! " ${platform_migrations[*]} " =~  ${base}  ]]; then
               cp "$m" "$test_migrations_dir/"
             fi
           done

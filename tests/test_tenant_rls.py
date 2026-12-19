@@ -297,8 +297,8 @@ def test_runtime_role_cannot_escalate_outbox_acl_through_set_role(sync_engine) -
 
     baseline = run_verifier()
     assert baseline.returncode == 0, (
-        "runtime security verifier must pass before the escalation probe:\\n"
-        f"stdout:\\n{baseline.stdout}\\nstderr:\\n{baseline.stderr}"
+        "runtime security verifier must pass before the escalation probe:\n"
+        f"stdout:\n{baseline.stdout}\nstderr:\n{baseline.stderr}"
     )
 
     probe_role = f"arima_acl_probe_{uuid4().hex}"
@@ -333,10 +333,10 @@ def test_runtime_role_cannot_escalate_outbox_acl_through_set_role(sync_engine) -
                 connection.execute(text(f"DROP ROLE {quoted_probe_role}"))
 
     assert escalated is not None
-    escalation_output = f"{escalated.stdout}\\n{escalated.stderr}"
+    escalation_output = f"{escalated.stdout}\n{escalated.stderr}"
     assert escalated.returncode != 0, (
         "runtime security verifier unexpectedly accepted SET ROLE escalation; "
-        f"stdout:\\n{escalated.stdout}\\nstderr:\\n{escalated.stderr}"
+        f"stdout:\n{escalated.stdout}\nstderr:\n{escalated.stderr}"
     )
     assert "effective membership in privileged role" in escalation_output, (
         "verifier failed for a reason other than the expected role-escalation finding: "
@@ -345,8 +345,8 @@ def test_runtime_role_cannot_escalate_outbox_acl_through_set_role(sync_engine) -
 
     recovered = run_verifier()
     assert recovered.returncode == 0, (
-        "runtime security verifier must pass after probe membership and ACL cleanup:\\n"
-        f"stdout:\\n{recovered.stdout}\\nstderr:\\n{recovered.stderr}"
+        "runtime security verifier must pass after probe membership and ACL cleanup:\n"
+        f"stdout:\n{recovered.stdout}\nstderr:\n{recovered.stderr}"
     )
 
 

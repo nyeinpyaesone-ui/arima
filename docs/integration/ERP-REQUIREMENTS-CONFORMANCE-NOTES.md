@@ -39,36 +39,17 @@ missing scope:
 - Customer master with credit limit and currency; treasury bank accounts and statement-line import.
 - POS, stock transfer/adjustment posting, invoice posting and settlement slices (partial, documented
   in `docs/operations/business-modules.md`).
+- Purchase-order approval is an existing workflow; it must not be described as wholly absent when identifying remaining procurement gaps.
+- PO-backed supplier invoice posting performs a three-way check against accepted receipts, item, price and remaining quantity (`rust-api/src/invoice_posting.rs`); tolerance/exception handling and payment controls remain gaps.
+- Sales returns already link to posted shipments and post inbound stock movements (`rust-api/src/fulfillment/returns.rs`); inspection/disposition and credit-note/refund linkage remain gaps.
+- Procurement returns already link to posted goods receipts and post outbound stock movements (`rust-api/src/fulfillment/returns.rs`); PO revision history and debit-note/AP integration remain gaps.
 - PO-backed supplier invoice posting performs a three-way check against accepted receipts, item, price and remaining quantity (`rust-api/src/invoice_posting.rs`); tolerance/exception handling and payment controls remain gaps.
 - Sales returns already link to posted shipments and post inbound stock movements (`rust-api/src/fulfillment/returns.rs`); inspection/disposition and credit-note/refund linkage remain gaps.
 - Procurement returns already link to posted goods receipts and post outbound stock movements (`rust-api/src/fulfillment/returns.rs`); PO revision history and debit-note/AP integration remain gaps.
 
 ## 3. Recommended edits to the scope baseline itself
 
-P0:
-1. Clarify runtime vs. migration lineage (Rust/Axum + SQLx on one Alembic schema lineage, Python
-   compatibility runtime until cutover). Reference ADR-008/009 and the roadmap guardrails.
-2. Add a **requirement ID scheme** and acceptance-mapping convention (currently no stable IDs, so
-   the roadmap cannot trace to the baseline).
-3. Add **blocking-decisions register**: inventory costing method, payroll tax jurisdiction,
-   depreciation method, legal retention schedule — and name the domains blocked by each.
-4. Add shared-domain requirements: legal entity/multi-company/intercompany, multi-currency & tax,
-   shared reference data/numbering, workflow/approval engine (the two partial slices show the
-   absence of a shared engine is already causing duplication).
-
-P1:
-5. Make NFR targets measurable: define "standard operations" for p95, add throughput, SLO,
-   RTO/RPO, backup cadence, data-volume targets, concrete JWT lifetime/skew, KMS/rotation, and
-   RLS-vs-application scoping decision.
-6. Add observability/API-governance requirement explicitly and tie it to the unpopulated `trace_id`.
-7. Add background-worker/webhook tenant-context requirement and outbox consumer idempotency.
-8. Add domain gap items from the accompanying gap register (tax, FX, returns/RMA, three-way match,
-   lot/serial genealogy, WIP/variance accounting, etc.).
-
-P2:
-9. Add data retention/reporting/export requirements and analytics read-model statement.
-10. Add security hygiene items (SBOM consumption, vulnerability scanning, file uploads, break-glass).
-11. Add document owners, version/change control, and release acceptance criteria.
+The review package has incorporated these baseline edits: runtime/migration lineage clarification; stable requirement IDs and traceability; blocking decisions D1–D12; shared-platform requirements; measurable NFRs; observability, API governance, worker/webhook tenant context and outbox requirements; data retention/reporting/export; security hygiene; ownership and change-control conventions. The baseline remains Draft v1.1 pending named-owner approval.
 
 ## 4. Immediate code-level follow-ups (not doc edits)
 

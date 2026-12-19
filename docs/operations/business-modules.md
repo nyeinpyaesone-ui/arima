@@ -154,3 +154,13 @@ This hardening is committed to the default branch, but it is not yet qualified. 
 
 - The posting-integrity endpoint is diagnostic only: it reports discrepancies and never repairs or rewrites financial records. Investigate each exception and use a controlled correction/reversal workflow.
 - Income-statement date ranges reject invalid dates and ranges where `from_date` is later than `as_of`.
+
+
+## Stock projection reconciliation repair — 2026-12-19
+
+- `POST /api/v1/inventory/stock/reconciliation/repair` rebuilds tenant-scoped `stock_balances` projections from the append-only `stock_movements` ledger and active `stock_reservations` ledger when the read-only reconciliation endpoint reports drift.
+- The repair requires `inventory.stock.reconcile` (migration `0029_stock_reconciliation_repair`), an `Idempotency-Key`, and a non-empty reason of at most 500 characters.
+- The operation runs in a serializable PostgreSQL transaction, locks the tenant's existing balance rows in stable warehouse/item order, applies an upsert for each detected discrepancy, and rolls back on constraint or concurrency conflicts.
+- Repaired rows record previous and ledger values in the idempotent response and in an immutable `stock_reconciliation.repaired` audit event with the supplied reason. When no drift exists, it returns `status: RECONCILED` with zero repairs and creates no stock or financial mutation.
+- Stock movements and reservations remain append-only; the repair never creates, updates, or deletes ledger movements, reservations, or financial journals. Reservations exceeding ledger on-hand are rejected rather than silently adjusted.
+- Qualification status: source implementation and PostgreSQL-backed integration coverage are added; exact-head Rust formatting, Clippy, migration upgrade/downgrade, RLS-negative, concurrency and independent review must still pass on the exact PR head.

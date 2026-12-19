@@ -362,6 +362,7 @@ mod tests {
             "/api/v1/me",
             "/api/v1/inventory/stock/balances",
             "/api/v1/inventory/stock/reconciliation",
+            "/api/v1/inventory/stock/reconciliation/repair",
             "/api/v1/pos/sales/{sale_id}/tenders",
             "/api/v1/pos/sessions/{session_id}/close",
             "/api/v1/sales/returns",

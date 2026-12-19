@@ -2,7 +2,7 @@
 
 **Applies to:** `docs/integration/ERP-DOMAIN-REQUIREMENTS.md` (multi-tenant ERP, Rust/Axum modular monolith, PostgreSQL)  
 **Proposed process location:** `docs/process/REQUIREMENTS-TRACEABILITY.md`  
-**Baseline:** `ERP-REQ-v1.0` (Git tag `erp-req-v1.0`)
+**Baseline:** Draft `ERP-REQ-v1.1`; no approved release tag exists yet.
 
 ---
 
@@ -47,7 +47,7 @@
 ### 1.3 Numeric Scheme
 
 - `001` in each functional prefix is reserved for the baseline capability-level requirement.
-- `002`–`899`: derived requirements added under that capability, in order of approval.
+- `002`–`899`: derived requirements added under that capability, at draft intake and validated before baseline approval.
 - `900`–`999`: reserved for temporary/decision-pending requirements; they must be resolved, promoted to a normal number via CR, or withdrawn before release.
 - `XD`, `NFR`, `NG`: sequential from `001`, following document order at baseline. Do not pre-reserve blocks by topic.
 - Numbers are never reused or renumbered; withdrawn IDs remain in the register with terminal status.
@@ -171,9 +171,9 @@ capability prefixes such as `ERP-XD-LE-...`, `ERP-XD-FX-...`, `ERP-XD-PER-...`, 
 | Priority | `priority` | `Must` / `Should` / `Could`; baseline rows are `Must` unless changed by CR |
 | Verification method | `method`, `method_detail` | One of `Test`, `Demonstration`, `Inspection`, `Analysis`, plus qualifier; NFRs must state metric and measurement recipe |
 | Lifecycle status | `status` | `Draft` → `Approved` → `Planned` → `InBuild` → `Implemented` → `Verified`; terminal: `Withdrawn`, `Superseded`, `Deferred` |
-| Version | `version` | `MAJOR.MINOR`; starts `1.0` at approval |
+| Version | `version` | `MAJOR.MINOR`; starts `1.1` when this Draft v1.1 baseline is approved |
 | Linked items | `links[]` | Roadmap items, ADRs/design docs, tests, evidence, CRs, dependencies |
-| Effective baseline | `baseline` | `ERP-REQ-v1.0` |
+| Effective baseline | `baseline` | `ERP-REQ-v1.1` |
 
 **Verification method definitions**
 
@@ -242,7 +242,7 @@ Store as `docs/requirements/test-map.csv`; tests may also carry requirement tags
 test_id,requirement_id,ac_id,precondition,test_title,type,method,steps_or_ref,expected_result,environment,commit_sha,evidence_id,result,executed_at,verifier,defect_id
 TC-FIN-GL-001-01,ERP-FIN-GL-001,AC1,Open period exists with chart of accounts,Reject unbalanced journal entry,automated,integration,tests/finance/gl_unbalanced.rs,HTTP 422; no journal persisted; audit event recorded,staging,<sha>,EV-FIN-GL-001-01,pass,2026-12-18,qa-lead,
 TC-FIN-GL-001-02,ERP-FIN-GL-001,AC2,Period 2026-11 is closed,Reject posting to closed period,automated,integration,tests/finance/gl_closed_period.rs,HTTP 409; no journal persisted,staging,<sha>,EV-FIN-GL-001-02,pass,2026-12-18,qa-lead,
-TC-NFR-001-01,ERP-NFR-001,AC1,Standard read/write operation set; load profile recorded,API p95 latency under 200 ms,automated,load,perf/load/api-latency.js,Report shows p95 < 200 ms excluding external provider latency,staging,<sha>,EV-NFR-001-01,pass,2026-12-18,platform-lead,
+TC-NFR-001-01,ERP-NFR-001,AC1,Standard read/write operation set; load profile recorded,API p95 latency under 200 ms,automated,load,perf/load/api-latency.js,Report shows p95 ≤ 200 ms excluding external provider latency,staging,<sha>,EV-NFR-001-01,pass,2026-12-18,platform-lead,
 ```
 
 | Column | Required | Notes |
@@ -308,7 +308,7 @@ All baseline rows below are priority **Must** (approved scope baseline). Priorit
 
 | ID | Target (from Section 3) | Priority | Owner | Verification method | Acceptance evidence |
 |---|---|---|---|---|---|
-| `ERP-NFR-001` | API p95 < 200 ms for defined standard read/write operations under representative load | Must | Platform Lead | **Analysis** (load test against AC1) | AC1 p95 < 200 ms over named operation list; report records dataset, hardware, pool size, concurrency, percentile method; external provider latency excluded |
+| `ERP-NFR-001` | API p95 ≤ 200 ms for defined standard read/write operations under representative load | Must | Platform Lead | **Analysis** (load test against AC1) | AC1 p95 ≤ 200 ms over the named operation list; report records dataset, hardware, pool size, concurrency, percentile method; external provider latency excluded |
 | `ERP-NFR-002` | Sustain 100 req/s mixed (80% read / 20% write) and 200 concurrent authenticated sessions; zero lost updates and zero cross-tenant leakage | Must | Platform Lead | **Test** (parallel API + PostgreSQL tests using runtime role) + **Analysis** (load test with reference dataset, hardware, pool size and duration recorded) | AC1 sustain 100 req/s at the 80/20 mix and 200 concurrent authenticated sessions; AC2 zero lost updates; AC3 zero cross-tenant rows returned or written; include a hot-tenant/noisy-neighbor test; tests use the non-superuser runtime role |
 | `ERP-NFR-003` | Stateless API replicas; independently scalable workers | Must | Platform Lead | **Test** (multi-replica staging run) + **Inspection** (deployment config, no sticky sessions/local session state) | AC1 requests succeed across replicas with no sticky session; AC2 retries remain idempotent; AC3 shared DB correctness holds under replica scale-out |
 | `ERP-NFR-004` | Query plans, tenant-aware indexes, bounded pools, statement/lock timeouts | Must | DBA / Performance Lead | **Analysis** (`EXPLAIN (ANALYZE, BUFFERS)`, pool saturation and lock-contention reports) + **Inspection** (index and timeout configuration) | AC1 standard-operation plans show tenant-aware index use; AC2 pool size bounded and saturation measured; AC3 statement and lock timeouts configured and demonstrated |

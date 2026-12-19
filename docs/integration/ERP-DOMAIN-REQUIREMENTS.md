@@ -112,6 +112,16 @@ Targets are requirements, not current measured results. Record baseline and perc
 - No selection of inventory costing, payroll tax jurisdiction, depreciation method, or legal retention schedule without business and jurisdictional decisions (tracked as decision gates in §6).
 - No claim of GDPR/SOC 2/ISO certification from code changes alone.
 
+## 4.1 Delivery phases and v0.1.0 boundary
+
+The ERP Implementation Roadmap remains the single authority for implementation status, sequencing, blockers and release gates. This section defines scope boundaries only; it does not assert that a listed capability is complete.
+
+- **MVP v0.1.0 qualification scope:** tenant identity and forced-RLS controls; core master data; inventory movements and balances; procurement and sales lifecycle slices; POS; finance posting/settlement slices; audit and idempotency; transactional outbox; authenticated API/UI paths; operational health, backup/recovery and staging qualification. Each slice must meet its roadmap acceptance criteria before it is called accepted.
+- **Post-MVP phases:** full HCM/payroll and jurisdictional compliance; manufacturing/MRP (BOM, capacity, work orders, WIP and variance costing); broad CRM (campaigns, pipeline automation and analytics); advanced planning; and full legal-entity/intercompany/consolidation, multi-currency and tax capabilities where their blocking decisions remain open.
+- **Cross-cutting gates:** tenant isolation, financial integrity, authorization, auditability, data recovery and release provenance are not deferred merely because a domain capability is phased later.
+
+A capability appearing in the functional catalogue is a target requirement, not evidence that it belongs in v0.1.0 or is already implemented. Roadmap status and exact-head test evidence govern acceptance.
+
 ## 5. Shared platform domains
 
 ### 5.1. Legal entity and multi-company
@@ -222,6 +232,7 @@ Affected requirements remain Draft and cannot be marked Verified until the decis
 | D3 | Depreciation method, useful-life bands and component policy | Fixed Assets schedules, disposal and GL postings, tax depreciation reports | Finance Controller | Accounting standard, tax rules, asset class population |
 | D4 | Legal retention schedule and statutory archive locations | Document retention, purge jobs, audit trail retention, privacy deletion, archival | Legal counsel | Per-jurisdiction statutes, litigation hold practice, data residency |
 | D5 | Consolidation translation/elimination policy and minority-interest treatment | Consolidation runs, intercompany eliminations, group reporting | Group Finance Controller | Ownership structure, reporting standards, audit materiality |
+| D6 | FX rate sources, approved rate types, stale-rate tolerance and revaluation policy | Multi-currency transactions, settlement FX, period-end revaluation and FX reporting | Finance Controller with Treasury Lead | Approved providers, rate freshness, source hierarchy, accounting treatment, rounding and auditability |
 | D7 | Fiscal calendar model and adjustment-period policy | Period tables, posting guards, close checklist, reporting comparatives | Finance Controller | Entity calendars, statutory deadlines, system complexity |
 | D8 | Tax rounding level, compound tax and e-invoicing requirements | Tax engine, invoice output, jurisdiction integrations | Tax Director | Jurisdiction rules, invoice clearance mandates, reconciliation effort |
 | D9 | Approval thresholds and segregation-of-duties matrix across entities | Approval workflows for AP, procurement, payroll, journals | Internal Control lead | Materiality, org design, audit findings |
@@ -229,4 +240,4 @@ Affected requirements remain Draft and cannot be marked Verified until the decis
 | D11 | Entity structure and jurisdictions in initial deployment | Legal entity setup, tax, payroll, consolidation, localization | Programme owner with CFO | Business scope, licensing, operational readiness |
 | D12 | Primary and backup regions for data residency | Infrastructure, backup, DR, tenancy onboarding | Platform owner with Legal | Residency obligations, latency, cost |
 
-> Shared-domain additions (legal entity/multi-company, multi-currency and tax, close management, reference data, workflow engine, internal integration, observability and API governance, security hygiene, data volume/reporting) are drafted in `ERP-REQUIREMENTS-PROPOSED-SECTIONS.md` pending acceptance into this baseline. Requirement-ID and traceability conventions are in `ERP-REQUIREMENTS-ID-SCHEME.md`; prioritized edits are in `ERP-REQUIREMENTS-EDIT-LIST.md`; domain gaps are in `ERP-REQUIREMENTS-GAP-REGISTER.md`; repo-evidence conformance is in `ERP-REQUIREMENTS-CONFORMANCE-NOTES.md`.
+> Shared-platform requirements are incorporated in §5 of this baseline; `ERP-REQUIREMENTS-PROPOSED-SECTIONS.md` is retained as supporting design history, not an unaccepted source of requirements. Requirement-ID and traceability conventions are in `ERP-REQUIREMENTS-ID-SCHEME.md`; prioritized edits are in `ERP-REQUIREMENTS-EDIT-LIST.md`; domain gaps are in `ERP-REQUIREMENTS-GAP-REGISTER.md`; repo-evidence conformance is in `ERP-REQUIREMENTS-CONFORMANCE-NOTES.md`.

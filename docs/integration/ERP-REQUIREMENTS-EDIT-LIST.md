@@ -2,7 +2,7 @@
 
 Effort: **S** ≤ 1 day, **M** 2–5 days, **L** > 1 week.
 
-> Reconciled against repo head `8ef78e7` / ADR-008 / ADR-009 / AGENTS.md:
+> Historical review plan based on parent revision `89b8d3aba75f6ff2e95e2927fb81bd044ac44e85` / ADR-008 / ADR-009 / AGENTS.md. The approved requirements baseline, once accepted, is authoritative; this file records the original recommendations and should not be used as live implementation status:
 > - P0-1 corrected: Alembic is the accepted single schema lineage (Rust/SQLx reads it); do not
 >   replace it with a Rust-native migration tool without an accepted ADR.
 > - P0-15 corrected: RLS defense-in-depth is already decided by ADR-009; the edit is to cite it

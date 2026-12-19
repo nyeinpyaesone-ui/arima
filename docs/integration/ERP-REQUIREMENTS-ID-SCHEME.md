@@ -53,6 +53,8 @@
 - Numbers are never reused or renumbered; withdrawn IDs remain in the register with terminal status.
 - Cross-prefix consistency is enforced by CI (format regex, uniqueness, registry membership).
 
+**Decision identifiers:** use the canonical unpadded form `D1`–`D12` in the blocking-decisions register and all links. Do not use `D01`, `D-01` or other aliases; IDs are stable references, not requirement IDs.
+
 ### 1.4 Baseline ID Register
 
 **Functional capability rows (30)**

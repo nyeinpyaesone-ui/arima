@@ -28,7 +28,7 @@ on:
         type: string
         default: ""
       image-tag:
-        description: "Published GHCR image tag to resolve for manual staging deployment (defaults to sha-<commit>)"
+        description: "Published GHCR image tag to resolve for manual staging deployment (required when deploying without digests)"
         required: false
         type: string
         default: ""
@@ -186,7 +186,7 @@ jobs:
     env:
       API_IMAGE: ghcr.io/${{ github.repository }}/arima-rust-api
       WORKER_IMAGE: ghcr.io/${{ github.repository }}/arima-outbox-worker
-      IMAGE_TAG: ${{ github.event.inputs.image-tag || format('sha-{0}', github.sha) }}
+      IMAGE_TAG: ${{ github.event.inputs.image-tag }}
       API_DIGEST_INPUT: ${{ inputs['api-digest'] }}
       WORKER_DIGEST_INPUT: ${{ inputs['worker-digest'] }}
       KUBE_NAMESPACE: arima-staging
@@ -202,11 +202,18 @@ jobs:
           KUBE_CONFIG_B64: ${{ secrets.KUBE_CONFIG_STAGING }}
           KUBE_CONTEXT: ${{ vars.STAGING_KUBE_CONTEXT }}
           CONFIRM: ${{ github.event.inputs.confirm || inputs.confirm }}
+          IMAGE_TAG: ${{ github.event.inputs.image-tag }}
+          API_DIGEST_INPUT: ${{ inputs['api-digest'] }}
+          WORKER_DIGEST_INPUT: ${{ inputs['worker-digest'] }}
         shell: bash
         run: |
           set -Eeuo pipefail
           if [[ "$CONFIRM" != "arima-staging" ]]; then
             echo "::error::Set the confirm input to arima-staging to deploy."
+            exit 1
+          fi
+          if [[ -z "${IMAGE_TAG}" && ( -z "${API_DIGEST_INPUT}" || -z "${WORKER_DIGEST_INPUT}" ) ]]; then
+            echo "::error::Manual staging dispatch requires image-tag=<published tag>; workflow_call requires api-digest and worker-digest."
             exit 1
           fi
           if [[ -z "${KUBE_CONFIG_B64}" ]]; then

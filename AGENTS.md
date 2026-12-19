@@ -8,7 +8,7 @@ Compact engineering instructions. `README.md` is orientation only; `docs/develop
 - `web/` is vanilla HTML/CSS/JS embedded with `include_str!` and served at `/app/`. **Rebuild Rust after any `web/` edit**; a unit test asserts asset linkage.
 - `app/` is the Python/FastAPI parity runtime; root `Dockerfile` still builds it, while `rust-api/Dockerfile` builds the Rust API image. Cutover is gated by the roadmap, not source presence.
 - `integrations/php-client/` is an independent PHP 8.5 Composer package, tested by path-filtered `php-integration.yml`; no lockfile is committed, so CI runs `composer update` then `composer install` inside that directory.
-- PostgreSQL is authoritative. `migrations/` (Alembic) is the single app-schema lineage (head `0026_supplier_advances_force_rls`); never rename, reorder, or edit applied revisions. `supabase/migrations/` is a separate auth/RLS tooling lineage — do not mix them.
+- PostgreSQL is authoritative. `migrations/` (Alembic) is the single app-schema lineage (head `0028_ai_provenance`); never rename, reorder, or edit applied revisions. `supabase/migrations/` is a separate auth/RLS tooling lineage — do not mix them.
 - Modular monolith only: no new service, broker, frontend build tree, or second migration system without an accepted ADR. ADR-009/010 are accepted; ADR-011 accepts `k8s/staging/` and the gated staging workflow for staging only — production cutover remains explicitly out of scope.
 - SQLx 0.9 is Postgres-only (`default-features=false`, no `query!`). `sqlx::query` needs `SqlSafeStr`; dynamic SQL uses audited `AssertSqlSafe` with branch-selected identifiers and bound values.
 - jsonwebtoken 12 has exactly one crypto backend (`rust_crypto`); key constructors return `Result` — propagate, do not unwrap on production paths.
@@ -52,7 +52,7 @@ MIGRATION_DATABASE_URL=... .venv/bin/alembic upgrade head
 - Supabase tenant hook (disabled locally): trusted admin provisions `public.arima_tenant_memberships` and `auth.users.raw_app_meta_data.active_tenant_id`; never use `user_metadata`. Only `status='active'` memberships count; missing/malformed/suspended/revoked membership fails token issuance closed. Hook emits only `tenant_id` (UUID); permissions come from the API DB after issuer/subject/tenant verification.
 - Rust DB-backed tests panic (`NotPresent`) without env vars: unit tests need `ARIMA_DB_ADMIN_URL`; readiness/handler tests need `RUST_DATABASE_URL`. The outbox integration test instead skips with a print when `ARIMA_DB_ADMIN_URL` + `ARIMA_OUTBOX_DATABASE_URL` are unset — a green `cargo test` without them does not cover the outbox.
 - Python `pytest` skips DB integration tests when `DATABASE_URL`/`RUST_DATABASE_URL` are unset (`tests/conftest.py`); a bare green run proves only unit tests.
-- `GET /health/ready` is `SELECT 1`; `GET /health/live` has no DB. Passing a health/auth slice is not backend parity; parity means Python suite + CI PG-backed readiness + Compose smoke.
+- API `GET /health/ready` is `SELECT 1`; `/health/live` and `/health/startup` have no DB; `/metrics` exposes build identity (`version`/`ARIMA_BUILD_REVISION`), DB readiness/pool and HTTP series. The outbox worker serves `/health/live` + `/health/ready` only. Passing a health/auth slice is not backend parity; parity means Python suite + CI PG-backed readiness + Compose smoke.
 
 ## CI and git discipline
 
@@ -75,11 +75,11 @@ MIGRATION_DATABASE_URL=... .venv/bin/alembic upgrade head
 
 ## Known traps (look present but are not)
 
-- The error envelope has `trace_id`, but nothing populates it; there is no request-id middleware and no structured JSON logging.
-- API health is only `/health/live` + `/health/ready`: no startup/metrics route or version/build digest. Outbox metrics are logged by the worker, but the API runtime role is denied `EXECUTE` on `arima_outbox_metrics`, so an API `/metrics` cannot call them.
+- The error envelope's `trace_id` is the normalized/generated `x-request-id`, and structured JSON logging is the default (`ARIMA_LOG_FORMAT=text` for text); there is no W3C `traceparent` propagation or OpenTelemetry export.
+- API `/metrics` covers build identity, DB readiness/pool and HTTP series, but not outbox metrics: the worker logs aggregate outbox metrics, while the API runtime role has no `EXECUTE` on `arima_outbox_metrics()`.
 - The AI boundary is app-layer only: allowlist and `ai_agent_runs` audit exist, but the runtime DB grant has blanket DML with no `journal_entries` carve-out.
-- `idempotency_keys` has a `created_at` index but no TTL/pruning; dead-letter replay is documented operator SQL, not automated, and `integrations.outbox.reconcile` is unused.
-- Dependency advisory scanning lives in `dependency-security.yml`, and pinned Trivy container-image scans (fixable CRITICAL advisories) run in core qualification, before the reusable publisher pushes tags, and again on exact digests in staging deploy; release publication still moves `:latest`.
+- Idempotency pruning is operator-only via `public.arima_prune_idempotency_keys` (migration `0027_idempotency_retention`, no scheduler), and the runtime role has no `DELETE` on `idempotency_keys`; dead-letter replay uses `scripts/operations/requeue-outbox-dead-letter.sh` and `integrations.outbox.reconcile` is unused.
+- Dependency advisory scanning lives in `dependency-security.yml`, and pinned Trivy container-image scans (fixable CRITICAL advisories) run in core qualification, before the reusable publisher pushes tags, and again on exact digests in staging deploy; release publication pushes immutable version tags only (no `:latest`).
 
 ## Key references
 

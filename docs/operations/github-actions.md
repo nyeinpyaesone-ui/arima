@@ -70,7 +70,7 @@ Do not add a second release path. Release `workflow_dispatch` runs on the
 validated tag ref still pass through hosted qualification and `trusted-gate`.
 `main` pushes do not publish or auto-deploy. Tag-driven `release.yml` calls
 `reusable-container-publish.yml`, which scans locally built candidates,
-pushes version and `latest` tags with SBOM/provenance attestations, and verifies
+pushes the immutable version tag with SBOM/provenance attestations, and verifies
 and reports registry digests. Staging deployment is a manual dispatch of
 `kubernetes-staging-manifest-validation.yml` on `main` (`deploy=true`,
 `confirm=arima-staging`, `image-tag=<published tag>`) or a `workflow_call`

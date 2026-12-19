@@ -94,10 +94,9 @@ The deployment manifests intentionally reference Secrets and ConfigMaps by name;
 ## 5. Build, publish and deploy
 
 1. Qualification: a push to protected `main` runs `.github/workflows/arima-core-qualification.yml` on GitHub-hosted runners. The required `Rust compile and release build` and `Rust and PostgreSQL qualification` jobs must succeed; trusted non-PR events also pass `trusted-gate`. Pull-request and merge-group events stay read-only and never publish. `main` pushes do not publish images or deploy staging.
-2. Publication: tag-driven `release.yml` qualifies the release tag, then calls `reusable-container-publish.yml` to build both images from the repository root and push the release version plus `latest`:
+2. Publication: tag-driven `release.yml` qualifies the release tag, then calls `reusable-container-publish.yml` to build both images from the repository root and push the release version:
    - `ghcr.io/nyeinpyaesone-ui/arima/arima-rust-api:<version>`
    - `ghcr.io/nyeinpyaesone-ui/arima/arima-outbox-worker:<version>`
-   - matching `:latest` tags
 3. The publisher builds both candidate images locally, scans them with checksum-pinned Trivy before pushing any tag, then authenticates with the job-scoped `GITHUB_TOKEN` (`packages: write`), pushes the tags with SBOM/provenance attestations, records the registry-reported digests in the job summary, and verifies each pushed tag resolves to the reported digest. No PAT or pull-request code receives registry credentials.
 4. Staging deployment: dispatch `kubernetes-staging-manifest-validation.yml` on `main` with `deploy=true`, `confirm=arima-staging`, and `image-tag=<published tag>`; it resolves that tag to digests and scans those exact digests before applying. A `workflow_call` caller may instead pass the publisher's exact `api-digest`/`worker-digest` inputs. The `deploy-staging` job is bound to the `staging` GitHub Environment, whose deployment branch policy is restricted to `main`, and requires:
    - environment secret `KUBE_CONFIG_STAGING`: base64-encoded kubeconfig for a staging-only identity;

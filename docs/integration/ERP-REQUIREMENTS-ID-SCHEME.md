@@ -219,7 +219,7 @@ capability prefixes such as `ERP-XD-LE-...`, `ERP-XD-FX-...`, `ERP-XD-PER-...`, 
 
 | Step | Artifact | Required link | Gate |
 |---|---|---|---|
-| 1. Baseline | Requirements doc + register | Requirement ID on every row | IDs unique; all sections mapped; baseline tagged |
+| 1. Baseline | Draft requirements doc + ID register | Requirement ID on every row | Assign IDs while Draft; CI validates format/uniqueness and AC links before approval; create immutable baseline tag only after approval |
 | 2. Roadmap | Roadmap item / epic / release | Roadmap item → one or more requirement IDs | Every `Must` requirement has ≥1 roadmap item before build; every roadmap item cites ≥1 ID |
 | 3. Design | ADR, module design doc, API/event contract, migration plan | Design doc → requirement IDs; requirement → design link | Design covers all AC of the requirement; NFR design addresses metric and measurement method |
 | 4. Build | Commits / PRs | PR description references IDs | No behaviour change without an ID; PR template requires ID |
@@ -266,7 +266,7 @@ A single test verifying multiple requirements gets one primary row and extra `re
 
 ### 3.3 Change Control and Versioning
 
-- **Baseline tags:** `ERP-REQ-v1.0` is immutable. Each approved change publishes `v1.1`, `v1.2`, etc. (or `v2.0` for scope-breaking change).
+- **Baseline tags:** create immutable `ERP-REQ-v1.1` only after this Draft v1.1 is approved. Subsequent approved clarifications publish `v1.2`, `v1.3`, etc. (or `v2.0` for a scope-breaking change); never create a tag for an unapproved draft.
 - **Requirement version:** `MAJOR.MINOR`. `MINOR` = clarification/wording with no change to behaviour, controls, or acceptance. `MAJOR` = any change to statement, controls, AC, priority, or scope.
 - **Change request:** `CR-YYYY-NNN` records requirement ID, `from_version → to_version`, rationale, impact (roadmap, design, tests, evidence, release), approver, and date.
 - **Approvers:** requirement owner + product owner; add Platform/Security Lead for `XD`/`NFR` and cross-tenant/security impact; add Compliance Lead for privacy, retention, compliance, or jurisdiction items. Non-goal changes require product owner + architecture owner.

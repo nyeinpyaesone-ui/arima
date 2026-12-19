@@ -365,10 +365,25 @@ jobs:
           );
           SQL
 
-          # Test each migration downgrade/upgrade individually
-          versions="$(alembic history --verbose | awk '/^.* \(head\)/ {print $1}' | tac)"
-          for v in $versions; do
-            prev="$(alembic history -r "$v" --verbose | awk 'NR==2 {print $1}')"
+          # Test each migration downgrade/upgrade individually. Parse the
+          # multi-line verbose history into "<rev> <parent>" pairs (a merge
+          # revision uses its first merged parent as the downgrade target).
+          mapfile -t migration_pairs < <(
+            alembic history --verbose | awk '
+              /^Rev:/ {
+                if (rev != "" && parent != "") print rev, parent
+                rev = $2
+                parent = ""
+              }
+              /^Parent:/ { parent = ($2 == "<base>") ? "base" : $2 }
+              /^Merges:/ { parent = $2; sub(/,$/, "", parent) }
+              END { if (rev != "" && parent != "") print rev, parent }
+            '
+          )
+          for pair in "${migration_pairs[@]}"; do
+            v="${pair%% *}"
+            prev="${pair##* }"
+            test -n "$v"
             test -n "$prev"
             alembic downgrade "$prev"
             alembic upgrade "$v"

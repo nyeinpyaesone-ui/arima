@@ -124,9 +124,17 @@ def _prepare_runtime_role(sync_engine) -> None:
                 """
             )
         )
+        connection.execute(text("REVOKE ALL ON TABLE alembic_version FROM arima_runtime"))
         connection.execute(text("REVOKE UPDATE, DELETE ON audit_events FROM arima_runtime"))
         connection.execute(text("REVOKE INSERT, UPDATE, DELETE ON stock_balances FROM arima_runtime"))
         connection.execute(text("REVOKE UPDATE, DELETE ON stock_movements FROM arima_runtime"))
+        connection.execute(text("REVOKE DELETE ON idempotency_keys FROM arima_runtime"))
+        connection.execute(text("REVOKE UPDATE, DELETE ON integration_outbox FROM arima_runtime"))
+        connection.execute(
+            text(
+                "REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON permissions FROM arima_runtime"
+            )
+        )
 
 
 def _seed_two_tenants(session: Session) -> tuple[UUID, UUID]:

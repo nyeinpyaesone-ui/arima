@@ -252,7 +252,5 @@ jobs:
       version: ${{ needs.validate-version.outputs.version }}
       api-tags: |
         ghcr.io/${{ github.repository }}/arima-rust-api:${{ needs.validate-version.outputs.version }}
-        ghcr.io/${{ github.repository }}/arima-rust-api:latest
       worker-tags: |
         ghcr.io/${{ github.repository }}/arima-outbox-worker:${{ needs.validate-version.outputs.version }}
-        ghcr.io/${{ github.repository }}/arima-outbox-worker:latest

@@ -102,30 +102,27 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          migrations=(
-            "supabase/migrations/20261206000100_harden_rls_auto_enable_acl.sql"
-            "supabase/migrations/20261210045833_revoke_api_access_to_foreign_table.sql"
-            "supabase/migrations/20261212000000_revoke_service_role_tenant_hook_execute.sql"
+          platform_migrations=(
+            "20261206000100_harden_rls_auto_enable_acl.sql"
+            "20261210045833_revoke_api_access_to_foreign_table.sql"
+            "20261212000000_revoke_service_role_tenant_hook_execute.sql"
           )
-          backup_dir="${RUNNER_TEMP}/arima-migration-prerequisites"
-          mkdir -p "$backup_dir"
-          restore_migrations() {
-            for migration in "${migrations[@]}"; do
-              backup="$backup_dir/$(basename "$migration")"
-              if [[ -f "$backup" ]]; then
-                mv "$backup" "$migration"
-              fi
-            done
-          }
-          for migration in "${migrations[@]}"; do
-            test -f "$migration"
-            mv "$migration" "$backup_dir/$(basename "$migration")"
+          # Create a temporary migration directory without platform-dependent migrations
+          test_migrations_dir="${RUNNER_TEMP}/supabase-test-migrations"
+          mkdir -p "$test_migrations_dir"
+          for m in supabase/migrations/*.sql; do
+            base="$(basename "$m")"
+            if [[ ! " ${platform_migrations[*]} " =~  ${base}  ]]; then
+              cp "$m" "$test_migrations_dir/"
+            fi
           done
-          trap restore_migrations EXIT
+          # Temporarily replace the migrations directory
+          mv supabase/migrations supabase/migrations.bak
+          mv "$test_migrations_dir" supabase/migrations
+          trap 'mv supabase/migrations supabase/migrations.test && mv supabase/migrations.bak supabase/migrations' EXIT
 
-          # Supabase db start applies migrations immediately. Keep both
-          # platform-dependent migrations out until their local prerequisites
-          # (the RLS helper and public.arima foreign table) are installed.
+          # Supabase db start applies migrations immediately. Keep platform-dependent
+          # migrations out until their local prerequisites (RLS helper, foreign table) are installed.
           supabase db start
           supabase db query --local --file .github/fixtures/supabase-platform-rls-auto-enable.sql
           supabase db query --local "ALTER FUNCTION public.rls_auto_enable() OWNER TO postgres"
@@ -141,8 +138,10 @@ jobs:
           $verify$;
           SQL
 
-          restore_migrations
+          # Restore original migrations and apply platform-dependent ones
           trap - EXIT
+          mv supabase/migrations supabase/migrations.test
+          mv supabase/migrations.bak supabase/migrations
           supabase migration up --db-url "postgresql://postgres:postgres@127.0.0.1:54322/postgres"
 
       - name: Verify local migration history

@@ -106,8 +106,9 @@
 
 ## 14. Blocking decisions register
 
-> Adjusted: D6 removed — tenant isolation is settled by ADR-009 (RLS, forced tables,
-> non-owner/NOBYPASSRLS runtime role). Replace with an open item only for the exception policy.
+> Historical note (superseded): the earlier D6 tenant-isolation question was retired after
+> ADR-009 settled forced RLS and the non-owner/NOBYPASSRLS runtime role. In Draft v1.1, D6 is
+> reassigned to FX rate sources, approved rate types, stale-rate tolerance and revaluation policy.
 
 | ID | Decision needed | Domains blocked until decided | Owner role | Decision criteria |
 |---|---|---|---|---|

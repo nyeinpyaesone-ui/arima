@@ -302,6 +302,17 @@ mod tests {
         assert!(html.contains("id=\"inventory-warehouse-form\""));
         assert!(html.contains("id=\"inventory-adjustment-form\""));
         assert!(html.contains("id=\"inventory-transfer-form\""));
+        assert!(html.contains("id=\"customers-view\""));
+        assert!(html.contains("id=\"customers-create-form\""));
+        assert!(html.contains("id=\"reports-view\""));
+        assert!(html.contains("id=\"reports-filter-form\""));
+        assert!(javascript.contains("/crm/customers"));
+        assert!(javascript.contains("/accounting/reports/trial-balance"));
+        assert!(javascript.contains("/accounting/reports/income-statement"));
+        assert!(javascript.contains("/accounting/reports/balance-sheet"));
+        assert!(javascript.contains("/finance/reports/receivables-aging"));
+        assert!(javascript.contains("/finance/reports/payables-aging"));
+        assert!(javascript.contains("/finance/reports/posting-integrity"));
         assert!(javascript.contains("/inventory/stock/adjustments"));
         assert!(javascript.contains("/inventory/stock/transfers"));
         assert!(javascript.contains("/inventory/stock/balances"));

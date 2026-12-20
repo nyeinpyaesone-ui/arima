@@ -1,5 +1,14 @@
 (() => {
   const $ = (selector) => document.querySelector(selector);
+  const authScreenIds = ["sales", "procurement", "finance", "inventory", "customers", "reports"];
+  const syncAuthState = (text) => {
+    authScreenIds.forEach((screen) => {
+      const el = $("#" + screen + "-auth-state");
+      if (!el) return;
+      el.textContent = text;
+      el.className = text === "Not connected" ? "auth-state" : "auth-state connected";
+    });
+  };
   let accessToken = "";
   let sessionGeneration = 0;
   let purchaseOrderLineRequest = 0;
@@ -32,9 +41,9 @@
     $("#page-subtitle").textContent = copy[1];
     $("#crumb").textContent = copy[0];
     document.querySelectorAll(".nav-item").forEach((item) => item.classList.toggle("active", item.dataset.view === view));
-    const activeScreen = ["procurement", "sales", "finance", "ai", "inventory"].includes(view) ? view + "-view" : null;
+    const activeScreen = ["procurement", "sales", "finance", "ai", "inventory", "customers", "reports"].includes(view) ? view + "-view" : null;
     document.querySelectorAll(".content > *").forEach((child) => {
-      if (["procurement-view", "sales-view", "finance-view", "ai-view", "inventory-view"].includes(child.id)) child.hidden = child.id !== activeScreen;
+      if (["procurement-view", "sales-view", "finance-view", "ai-view", "inventory-view", "customers-view", "reports-view"].includes(child.id)) child.hidden = child.id !== activeScreen;
       else child.hidden = activeScreen !== null;
     });
     $("#sidebar").classList.remove("open");
@@ -42,6 +51,8 @@
     if (view === "procurement" && accessToken) void refreshProcurement();
     if (view === "finance" && accessToken) void refreshFinance();
     if (view === "inventory" && accessToken) void refreshInventory();
+    if (view === "customers" && accessToken) void refreshCustomers();
+    if (view === "reports" && accessToken) void refreshReports();
     if (view === "ai") {
       $("#ai-auth-state").textContent = accessToken ? "Connected · in-memory" : "Not connected";
       $("#ai-auth-state").className = accessToken ? "auth-state connected" : "auth-state";
@@ -121,6 +132,16 @@
   };
   const inventoryMessage = (message, kind = "info") => {
     const el = $("#inventory-message");
+    el.textContent = message;
+    el.className = "procurement-message " + kind;
+  };
+  const customersMessage = (message, kind = "info") => {
+    const el = $("#customers-message");
+    el.textContent = message;
+    el.className = "procurement-message " + kind;
+  };
+  const reportsMessage = (message, kind = "info") => {
+    const el = $("#reports-message");
     el.textContent = message;
     el.className = "procurement-message " + kind;
   };
@@ -323,6 +344,134 @@
     if (errors.length) inventoryMessage("Some records could not be loaded. " + errors.join(" · "), "error");
     else inventoryMessage("Connected. Loaded " + items.length + " items, " + warehouses.length + " warehouses, " + balances.length + " stock balances and " + movements.length + " movements.", "success");
   }
+  async function refreshCustomers() {
+    if (!accessToken) return;
+    const generation = sessionGeneration;
+    customersMessage("Loading tenant-scoped customers…");
+    try {
+      const response = await procurementRequest("/crm/customers");
+      if (generation !== sessionGeneration || !accessToken) return;
+      const customers = Array.isArray(response) ? response : [];
+      $("#customers-list").innerHTML = customers.length ? customers.map((row) =>
+        '<tr><td><b>' + escapeHtml(row.code) + '</b></td><td>' + escapeHtml(row.name) + '</td><td>' + escapeHtml(row.email || "—") +
+        '</td><td>' + escapeHtml(row.phone || "—") + '</td><td class="amount">' + escapeHtml(row.credit_limit) +
+        '</td><td>' + escapeHtml(row.currency) + '</td><td><span class="status ' + (row.is_active ? "paid" : "pending") + '">' +
+        (row.is_active ? "Active" : "Inactive") + '</span></td></tr>'
+      ).join("") : '<tr><td colspan="7" class="empty-cell">No customers found.</td></tr>';
+      customersMessage("Connected. Loaded " + customers.length + " customer(s).", "success");
+    } catch (error) {
+      if (generation !== sessionGeneration || !accessToken) return;
+      $("#customers-list").innerHTML = '<tr><td colspan="7" class="empty-cell">Customer directory unavailable for this session.</td></tr>';
+      customersMessage(error.message, "error");
+    }
+  }
+  async function refreshReports() {
+    if (!accessToken) return;
+    const generation = sessionGeneration;
+    reportsMessage("Loading tenant-scoped financial reports…");
+    const asOfParams = new URLSearchParams();
+    const rangeParams = new URLSearchParams();
+    const fromDate = $("#reports-from-date").value;
+    const asOf = $("#reports-as-of").value;
+    if (asOf) { asOfParams.set("as_of", asOf); rangeParams.set("as_of", asOf); }
+    if (fromDate) rangeParams.set("from_date", fromDate);
+    const asOfQuery = asOfParams.toString() ? "?" + asOfParams.toString() : "";
+    const rangeQuery = rangeParams.toString() ? "?" + rangeParams.toString() : "";
+    const tasks = [
+      ["trial", "/accounting/reports/trial-balance" + asOfQuery],
+      ["income", "/accounting/reports/income-statement" + rangeQuery],
+      ["balance", "/accounting/reports/balance-sheet" + asOfQuery],
+      ["receivables", "/finance/reports/receivables-aging" + asOfQuery],
+      ["payables", "/finance/reports/payables-aging" + asOfQuery],
+      ["integrity", "/finance/reports/posting-integrity"]
+    ];
+    const results = await Promise.all(tasks.map(async ([key, path]) => {
+      try { return [key, await procurementRequest(path), null]; }
+      catch (error) { return [key, null, error]; }
+    }));
+    if (generation !== sessionGeneration || !accessToken) return;
+    const data = Object.fromEntries(results.map(([key, value]) => [key, value]));
+    const errors = results.filter(([, , error]) => error).map(([key, , error]) => key + ": " + error.message);
+    const hasError = (key) => errors.some((entry) => entry.startsWith(key + ":"));
+    const renderRows = (selector, rows, mapper, emptyText, colspan) => {
+      $(selector).innerHTML = rows.length ? rows.map(mapper).join("") : '<tr><td colspan="' + colspan + '" class="empty-cell">' + escapeHtml(emptyText) + '</td></tr>';
+    };
+    const trial = data.trial;
+    if (trial) {
+      renderRows("#report-trial-balance", trial.accounts || [], (row) =>
+        '<tr><td><b>' + escapeHtml(row.code) + '</b></td><td>' + escapeHtml(row.name) + '</td><td>' + escapeHtml(row.account_type) +
+        '</td><td>' + escapeHtml(row.normal_balance) + '</td><td>' + escapeHtml(row.currency || "—") + '</td><td class="amount">' +
+        escapeHtml(row.debit_total) + '</td><td class="amount">' + escapeHtml(row.credit_total) + '</td><td class="amount">' +
+        escapeHtml(row.debit_balance) + '</td><td class="amount">' + escapeHtml(row.credit_balance) + '</td></tr>',
+        "No trial balance accounts found.", 9);
+      const totals = (trial.totals_by_currency || []).map((row) => row.currency + ": debit " + row.debit + ", credit " + row.credit + ", " + (row.balanced ? "balanced" : "UNBALANCED")).join(" · ");
+      $("#report-trial-totals").textContent = "As of " + trial.as_of + " · " + (totals || "No posted journals for this tenant.");
+    } else {
+      renderRows("#report-trial-balance", [], null, hasError("trial") ? "Trial balance unavailable." : "No trial balance data.", 9);
+      $("#report-trial-totals").textContent = "";
+    }
+    const income = data.income;
+    if (income) {
+      renderRows("#report-income-statement", income.accounts || [], (row) =>
+        '<tr><td>' + escapeHtml(row.account_type) + '</td><td><b>' + escapeHtml(row.code) + '</b></td><td>' + escapeHtml(row.name) +
+        '</td><td>' + escapeHtml(row.currency) + '</td><td class="amount">' + escapeHtml(row.net_activity) + '</td></tr>',
+        "No revenue or expense activity found.", 5);
+      const totals = (income.totals_by_currency || []).map((row) => row.currency + ": revenue " + row.revenue + ", expenses " + row.expenses + ", net income " + row.net_income).join(" · ");
+      $("#report-income-totals").textContent = "From " + income.from_date + " to " + income.as_of + " · " + (totals || "No revenue or expense activity for this range.");
+    } else {
+      renderRows("#report-income-statement", [], null, hasError("income") ? "Income statement unavailable." : "No income statement data.", 5);
+      $("#report-income-totals").textContent = "";
+    }
+    const balance = data.balance;
+    if (balance) {
+      renderRows("#report-balance-sheet", balance.accounts || [], (row) =>
+        '<tr><td>' + escapeHtml(row.account_type) + '</td><td><b>' + escapeHtml(row.code) + '</b></td><td>' + escapeHtml(row.name) +
+        '</td><td>' + escapeHtml(row.currency) + '</td><td class="amount">' + escapeHtml(row.balance) + '</td></tr>',
+        "No asset, liability or equity balances found.", 5);
+      const totals = (balance.totals_by_currency || []).map((row) => row.currency + ": assets " + row.assets + ", liabilities " + row.liabilities + ", equity " + row.equity).join(" · ");
+      $("#report-balance-totals").textContent = "As of " + balance.as_of + " · " + (totals || "No balance sheet activity.") + (balance.note ? " · " + balance.note : "");
+    } else {
+      renderRows("#report-balance-sheet", [], null, hasError("balance") ? "Balance sheet unavailable." : "No balance sheet data.", 5);
+      $("#report-balance-totals").textContent = "";
+    }
+    const renderAging = (key, prefix) => {
+      const report = data[key];
+      const totalsEl = $("#report-" + prefix + "-totals");
+      if (!report) {
+        renderRows("#report-" + prefix + "-aging", [], null, hasError(key) ? "Aging report unavailable." : "No aging report data.", 8);
+        totalsEl.textContent = "";
+        return;
+      }
+      renderRows("#report-" + prefix + "-aging", report.invoices || [], (row) =>
+        '<tr><td><b>' + escapeHtml(row.invoice_number) + '</b></td><td>' + escapeHtml(row.party_id) + '</td><td>' +
+        escapeHtml(row.due_date || "—") + '</td><td>' + escapeHtml(row.currency) + '</td><td class="amount">' +
+        escapeHtml(row.invoice_total) + '</td><td class="amount">' + escapeHtml(row.outstanding) + '</td><td>' +
+        escapeHtml(String(row.days_overdue)) + '</td><td>' + escapeHtml(row.aging_bucket) + '</td></tr>',
+        "No open invoices found.", 8);
+      const totals = (report.totals_by_currency || []).map((row) =>
+        row.currency + ": total " + row.total + " (current " + row.current + ", 1-30 " + row.days_1_30 + ", 31-60 " + row.days_31_60 +
+        ", 61-90 " + row.days_61_90 + ", >90 " + row.over_90 + ")").join(" · ");
+      totalsEl.textContent = "As of " + report.as_of + " · " + report.invoice_count + " open invoice(s) · " + (totals || "No outstanding balances.");
+    };
+    renderAging("receivables", "receivables");
+    renderAging("payables", "payables");
+    const integrity = data.integrity;
+    const statusEl = $("#report-posting-status");
+    if (integrity) {
+      statusEl.textContent = integrity.healthy ? "Healthy: all checked posted document types have matching posted journals and allocations." : "Found " + integrity.issue_count + " posting integrity issue(s).";
+      statusEl.className = "procurement-message " + (integrity.healthy ? "success" : "error");
+      renderRows("#report-posting-issues", integrity.issues || [], (row) =>
+        '<tr><td>' + escapeHtml(row.document_type) + '</td><td><b>' + escapeHtml(row.document_number) + '</b></td><td>' +
+        escapeHtml(row.currency) + '</td><td class="amount">' + escapeHtml(row.document_amount) + '</td><td>' +
+        escapeHtml(row.issue) + '</td></tr>', "No posting integrity issues found.", 5);
+    } else {
+      statusEl.textContent = hasError("integrity") ? "Posting integrity unavailable for this session." : "No posting integrity result.";
+      statusEl.className = "procurement-message error";
+      renderRows("#report-posting-issues", [], null, "Posting integrity unavailable.", 5);
+    }
+    if (errors.length) reportsMessage("Reports loaded with permission or endpoint limitations: " + errors.join(" · "), "error");
+    else reportsMessage("Connected. Financial reports loaded from posted tenant records.", "success");
+  }
   async function refreshSales() {
     if (!accessToken) return;
     const generation = sessionGeneration;
@@ -449,22 +598,14 @@
     try {
       const me = await procurementRequest("/me");
       if (generation !== sessionGeneration || accessToken !== candidate) return;
-      $("#finance-auth-state").textContent = "Connected · " + String(me.user_id).slice(0, 8);
-      $("#finance-auth-state").className = "auth-state connected";
-      $("#sales-auth-state").textContent = $("#finance-auth-state").textContent;
-      $("#sales-auth-state").className = "auth-state connected";
-      $("#procurement-auth-state").textContent = $("#finance-auth-state").textContent;
-      $("#procurement-auth-state").className = "auth-state connected";
-      $("#inventory-auth-state").textContent = $("#finance-auth-state").textContent;
-      $("#inventory-auth-state").className = "auth-state connected";
+      syncAuthState("Connected · " + String(me.user_id).slice(0, 8));
       $("#finance-token").value = "";
       await refreshFinance();
     } catch (error) {
       if (generation !== sessionGeneration || accessToken !== candidate) return;
       accessToken = "";
       $("#finance-token").value = "";
-      $("#finance-auth-state").textContent = "Not connected";
-      $("#finance-auth-state").className = "auth-state";
+      syncAuthState("Not connected");
       clearAiSession();
       financeMessage(error.message, "error");
     }
@@ -482,14 +623,7 @@
     try {
       const me = await procurementRequest("/me");
       if (generation !== sessionGeneration || accessToken !== candidate) return;
-      $("#sales-auth-state").textContent = "Connected · " + String(me.user_id).slice(0, 8);
-      $("#sales-auth-state").className = "auth-state connected";
-      $("#procurement-auth-state").textContent = $("#sales-auth-state").textContent;
-      $("#procurement-auth-state").className = "auth-state connected";
-      $("#finance-auth-state").textContent = $("#sales-auth-state").textContent;
-      $("#finance-auth-state").className = "auth-state connected";
-      $("#inventory-auth-state").textContent = $("#sales-auth-state").textContent;
-      $("#inventory-auth-state").className = "auth-state connected";
+      syncAuthState("Connected · " + String(me.user_id).slice(0, 8));
       $("#sales-token").value = "";
       await refreshSales();
       await refreshProcurement();
@@ -498,10 +632,7 @@
       accessToken = "";
       $("#sales-token").value = "";
       clearAiSession();
-      $("#procurement-auth-state").textContent = "Not connected";
-      $("#procurement-auth-state").className = "auth-state";
-      $("#sales-auth-state").textContent = "Not connected";
-      $("#sales-auth-state").className = "auth-state";
+      syncAuthState("Not connected");
       salesMessage(error.message, "error");
     }
   });
@@ -517,14 +648,7 @@
     try {
       const me = await procurementRequest("/me");
       if (generation !== sessionGeneration || accessToken !== candidate) return;
-      $("#inventory-auth-state").textContent = "Connected · " + String(me.user_id).slice(0, 8);
-      $("#inventory-auth-state").className = "auth-state connected";
-      $("#sales-auth-state").textContent = $("#inventory-auth-state").textContent;
-      $("#sales-auth-state").className = "auth-state connected";
-      $("#procurement-auth-state").textContent = $("#inventory-auth-state").textContent;
-      $("#procurement-auth-state").className = "auth-state connected";
-      $("#finance-auth-state").textContent = $("#inventory-auth-state").textContent;
-      $("#finance-auth-state").className = "auth-state connected";
+      syncAuthState("Connected · " + String(me.user_id).slice(0, 8));
       $("#inventory-token").value = "";
       await refreshInventory();
     } catch (error) {
@@ -536,9 +660,62 @@
     }
   });
   $("#inventory-disconnect").addEventListener("click", () => $("#procurement-disconnect").click());
+  $("#customers-connect-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const candidate = $("#customers-token").value.trim();
+    if (!candidate) return;
+    // Clear any previous tenant's rows, caches and retry keys before switching identity.
+    $("#procurement-disconnect").click();
+    const generation = ++sessionGeneration;
+    accessToken = candidate;
+    customersMessage("Verifying token and tenant authorization…");
+    try {
+      const me = await procurementRequest("/me");
+      if (generation !== sessionGeneration || accessToken !== candidate) return;
+      syncAuthState("Connected · " + String(me.user_id).slice(0, 8));
+      $("#customers-token").value = "";
+      await refreshCustomers();
+    } catch (error) {
+      if (generation !== sessionGeneration || accessToken !== candidate) return;
+      accessToken = "";
+      $("#customers-token").value = "";
+      clearAiSession();
+      syncAuthState("Not connected");
+      customersMessage(error.message, "error");
+    }
+  });
+  $("#customers-disconnect").addEventListener("click", () => $("#procurement-disconnect").click());
+  $("#reports-connect-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const candidate = $("#reports-token").value.trim();
+    if (!candidate) return;
+    // Clear any previous tenant's rows, caches and retry keys before switching identity.
+    $("#procurement-disconnect").click();
+    const generation = ++sessionGeneration;
+    accessToken = candidate;
+    reportsMessage("Verifying token and tenant authorization…");
+    try {
+      const me = await procurementRequest("/me");
+      if (generation !== sessionGeneration || accessToken !== candidate) return;
+      syncAuthState("Connected · " + String(me.user_id).slice(0, 8));
+      $("#reports-token").value = "";
+      await refreshReports();
+    } catch (error) {
+      if (generation !== sessionGeneration || accessToken !== candidate) return;
+      accessToken = "";
+      $("#reports-token").value = "";
+      clearAiSession();
+      syncAuthState("Not connected");
+      reportsMessage(error.message, "error");
+    }
+  });
+  $("#reports-disconnect").addEventListener("click", () => $("#procurement-disconnect").click());
   $("#sales-refresh").addEventListener("click", refreshSales);
   $("#finance-refresh").addEventListener("click", refreshFinance);
   $("#inventory-refresh").addEventListener("click", refreshInventory);
+  $("#customers-refresh").addEventListener("click", refreshCustomers);
+  $("#reports-refresh").addEventListener("click", refreshReports);
+  $("#reports-filter-form").addEventListener("submit", (event) => { event.preventDefault(); void refreshReports(); });
   $("#procurement-connect-form").addEventListener("submit", async (event) => {
     event.preventDefault();
     const candidate = $("#procurement-token").value.trim();
@@ -551,14 +728,7 @@
     try {
       const me = await procurementRequest("/me");
       if (generation !== sessionGeneration || accessToken !== candidate) return;
-      $("#procurement-auth-state").textContent = "Connected · " + String(me.user_id).slice(0, 8);
-      $("#procurement-auth-state").className = "auth-state connected";
-      $("#sales-auth-state").textContent = $("#procurement-auth-state").textContent;
-      $("#sales-auth-state").className = "auth-state connected";
-      $("#finance-auth-state").textContent = $("#procurement-auth-state").textContent;
-      $("#finance-auth-state").className = "auth-state connected";
-      $("#inventory-auth-state").textContent = $("#procurement-auth-state").textContent;
-      $("#inventory-auth-state").className = "auth-state connected";
+      syncAuthState("Connected · " + String(me.user_id).slice(0, 8));
       $("#procurement-token").value = "";
       await refreshProcurement();
       await refreshSales();
@@ -567,10 +737,7 @@
       accessToken = "";
       $("#procurement-token").value = "";
       $("#sales-token").value = "";
-      $("#sales-auth-state").textContent = "Not connected";
-      $("#sales-auth-state").className = "auth-state";
-      $("#procurement-auth-state").textContent = "Not connected";
-      $("#procurement-auth-state").className = "auth-state";
+      syncAuthState("Not connected");
       clearAiSession();
       procurementMessage(error.message, "error");
     }
@@ -584,14 +751,25 @@
     clearAiSession();
     $("#procurement-token").value = "";
     $("#sales-token").value = "";
-    $("#sales-auth-state").textContent = "Not connected";
-    $("#sales-auth-state").className = "auth-state";
     $("#finance-token").value = "";
-    $("#finance-auth-state").textContent = "Not connected";
-    $("#finance-auth-state").className = "auth-state";
     $("#inventory-token").value = "";
-    $("#inventory-auth-state").textContent = "Not connected";
-    $("#inventory-auth-state").className = "auth-state";
+    $("#customers-token").value = "";
+    $("#reports-token").value = "";
+    syncAuthState("Not connected");
+    $("#customers-list").innerHTML = '<tr><td colspan="7" class="empty-cell">Connect to load customers.</td></tr>';
+    $("#customers-create-form").reset();
+    clearRequestKey($("#customers-create-form"));
+    $("#report-trial-balance").innerHTML = '<tr><td colspan="9" class="empty-cell">Connect to load the trial balance.</td></tr>';
+    $("#report-income-statement").innerHTML = '<tr><td colspan="5" class="empty-cell">Connect to load the income statement.</td></tr>';
+    $("#report-balance-sheet").innerHTML = '<tr><td colspan="5" class="empty-cell">Connect to load the balance sheet.</td></tr>';
+    $("#report-receivables-aging").innerHTML = '<tr><td colspan="8" class="empty-cell">Connect to load receivables aging.</td></tr>';
+    $("#report-payables-aging").innerHTML = '<tr><td colspan="8" class="empty-cell">Connect to load payables aging.</td></tr>';
+    $("#report-posting-issues").innerHTML = '<tr><td colspan="5" class="empty-cell">Connect to load posting integrity results.</td></tr>';
+    ["#report-trial-totals", "#report-income-totals", "#report-balance-totals", "#report-receivables-totals", "#report-payables-totals"].forEach((selector) => { $(selector).textContent = ""; });
+    $("#report-posting-status").textContent = "Connect to run posting integrity checks.";
+    $("#report-posting-status").className = "procurement-message";
+    $("#reports-filter-form").reset();
+    clearRequestKey($("#reports-filter-form"));
     $("#inventory-items").innerHTML = '<tr><td colspan="6" class="empty-cell">Connect to load inventory items.</td></tr>';
     $("#inventory-warehouses").innerHTML = '<tr><td colspan="4" class="empty-cell">Connect to load warehouses.</td></tr>';
     $("#inventory-balances").innerHTML = '<tr><td colspan="5" class="empty-cell">Connect to load stock balances.</td></tr>';
@@ -607,8 +785,6 @@
     $("#finance-advances").innerHTML = '<tr><td colspan="5" class="empty-cell">Connect to load supplier advances.</td></tr>';
     ["#finance-sales-invoice-form", "#finance-supplier-invoice-form", "#finance-customer-receipt-form", "#finance-supplier-payment-form", "#finance-sales-invoice-post-form", "#finance-supplier-invoice-post-form", "#finance-customer-receipt-post-form", "#finance-supplier-payment-post-form", "#finance-advance-request-form", "#finance-advance-pay-form", "#finance-advance-apply-form"].forEach((selector) => { const form = $(selector); form.reset(); clearRequestKey(form); });
     document.querySelectorAll("[data-finance-period], [data-finance-account], [data-finance-bank], [data-finance-document], [data-finance-invoice], #finance-advance-supplier, #finance-advance-pay-id, #finance-advance-apply-id, #finance-advance-invoice-id").forEach((select) => { select.innerHTML = '<option value="">Reconnect to load tenant options</option>'; });
-    $("#procurement-auth-state").textContent = "Not connected";
-    $("#procurement-auth-state").className = "auth-state";
     $("#suppliers").innerHTML = '<tr><td colspan="4" class="empty-cell">Connect to load tenant records.</td></tr>';
     $("#purchase-orders").innerHTML = '<tr><td colspan="6" class="empty-cell">Connect to load tenant records.</td></tr>';
     $("#goods-receipts").innerHTML = '<tr><td colspan="4" class="empty-cell">Connect to load tenant records.</td></tr>';
@@ -631,6 +807,10 @@
     procurementMessage("Disconnected. The access token and tenant records were cleared from page memory.");
 
     inventoryMessage("Disconnected. The access token and inventory records were cleared from page memory.");
+
+    customersMessage("Disconnected. The access token and customer records were cleared from page memory.");
+
+    reportsMessage("Disconnected. The access token and report results were cleared from page memory.");
   });
   $("#procurement-refresh").addEventListener("click", refreshProcurement);
   $("#receipt-order").addEventListener("change", (event) => loadPurchaseOrderLines(event.target.value));
@@ -685,19 +865,23 @@
       await refreshSales();
     } catch (error) { salesMessage(error.message, "error"); post.disabled = false; }
   });
-  $("#customer-form").addEventListener("submit", async (event) => {
-    event.preventDefault();
-    const formElement = event.currentTarget, submit = formElement.querySelector('[type="submit"]'), form = new FormData(formElement);
-    const body = { code: String(form.get("code")).trim(), name: String(form.get("name")).trim(), email: String(form.get("email") || "").trim() || null, phone: String(form.get("phone") || "").trim() || null, tax_identifier: null, credit_limit: String(form.get("credit_limit") || "0").trim(), currency: String(form.get("currency") || "MMK").trim().toUpperCase() };
-    submit.disabled = true;
-    try {
-      const result = await procurementRequest("/crm/customers", { method: "POST", mutate: true, body, idempotencyKey: requestKeyFor(formElement, body) });
-      clearRequestKey(formElement); formElement.reset();
-      salesMessage("Customer " + result.code + " created.", "success");
-      await refreshSales();
-    } catch (error) { salesMessage(error.message, "error"); }
-    finally { submit.disabled = false; }
-  });
+  const bindCustomerForm = (selector, message, refresh) => {
+    $(selector).addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const formElement = event.currentTarget, submit = formElement.querySelector('[type="submit"]'), form = new FormData(formElement);
+      const body = { code: String(form.get("code")).trim(), name: String(form.get("name")).trim(), email: String(form.get("email") || "").trim() || null, phone: String(form.get("phone") || "").trim() || null, tax_identifier: null, credit_limit: String(form.get("credit_limit") || "0").trim(), currency: String(form.get("currency") || "MMK").trim().toUpperCase() };
+      submit.disabled = true;
+      try {
+        const result = await procurementRequest("/crm/customers", { method: "POST", mutate: true, body, idempotencyKey: requestKeyFor(formElement, body) });
+        clearRequestKey(formElement); formElement.reset();
+        message("Customer " + result.code + " created.", "success");
+        await refresh();
+      } catch (error) { message(error.message, "error"); }
+      finally { submit.disabled = false; }
+    });
+  };
+  bindCustomerForm("#customer-form", salesMessage, refreshSales);
+  bindCustomerForm("#customers-create-form", customersMessage, refreshCustomers);
   $("#sales-order-form").addEventListener("submit", async (event) => {
     event.preventDefault();
     const formElement = event.currentTarget, submit = formElement.querySelector('[type="submit"]'), form = new FormData(formElement);

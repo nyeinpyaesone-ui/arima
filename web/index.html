@@ -514,7 +514,93 @@
           </article>
           <p class="procurement-footnote">Safety boundary: the agent can only search supplier code/name (maximum 20 matches) when separately authorized. It cannot create purchase orders, post journals, approve payments, alter inventory, or call arbitrary APIs, SQL or shell commands.</p>
         </section>
-        <footer><span>ARIMA v0.1.0 · Browser preview</span><span>Dashboard figures remain illustrative · Procurement, Sales, Finance and Inventory use authenticated PostgreSQL-backed APIs</span></footer>
+        <section id="customers-view" class="procurement-view" hidden>
+          <div class="procurement-heading">
+            <div><div class="eyebrow">CRM · TENANT CUSTOMER DIRECTORY</div><h1>Customers</h1><p>Review tenant-scoped customer records and register new customers used by sales order and invoice workflows.</p></div>
+            <button class="button secondary" id="customers-refresh" type="button">↻ Refresh records</button>
+          </div>
+          <div class="panel procurement-connect">
+            <div class="panel-head"><div><h2>Secure API connection</h2><p>Use the same in-memory OIDC session used by Sales, Procurement, Finance and Inventory. It remains in page memory only.</p></div><span id="customers-auth-state" class="auth-state">Not connected</span></div>
+            <form id="customers-connect-form" class="connect-form">
+              <label class="field grow">Bearer access token<input id="customers-token" type="password" autocomplete="off" placeholder="Paste OIDC access token" required></label>
+              <button class="button primary" type="submit">Connect</button>
+              <button class="button secondary" id="customers-disconnect" type="button">Disconnect</button>
+            </form>
+            <p class="form-hint">Customer reads require <code>crm.customers.read</code>; creation requires <code>crm.customers.create</code>. The API enforces tenant scope, idempotency and audit.</p>
+          </div>
+          <div id="customers-message" class="procurement-message" role="status" aria-live="polite">Connect with an authorized user token to load tenant-scoped customers.</div>
+          <article class="panel">
+            <div class="panel-head"><div><h2>Register customer</h2><p>Create a customer under the authenticated tenant.</p></div></div>
+            <form id="customers-create-form" class="form-grid">
+              <label class="field">Customer code<input name="code" maxlength="40" required></label>
+              <label class="field">Customer name<input name="name" maxlength="180" required></label>
+              <label class="field">Email<input name="email" type="email" maxlength="254"></label>
+              <label class="field">Phone<input name="phone" maxlength="50"></label>
+              <label class="field">Credit limit<input name="credit_limit" inputmode="decimal" value="0" pattern="[0-9]+(\.[0-9]{1,4})?" required></label>
+              <label class="field">Currency<input name="currency" value="MMK" minlength="3" maxlength="3" required></label>
+              <button class="button primary form-submit" type="submit">Create customer</button>
+            </form>
+          </article>
+          <article class="panel procurement-table-panel">
+            <div class="panel-head"><div><h2>Customer directory</h2><p>Latest 500 tenant-scoped customers ordered by code.</p></div></div>
+            <div class="table-wrap"><table><thead><tr><th>CODE</th><th>CUSTOMER</th><th>EMAIL</th><th>PHONE</th><th>CREDIT LIMIT</th><th>CURRENCY</th><th>STATUS</th></tr></thead><tbody id="customers-list"><tr><td colspan="7" class="empty-cell">Connect to load customers.</td></tr></tbody></table></div>
+          </article>
+        </section>
+        <section id="reports-view" class="procurement-view" hidden>
+          <div class="procurement-heading">
+            <div><div class="eyebrow">GENERAL LEDGER · AGING · INTEGRITY</div><h1>Reports</h1><p>Run read-only financial statements, aging reports and posting-integrity checks from posted PostgreSQL ledger data.</p></div>
+            <button class="button secondary" id="reports-refresh" type="button">↻ Run reports</button>
+          </div>
+          <div class="panel procurement-connect">
+            <div class="panel-head"><div><h2>Secure API connection</h2><p>Use the same in-memory OIDC session used by Sales, Procurement, Finance and Inventory. It remains in page memory only.</p></div><span id="reports-auth-state" class="auth-state">Not connected</span></div>
+            <form id="reports-connect-form" class="connect-form">
+              <label class="field grow">Bearer access token<input id="reports-token" type="password" autocomplete="off" placeholder="Paste OIDC access token" required></label>
+              <button class="button primary" type="submit">Connect</button>
+              <button class="button secondary" id="reports-disconnect" type="button">Disconnect</button>
+            </form>
+            <form id="reports-filter-form" class="connect-form">
+              <label class="field">From date (income statement)<input id="reports-from-date" name="from_date" type="date"></label>
+              <label class="field">As of date<input id="reports-as-of" name="as_of" type="date"></label>
+              <button class="button primary" type="submit">Run reports</button>
+            </form>
+            <p class="form-hint">Blank dates use API defaults (current year start for the income statement and current date for balances and aging). Reports require their corresponding accounting, sales-invoice or supplier-invoice read permissions.</p>
+          </div>
+          <div id="reports-message" class="procurement-message" role="status" aria-live="polite">Connect with an authorized user token to run financial reports.</div>
+          <article class="panel procurement-table-panel">
+            <div class="panel-head"><div><h2>Trial balance</h2><p>Posted general-ledger activity by account and currency.</p></div></div>
+            <div class="table-wrap"><table><thead><tr><th>CODE</th><th>ACCOUNT</th><th>TYPE</th><th>NORMAL</th><th>CURRENCY</th><th>DEBIT TOTAL</th><th>CREDIT TOTAL</th><th>DEBIT BALANCE</th><th>CREDIT BALANCE</th></tr></thead><tbody id="report-trial-balance"><tr><td colspan="9" class="empty-cell">Connect to load the trial balance.</td></tr></tbody></table></div>
+            <p class="form-hint" id="report-trial-totals"></p>
+          </article>
+          <article class="panel procurement-table-panel">
+            <div class="panel-head"><div><h2>Income statement</h2><p>Revenue and expense account activity for the selected date range.</p></div></div>
+            <div class="table-wrap"><table><thead><tr><th>TYPE</th><th>CODE</th><th>ACCOUNT</th><th>CURRENCY</th><th>NET ACTIVITY</th></tr></thead><tbody id="report-income-statement"><tr><td colspan="5" class="empty-cell">Connect to load the income statement.</td></tr></tbody></table></div>
+            <p class="form-hint" id="report-income-totals"></p>
+          </article>
+          <article class="panel procurement-table-panel">
+            <div class="panel-head"><div><h2>Balance sheet</h2><p>Posted asset, liability and equity balances as of the selected date.</p></div></div>
+            <div class="table-wrap"><table><thead><tr><th>TYPE</th><th>CODE</th><th>ACCOUNT</th><th>CURRENCY</th><th>BALANCE</th></tr></thead><tbody id="report-balance-sheet"><tr><td colspan="5" class="empty-cell">Connect to load the balance sheet.</td></tr></tbody></table></div>
+            <p class="form-hint" id="report-balance-totals"></p>
+          </article>
+          <div class="procurement-grid">
+            <article class="panel procurement-table-panel">
+              <div class="panel-head"><div><h2>Receivables aging</h2><p>Open posted sales invoices by aging bucket.</p></div></div>
+              <div class="table-wrap"><table><thead><tr><th>INVOICE</th><th>PARTY</th><th>DUE DATE</th><th>CURRENCY</th><th>TOTAL</th><th>OUTSTANDING</th><th>DAYS</th><th>BUCKET</th></tr></thead><tbody id="report-receivables-aging"><tr><td colspan="8" class="empty-cell">Connect to load receivables aging.</td></tr></tbody></table></div>
+              <p class="form-hint" id="report-receivables-totals"></p>
+            </article>
+            <article class="panel procurement-table-panel">
+              <div class="panel-head"><div><h2>Payables aging</h2><p>Open posted supplier invoices by aging bucket.</p></div></div>
+              <div class="table-wrap"><table><thead><tr><th>INVOICE</th><th>PARTY</th><th>DUE DATE</th><th>CURRENCY</th><th>TOTAL</th><th>OUTSTANDING</th><th>DAYS</th><th>BUCKET</th></tr></thead><tbody id="report-payables-aging"><tr><td colspan="8" class="empty-cell">Connect to load payables aging.</td></tr></tbody></table></div>
+              <p class="form-hint" id="report-payables-totals"></p>
+            </article>
+          </div>
+          <article class="panel procurement-table-panel">
+            <div class="panel-head"><div><h2>Posting integrity</h2><p>Checks posted documents against their journals and settlement allocations.</p></div></div>
+            <div id="report-posting-status" class="procurement-message" role="status" aria-live="polite">Connect to run posting integrity checks.</div>
+            <div class="table-wrap"><table><thead><tr><th>TYPE</th><th>DOCUMENT</th><th>CURRENCY</th><th>AMOUNT</th><th>ISSUE</th></tr></thead><tbody id="report-posting-issues"><tr><td colspan="5" class="empty-cell">Connect to load posting integrity results.</td></tr></tbody></table></div>
+          </article>
+          <p class="procurement-footnote">Reports are read-only projections of posted PostgreSQL records. They do not post, close periods or modify financial data.</p>
+        </section>
+        <footer><span>ARIMA v0.1.0 · Browser preview</span><span>Dashboard figures remain illustrative · Procurement, Sales, Finance, Inventory, Customers and Reports use authenticated PostgreSQL-backed APIs</span></footer>
       </section>
     </main>
   </div>

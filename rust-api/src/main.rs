@@ -326,6 +326,17 @@ mod tests {
         assert!(javascript.contains("/inventory/stock/transfers"));
         assert!(javascript.contains("/inventory/stock/balances"));
         assert!(javascript.contains("/inventory/stock/movements"));
+        assert!(html.contains("id=\"pos-view\""));
+        assert!(html.contains("id=\"pos-connect-form\""));
+        assert!(html.contains("id=\"pos-register-form\""));
+        assert!(html.contains("id=\"pos-open-session-form\""));
+        assert!(html.contains("id=\"pos-cash-movement-form\""));
+        assert!(html.contains("id=\"pos-close-session-form\""));
+        assert!(html.contains("id=\"pos-sale-form\""));
+        assert!(javascript.contains("/pos/registers"));
+        assert!(javascript.contains("/pos/sessions"));
+        assert!(javascript.contains("/pos/sales"));
+        assert!(javascript.contains("/tenders"));
         assert!(html.contains("id=\"sales-view\""));
         assert!(html.contains("id=\"sales-connect-form\""));
         assert!(html.contains("id=\"sales-return-form\""));

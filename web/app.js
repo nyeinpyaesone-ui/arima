@@ -1,6 +1,6 @@
 (() => {
   const $ = (selector) => document.querySelector(selector);
-  const authScreenIds = ["sales", "procurement", "finance", "inventory", "customers", "reports", "settings"];
+  const authScreenIds = ["sales", "pos", "procurement", "finance", "inventory", "customers", "reports", "settings"];
   const syncAuthState = (text) => {
     authScreenIds.forEach((screen) => {
       const el = $("#" + screen + "-auth-state");
@@ -20,6 +20,7 @@
   const titleMap = {
     overview: ["Good evening, Admin", "Here’s what’s happening across your business today."],
     sales: ["Sales & Fulfillment", "Customers, sales orders and warehouse shipments · connected ERP workflow."],
+    pos: ["POS & Cashier", "Registers, cashier sessions and cash sales · connected ERP workflow."],
     inventory: ["Inventory", "Stock visibility, low-stock alerts and warehouse operations."],
     procurement: ["Procurement", "Purchase orders, supplier activity and goods receiving."],
     finance: ["Finance", "Invoices, settlements and ledger posting · authenticated accounting workflows."],
@@ -41,13 +42,14 @@
     $("#page-subtitle").textContent = copy[1];
     $("#crumb").textContent = copy[0];
     document.querySelectorAll(".nav-item").forEach((item) => item.classList.toggle("active", item.dataset.view === view));
-    const activeScreen = ["procurement", "sales", "finance", "ai", "inventory", "customers", "reports", "settings"].includes(view) ? view + "-view" : null;
+    const activeScreen = ["procurement", "sales", "pos", "finance", "ai", "inventory", "customers", "reports", "settings"].includes(view) ? view + "-view" : null;
     document.querySelectorAll(".content > *").forEach((child) => {
-      if (["procurement-view", "sales-view", "finance-view", "ai-view", "inventory-view", "customers-view", "reports-view", "settings-view"].includes(child.id)) child.hidden = child.id !== activeScreen;
+      if (["procurement-view", "sales-view", "pos-view", "finance-view", "ai-view", "inventory-view", "customers-view", "reports-view", "settings-view"].includes(child.id)) child.hidden = child.id !== activeScreen;
       else child.hidden = activeScreen !== null;
     });
     $("#sidebar").classList.remove("open");
     if (view === "sales" && accessToken) void refreshSales();
+    if (view === "pos" && accessToken) void refreshPos();
     if (view === "procurement" && accessToken) void refreshProcurement();
     if (view === "finance" && accessToken) void refreshFinance();
     if (view === "inventory" && accessToken) void refreshInventory();
@@ -148,6 +150,11 @@
   };
   const settingsMessage = (message, kind = "info") => {
     const el = $("#settings-message");
+    el.textContent = message;
+    el.className = "procurement-message " + kind;
+  };
+  const posMessage = (message, kind = "info") => {
+    const el = $("#pos-message");
     el.textContent = message;
     el.className = "procurement-message " + kind;
   };
@@ -477,6 +484,78 @@
     }
     if (errors.length) reportsMessage("Reports loaded with permission or endpoint limitations: " + errors.join(" · "), "error");
     else reportsMessage("Connected. Financial reports loaded from posted tenant records.", "success");
+  }
+  async function refreshPos() {
+    if (!accessToken) return;
+    const generation = sessionGeneration;
+    posMessage("Loading POS registers, cashier sessions and sales…");
+    const tasks = [
+      ["registers", "/pos/registers"],
+      ["sessions", "/pos/sessions"],
+      ["sales", "/pos/sales"],
+      ["branches", "/organization/branches"],
+      ["warehouses", "/inventory/warehouses"],
+      ["customers", "/crm/customers"],
+      ["items", "/inventory/items"]
+    ];
+    const results = await Promise.all(tasks.map(async ([key, path]) => {
+      try { return [key, await procurementRequest(path), null]; }
+      catch (error) { return [key, null, error]; }
+    }));
+    if (generation !== sessionGeneration || !accessToken) return;
+    const data = Object.fromEntries(results.map(([key, value]) => [key, value]));
+    const errors = results.filter(([, , error]) => error).map(([key, , error]) => key + ": " + error.message);
+    const hasError = (key) => errors.some((entry) => entry.startsWith(key + ":"));
+    const registers = data.registers || [];
+    const sessions = data.sessions || [];
+    const sales = data.sales || [];
+    const branches = data.branches || [];
+    const warehouses = data.warehouses || [];
+    const customers = data.customers || [];
+    const items = data.items || [];
+    const branchNames = new Map(branches.map((row) => [row.id, row.name || row.code || row.id]));
+    const warehouseNames = new Map(warehouses.map((row) => [row.id, row.name || row.code || row.id]));
+    const registerNames = new Map(registers.map((row) => [row.id, row.code + " · " + row.name]));
+    const sessionNames = new Map(sessions.map((row) => [row.id, (registerNames.get(row.register_id) || row.register_id) + " · " + row.opened_at]));
+
+    $("#pos-registers").innerHTML = registers.length ? registers.map((row) =>
+      '<tr><td><b>' + escapeHtml(row.code) + '</b></td><td>' + escapeHtml(row.name) + '</td><td>' +
+      escapeHtml(branchNames.get(row.branch_id) || row.branch_id) + '</td><td>' +
+      escapeHtml(warehouseNames.get(row.warehouse_id) || row.warehouse_id) + '</td><td><span class="status ' +
+      (row.is_active ? "paid" : "pending") + '">' + (row.is_active ? "Active" : "Inactive") + '</span></td></tr>'
+    ).join("") : '<tr><td colspan="5" class="empty-cell">' + (hasError("registers") ? "POS register access unavailable." : "No POS registers found.") + '</td></tr>';
+
+    $("#pos-sessions").innerHTML = sessions.length ? sessions.map((row) =>
+      '<tr><td><b>' + escapeHtml(String(row.id || "").slice(0, 8)) + '</b></td><td>' +
+      escapeHtml(registerNames.get(row.register_id) || row.register_id) + '</td><td>' +
+      escapeHtml(row.opened_at || "—") + '</td><td class="amount">' + escapeHtml(row.opening_float) +
+      '</td><td><span class="status ' + (row.status === "OPEN" ? "paid" : "pending") + '">' + escapeHtml(row.status) +
+      '</span></td><td class="amount">' + escapeHtml(row.closing_cash || "—") + '</td><td>' +
+      escapeHtml(row.closed_at || "—") + '</td></tr>'
+    ).join("") : '<tr><td colspan="7" class="empty-cell">' + (hasError("sessions") ? "POS session access unavailable." : "No POS sessions found.") + '</td></tr>';
+
+    $("#pos-sales").innerHTML = sales.length ? sales.map((row) =>
+      '<tr><td><b>' + escapeHtml(row.sale_number) + '</b></td><td>' +
+      escapeHtml(sessionNames.get(row.session_id) || row.session_id) + '</td><td>' + escapeHtml(row.currency) +
+      '</td><td class="amount">' + escapeHtml(row.total_amount) + '</td><td><span class="status ' +
+      (row.status === "COMPLETED" ? "paid" : "pending") + '">' + escapeHtml(row.status) + '</span></td><td>' +
+      (row.status === "DRAFT" ? '<button class="table-action" type="button" data-complete-pos-sale="' + escapeHtml(row.id) + '" data-pos-total="' + escapeHtml(row.total_amount) + '">Complete cash sale</button>' : "—") +
+      '</td></tr>'
+    ).join("") : '<tr><td colspan="6" class="empty-cell">' + (hasError("sales") ? "POS sales access unavailable." : "No POS sales found.") + '</td></tr>';
+
+    setOptions("#pos-register-branch", branches.filter((row) => row.is_active).map((row) => ({ id: row.id, label: row.code + " · " + row.name })), "Select active branch");
+    setOptions("#pos-register-warehouse", warehouses.filter((row) => row.is_active).map((row) => ({ id: row.id, label: row.code + " · " + row.name })), "Select active warehouse");
+    setOptions("#pos-open-register", registers.filter((row) => row.is_active).map((row) => ({ id: row.id, label: row.code + " · " + row.name })), "Select active register");
+    const openSessions = sessions.filter((row) => row.status === "OPEN").map((row) => ({
+      id: row.id,
+      label: (registerNames.get(row.register_id) || row.register_id) + " · opened " + row.opened_at + " · float " + row.opening_float
+    }));
+    ["#pos-cash-session", "#pos-close-session", "#pos-sale-session"].forEach((selector) => setOptions(selector, openSessions, "Select open session"));
+    setOptions("#pos-sale-customer", customers.filter((row) => row.is_active).map((row) => ({ id: row.id, label: row.code + " · " + row.name })), "Walk-in customer");
+    setOptions("#pos-sale-item", items.filter((row) => row.is_active).map((row) => ({ id: row.id, label: row.sku + " · " + row.name })), "Select active item");
+
+    if (errors.length) posMessage("POS data loaded with permission or endpoint limitations: " + errors.join(" · "), "error");
+    else posMessage("Connected. Loaded " + registers.length + " register(s), " + sessions.length + " session(s) and " + sales.length + " sale(s).", "success");
   }
   async function refreshSettings() {
     if (!accessToken) return;
@@ -813,6 +892,31 @@
     }
   });
   $("#settings-disconnect").addEventListener("click", () => $("#procurement-disconnect").click());
+  $("#pos-connect-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const candidate = $("#pos-token").value.trim();
+    if (!candidate) return;
+    // Clear any previous tenant's rows, caches and retry keys before switching identity.
+    $("#procurement-disconnect").click();
+    const generation = ++sessionGeneration;
+    accessToken = candidate;
+    posMessage("Verifying token, tenant membership and POS permissions…");
+    try {
+      const me = await procurementRequest("/me");
+      if (generation !== sessionGeneration || accessToken !== candidate) return;
+      syncAuthState("Connected · " + String(me.user_id).slice(0, 8));
+      $("#pos-token").value = "";
+      await refreshPos();
+    } catch (error) {
+      if (generation !== sessionGeneration || accessToken !== candidate) return;
+      accessToken = "";
+      $("#pos-token").value = "";
+      clearAiSession();
+      syncAuthState("Not connected");
+      posMessage(error.message, "error");
+    }
+  });
+  $("#pos-disconnect").addEventListener("click", () => $("#procurement-disconnect").click());
   $("#sales-refresh").addEventListener("click", refreshSales);
   $("#finance-refresh").addEventListener("click", refreshFinance);
   $("#inventory-refresh").addEventListener("click", refreshInventory);
@@ -820,6 +924,7 @@
   $("#reports-refresh").addEventListener("click", refreshReports);
   $("#reports-filter-form").addEventListener("submit", (event) => { event.preventDefault(); void refreshReports(); });
   $("#settings-refresh").addEventListener("click", refreshSettings);
+  $("#pos-refresh").addEventListener("click", refreshPos);
   $("#procurement-connect-form").addEventListener("submit", async (event) => {
     event.preventDefault();
     const candidate = $("#procurement-token").value.trim();
@@ -860,7 +965,13 @@
     $("#customers-token").value = "";
     $("#reports-token").value = "";
     $("#settings-token").value = "";
+    $("#pos-token").value = "";
     syncAuthState("Not connected");
+    $("#pos-registers").innerHTML = '<tr><td colspan="5" class="empty-cell">Connect to load registers.</td></tr>';
+    $("#pos-sessions").innerHTML = '<tr><td colspan="7" class="empty-cell">Connect to load sessions.</td></tr>';
+    $("#pos-sales").innerHTML = '<tr><td colspan="6" class="empty-cell">Connect to load POS sales.</td></tr>';
+    ["#pos-register-branch", "#pos-register-warehouse", "#pos-open-register", "#pos-cash-session", "#pos-close-session", "#pos-sale-session", "#pos-sale-customer", "#pos-sale-item"].forEach((selector) => { $(selector).innerHTML = '<option value="">Connect to load options</option>'; });
+    ["#pos-register-form", "#pos-open-session-form", "#pos-cash-movement-form", "#pos-close-session-form", "#pos-sale-form"].forEach((selector) => { const form = $(selector); form.reset(); clearRequestKey(form); });
     $("#settings-user-id").value = "Not connected";
     $("#settings-tenant-id").value = "Not connected";
     $("#settings-permissions").textContent = "Connect to inspect effective permissions for this session.";
@@ -926,6 +1037,8 @@
     reportsMessage("Disconnected. The access token and report results were cleared from page memory.");
 
     settingsMessage("Disconnected. The access token and workspace settings were cleared from page memory.");
+
+    posMessage("Disconnected. The access token and POS records were cleared from page memory.");
   });
   $("#procurement-refresh").addEventListener("click", refreshProcurement);
   $("#receipt-order").addEventListener("change", (event) => loadPurchaseOrderLines(event.target.value));
@@ -1047,6 +1160,90 @@
       await refreshSettings();
     } catch (error) { settingsMessage(error.message, "error"); }
     finally { submit.disabled = false; }
+  });
+  const bindPosForm = (selector, endpointFor, buildBody, successLabel) => {
+    $(selector).addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const formElement = event.currentTarget;
+      const submit = formElement.querySelector('[type="submit"]');
+      const form = new FormData(formElement);
+      const body = buildBody(form);
+      submit.disabled = true;
+      try {
+        const endpoint = endpointFor(form);
+        const result = await procurementRequest(endpoint, { method: "POST", mutate: true, body, idempotencyKey: requestKeyFor(formElement, body, "POST " + endpoint) });
+        clearRequestKey(formElement);
+        formElement.reset();
+        const label = result.code || result.sale_number || result.id || result.session_id || "";
+        posMessage(successLabel + " " + label + (result.expected_cash ? " · expected cash " + result.expected_cash + " · variance " + result.cash_variance : "") + ".", "success");
+        await refreshPos();
+      } catch (error) { posMessage(error.message, "error"); }
+      finally { submit.disabled = false; }
+    });
+  };
+  bindPosForm("#pos-register-form", () => "/pos/registers", (form) => ({
+    branch_id: String(form.get("branch_id") || ""),
+    warehouse_id: String(form.get("warehouse_id") || ""),
+    code: String(form.get("code") || "").trim(),
+    name: String(form.get("name") || "").trim()
+  }), "POS register created:");
+  bindPosForm("#pos-open-session-form", () => "/pos/sessions", (form) => ({
+    register_id: String(form.get("register_id") || ""),
+    opening_float: String(form.get("opening_float") || "0").trim() || "0"
+  }), "Cashier session opened:");
+  bindPosForm("#pos-cash-movement-form", (form) => "/pos/sessions/" + encodeURIComponent(String(form.get("session_id") || "")) + "/cash-movements", (form) => ({
+    movement_type: String(form.get("movement_type") || "CASH_IN"),
+    amount: String(form.get("amount") || "").trim(),
+    note: String(form.get("note") || "").trim() || null
+  }), "Cash movement recorded:");
+  bindPosForm("#pos-close-session-form", (form) => "/pos/sessions/" + encodeURIComponent(String(form.get("session_id") || "")) + "/close", (form) => ({
+    closing_cash: String(form.get("closing_cash") || "").trim(),
+    note: String(form.get("note") || "").trim() || null
+  }), "Cashier session closed:");
+  bindPosForm("#pos-sale-form", () => "/pos/sales", (form) => ({
+    session_id: String(form.get("session_id") || ""),
+    customer_id: String(form.get("customer_id") || "") || null,
+    sale_number: String(form.get("sale_number") || "").trim(),
+    currency: String(form.get("currency") || "MMK").trim().toUpperCase(),
+    tax_amount: String(form.get("tax_amount") || "0").trim() || "0",
+    lines: [{
+      item_id: String(form.get("item_id") || ""),
+      quantity: String(form.get("quantity") || "").trim(),
+      unit_price: String(form.get("unit_price") || "").trim(),
+      discount_amount: String(form.get("discount_amount") || "0").trim() || "0"
+    }]
+  }), "POS sale draft created:");
+  $("#pos-sales").addEventListener("click", async (event) => {
+    const button = event.target.closest("[data-complete-pos-sale]");
+    if (!button) return;
+    button.disabled = true;
+    const saleId = button.dataset.completePosSale;
+    try {
+      if (!button.dataset.tenderId) {
+        button.dataset.tenderKey ||= idempotencyKey();
+        const tender = await procurementRequest("/pos/sales/" + encodeURIComponent(saleId) + "/tenders", {
+          method: "POST", mutate: true, idempotencyKey: button.dataset.tenderKey,
+          body: { tender_type: "CASH", amount: button.dataset.posTotal, reference: null }
+        });
+        button.dataset.tenderId = tender.id;
+        delete button.dataset.tenderKey;
+        button.textContent = "Retry cash tender acceptance";
+      }
+      button.dataset.acceptKey ||= idempotencyKey();
+      const result = await procurementRequest("/pos/tenders/" + encodeURIComponent(button.dataset.tenderId) + "/accept", {
+        method: "POST", mutate: true, idempotencyKey: button.dataset.acceptKey
+      });
+      delete button.dataset.acceptKey;
+      delete button.dataset.tenderId;
+      posMessage(result.stock_consumed ? "Sale " + saleId + " completed and stock issued from the register warehouse." : "Cash tender accepted; sale remains draft until fully paid.", "success");
+      await refreshPos();
+    } catch (error) {
+      if (!button.dataset.tenderId) {
+        // Keep the tender key when creation failed because the server may have committed it.
+      }
+      posMessage(error.message, "error");
+      button.disabled = false;
+    }
   });
   $("#sales-order-form").addEventListener("submit", async (event) => {
     event.preventDefault();

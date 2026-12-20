@@ -15,7 +15,8 @@
       <p class="nav-label">WORKSPACE</p>
       <nav class="nav" aria-label="Main navigation">
         <button class="nav-item active" data-view="overview"><span>▦</span> Overview</button>
-        <button class="nav-item" data-view="sales"><span>↗</span> Sales & POS <i>3</i></button>
+        <button class="nav-item" data-view="sales"><span>↗</span> Sales &amp; Fulfillment</button>
+        <button class="nav-item" data-view="pos"><span>▣</span> POS</button>
         <button class="nav-item" data-view="inventory"><span>▤</span> Inventory</button>
         <button class="nav-item" data-view="procurement"><span>⇣</span> Procurement</button>
         <button class="nav-item" data-view="finance"><span>◫</span> Finance</button>
@@ -57,6 +58,93 @@
         </section>
         <section class="panel table-panel"><div class="panel-head"><div><h2>Recent transactions</h2><p>Latest activity across your workspace</p></div><button class="text-button" data-view-link="sales">View all transactions →</button></div><div class="table-scroll"><table><thead><tr><th>REFERENCE</th><th>CUSTOMER</th><th>DATE</th><th>AMOUNT</th><th>STATUS</th><th></th></tr></thead><tbody id="transactions"><tr><td><b>INV-2026-0128</b></td><td>Golden Land Trading</td><td>06 Dec 2026</td><td class="amount">MMK 1,250,000</td><td><span class="status paid">Paid</span></td><td>•••</td></tr><tr><td><b>POS-2026-0842</b></td><td>Walk-in customer</td><td>06 Dec 2026</td><td class="amount">MMK 485,000</td><td><span class="status paid">Paid</span></td><td>•••</td></tr><tr><td><b>SO-2026-0316</b></td><td>Shwe Pyi Supplies</td><td>05 Dec 2026</td><td class="amount">MMK 3,800,000</td><td><span class="status pending">Pending</span></td><td>•••</td></tr><tr><td><b>PO-2026-0204</b></td><td>Ayeyar Distribution</td><td>05 Dec 2026</td><td class="amount">MMK 2,140,000</td><td><span class="status review">In review</span></td><td>•••</td></tr></tbody></table></div></section>
         <section class="bottom-grid"><article class="panel"><div class="panel-head"><div><h2>Inventory alerts</h2><p>Items requiring attention</p></div><button class="text-button" data-view-link="inventory">View inventory →</button></div><div class="alert-row"><span class="product-icon">📦</span><div><b>Premium Jasmine Rice · 50kg</b><small>SKU-INV-0042 · Yangon warehouse</small></div><span class="stock low">12 left</span></div><div class="alert-row"><span class="product-icon">🧴</span><div><b>Cooking Oil · 5L</b><small>SKU-INV-0018 · Mandalay warehouse</small></div><span class="stock low">8 left</span></div><div class="alert-row"><span class="product-icon">🧃</span><div><b>Drinking Water · 20L</b><small>SKU-INV-0091 · Yangon warehouse</small></div><span class="stock healthy">In stock</span></div></article><article class="panel"><div class="panel-head"><div><h2>Quick actions</h2><p>Common business operations</p></div></div><div class="quick-grid"><button data-action="Create sales order"><span>＋</span><b>New sale</b><small>Record an order</small></button><button data-action="Receive goods"><span>⇣</span><b>Receive goods</b><small>Record procurement</small></button><button data-action="Stock adjustment"><span>▤</span><b>Adjust stock</b><small>Manage inventory</small></button><button data-action="Record payment"><span>◫</span><b>Record payment</b><small>Update finance</small></button></div></article></section>
+        <section id="pos-view" class="procurement-view" hidden>
+          <div class="procurement-heading">
+            <div><div class="eyebrow">REGISTERS · SESSIONS · CASH SALES</div><h1>POS</h1><p>Manage point-of-sale registers, open and close cashier sessions, record cash movements and complete cash sales with transactional stock issue.</p></div>
+            <button class="button secondary" id="pos-refresh" type="button">↻ Refresh POS</button>
+          </div>
+          <div class="panel procurement-connect">
+            <div class="panel-head"><div><h2>Secure API connection</h2><p>Use the same in-memory OIDC session used by the ERP workflow screens. It remains in page memory only.</p></div><span id="pos-auth-state" class="auth-state">Not connected</span></div>
+            <form id="pos-connect-form" class="connect-form">
+              <label class="field grow">Bearer access token<input id="pos-token" type="password" autocomplete="off" placeholder="Paste OIDC access token" required></label>
+              <button class="button primary" type="submit">Connect</button>
+              <button class="button secondary" id="pos-disconnect" type="button">Disconnect</button>
+            </form>
+            <p class="form-hint">POS endpoints enforce <code>pos.*</code> permissions, tenant scope, open-session rules and idempotency. Non-cash tenders remain disabled until provider settlement is verified.</p>
+          </div>
+          <div id="pos-message" class="procurement-message" role="status" aria-live="polite">Connect with an authorized user token to load POS registers, sessions and sales.</div>
+          <div class="procurement-grid">
+            <article class="panel">
+              <div class="panel-head"><div><h2>Create POS register</h2><p>Register a terminal linked to a branch-assigned warehouse.</p></div></div>
+              <form id="pos-register-form" class="form-grid">
+                <label class="field">Branch<select name="branch_id" id="pos-register-branch" required><option value="">Connect to load branches</option></select></label>
+                <label class="field">Warehouse<select name="warehouse_id" id="pos-register-warehouse" required><option value="">Connect to load warehouses</option></select></label>
+                <label class="field">Register code<input name="code" maxlength="40" required></label>
+                <label class="field">Register name<input name="name" maxlength="160" required></label>
+                <button class="button primary form-submit" type="submit">Create register</button>
+              </form>
+            </article>
+            <article class="panel">
+              <div class="panel-head"><div><h2>Open cashier session</h2><p>Each active register can have one open session at a time.</p></div></div>
+              <form id="pos-open-session-form" class="form-grid">
+                <label class="field">Active register<select name="register_id" id="pos-open-register" required><option value="">Connect to load registers</option></select></label>
+                <label class="field">Opening float<input name="opening_float" inputmode="decimal" pattern="[0-9]+(\.[0-9]{1,4})?" value="0" required></label>
+                <button class="button primary form-submit" type="submit">Open session</button>
+              </form>
+            </article>
+          </div>
+          <div class="procurement-grid">
+            <article class="panel">
+              <div class="panel-head"><div><h2>Record cash movement</h2><p>Cash in, cash out or refund against an open session.</p></div></div>
+              <form id="pos-cash-movement-form" class="form-grid">
+                <label class="field field-wide">Open session<select name="session_id" id="pos-cash-session" required><option value="">Connect to load open sessions</option></select></label>
+                <label class="field">Movement<select name="movement_type"><option value="CASH_IN">CASH_IN</option><option value="CASH_OUT">CASH_OUT</option><option value="REFUND">REFUND</option></select></label>
+                <label class="field">Amount<input name="amount" inputmode="decimal" pattern="[0-9]+(\.[0-9]{1,4})?" required></label>
+                <label class="field field-wide">Note<input name="note" maxlength="255"></label>
+                <button class="button primary form-submit" type="submit">Record movement</button>
+              </form>
+            </article>
+            <article class="panel">
+              <div class="panel-head"><div><h2>Close cashier session</h2><p>Reconciles expected cash and rejects draft sales or pending tenders.</p></div></div>
+              <form id="pos-close-session-form" class="form-grid">
+                <label class="field field-wide">Open session<select name="session_id" id="pos-close-session" required><option value="">Connect to load open sessions</option></select></label>
+                <label class="field">Counted cash<input name="closing_cash" inputmode="decimal" pattern="[0-9]+(\.[0-9]{1,4})?" required></label>
+                <label class="field">Note<input name="note" maxlength="500"></label>
+                <button class="button primary form-submit" type="submit">Close session</button>
+              </form>
+            </article>
+          </div>
+          <div class="procurement-grid">
+            <article class="panel">
+              <div class="panel-head"><div><h2>Create POS sale draft</h2><p>Save a one-line sale against an open session, then complete it with a cash tender.</p></div></div>
+              <form id="pos-sale-form" class="form-grid">
+                <label class="field">Open session<select name="session_id" id="pos-sale-session" required><option value="">Connect to load open sessions</option></select></label>
+                <label class="field">Customer (optional)<select name="customer_id" id="pos-sale-customer"><option value="">Walk-in customer</option></select></label>
+                <label class="field">Sale number<input name="sale_number" maxlength="48" required></label>
+                <label class="field">Currency<select name="currency"><option value="MMK">MMK</option><option value="USD">USD</option><option value="THB">THB</option></select></label>
+                <label class="field">Item<select name="item_id" id="pos-sale-item" required><option value="">Connect to load items</option></select></label>
+                <label class="field">Quantity<input name="quantity" inputmode="decimal" pattern="[0-9]+(\.[0-9]{1,4})?" required></label>
+                <label class="field">Unit price<input name="unit_price" inputmode="decimal" pattern="[0-9]+(\.[0-9]{1,4})?" required></label>
+                <label class="field">Discount amount<input name="discount_amount" inputmode="decimal" pattern="[0-9]+(\.[0-9]{1,4})?" value="0"></label>
+                <label class="field">Tax amount<input name="tax_amount" inputmode="decimal" pattern="[0-9]+(\.[0-9]{1,4})?" value="0"></label>
+                <button class="button primary form-submit" type="submit">Create sale draft</button>
+              </form>
+            </article>
+            <article class="panel procurement-table-panel">
+              <div class="panel-head"><div><h2>Registers</h2><p>Tenant-scoped POS terminals.</p></div></div>
+              <div class="table-wrap"><table><thead><tr><th>CODE</th><th>REGISTER</th><th>BRANCH</th><th>WAREHOUSE</th><th>STATUS</th></tr></thead><tbody id="pos-registers"><tr><td colspan="5" class="empty-cell">Connect to load registers.</td></tr></tbody></table></div>
+            </article>
+          </div>
+          <article class="panel procurement-table-panel">
+            <div class="panel-head"><div><h2>Cashier sessions</h2><p>Open and closed sessions with opening floats and cash counts.</p></div></div>
+            <div class="table-wrap"><table><thead><tr><th>SESSION</th><th>REGISTER</th><th>OPENED</th><th>OPENING FLOAT</th><th>STATUS</th><th>CLOSING CASH</th><th>CLOSED</th></tr></thead><tbody id="pos-sessions"><tr><td colspan="7" class="empty-cell">Connect to load sessions.</td></tr></tbody></table></div>
+          </article>
+          <article class="panel procurement-table-panel">
+            <div class="panel-head"><div><h2>POS sales</h2><p>Draft and completed sales. Completing a draft adds a cash tender for the total and accepts it atomically through the API.</p></div></div>
+            <div class="table-wrap"><table><thead><tr><th>SALE</th><th>SESSION</th><th>CURRENCY</th><th>TOTAL</th><th>STATUS</th><th>ACTION</th></tr></thead><tbody id="pos-sales"><tr><td colspan="6" class="empty-cell">Connect to load POS sales.</td></tr></tbody></table></div>
+          </article>
+          <p class="procurement-footnote">Accepting the final cash tender completes the sale and issues sale quantities from the register warehouse in the same PostgreSQL transaction. Failed stock or permission checks never fall back to demo data.</p>
+        </section>
         <section id="inventory-view" class="procurement-view" hidden>
           <div class="procurement-heading">
             <div><div class="eyebrow">ITEMS · WAREHOUSES · STOCK LEDGER</div><h1>Inventory</h1><p>Register items and warehouses, review stock balances and movements, and post controlled adjustments and transfers.</p></div>
@@ -679,7 +767,7 @@
           </article>
           <p class="procurement-footnote">Writes require an idempotency key, tenant-scoped permission checks and audit inside PostgreSQL transactions.</p>
         </section>
-        <footer><span>ARIMA v0.1.0 · Browser preview</span><span>Dashboard figures remain illustrative · Procurement, Sales, Finance, Inventory, Customers, Reports and Settings use authenticated PostgreSQL-backed APIs</span></footer>
+        <footer><span>ARIMA v0.1.0 · Browser preview</span><span>Dashboard figures remain illustrative · Procurement, Sales, POS, Finance, Inventory, Customers, Reports and Settings use authenticated PostgreSQL-backed APIs</span></footer>
       </section>
     </main>
   </div>

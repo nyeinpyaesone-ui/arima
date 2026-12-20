@@ -737,7 +737,7 @@ def test_runtime_verifier_rejects_direct_private_registry_column_grants(
     baseline = _run_runtime_security_verifier()
     assert baseline.returncode == 0, (
         "runtime security verifier must pass before the direct registry grant probe: "
-        f"stdout:\\n{baseline.stdout}\\nstderr:\\n{baseline.stderr}"
+        f"stdout:\n{baseline.stdout}\nstderr:\n{baseline.stderr}"
     )
 
     granted = False
@@ -755,12 +755,12 @@ def test_runtime_verifier_rejects_direct_private_registry_column_grants(
     assert rejected is not None
     assert rejected.returncode != 0, (
         f"runtime security verifier unexpectedly accepted a direct/PUBLIC column grant "
-        f"for {role_name}; stdout:\\n{rejected.stdout}\\nstderr:\\n{rejected.stderr}"
+        f"for {role_name}; stdout:\n{rejected.stdout}\nstderr:\n{rejected.stderr}"
     )
     recovered = _run_runtime_security_verifier()
     assert recovered.returncode == 0, (
         "runtime security verifier must pass after direct registry grant cleanup: "
-        f"stdout:\\n{recovered.stdout}\\nstderr:\\n{recovered.stderr}"
+        f"stdout:\n{recovered.stdout}\nstderr:\n{recovered.stderr}"
     )
 
 
@@ -812,7 +812,7 @@ def test_runtime_verifier_rejects_direct_or_public_worker_function_execute(
     baseline = _run_runtime_security_verifier()
     assert baseline.returncode == 0, (
         "runtime security verifier must pass before the worker-function grant probe: "
-        f"stdout:\\n{baseline.stdout}\\nstderr:\\n{baseline.stderr}"
+        f"stdout:\n{baseline.stdout}\nstderr:\n{baseline.stderr}"
     )
 
     granted = False
@@ -830,12 +830,12 @@ def test_runtime_verifier_rejects_direct_or_public_worker_function_execute(
     assert rejected is not None
     assert rejected.returncode != 0, (
         "runtime security verifier unexpectedly accepted a direct/PUBLIC worker-function "
-        f"EXECUTE grant; stdout:\\n{rejected.stdout}\\nstderr:\\n{rejected.stderr}"
+        f"EXECUTE grant; stdout:\n{rejected.stdout}\nstderr:\n{rejected.stderr}"
     )
     recovered = _run_runtime_security_verifier()
     assert recovered.returncode == 0, (
         "runtime security verifier must pass after worker-function grant cleanup: "
-        f"stdout:\\n{recovered.stdout}\\nstderr:\\n{recovered.stderr}"
+        f"stdout:\n{recovered.stdout}\nstderr:\n{recovered.stderr}"
     )
 
 

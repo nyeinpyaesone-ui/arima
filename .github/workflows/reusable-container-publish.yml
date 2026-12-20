@@ -50,6 +50,7 @@ jobs:
       contents: read
     strategy:
       fail-fast: true
+      # NOTE: keep this matrix in sync with the other stage's matrix below.
       matrix:
         image:
           - key: api
@@ -155,7 +156,11 @@ jobs:
 
   # Stage 2: push each scanned image. Every entry rebuilds from the warm GHA
   # cache, verifies that every requested tag resolves to its reported digest,
-  # and records the digest as a small artifact for the summary job.
+  # re-scans the exact pushed digest (the GHA cache is best-effort, so the
+  # pushed image is not guaranteed to be byte-identical to the stage-1
+  # candidate), and only then records the digest as a small artifact for the
+  # summary job. A failed re-scan fails the job closed before any digest is
+  # released for a release or deployment.
   push:
     name: Push ${{ matrix.image.title }}
     needs: build-and-scan
@@ -166,6 +171,7 @@ jobs:
       packages: write
     strategy:
       fail-fast: true
+      # NOTE: keep this matrix in sync with the other stage's matrix below.
       matrix:
         image:
           - key: api
@@ -279,6 +285,31 @@ jobs:
             fi
           done <<< "$TAG_SET"
 
+      - name: Cache pinned Trivy archive
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/arima-ci/trivy
+          key: trivy-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/ci/install-trivy.sh') }}
+
+      - name: Install pinned Trivy
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          TRIVY_CACHE_DIR="${HOME}/.cache/arima-ci/trivy" \
+            bash scripts/ci/install-trivy.sh "${RUNNER_TEMP}/trivy"
+
+      - name: Re-scan the exact pushed digest before releasing it
+        env:
+          IMAGE_DIGEST: ${{ steps.push.outputs.digest }}
+          REPOSITORY: ${{ github.repository }}
+          EXPECTED_REPOSITORY_SUFFIX: ${{ matrix.image.repository_suffix }}
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          [[ "$IMAGE_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]
+          image="ghcr.io/${REPOSITORY,,}/${EXPECTED_REPOSITORY_SUFFIX}@${IMAGE_DIGEST}"
+          bash scripts/ci/scan-container-images.sh "$image"
+
       - name: Record digest for the summary job
         env:
           IMAGE_DIGEST: ${{ steps.push.outputs.digest }}
@@ -294,6 +325,7 @@ jobs:
           name: digest-${{ matrix.image.key }}
           path: ${{ runner.temp }}/digest-${{ matrix.image.key }}.txt
           if-no-files-found: error
+          overwrite: true
           retention-days: 1
 
   # Stage 3: aggregate the per-image digests into the workflow outputs consumed

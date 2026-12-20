@@ -399,6 +399,16 @@ mod tests {
         assert!(javascript.contains("/accounting/accounts"));
         assert!(javascript.contains("/accounting/periods"));
         assert!(javascript.contains("/treasury/bank-accounts"));
+        assert!(html.contains("id=\"treasury-view\""));
+        assert!(html.contains("id=\"treasury-connect-form\""));
+        assert!(html.contains("id=\"treasury-account-form\""));
+        assert!(html.contains("id=\"treasury-map-form\""));
+        assert!(html.contains("id=\"treasury-statement-form\""));
+        assert!(html.contains("id=\"treasury-reconciliation-form\""));
+        assert!(html.contains("id=\"treasury-add-match\""));
+        assert!(javascript.contains("/treasury/bank-statements/lines"));
+        assert!(javascript.contains("/treasury/bank-reconciliations"));
+        assert!(javascript.contains("ledger-account"));
         assert!(javascript.contains("finance-sales-invoice-post-id"));
         assert!(javascript.contains("finance-customer-receipt-invoice"));
         assert!(javascript.contains("data-finance-document"));

@@ -1,6 +1,6 @@
 (() => {
   const $ = (selector) => document.querySelector(selector);
-  const authScreenIds = ["sales", "pos", "procurement", "finance", "inventory", "manufacturing", "people", "customers", "reports", "settings"];
+  const authScreenIds = ["sales", "pos", "procurement", "finance", "treasury", "inventory", "manufacturing", "people", "customers", "reports", "settings"];
   const syncAuthState = (text) => {
     authScreenIds.forEach((screen) => {
       const el = $("#" + screen + "-auth-state");
@@ -26,6 +26,7 @@
     people: ["People", "Employee directory and attendance records · connected ERP workflow."],
     procurement: ["Procurement", "Purchase orders, supplier activity and goods receiving."],
     finance: ["Finance", "Invoices, settlements and ledger posting · authenticated accounting workflows."],
+    treasury: ["Treasury", "Bank accounts, statements and reconciliation · authenticated treasury workflows."],
     ai: ["AI Agent", "Controlled ERP assistant · tenant-scoped read-only context and review-only proposals."],
     customers: ["Customers", "Customer directory and account activity."],
     reports: ["Reports", "Operational and financial reporting workspace."],
@@ -44,9 +45,9 @@
     $("#page-subtitle").textContent = copy[1];
     $("#crumb").textContent = copy[0];
     document.querySelectorAll(".nav-item").forEach((item) => item.classList.toggle("active", item.dataset.view === view));
-    const activeScreen = ["procurement", "sales", "pos", "finance", "ai", "inventory", "manufacturing", "people", "customers", "reports", "settings"].includes(view) ? view + "-view" : null;
+    const activeScreen = ["procurement", "sales", "pos", "finance", "treasury", "ai", "inventory", "manufacturing", "people", "customers", "reports", "settings"].includes(view) ? view + "-view" : null;
     document.querySelectorAll(".content > *").forEach((child) => {
-      if (["procurement-view", "sales-view", "pos-view", "finance-view", "ai-view", "inventory-view", "manufacturing-view", "people-view", "customers-view", "reports-view", "settings-view"].includes(child.id)) child.hidden = child.id !== activeScreen;
+      if (["procurement-view", "sales-view", "pos-view", "finance-view", "treasury-view", "ai-view", "inventory-view", "manufacturing-view", "people-view", "customers-view", "reports-view", "settings-view"].includes(child.id)) child.hidden = child.id !== activeScreen;
       else child.hidden = activeScreen !== null;
     });
     $("#sidebar").classList.remove("open");
@@ -54,6 +55,7 @@
     if (view === "pos" && accessToken) void refreshPos();
     if (view === "procurement" && accessToken) void refreshProcurement();
     if (view === "finance" && accessToken) void refreshFinance();
+    if (view === "treasury" && accessToken) void refreshTreasury();
     if (view === "inventory" && accessToken) void refreshInventory();
     if (view === "manufacturing" && accessToken) void refreshManufacturing();
     if (view === "people" && accessToken) void refreshPeople();
@@ -142,6 +144,11 @@
     el.textContent = message;
     el.className = "procurement-message " + kind;
   };
+  const treasuryMessage = (message, kind = "info") => {
+    const el = $("#treasury-message");
+    el.textContent = message;
+    el.className = "procurement-message " + kind;
+  };
   const customersMessage = (message, kind = "info") => {
     const el = $("#customers-message");
     el.textContent = message;
@@ -202,8 +209,9 @@
     if (!response.ok) throw new Error(body.detail || ("Request failed (HTTP " + response.status + ")"));
     return body;
   }
-  const setOptions = (selector, rows, label, valueKey = "id") => {
-    const el = $(selector);
+  const setOptions = (target, rows, label, valueKey = "id") => {
+    const el = typeof target === "string" ? $(target) : target;
+    if (!el) return;
     const current = el.value;
     el.innerHTML = '<option value="">' + escapeHtml(label) + '</option>' + rows.map((row) => '<option value="' + escapeHtml(row[valueKey]) + '">' + escapeHtml(row.label) + '</option>').join("");
     if (rows.some((row) => String(row[valueKey]) === current)) el.value = current;
@@ -541,6 +549,81 @@
 
     if (errors.length) peopleMessage("People data loaded with permission or endpoint limitations: " + errors.join(" · "), "error");
     else peopleMessage("Connected. Loaded " + employees.length + " employee(s) and " + attendance.length + " attendance record(s).", "success");
+  }
+  function syncTreasuryReconRows() {
+    const rows = Array.from(document.querySelectorAll("#treasury-recon-matches [data-recon-match]"));
+    rows.forEach((row) => {
+      const remove = row.querySelector("[data-remove-recon-match]");
+      if (remove) remove.hidden = rows.length === 1;
+    });
+  }
+  function resetTreasuryReconMatches() {
+    const container = $("#treasury-recon-matches");
+    container.querySelectorAll("[data-recon-match]").forEach((row, index) => { if (index > 0) row.remove(); });
+    const first = container.querySelector("[data-recon-match]");
+    if (first) {
+      const select = first.querySelector('select[name="statement_line_id"]');
+      if (select) select.innerHTML = '<option value="">Connect to load unreconciled lines</option>';
+      const input = first.querySelector('input[name="journal_line_id"]');
+      if (input) input.value = "";
+    }
+    syncTreasuryReconRows();
+  }
+  async function refreshTreasury() {
+    if (!accessToken) return;
+    const generation = sessionGeneration;
+    treasuryMessage("Loading tenant bank accounts, statement lines and active ASSET ledger accounts…");
+    const tasks = [
+      ["bankAccounts", "/treasury/bank-accounts"],
+      ["statementLines", "/treasury/bank-statements/lines"],
+      ["accounts", "/accounting/accounts"]
+    ];
+    const results = await Promise.all(tasks.map(async ([key, path]) => {
+      try { return [key, await procurementRequest(path), null]; }
+      catch (error) { return [key, null, error]; }
+    }));
+    if (generation !== sessionGeneration || !accessToken) return;
+    const data = Object.fromEntries(results.map(([key, value]) => [key, value]));
+    const errors = results.filter(([, , error]) => error).map(([key, , error]) => key + ": " + error.message);
+    const hasError = (key) => errors.some((entry) => entry.startsWith(key + ":"));
+    const bankAccounts = Array.isArray(data.bankAccounts) ? data.bankAccounts : [];
+    const statementLines = Array.isArray(data.statementLines) ? data.statementLines : [];
+    const accounts = Array.isArray(data.accounts) ? data.accounts : [];
+    const bankNames = new Map(bankAccounts.map((row) => [row.id, row.code + " · " + row.name]));
+    const activeBanks = bankAccounts.filter((row) => row.is_active);
+    const assetAccounts = accounts.filter((row) => row.is_active && row.account_type === "ASSET");
+    const unreconciled = statementLines.filter((row) => !row.reconciled);
+
+    $("#treasury-accounts").innerHTML = bankAccounts.length ? bankAccounts.map((row) =>
+      '<tr><td><b>' + escapeHtml(row.code) + '</b></td><td>' + escapeHtml(row.name) +
+      '</td><td>' + escapeHtml(row.bank_name) + '</td><td>' + escapeHtml(row.account_reference) +
+      '</td><td>' + escapeHtml(row.currency) + '</td><td><span class="status ' +
+      (row.is_active ? "paid" : "pending") + '">' + (row.is_active ? "ACTIVE" : "INACTIVE") + '</span></td></tr>'
+    ).join("") : '<tr><td colspan="6" class="empty-cell">' + (hasError("bankAccounts") ? "Bank account access unavailable." : "No bank accounts found.") + '</td></tr>';
+
+    $("#treasury-statements").innerHTML = statementLines.length ? statementLines.map((row) =>
+      '<tr><td><b>' + escapeHtml(bankNames.get(row.bank_account_id) || row.bank_account_id) + '</b></td><td>' +
+      escapeHtml(row.external_reference) + '</td><td>' + escapeHtml(row.transaction_date) +
+      '</td><td>' + escapeHtml(row.description || "—") + '</td><td class="amount">' +
+      escapeHtml(row.amount) + '</td><td>' + escapeHtml(row.currency) + '</td><td><span class="status ' +
+      (row.reconciled ? "paid" : "pending") + '">' + (row.reconciled ? "RECONCILED" : "UNRECONCILED") + '</span></td></tr>'
+    ).join("") : '<tr><td colspan="7" class="empty-cell">' + (hasError("statementLines") ? "Statement line access unavailable." : "No statement lines found.") + '</td></tr>';
+
+    const bankOptions = activeBanks.map((row) => ({ id: row.id, label: row.code + " · " + row.name + " · " + row.currency }));
+    setOptions("#treasury-map-bank", bankOptions, "Select active bank account");
+    setOptions("#treasury-statement-bank", bankOptions, "Select active bank account");
+    setOptions("#treasury-recon-bank", bankOptions, "Select active bank account");
+    setOptions("#treasury-map-ledger", assetAccounts.map((row) => ({ id: row.id, label: row.code + " · " + row.name + " (ASSET)" })), "Select active ASSET ledger account");
+    const unreconciledOptions = unreconciled.map((row) => ({
+      id: row.id,
+      label: (bankNames.get(row.bank_account_id) || row.bank_account_id) + " · " + row.transaction_date + " · " + row.amount + " " + row.currency + " · " + row.external_reference
+    }));
+    document.querySelectorAll('#treasury-recon-matches select[name="statement_line_id"]').forEach((select, index) => {
+      setOptions(select, unreconciledOptions, index === 0 ? "Select unreconciled statement line" : "Select another unreconciled statement line");
+    });
+
+    if (errors.length) treasuryMessage("Treasury data loaded with permission or endpoint limitations: " + errors.join(" · "), "error");
+    else treasuryMessage("Connected. Loaded " + bankAccounts.length + " bank account(s), " + statementLines.length + " statement line(s) (" + unreconciled.length + " unreconciled) and " + assetAccounts.length + " active ASSET ledger account(s).", "success");
   }
   async function refreshManufacturing() {
     if (!accessToken) return;
@@ -1082,6 +1165,32 @@
     }
   });
   $("#people-disconnect").addEventListener("click", () => $("#procurement-disconnect").click());
+  $("#treasury-connect-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const candidate = $("#treasury-token").value.trim();
+    if (!candidate) return;
+    // Clear any previous tenant's rows, caches and retry keys before switching identity.
+    $("#procurement-disconnect").click();
+    const generation = ++sessionGeneration;
+    accessToken = candidate;
+    treasuryMessage("Verifying token, tenant membership and treasury permissions…");
+    try {
+      const me = await procurementRequest("/me");
+      if (generation !== sessionGeneration || accessToken !== candidate) return;
+      syncAuthState("Connected · " + String(me.user_id).slice(0, 8));
+      $("#treasury-token").value = "";
+      await refreshTreasury();
+    } catch (error) {
+      if (generation !== sessionGeneration || accessToken !== candidate) return;
+      accessToken = "";
+      $("#treasury-token").value = "";
+      clearAiSession();
+      syncAuthState("Not connected");
+      treasuryMessage(error.message, "error");
+    }
+  });
+  $("#treasury-disconnect").addEventListener("click", () => $("#procurement-disconnect").click());
+  $("#treasury-refresh").addEventListener("click", refreshTreasury);
   $("#sales-refresh").addEventListener("click", refreshSales);
   $("#finance-refresh").addEventListener("click", refreshFinance);
   $("#inventory-refresh").addEventListener("click", refreshInventory);
@@ -1135,6 +1244,7 @@
     $("#pos-token").value = "";
     $("#manufacturing-token").value = "";
     $("#people-token").value = "";
+    $("#treasury-token").value = "";
     syncAuthState("Not connected");
     $("#people-employees").innerHTML = '<tr><td colspan="7" class="empty-cell">Connect to load employees.</td></tr>';
     $("#people-attendance").innerHTML = '<tr><td colspan="5" class="empty-cell">Connect to load attendance entries.</td></tr>';
@@ -1220,6 +1330,13 @@
     manufacturingMessage("Disconnected. The access token and manufacturing records were cleared from page memory.");
 
     peopleMessage("Disconnected. The access token and people records were cleared from page memory.");
+
+    $("#treasury-accounts").innerHTML = '<tr><td colspan="6" class="empty-cell">Connect to load bank accounts.</td></tr>';
+    $("#treasury-statements").innerHTML = '<tr><td colspan="7" class="empty-cell">Connect to load statement lines.</td></tr>';
+    resetTreasuryReconMatches();
+    ["#treasury-map-bank", "#treasury-map-ledger", "#treasury-statement-bank", "#treasury-recon-bank"].forEach((selector) => { $(selector).innerHTML = '<option value="">Connect to load options</option>'; });
+    ["#treasury-account-form", "#treasury-map-form", "#treasury-statement-form", "#treasury-reconciliation-form"].forEach((selector) => { const form = $(selector); form.reset(); clearRequestKey(form); });
+    treasuryMessage("Disconnected. The access token and treasury records were cleared from page memory.");
   });
   $("#procurement-refresh").addEventListener("click", refreshProcurement);
   $("#receipt-order").addEventListener("change", (event) => loadPurchaseOrderLines(event.target.value));
@@ -1492,6 +1609,120 @@
   };
   bindManufacturingAction("#manufacturing-boms", "data-activate-bom", (id) => "/manufacturing/boms/" + encodeURIComponent(id) + "/activate", "BOM activated:");
   bindManufacturingAction("#manufacturing-work-orders", "data-release-work-order", (id) => "/manufacturing/work-orders/" + encodeURIComponent(id) + "/release", "Work order released:");
+  $("#treasury-add-match").addEventListener("click", () => {
+    const container = $("#treasury-recon-matches");
+    const first = container.querySelector("[data-recon-match]");
+    if (!first) return;
+    const row = first.cloneNode(true);
+    const select = row.querySelector('select[name="statement_line_id"]');
+    if (select) select.value = "";
+    const input = row.querySelector('input[name="journal_line_id"]');
+    if (input) input.value = "";
+    container.appendChild(row);
+    syncTreasuryReconRows();
+  });
+  $("#treasury-recon-matches").addEventListener("click", (event) => {
+    const remove = event.target.closest("[data-remove-recon-match]");
+    if (!remove) return;
+    const rows = document.querySelectorAll("#treasury-recon-matches [data-recon-match]");
+    if (rows.length <= 1) return;
+    remove.closest("[data-recon-match]").remove();
+    syncTreasuryReconRows();
+    clearRequestKey($("#treasury-reconciliation-form"));
+  });
+  $("#treasury-account-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const formElement = event.currentTarget;
+    const submit = formElement.querySelector('[type="submit"]');
+    const form = new FormData(formElement);
+    const body = {
+      code: String(form.get("code") || "").trim(),
+      name: String(form.get("name") || "").trim(),
+      bank_name: String(form.get("bank_name") || "").trim(),
+      account_reference: String(form.get("account_reference") || "").trim(),
+      currency: String(form.get("currency") || "MMK").trim().toUpperCase()
+    };
+    submit.disabled = true;
+    try {
+      const result = await procurementRequest("/treasury/bank-accounts", { method: "POST", mutate: true, body, idempotencyKey: requestKeyFor(formElement, body) });
+      clearRequestKey(formElement);
+      formElement.reset();
+      treasuryMessage("Bank account " + result.code + " created in " + result.currency + ".", "success");
+      await refreshTreasury();
+    } catch (error) { treasuryMessage(error.message, "error"); }
+    finally { submit.disabled = false; }
+  });
+  $("#treasury-map-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const formElement = event.currentTarget;
+    const submit = formElement.querySelector('[type="submit"]');
+    const form = new FormData(formElement);
+    const bankAccountId = String(form.get("bank_account_id") || "");
+    const body = { ledger_account_id: String(form.get("ledger_account_id") || "") };
+    const endpoint = "/treasury/bank-accounts/" + encodeURIComponent(bankAccountId) + "/ledger-account";
+    submit.disabled = true;
+    try {
+      await procurementRequest(endpoint, { method: "PUT", mutate: true, body, idempotencyKey: requestKeyFor(formElement, body, "PUT " + endpoint) });
+      clearRequestKey(formElement);
+      formElement.reset();
+      treasuryMessage("Bank account mapped to the selected ASSET ledger account.", "success");
+      await refreshTreasury();
+    } catch (error) { treasuryMessage(error.message, "error"); }
+    finally { submit.disabled = false; }
+  });
+  $("#treasury-statement-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const formElement = event.currentTarget;
+    const submit = formElement.querySelector('[type="submit"]');
+    const form = new FormData(formElement);
+    const body = {
+      bank_account_id: String(form.get("bank_account_id") || ""),
+      lines: [{
+        external_reference: String(form.get("external_reference") || "").trim(),
+        transaction_date: String(form.get("transaction_date") || ""),
+        description: String(form.get("description") || "").trim() || null,
+        amount: String(form.get("amount") || "").trim(),
+        currency: String(form.get("currency") || "MMK").trim().toUpperCase()
+      }]
+    };
+    submit.disabled = true;
+    try {
+      const result = await procurementRequest("/treasury/bank-statements/lines", { method: "POST", mutate: true, body, idempotencyKey: requestKeyFor(formElement, body) });
+      clearRequestKey(formElement);
+      formElement.reset();
+      treasuryMessage(result.imported_count + " statement line(s) imported.", "success");
+      await refreshTreasury();
+    } catch (error) { treasuryMessage(error.message, "error"); }
+    finally { submit.disabled = false; }
+  });
+  $("#treasury-reconciliation-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const formElement = event.currentTarget;
+    const submit = formElement.querySelector('[type="submit"]');
+    const form = new FormData(formElement);
+    const matches = Array.from(formElement.querySelectorAll("[data-recon-match]")).map((row) => ({
+      statement_line_id: String(row.querySelector('select[name="statement_line_id"]')?.value || ""),
+      journal_line_id: String(row.querySelector('input[name="journal_line_id"]')?.value || "").trim()
+    }));
+    const body = {
+      bank_account_id: String(form.get("bank_account_id") || ""),
+      statement_start: String(form.get("statement_start") || ""),
+      statement_end: String(form.get("statement_end") || ""),
+      opening_balance: String(form.get("opening_balance") || "").trim(),
+      closing_balance: String(form.get("closing_balance") || "").trim(),
+      matches
+    };
+    submit.disabled = true;
+    try {
+      const result = await procurementRequest("/treasury/bank-reconciliations", { method: "POST", mutate: true, body, idempotencyKey: requestKeyFor(formElement, body) });
+      clearRequestKey(formElement);
+      formElement.reset();
+      resetTreasuryReconMatches();
+      treasuryMessage("Reconciliation " + String(result.id || "").slice(0, 8) + " completed with " + result.matched_line_count + " matched statement line(s).", "success");
+      await refreshTreasury();
+    } catch (error) { treasuryMessage(error.message, "error"); }
+    finally { submit.disabled = false; }
+  });
   const peopleTimestamp = (value) => {
     if (!value) return null;
     if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(value)) return value + ":00Z";

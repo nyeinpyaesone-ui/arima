@@ -22,6 +22,7 @@
         <button class="nav-item" data-view="people"><span>♟</span> People</button>
         <button class="nav-item" data-view="procurement"><span>⇣</span> Procurement</button>
         <button class="nav-item" data-view="finance"><span>◫</span> Finance</button>
+        <button class="nav-item" data-view="treasury"><span>▤</span> Treasury</button>
         <button class="nav-item" data-view="ai"><span>✧</span> AI Agent</button>
         <button class="nav-item" data-view="customers"><span>♙</span> Customers</button>
       </nav>
@@ -678,6 +679,90 @@
           </div>
           <p class="procurement-footnote">Business writes require an idempotency key and are committed by the Rust API in PostgreSQL. Failed authorization or validation never falls back to demo data.</p>
         </section>
+        <section id="treasury-view" class="procurement-view" hidden>
+          <div class="procurement-heading">
+            <div><div class="eyebrow">BANK ACCOUNTS · STATEMENTS · RECONCILIATION</div><h1>Treasury</h1><p>Manage tenant bank accounts, map them to active ledger accounts, import bank statement lines and reconcile statement periods against posted ledger movements.</p></div>
+            <button class="button secondary" id="treasury-refresh" type="button">↻ Refresh treasury</button>
+          </div>
+          <div class="panel procurement-connect">
+            <div class="panel-head"><div><h2>Secure API connection</h2><p>Use the same in-memory OIDC session used by the ERP workflow screens. It remains in page memory only.</p></div><span id="treasury-auth-state" class="auth-state">Not connected</span></div>
+            <form id="treasury-connect-form" class="connect-form">
+              <label class="field grow">Bearer access token<input id="treasury-token" type="password" autocomplete="off" placeholder="Paste OIDC access token" required></label>
+              <button class="button primary" type="submit">Connect</button>
+              <button class="button secondary" id="treasury-disconnect" type="button">Disconnect</button>
+            </form>
+            <p class="form-hint">Treasury endpoints enforce <code>treasury.*</code> permissions, tenant scope, active bank-account and ledger-account checks, exact reconciliation rules and idempotency.</p>
+          </div>
+          <div id="treasury-message" class="procurement-message" role="status" aria-live="polite">Connect with an authorized user token to load treasury records.</div>
+          <div class="procurement-grid">
+            <article class="panel">
+              <div class="panel-head"><div><h2>Create bank account</h2><p>Register a tenant bank account used by receipts, payments and statements.</p></div></div>
+              <form id="treasury-account-form" class="form-grid">
+                <label class="field">Account code<input name="code" maxlength="40" required></label>
+                <label class="field">Account name<input name="name" maxlength="160" required></label>
+                <label class="field">Bank name<input name="bank_name" maxlength="160" required></label>
+                <label class="field">Account reference<input name="account_reference" maxlength="120" required></label>
+                <label class="field">Currency<input name="currency" value="MMK" minlength="3" maxlength="3" required></label>
+                <button class="button primary form-submit" type="submit">Create bank account</button>
+              </form>
+            </article>
+            <article class="panel">
+              <div class="panel-head"><div><h2>Map ledger account</h2><p>Link an active bank account to a tenant-local ASSET ledger account.</p></div></div>
+              <form id="treasury-map-form" class="form-grid">
+                <label class="field">Active bank account<select name="bank_account_id" id="treasury-map-bank" required><option value="">Connect to load bank accounts</option></select></label>
+                <label class="field">Active ASSET ledger account<select name="ledger_account_id" id="treasury-map-ledger" required><option value="">Connect to load accounts</option></select></label>
+                <button class="button primary form-submit" type="submit">Map ledger account</button>
+              </form>
+            </article>
+          </div>
+          <div class="procurement-grid">
+            <article class="panel">
+              <div class="panel-head"><div><h2>Import bank statement line</h2><p>Import one unique statement reference for an active bank account.</p></div></div>
+              <form id="treasury-statement-form" class="form-grid">
+                <label class="field">Active bank account<select name="bank_account_id" id="treasury-statement-bank" required><option value="">Connect to load bank accounts</option></select></label>
+                <label class="field">External reference<input name="external_reference" maxlength="120" required></label>
+                <label class="field">Transaction date<input name="transaction_date" type="date" required></label>
+                <label class="field">Description<input name="description" maxlength="255"></label>
+                <label class="field">Signed amount<input name="amount" inputmode="decimal" pattern="-?[0-9]+(\.[0-9]{1,4})?" required></label>
+                <label class="field">Currency<select name="currency"><option value="MMK">MMK</option><option value="USD">USD</option><option value="THB">THB</option></select></label>
+                <button class="button primary form-submit" type="submit">Import statement line</button>
+              </form>
+            </article>
+            <article class="panel">
+              <div class="panel-head"><div><h2>Complete bank reconciliation</h2><p>Match every unreconciled statement line in the period to a posted ledger line. Enter the posted journal line UUID supplied by your ledger workflow.</p></div></div>
+              <form id="treasury-reconciliation-form" class="form-grid">
+                <label class="field">Active mapped bank account<select name="bank_account_id" id="treasury-recon-bank" required><option value="">Connect to load bank accounts</option></select></label>
+                <label class="field">Statement start<input name="statement_start" type="date" required></label>
+                <label class="field">Statement end<input name="statement_end" type="date" required></label>
+                <label class="field">Opening balance<input name="opening_balance" inputmode="decimal" pattern="-?[0-9]+(\.[0-9]{1,4})?" required></label>
+                <label class="field">Closing balance<input name="closing_balance" inputmode="decimal" pattern="-?[0-9]+(\.[0-9]{1,4})?" required></label>
+                <div class="field field-wide">
+                  <span>Statement-to-ledger matches</span>
+                  <div id="treasury-recon-matches" class="form-grid">
+                    <div class="form-grid field-wide" data-recon-match>
+                      <label class="field">Unreconciled statement line<select name="statement_line_id" required><option value="">Connect to load unreconciled lines</option></select></label>
+                      <label class="field">Posted journal line UUID<input name="journal_line_id" pattern="[0-9a-fA-F-]{36}" placeholder="00000000-0000-0000-0000-000000000000" required></label>
+                      <button class="table-action field-wide" type="button" data-remove-recon-match hidden>Remove this match</button>
+                    </div>
+                  </div>
+                  <button class="table-action" id="treasury-add-match" type="button">＋ Add another match</button>
+                </div>
+                <button class="button primary form-submit" type="submit">Complete reconciliation</button>
+              </form>
+            </article>
+          </div>
+          <div class="procurement-grid">
+            <article class="panel procurement-table-panel">
+              <div class="panel-head"><div><h2>Bank accounts</h2><p>Tenant bank accounts available for settlements and statements.</p></div></div>
+              <div class="table-wrap"><table><thead><tr><th>CODE</th><th>ACCOUNT</th><th>BANK</th><th>REFERENCE</th><th>CURRENCY</th><th>STATUS</th></tr></thead><tbody id="treasury-accounts"><tr><td colspan="6" class="empty-cell">Connect to load bank accounts.</td></tr></tbody></table></div>
+            </article>
+            <article class="panel procurement-table-panel">
+              <div class="panel-head"><div><h2>Statement lines</h2><p>Latest 1000 imported statement lines.</p></div></div>
+              <div class="table-wrap"><table><thead><tr><th>ACCOUNT</th><th>REFERENCE</th><th>DATE</th><th>DESCRIPTION</th><th>AMOUNT</th><th>CURRENCY</th><th>STATUS</th></tr></thead><tbody id="treasury-statements"><tr><td colspan="7" class="empty-cell">Connect to load statement lines.</td></tr></tbody></table></div>
+            </article>
+          </div>
+          <p class="procurement-footnote">Reconciliation completes only when every statement line in the period is matched once, amounts and currencies match posted ledger lines exactly, and both statement and ledger opening/closing balances agree. Failed checks roll back atomically.</p>
+        </section>
         <section id="ai-view" class="procurement-view" hidden>
           <div class="procurement-heading">
             <div><div class="eyebrow">AI ASSISTANT · CONTROLLED ERP CONTEXT</div><h1>AI Agent</h1><p>Ask operational questions and prepare review-only proposals. Business actions are never executed by the agent.</p></div>
@@ -872,7 +957,7 @@
           </article>
           <p class="procurement-footnote">Writes require an idempotency key, tenant-scoped permission checks and audit inside PostgreSQL transactions.</p>
         </section>
-        <footer><span>ARIMA v0.1.0 · Browser preview</span><span>Dashboard figures remain illustrative · Procurement, Sales, POS, Finance, Inventory, Manufacturing, People, Customers, Reports and Settings use authenticated PostgreSQL-backed APIs</span></footer>
+        <footer><span>ARIMA v0.1.0 · Browser preview</span><span>Dashboard figures remain illustrative · Procurement, Sales, POS, Finance, Treasury, Inventory, Manufacturing, People, Customers, Reports and Settings use authenticated PostgreSQL-backed APIs</span></footer>
       </section>
     </main>
   </div>

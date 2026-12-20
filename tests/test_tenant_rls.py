@@ -664,6 +664,181 @@ def test_runtime_verifier_rejects_activatable_private_outbox_privileges(
     )
 
 
+
+@pytest.mark.parametrize(
+    ("role_name", "grant_statement", "revoke_statement"),
+    [
+        (
+            "arima_runtime",
+            "GRANT SELECT (tenant_id) ON TABLE public.integration_outbox_tenants TO arima_runtime",
+            "REVOKE SELECT (tenant_id) ON TABLE public.integration_outbox_tenants FROM arima_runtime",
+        ),
+        (
+            "arima_runtime",
+            "GRANT INSERT (tenant_id) ON TABLE public.integration_outbox_tenants TO arima_runtime",
+            "REVOKE INSERT (tenant_id) ON TABLE public.integration_outbox_tenants FROM arima_runtime",
+        ),
+        (
+            "arima_runtime",
+            "GRANT UPDATE (tenant_id) ON TABLE public.integration_outbox_tenants TO arima_runtime",
+            "REVOKE UPDATE (tenant_id) ON TABLE public.integration_outbox_tenants FROM arima_runtime",
+        ),
+        (
+            "arima_runtime",
+            "GRANT REFERENCES (tenant_id) ON TABLE public.integration_outbox_tenants TO arima_runtime",
+            "REVOKE REFERENCES (tenant_id) ON TABLE public.integration_outbox_tenants FROM arima_runtime",
+        ),
+        (
+            "arima_outbox_worker",
+            "GRANT SELECT (tenant_id) ON TABLE public.integration_outbox_tenants TO arima_outbox_worker",
+            "REVOKE SELECT (tenant_id) ON TABLE public.integration_outbox_tenants FROM arima_outbox_worker",
+        ),
+        (
+            "arima_outbox_worker",
+            "GRANT INSERT (tenant_id) ON TABLE public.integration_outbox_tenants TO arima_outbox_worker",
+            "REVOKE INSERT (tenant_id) ON TABLE public.integration_outbox_tenants FROM arima_outbox_worker",
+        ),
+        (
+            "arima_outbox_worker",
+            "GRANT UPDATE (tenant_id) ON TABLE public.integration_outbox_tenants TO arima_outbox_worker",
+            "REVOKE UPDATE (tenant_id) ON TABLE public.integration_outbox_tenants FROM arima_outbox_worker",
+        ),
+        (
+            "arima_outbox_worker",
+            "GRANT REFERENCES (tenant_id) ON TABLE public.integration_outbox_tenants TO arima_outbox_worker",
+            "REVOKE REFERENCES (tenant_id) ON TABLE public.integration_outbox_tenants FROM arima_outbox_worker",
+        ),
+        (
+            "PUBLIC",
+            "GRANT SELECT (tenant_id) ON TABLE public.integration_outbox_tenants TO PUBLIC",
+            "REVOKE SELECT (tenant_id) ON TABLE public.integration_outbox_tenants FROM PUBLIC",
+        ),
+        (
+            "PUBLIC",
+            "GRANT INSERT (tenant_id) ON TABLE public.integration_outbox_tenants TO PUBLIC",
+            "REVOKE INSERT (tenant_id) ON TABLE public.integration_outbox_tenants FROM PUBLIC",
+        ),
+        (
+            "PUBLIC",
+            "GRANT UPDATE (tenant_id) ON TABLE public.integration_outbox_tenants TO PUBLIC",
+            "REVOKE UPDATE (tenant_id) ON TABLE public.integration_outbox_tenants FROM PUBLIC",
+        ),
+        (
+            "PUBLIC",
+            "GRANT REFERENCES (tenant_id) ON TABLE public.integration_outbox_tenants TO PUBLIC",
+            "REVOKE REFERENCES (tenant_id) ON TABLE public.integration_outbox_tenants FROM PUBLIC",
+        ),
+    ],
+)
+def test_runtime_verifier_rejects_direct_private_registry_column_grants(
+    sync_engine, role_name: str, grant_statement: str, revoke_statement: str
+) -> None:
+    _prepare_runtime_role(sync_engine)
+    baseline = _run_runtime_security_verifier()
+    assert baseline.returncode == 0, (
+        "runtime security verifier must pass before the direct registry grant probe: "
+        f"stdout:\\n{baseline.stdout}\\nstderr:\\n{baseline.stderr}"
+    )
+
+    granted = False
+    rejected: subprocess.CompletedProcess[str] | None = None
+    try:
+        with sync_engine.begin() as connection:
+            connection.execute(text(grant_statement))
+        granted = True
+        rejected = _run_runtime_security_verifier()
+    finally:
+        if granted:
+            with sync_engine.begin() as connection:
+                connection.execute(text(revoke_statement))
+
+    assert rejected is not None
+    assert rejected.returncode != 0, (
+        f"runtime security verifier unexpectedly accepted a direct/PUBLIC column grant "
+        f"for {role_name}; stdout:\\n{rejected.stdout}\\nstderr:\\n{rejected.stderr}"
+    )
+    recovered = _run_runtime_security_verifier()
+    assert recovered.returncode == 0, (
+        "runtime security verifier must pass after direct registry grant cleanup: "
+        f"stdout:\\n{recovered.stdout}\\nstderr:\\n{recovered.stderr}"
+    )
+
+
+@pytest.mark.parametrize(
+    ("grant_statement", "revoke_statement"),
+    [
+        (
+            "GRANT EXECUTE ON FUNCTION public.arima_outbox_tenant_ids() TO arima_runtime",
+            "REVOKE EXECUTE ON FUNCTION public.arima_outbox_tenant_ids() FROM arima_runtime",
+        ),
+        (
+            "GRANT EXECUTE ON FUNCTION public.arima_outbox_claim(uuid,integer,integer,integer) TO arima_runtime",
+            "REVOKE EXECUTE ON FUNCTION public.arima_outbox_claim(uuid,integer,integer,integer) FROM arima_runtime",
+        ),
+        (
+            "GRANT EXECUTE ON FUNCTION public.arima_outbox_ack(uuid,uuid,uuid) TO arima_runtime",
+            "REVOKE EXECUTE ON FUNCTION public.arima_outbox_ack(uuid,uuid,uuid) FROM arima_runtime",
+        ),
+        (
+            "GRANT EXECUTE ON FUNCTION public.arima_outbox_fail(uuid,uuid,uuid,text,integer,integer,integer) TO arima_runtime",
+            "REVOKE EXECUTE ON FUNCTION public.arima_outbox_fail(uuid,uuid,uuid,text,integer,integer,integer) FROM arima_runtime",
+        ),
+        (
+            "GRANT EXECUTE ON FUNCTION public.arima_outbox_metrics() TO arima_runtime",
+            "REVOKE EXECUTE ON FUNCTION public.arima_outbox_metrics() FROM arima_runtime",
+        ),
+        (
+            "GRANT EXECUTE ON FUNCTION public.arima_prune_idempotency_keys(uuid,interval,integer) TO arima_runtime",
+            "REVOKE EXECUTE ON FUNCTION public.arima_prune_idempotency_keys(uuid,interval,integer) FROM arima_runtime",
+        ),
+        (
+            "GRANT EXECUTE ON FUNCTION public.arima_outbox_tenant_ids() TO PUBLIC",
+            "REVOKE EXECUTE ON FUNCTION public.arima_outbox_tenant_ids() FROM PUBLIC",
+        ),
+        (
+            "GRANT EXECUTE ON FUNCTION public.arima_outbox_ack(uuid,uuid,uuid) TO PUBLIC",
+            "REVOKE EXECUTE ON FUNCTION public.arima_outbox_ack(uuid,uuid,uuid) FROM PUBLIC",
+        ),
+        (
+            "GRANT EXECUTE ON FUNCTION public.arima_outbox_fail(uuid,uuid,uuid,text,integer,integer,integer) TO PUBLIC",
+            "REVOKE EXECUTE ON FUNCTION public.arima_outbox_fail(uuid,uuid,uuid,text,integer,integer,integer) FROM PUBLIC",
+        ),
+    ],
+)
+def test_runtime_verifier_rejects_direct_or_public_worker_function_execute(
+    sync_engine, grant_statement: str, revoke_statement: str
+) -> None:
+    _prepare_runtime_role(sync_engine)
+    baseline = _run_runtime_security_verifier()
+    assert baseline.returncode == 0, (
+        "runtime security verifier must pass before the worker-function grant probe: "
+        f"stdout:\\n{baseline.stdout}\\nstderr:\\n{baseline.stderr}"
+    )
+
+    granted = False
+    rejected: subprocess.CompletedProcess[str] | None = None
+    try:
+        with sync_engine.begin() as connection:
+            connection.execute(text(grant_statement))
+        granted = True
+        rejected = _run_runtime_security_verifier()
+    finally:
+        if granted:
+            with sync_engine.begin() as connection:
+                connection.execute(text(revoke_statement))
+
+    assert rejected is not None
+    assert rejected.returncode != 0, (
+        "runtime security verifier unexpectedly accepted a direct/PUBLIC worker-function "
+        f"EXECUTE grant; stdout:\\n{rejected.stdout}\\nstderr:\\n{rejected.stderr}"
+    )
+    recovered = _run_runtime_security_verifier()
+    assert recovered.returncode == 0, (
+        "runtime security verifier must pass after worker-function grant cleanup: "
+        f"stdout:\\n{recovered.stdout}\\nstderr:\\n{recovered.stderr}"
+    )
+
+
 def test_runtime_role_cannot_read_private_outbox_tenant_registry(sync_engine) -> None:
     _prepare_runtime_role(sync_engine)
 

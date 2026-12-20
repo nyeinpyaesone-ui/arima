@@ -607,7 +607,7 @@ def test_runtime_verifier_rejects_activatable_private_outbox_privileges(
     baseline = _run_runtime_security_verifier()
     assert baseline.returncode == 0, (
         "runtime security verifier must pass before the private privilege probe: "
-        f"stdout:\\n{baseline.stdout}\\nstderr:\\n{baseline.stderr}"
+        f"stdout:\n{baseline.stdout}\nstderr:\n{baseline.stderr}"
     )
 
     probe_role = f"arima_private_acl_probe_{uuid4().hex}"
@@ -631,10 +631,10 @@ def test_runtime_verifier_rejects_activatable_private_outbox_privileges(
                 connection.execute(text(f"DROP ROLE {quoted_probe_role}"))
 
     assert rejected is not None
-    output = f"{rejected.stdout}\\n{rejected.stderr}"
+    output = f"{rejected.stdout}\n{rejected.stderr}"
     assert rejected.returncode != 0, (
         "runtime security verifier unexpectedly accepted an activatable private privilege; "
-        f"stdout:\\n{rejected.stdout}\\nstderr:\\n{rejected.stderr}"
+        f"stdout:\n{rejected.stdout}\nstderr:\n{rejected.stderr}"
     )
     assert "effective membership in privileged role" in output, (
         "verifier failed for a reason other than the expected private privilege finding: "
@@ -644,7 +644,7 @@ def test_runtime_verifier_rejects_activatable_private_outbox_privileges(
     recovered = _run_runtime_security_verifier()
     assert recovered.returncode == 0, (
         "runtime security verifier must pass after private privilege cleanup: "
-        f"stdout:\\n{recovered.stdout}\\nstderr:\\n{recovered.stderr}"
+        f"stdout:\n{recovered.stdout}\nstderr:\n{recovered.stderr}"
     )
 
 

@@ -1,6 +1,6 @@
-# Master implementation plan — retired historical snapshot
+# Master implementation plan — retired
 
-This file is retained for repository history and traceability only. It is not an execution source of truth. Its repository baseline, branch/PR inventory, workflow state, migration count and CI evidence became stale.
+This file was a historical planning snapshot and is no longer an execution source of truth. Its repository baseline, branch/PR inventory, workflow state, migration count and CI evidence became stale.
 
 Use the maintained documents instead:
 
@@ -8,5 +8,6 @@ Use the maintained documents instead:
 - [ERP implementation roadmap](../ERP-IMPLEMENTATION-ROADMAP.md)
 - [Repository ownership and relocation rules](../../architecture/repository-structure.md)
 - [Developer setup and qualification commands](../../development/DEVELOPER-GUIDE.md)
+- [PR #11 — Rust architecture and qualification](https://github.com/nyeinpyaesone-ui/arima/pull/11)
 
-Do not copy historical baseline values from this plan into issues, release decisions or new implementation work. Verify repository refs, pull requests, workflow runs and exact commit SHAs directly before acting.
+Do not copy historical baseline values from the former plan into issues, release decisions or new implementation work. Verify repository refs, pull requests, workflow runs and exact commit SHAs directly before acting.

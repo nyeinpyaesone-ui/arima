@@ -309,7 +309,9 @@ SELECT set_config('arima.runtime_user', :'runtime_user', false);
 DO $$
 DECLARE
     runtime_oid oid;
+    worker_oid oid;
     privileged_role text;
+    worker_privileged_role text;
     owned_object text;
 BEGIN
     SELECT oid INTO runtime_oid
@@ -412,6 +414,107 @@ BEGIN
     IF privileged_role IS NOT NULL THEN
         RAISE EXCEPTION 'runtime role % has effective membership in privileged role %',
             current_setting('arima.runtime_user'), privileged_role;
+    END IF;
+
+    SELECT oid INTO worker_oid
+      FROM pg_catalog.pg_roles
+     WHERE rolname = 'arima_outbox_worker';
+
+    IF worker_oid IS NULL THEN
+        RAISE EXCEPTION 'outbox worker role % does not exist', 'arima_outbox_worker';
+    END IF;
+
+    SELECT r.rolname
+      INTO worker_privileged_role
+      FROM pg_catalog.pg_roles r
+     WHERE r.oid <> worker_oid
+       AND (
+           r.rolsuper
+           OR r.rolbypassrls
+           OR r.rolcreaterole
+           OR r.rolcreatedb
+           OR r.rolname IN (
+               'pg_read_all_data',
+               'pg_write_all_data',
+               'pg_read_server_files',
+               'pg_write_server_files',
+               'pg_execute_server_program',
+               'pg_signal_backend'
+           )
+           OR r.rolname = current_setting('arima.runtime_user')
+           -- The effective-privilege predicates above cannot see a NOINHERIT
+           -- membership the worker could activate with SET ROLE. Reject any
+           -- SET-reachable member role holding the forbidden worker ACLs: the
+           -- private registry at table or column level, direct outbox access,
+           -- operator-only SECURITY DEFINER entry points, and forbidden
+           -- runtime write surfaces if activated. The worker's legitimate
+           -- tenant_ids/claim/ack/fail/metrics EXECUTE grants are its normal
+           -- API and are deliberately not flagged here.
+           OR has_table_privilege(r.rolname, 'public.integration_outbox_tenants', 'SELECT')
+           OR has_table_privilege(r.rolname, 'public.integration_outbox_tenants', 'INSERT')
+           OR has_table_privilege(r.rolname, 'public.integration_outbox_tenants', 'UPDATE')
+           OR has_table_privilege(r.rolname, 'public.integration_outbox_tenants', 'DELETE')
+           OR has_table_privilege(r.rolname, 'public.integration_outbox_tenants', 'TRUNCATE')
+           OR has_table_privilege(r.rolname, 'public.integration_outbox_tenants', 'REFERENCES')
+           OR has_table_privilege(r.rolname, 'public.integration_outbox_tenants', 'TRIGGER')
+           OR has_any_column_privilege(r.rolname, 'public.integration_outbox_tenants', 'SELECT')
+           OR has_any_column_privilege(r.rolname, 'public.integration_outbox_tenants', 'INSERT')
+           OR has_any_column_privilege(r.rolname, 'public.integration_outbox_tenants', 'UPDATE')
+           OR has_any_column_privilege(r.rolname, 'public.integration_outbox_tenants', 'REFERENCES')
+           OR has_table_privilege(r.rolname, 'public.integration_outbox', 'SELECT')
+           OR has_table_privilege(r.rolname, 'public.integration_outbox', 'UPDATE')
+           OR has_table_privilege(r.rolname, 'public.integration_outbox', 'DELETE')
+           OR has_table_privilege(r.rolname, 'public.integration_outbox', 'TRUNCATE')
+           OR has_table_privilege(r.rolname, 'public.integration_outbox', 'REFERENCES')
+           OR has_table_privilege(r.rolname, 'public.integration_outbox', 'TRIGGER')
+           OR has_any_column_privilege(r.rolname, 'public.integration_outbox', 'UPDATE')
+           OR has_any_column_privilege(r.rolname, 'public.integration_outbox', 'REFERENCES')
+           OR has_function_privilege(r.rolname, 'public.arima_prune_idempotency_keys(uuid,interval,integer)', 'EXECUTE')
+           OR has_function_privilege(r.rolname, 'public.arima_repair_stock_balances(uuid)', 'EXECUTE')
+           OR has_table_privilege(r.rolname, 'public.idempotency_keys', 'DELETE')
+           OR has_table_privilege(r.rolname, 'public.idempotency_keys', 'TRUNCATE')
+           OR has_table_privilege(r.rolname, 'public.idempotency_keys', 'REFERENCES')
+           OR has_any_column_privilege(r.rolname, 'public.idempotency_keys', 'REFERENCES')
+           OR has_table_privilege(r.rolname, 'public.idempotency_keys', 'TRIGGER')
+           OR has_table_privilege(r.rolname, 'public.permissions', 'INSERT')
+           OR has_table_privilege(r.rolname, 'public.permissions', 'UPDATE')
+           OR has_table_privilege(r.rolname, 'public.permissions', 'DELETE')
+           OR has_table_privilege(r.rolname, 'public.permissions', 'TRUNCATE')
+           OR has_table_privilege(r.rolname, 'public.permissions', 'REFERENCES')
+           OR has_table_privilege(r.rolname, 'public.permissions', 'TRIGGER')
+           OR has_any_column_privilege(r.rolname, 'public.permissions', 'INSERT')
+           OR has_any_column_privilege(r.rolname, 'public.permissions', 'UPDATE')
+           OR has_any_column_privilege(r.rolname, 'public.permissions', 'REFERENCES')
+           OR EXISTS (
+               SELECT 1 FROM pg_catalog.pg_class c
+               WHERE c.relowner = r.oid
+                 AND c.relnamespace IN (
+                     SELECT n.oid FROM pg_catalog.pg_namespace n
+                     WHERE n.nspname NOT IN ('pg_catalog', 'information_schema')
+                 )
+           )
+           OR EXISTS (
+               SELECT 1 FROM pg_catalog.pg_namespace n
+               WHERE n.nspname NOT IN ('pg_catalog', 'information_schema')
+                 AND n.nspowner = r.oid
+           )
+           OR EXISTS (
+               SELECT 1 FROM pg_catalog.pg_proc p
+               JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace
+               WHERE p.proowner = r.oid
+                 AND n.nspname NOT IN ('pg_catalog', 'information_schema')
+           )
+       )
+       AND (
+           pg_catalog.pg_has_role(worker_oid, r.oid, 'MEMBER')
+           OR pg_catalog.pg_has_role(worker_oid, r.oid, 'SET')
+       )
+     ORDER BY r.rolname
+     LIMIT 1;
+
+    IF worker_privileged_role IS NOT NULL THEN
+        RAISE EXCEPTION 'outbox worker role % has effective membership in privileged role %',
+            'arima_outbox_worker', worker_privileged_role;
     END IF;
 
     SELECT format('%I.%I', n.nspname, c.relname)

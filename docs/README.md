@@ -1,64 +1,90 @@
 # Documentation index
 
-Use this index by audience and task. Each document has one primary responsibility; implementation status and release acceptance remain centralized in the roadmap.
+Use this index to find the authoritative Markdown document for each audience and task. The repository contains several kinds of documentation; the owner of implementation status is always the ERP roadmap.
 
 ## Start here
 
-- [Repository overview and quickstart](../README.md) — product orientation, architecture summary and local startup.
-- [End-user preview guide](user/USER-GUIDE.md) — safe access, currently supported preview workflows, known limitations and support guidance.
-- [Browser preview behavior](../web/README.md) — exact screen-level implementation details for developers and reviewers.
+- [Repository overview and quickstart](../README.md) — product scope, architecture summary and local startup.
+- [Documentation ownership and structure](architecture/repository-structure.md) — file ownership, placement and relocation rules.
+- [Current implementation roadmap](operations/ERP-IMPLEMENTATION-ROADMAP.md) — live status, blockers, sequencing and release gates.
 
 ## End users and evaluators
 
-- [ARIMA user guide](user/USER-GUIDE.md) — how to access and safely evaluate the current preview; what is and is not supported.
-- [Browser preview guide](../web/README.md) — technical boundary reference when a user-visible behavior needs clarification.
+- [ARIMA user guide](user/USER-GUIDE.md) — safe access, supported preview workflows, limitations and support.
+- [Browser preview guide](../web/README.md) — browser preview behavior and developer-facing implementation notes.
 
-The current preview is not a general production rollout. Follow the user guide's test-environment and data-handling restrictions.
-
-## Developers and contributors
+## Development and contribution
 
 - [AGENTS.md](../AGENTS.md) — mandatory repository constraints, commands, architecture boundaries and Git/CI discipline.
-- [Developer guide](development/DEVELOPER-GUIDE.md) — local environment and development workflow.
-- [Local Rust runtime](development/local-runtime.md) — dual API instances, Nginx routing, PostgreSQL topology and local runtime safety.
-- [Coding standards](development/CODING-STANDARDS.md) — code conventions and implementation standards.
-- [Engineering playbook](development/ENGINEERING-PLAYBOOK.md) — review, testing, security, reliability and release practices.
+- [Developer guide](development/DEVELOPER-GUIDE.md) — local setup, validation and contribution workflow.
+- [Local Rust runtime](development/local-runtime.md) — Compose topology, dual API instances, Nginx routing and local runtime safety.
+- [Coding standards](development/CODING-STANDARDS.md) — code conventions and implementation requirements.
+- [Engineering playbook](development/ENGINEERING-PLAYBOOK.md) — engineering lifecycle, review, testing, security, QA, release and operations practices.
 
-## Architecture and decisions
+## Architecture and technical decisions
 
-- [Target architecture and cutover gates](architecture/ARIMA-TARGET-ARCHITECTURE.md)
-- [Repository structure and file ownership](architecture/repository-structure.md)
+- [Target architecture](architecture/ARIMA-TARGET-ARCHITECTURE.md) — target design, constraints and cutover gates.
+- [Rust runtime](architecture/ARIMA-RUST-RUNTIME.md) — current Rust runtime responsibilities and operating model.
+- [Repository structure](architecture/repository-structure.md) — ownership map and safe relocation policy.
+- [Module-pattern audit](architecture/module-pattern-audit.md) — module consistency and documented exceptions.
+- [Transaction boundaries](architecture/transaction-boundaries.md) — transactional invariants and external side-effect boundaries.
+- [RLS audit](architecture/rls-audit.md) — tenant isolation and database-role audit evidence.
+
+### Architecture decision records
+
 - [ADR-008 — Rust backend migration](architecture/adr/ADR-008-rust-backend-migration.md)
 - [ADR-009 — ERP domain modules](architecture/adr/ADR-009-erp-domain-modules.md)
 - [ADR-010 — API contracts and integrations](architecture/adr/ADR-010-api-contracts-and-integrations.md)
 - [ADR-011 — Kubernetes staging platform](architecture/adr/ADR-011-kubernetes-staging-platform.md)
+- [ADR-012 — Rust module layout](architecture/adr/ADR-012-rust-module-layout.md)
+- [ADR-013 — Schema per domain](architecture/adr/ADR-013-schema-per-domain.md)
+- [ADR-014 — Release, container and staging policy](architecture/adr/ADR-014-release-container-staging-policy.md)
+- [ADR-015 — Inbound webhook receiver scope](architecture/adr/ADR-015-inbound-webhook-receiver-scope.md)
 
-## API and integration contracts
+## API, domain and integration contracts
 
-- [API contract](integration/API-CONTRACT.md)
-- [ERP domain requirements](integration/ERP-DOMAIN-REQUIREMENTS.md)
-- [Supabase tenant claim hook](integration/supabase-tenant-claim-hook.md)
+- [API contract](integration/API-CONTRACT.md) — HTTP contract and compatibility expectations.
+- [ERP domain requirements](integration/ERP-DOMAIN-REQUIREMENTS.md) — business-domain requirements.
+- [Supabase tenant claim hook](integration/supabase-tenant-claim-hook.md) — tenant claim issuance contract.
+- [Webhook receiver contract](integration/webhook-receiver-contract.md) — inbound delivery, verification and replay contract.
+- [PHP client integration](../integrations/php-client/README.md) — PHP client package usage and integration notes.
 
 ## Operations and support
 
-- [Environment variables and secrets](operations/environment-variables.md)
-- [Business modules](operations/business-modules.md)
-- [Kubernetes staging deployment plan](operations/KUBERNETES-STAGING-PLAN.md)
-- [Finance implementation handoff](operations/finance-implementation-handoff.md)
-- [Supabase auth hook operations](operations/supabase-auth-hook.md)
+- [Environment variables and secrets](operations/environment-variables.md) — configuration inventory and secret-handling rules.
+- [Business modules](operations/business-modules.md) — operational module overview.
+- [Kubernetes staging plan](operations/KUBERNETES-STAGING-PLAN.md) — staging topology and prerequisites.
+- [Pre-deployment runbook](operations/pre-deployment-runbook.md) — preflight and deployment checks.
+- [Secure deployment onboarding](operations/secure-deployment-onboarding.md) — secure environment onboarding.
+- [GitHub Actions](operations/github-actions.md) — workflow operation and CI policy.
+- [GitHub runners](operations/github-runners.md) — runner model and constraints.
+- [Outbox worker operations](operations/outbox-worker.md) — delivery, retries and dead-letter operations.
+- [Idempotency retention](operations/idempotency-retention.md) — retention and pruning policy.
+- [Supabase auth hook operations](operations/supabase-auth-hook.md) — auth-hook setup and operation.
+- [Finance implementation handoff](operations/finance-implementation-handoff.md) — finance implementation handoff context.
+- [API agent integration](operations/api-agent-integration.md) — scoped API/agent integration guidance.
 
-## Product direction and delivery status
+## Runbooks and security policy
 
-- [ERP implementation roadmap](operations/ERP-IMPLEMENTATION-ROADMAP.md) — the single source for current implementation state, priorities, blockers, dependencies, phase status and MVP release gates.
+- [Supabase RLS auto-enable runbook](runbooks/supabase-rls-auto-enable.md) — RLS automation operations.
+- [GitHub security exceptions](../.github/security-exceptions.md) — documented security-scan exceptions and review policy.
 
-Do not copy volatile implementation status into this index, README or user guide. Update the roadmap when delivery evidence changes.
+## Historical planning snapshots
+
+These files are retained for traceability only. They are not current execution plans or evidence; use the roadmap above.
+
+- [Retired master implementation plan](operations/history/MASTER-IMPLEMENTATION-PLAN.md)
+- [Retired remaining implementation plan](operations/history/REMAINING-IMPLEMENTATION-PLAN.md)
 
 ## Documentation ownership rules
 
 - User guidance describes observable behavior and safe usage; it must not promise unimplemented or unqualified capabilities.
 - Developer guidance owns setup, commands, code conventions and contribution workflow.
-- Architecture decisions own accepted system boundaries and durable technical choices.
-- Operations documents own environment, deployment, recovery and support procedures.
-- The roadmap owns implementation status, sequencing, blockers and release acceptance.
-- The root README is an orientation page, not a second copy of any detailed guide.
+- Architecture documents and accepted ADRs own durable technical boundaries and decisions.
+- Integration documents own API, domain and provider contracts.
+- Operations and runbooks own environment, deployment, recovery and support procedures.
+- The ERP implementation roadmap owns current implementation status, sequencing, blockers and release acceptance.
+- Historical snapshots are preserved for context only and must never be used as current status evidence.
+- The root README is an orientation page, not a duplicate of detailed guides.
 
-When documents conflict, follow accepted ADRs and repository instructions for architecture and engineering constraints, and the roadmap for delivery status. Correct the conflicting document rather than maintaining parallel versions.
+When documents conflict, follow accepted ADRs and repository instructions for architecture and engineering constraints, and the roadmap for delivery status. Update the document that owns the subject; do not create parallel sources of truth.

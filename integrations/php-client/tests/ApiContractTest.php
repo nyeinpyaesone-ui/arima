@@ -15,6 +15,7 @@ use GuzzleHttp\Middleware;
 use GuzzleHttp\Psr7\Request;
 use GuzzleHttp\Psr7\Response;
 use InvalidArgumentException;
+use JsonException;
 use PHPUnit\Framework\TestCase;
 use UnexpectedValueException;
 
@@ -102,6 +103,7 @@ final class ApiContractTest extends TestCase
             self::fail('Expected non-JSON success response to fail.');
         } catch (UnexpectedValueException $exception) {
             self::assertSame('ARIMA API returned a non-JSON response.', $exception->getMessage());
+            self::assertInstanceOf(JsonException::class, $exception->getPrevious());
         }
 
         self::assertCount(2, $history);
@@ -361,6 +363,196 @@ final class ApiContractTest extends TestCase
         } catch (InvalidArgumentException) {
             self::assertTrue(true);
         }
+    }
+
+    public function test_standard_error_envelopes_use_http_status_as_exception_code(): void
+    {
+        $cases = [
+            [400, 'INVALID_REQUEST', 'req-400'],
+            [401, 'UNAUTHENTICATED', 'req-401'],
+            [403, 'PERMISSION_DENIED', 'req-403'],
+            [404, 'NOT_FOUND', 'req-404'],
+            [409, 'CONFLICT', 'req-409'],
+            [422, 'VALIDATION_FAILED', 'req-422'],
+            [500, 'INTERNAL_ERROR', 'req-500'],
+            [503, 'SERVICE_UNAVAILABLE', 'req-503'],
+        ];
+        $responses = [];
+        foreach ($cases as [$status, $code, $traceId]) {
+            $responses[] = new Response(
+                $status,
+                ['X-Request-Id' => $traceId],
+                json_encode(
+                    [
+                        'type' => 'about:blank',
+                        'title' => $code,
+                        'status' => $status,
+                        'code' => $code,
+                        'trace_id' => $traceId,
+                    ],
+                    JSON_THROW_ON_ERROR,
+                ),
+            );
+        }
+        $client = $this->client($responses);
+
+        foreach ($cases as [$status, $code, $traceId]) {
+            try {
+                $client->get('/api/v1/me');
+                self::fail('Expected API exception.');
+            } catch (ApiException $exception) {
+                self::assertSame($status, $exception->statusCode);
+                self::assertSame($status, $exception->getCode());
+                self::assertSame($code, $exception->json()['code']);
+                self::assertSame($traceId, $exception->json()['trace_id']);
+                self::assertSame([$traceId], $this->responseHeader($exception->responseHeaders, 'X-Request-Id'));
+            }
+        }
+    }
+
+    public function test_idempotency_keys_at_length_boundaries_are_accepted(): void
+    {
+        $history = [];
+        $client = $this->client(
+            [
+                new Response(201, [], '{}'),
+                new Response(201, [], '{}'),
+            ],
+            $history,
+        );
+        $minimumKey = '12345678';
+        $maximumKey = str_repeat('a', 200);
+
+        $client->post('/api/v1/sales/orders', ['probe' => 'min'], $minimumKey);
+        $client->post('/api/v1/sales/orders', ['probe' => 'max'], $maximumKey);
+
+        self::assertSame($minimumKey, $history[0]['request']->getHeaderLine('Idempotency-Key'));
+        self::assertSame($maximumKey, $history[1]['request']->getHeaderLine('Idempotency-Key'));
+    }
+
+    public function test_nested_payloads_preserve_decimal_strings_and_json_types(): void
+    {
+        $history = [];
+        $client = $this->client([new Response(201, [], '{}')], $history);
+        $payload = [
+            'reference' => 'INV-001',
+            'currency' => 'USD',
+            'lines' => [
+                ['quantity' => '1.250', 'unit_price' => '19.99', 'tax_rate' => '0.0000'],
+            ],
+            'memo' => null,
+            'draft' => true,
+        ];
+
+        $client->post('/api/v1/sales/invoices', $payload, 'invoice-create-01');
+
+        self::assertSame(
+            '{"reference":"INV-001","currency":"USD","lines":[{"quantity":"1.250","unit_price":"19.99","tax_rate":"0.0000"}],"memo":null,"draft":true}',
+            (string) $history[0]['request']->getBody(),
+        );
+    }
+
+    public function test_transport_failure_is_not_retried(): void
+    {
+        $history = [];
+        $stack = HandlerStack::create(new MockHandler([
+            new ConnectException(
+                'Connection refused',
+                new Request('GET', 'https://erp.example.test/api/v1/me'),
+            ),
+            new Response(200, [], '{}'),
+        ]));
+        $stack->push(Middleware::history($history));
+        $client = new Client('https://erp.example.test', new GuzzleClient(['handler' => $stack]), 'token');
+
+        try {
+            $client->get('/api/v1/me');
+            self::fail('Expected transport exception.');
+        } catch (TransportException $exception) {
+            self::assertSame('ARIMA API transport failed.', $exception->getMessage());
+        }
+
+        self::assertCount(1, $history);
+    }
+
+    public function test_set_access_token_replaces_token_and_rejects_invalid_replacement(): void
+    {
+        $history = [];
+        $client = $this->client(
+            [
+                new Response(200, [], '{}'),
+                new Response(200, [], '{}'),
+            ],
+            $history,
+        );
+
+        $client->setAccessToken('replacement-token');
+        $client->get('/api/v1/me');
+
+        try {
+            $client->setAccessToken("bad-token\r\nInjected: yes");
+            self::fail('Expected invalid replacement token to be rejected.');
+        } catch (InvalidArgumentException) {
+            self::assertTrue(true);
+        }
+
+        $client->get('/api/v1/me');
+
+        self::assertSame('Bearer replacement-token', $history[0]['request']->getHeaderLine('Authorization'));
+        self::assertSame('Bearer replacement-token', $history[1]['request']->getHeaderLine('Authorization'));
+    }
+
+    public function test_trailing_slashes_in_base_url_are_normalized(): void
+    {
+        $history = [];
+        $client = $this->client(
+            [new Response(200, [], '{}')],
+            $history,
+            'https://erp.example.test///',
+        );
+
+        $client->get('/api/v1/me');
+
+        self::assertSame('https://erp.example.test/api/v1/me', (string) $history[0]['request']->getUri());
+    }
+
+    public function test_head_and_options_are_read_methods_without_idempotency(): void
+    {
+        $history = [];
+        $client = $this->client(
+            [
+                new Response(200),
+                new Response(200),
+            ],
+            $history,
+        );
+
+        $client->request('HEAD', '/health/live');
+        $client->request('OPTIONS', '/api/v1/me');
+
+        self::assertSame('HEAD', $history[0]['request']->getMethod());
+        self::assertSame('OPTIONS', $history[1]['request']->getMethod());
+        foreach ($history as $entry) {
+            self::assertSame('', $entry['request']->getHeaderLine('Idempotency-Key'));
+            self::assertSame('', (string) $entry['request']->getBody());
+        }
+    }
+
+    public function test_invalid_http_methods_are_rejected_before_network(): void
+    {
+        $history = [];
+        $client = $this->client([new Response(200, [], '{}')], $history);
+
+        foreach (['', 'GET POST', 'P@TCH', '123'] as $method) {
+            try {
+                $client->request($method, '/api/v1/me');
+                self::fail('Expected invalid HTTP method to be rejected.');
+            } catch (InvalidArgumentException $exception) {
+                self::assertSame('Invalid HTTP method.', $exception->getMessage());
+            }
+        }
+
+        self::assertCount(0, $history);
     }
 
     /**

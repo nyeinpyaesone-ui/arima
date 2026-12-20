@@ -306,12 +306,102 @@ SELECT set_config('arima.runtime_user', :'runtime_user', false);
 
 -- paths that rol* attribute checks alone cannot detect. MEMBER catches direct
 -- and indirect membership; SET explicitly checks whether SET ROLE is possible.
+
+-- Single source of truth for the forbidden ACL surface that both
+-- activatable-membership scans below must reject. Every row is one predicate,
+-- so a privilege added here is enforced by both scans and the runtime and
+-- worker contracts cannot drift apart.
+--
+-- `surface` scopes a row: '*' is shared by both scans, while 'runtime' and
+-- 'worker' carry only the deliberate differences. The worker's own
+-- tenant_ids/claim/ack/fail/metrics EXECUTE grants are its normal API and are
+-- therefore absent from this list entirely, and the worker may read
+-- integration_outbox directly while the runtime may not.
+CREATE OR REPLACE FUNCTION pg_temp.arima_forbidden_acl(probe_role text, probe_surface text)
+RETURNS text
+LANGUAGE sql
+STABLE
+SET search_path = pg_catalog, pg_temp
+AS $arima_forbidden_acl$
+    SELECT format('%s %s on %s', v.kind, v.privilege, v.object)
+      FROM (VALUES
+            -- Private outbox tenant registry: global worker metadata that no
+            -- activatable membership may reach, even without a direct grant.
+            ('*', 'table', 'public.integration_outbox_tenants', 'SELECT'),
+            ('*', 'table', 'public.integration_outbox_tenants', 'INSERT'),
+            ('*', 'table', 'public.integration_outbox_tenants', 'UPDATE'),
+            ('*', 'table', 'public.integration_outbox_tenants', 'DELETE'),
+            ('*', 'table', 'public.integration_outbox_tenants', 'TRUNCATE'),
+            ('*', 'table', 'public.integration_outbox_tenants', 'REFERENCES'),
+            ('*', 'table', 'public.integration_outbox_tenants', 'TRIGGER'),
+            ('*', 'column', 'public.integration_outbox_tenants', 'SELECT'),
+            ('*', 'column', 'public.integration_outbox_tenants', 'INSERT'),
+            ('*', 'column', 'public.integration_outbox_tenants', 'UPDATE'),
+            ('*', 'column', 'public.integration_outbox_tenants', 'REFERENCES'),
+            -- SECURITY DEFINER entry points are a privileged cross-tenant
+            -- surface that the runtime role must not reach through a member
+            -- role. The worker's own EXECUTE grants on these are its normal
+            -- API, so they are scoped to the runtime scan only.
+            ('runtime', 'function', 'public.arima_outbox_tenant_ids()', 'EXECUTE'),
+            ('runtime', 'function', 'public.arima_outbox_claim(uuid,integer,integer,integer)', 'EXECUTE'),
+            ('runtime', 'function', 'public.arima_outbox_ack(uuid,uuid,uuid)', 'EXECUTE'),
+            ('runtime', 'function', 'public.arima_outbox_fail(uuid,uuid,uuid,text,integer,integer,integer)', 'EXECUTE'),
+            ('runtime', 'function', 'public.arima_outbox_metrics()', 'EXECUTE'),
+            -- Outbox rows are append-only: lease transitions exist only
+            -- through the SECURITY DEFINER worker API. The worker keeps its
+            -- direct SELECT; neither scan may activate UPDATE/DELETE.
+            ('worker', 'table', 'public.integration_outbox', 'SELECT'),
+            ('*', 'table', 'public.integration_outbox', 'UPDATE'),
+            ('*', 'table', 'public.integration_outbox', 'DELETE'),
+            ('*', 'table', 'public.integration_outbox', 'TRUNCATE'),
+            ('*', 'table', 'public.integration_outbox', 'REFERENCES'),
+            ('*', 'table', 'public.integration_outbox', 'TRIGGER'),
+            ('*', 'column', 'public.integration_outbox', 'UPDATE'),
+            ('*', 'column', 'public.integration_outbox', 'REFERENCES'),
+            -- Operator-only maintenance entry points.
+            ('*', 'function', 'public.arima_prune_idempotency_keys(uuid,interval,integer)', 'EXECUTE'),
+            ('worker', 'function', 'public.arima_repair_stock_balances(uuid)', 'EXECUTE'),
+            -- Idempotency evidence is append/update-only; retention deletion
+            -- is exposed only through the operator prune function.
+            ('*', 'table', 'public.idempotency_keys', 'DELETE'),
+            ('*', 'table', 'public.idempotency_keys', 'TRUNCATE'),
+            ('*', 'table', 'public.idempotency_keys', 'REFERENCES'),
+            ('*', 'table', 'public.idempotency_keys', 'TRIGGER'),
+            ('*', 'column', 'public.idempotency_keys', 'REFERENCES'),
+            -- The global permission catalog is readable, never mutable.
+            ('*', 'table', 'public.permissions', 'INSERT'),
+            ('*', 'table', 'public.permissions', 'UPDATE'),
+            ('*', 'table', 'public.permissions', 'DELETE'),
+            ('*', 'table', 'public.permissions', 'TRUNCATE'),
+            ('*', 'table', 'public.permissions', 'REFERENCES'),
+            ('*', 'table', 'public.permissions', 'TRIGGER'),
+            ('*', 'column', 'public.permissions', 'INSERT'),
+            ('*', 'column', 'public.permissions', 'UPDATE'),
+            ('*', 'column', 'public.permissions', 'REFERENCES')
+      ) AS v(surface, kind, object, privilege)
+     WHERE (v.surface = '*' OR v.surface = probe_surface)
+       AND (
+           CASE v.kind
+               WHEN 'table' THEN has_table_privilege(probe_role, v.object, v.privilege)
+               WHEN 'column' THEN has_any_column_privilege(probe_role, v.object, v.privilege)
+               WHEN 'function' THEN has_function_privilege(probe_role, v.object, v.privilege)
+               -- Fail closed on a mistyped check kind: every scan reports the
+               -- offending row instead of silently skipping an unenforced
+               -- privilege.
+               ELSE TRUE
+           END
+       )
+     LIMIT 1;
+$arima_forbidden_acl$;
+
 DO $$
 DECLARE
     runtime_oid oid;
     worker_oid oid;
     privileged_role text;
+    privileged_acl text;
     worker_privileged_role text;
+    worker_privileged_acl text;
     owned_object text;
 BEGIN
     SELECT oid INTO runtime_oid
@@ -322,8 +412,9 @@ BEGIN
         RAISE EXCEPTION 'runtime role % does not exist', current_setting('arima.runtime_user');
     END IF;
 
-    SELECT r.rolname
-      INTO privileged_role
+    SELECT r.rolname,
+           pg_temp.arima_forbidden_acl(r.rolname, 'runtime')
+      INTO privileged_role, privileged_acl
       FROM pg_catalog.pg_roles r
      WHERE r.oid <> runtime_oid
        AND (
@@ -340,50 +431,12 @@ BEGIN
                'pg_signal_backend'
            )
            OR r.rolname = 'arima_outbox_worker'
-           -- Private worker registry access must not be reachable through an
-           -- activatable membership, even when the member has no direct grant.
-           OR has_table_privilege(r.rolname, 'public.integration_outbox_tenants', 'SELECT')
-           OR has_table_privilege(r.rolname, 'public.integration_outbox_tenants', 'INSERT')
-           OR has_table_privilege(r.rolname, 'public.integration_outbox_tenants', 'UPDATE')
-           OR has_table_privilege(r.rolname, 'public.integration_outbox_tenants', 'DELETE')
-           OR has_table_privilege(r.rolname, 'public.integration_outbox_tenants', 'TRUNCATE')
-           OR has_table_privilege(r.rolname, 'public.integration_outbox_tenants', 'REFERENCES')
-           OR has_table_privilege(r.rolname, 'public.integration_outbox_tenants', 'TRIGGER')
-           OR has_any_column_privilege(r.rolname, 'public.integration_outbox_tenants', 'SELECT')
-           OR has_any_column_privilege(r.rolname, 'public.integration_outbox_tenants', 'INSERT')
-           OR has_any_column_privilege(r.rolname, 'public.integration_outbox_tenants', 'UPDATE')
-           OR has_any_column_privilege(r.rolname, 'public.integration_outbox_tenants', 'REFERENCES')
-           -- These SECURITY DEFINER entry points are a privileged cross-tenant
-           -- surface. A runtime-activatable role must not expose their EXECUTE ACL.
-           OR has_function_privilege(r.rolname, 'public.arima_outbox_tenant_ids()', 'EXECUTE')
-           OR has_function_privilege(r.rolname, 'public.arima_outbox_claim(uuid,integer,integer,integer)', 'EXECUTE')
-           OR has_function_privilege(r.rolname, 'public.arima_outbox_ack(uuid,uuid,uuid)', 'EXECUTE')
-           OR has_function_privilege(r.rolname, 'public.arima_outbox_fail(uuid,uuid,uuid,text,integer,integer,integer)', 'EXECUTE')
-           OR has_function_privilege(r.rolname, 'public.arima_outbox_metrics()', 'EXECUTE')
-           OR has_function_privilege(r.rolname, 'public.arima_prune_idempotency_keys(uuid,interval,integer)', 'EXECUTE')
-           -- A NOINHERIT membership can still be activated with SET ROLE. Reject
-           -- memberships that would expose any forbidden runtime ACL if activated.
-           OR has_table_privilege(r.rolname, 'public.integration_outbox', 'UPDATE')
-           OR has_table_privilege(r.rolname, 'public.integration_outbox', 'DELETE')
-           OR has_table_privilege(r.rolname, 'public.integration_outbox', 'TRUNCATE')
-           OR has_table_privilege(r.rolname, 'public.integration_outbox', 'REFERENCES')
-           OR has_table_privilege(r.rolname, 'public.integration_outbox', 'TRIGGER')
-           OR has_any_column_privilege(r.rolname, 'public.integration_outbox', 'UPDATE')
-           OR has_any_column_privilege(r.rolname, 'public.integration_outbox', 'REFERENCES')
-           OR has_table_privilege(r.rolname, 'public.idempotency_keys', 'DELETE')
-           OR has_table_privilege(r.rolname, 'public.idempotency_keys', 'TRUNCATE')
-           OR has_table_privilege(r.rolname, 'public.idempotency_keys', 'REFERENCES')
-           OR has_any_column_privilege(r.rolname, 'public.idempotency_keys', 'REFERENCES')
-           OR has_table_privilege(r.rolname, 'public.idempotency_keys', 'TRIGGER')
-           OR has_table_privilege(r.rolname, 'public.permissions', 'INSERT')
-           OR has_table_privilege(r.rolname, 'public.permissions', 'UPDATE')
-           OR has_table_privilege(r.rolname, 'public.permissions', 'DELETE')
-           OR has_table_privilege(r.rolname, 'public.permissions', 'TRUNCATE')
-           OR has_table_privilege(r.rolname, 'public.permissions', 'REFERENCES')
-           OR has_table_privilege(r.rolname, 'public.permissions', 'TRIGGER')
-           OR has_any_column_privilege(r.rolname, 'public.permissions', 'INSERT')
-           OR has_any_column_privilege(r.rolname, 'public.permissions', 'UPDATE')
-           OR has_any_column_privilege(r.rolname, 'public.permissions', 'REFERENCES')
+           -- The forbidden runtime ACL surface is declared once in
+           -- pg_temp.arima_forbidden_acl(); a non-NULL result means the
+           -- candidate role exposes a privilege no activatable membership may
+           -- hold, so it is OR-ed into this predicate group exactly as the
+           -- inline list was.
+           OR pg_temp.arima_forbidden_acl(r.rolname, 'runtime') IS NOT NULL
            OR EXISTS (
                SELECT 1 FROM pg_catalog.pg_class c
                WHERE c.relowner = r.oid
@@ -412,8 +465,10 @@ BEGIN
      LIMIT 1;
 
     IF privileged_role IS NOT NULL THEN
-        RAISE EXCEPTION 'runtime role % has effective membership in privileged role %',
-            current_setting('arima.runtime_user'), privileged_role;
+        RAISE EXCEPTION
+            'runtime role % has effective membership in privileged role % (forbidden ACL: %)',
+            current_setting('arima.runtime_user'), privileged_role,
+            COALESCE(privileged_acl, 'n/a (matched a privileged role attribute)');
     END IF;
 
     SELECT oid INTO worker_oid
@@ -424,8 +479,9 @@ BEGIN
         RAISE EXCEPTION 'outbox worker role % does not exist', 'arima_outbox_worker';
     END IF;
 
-    SELECT r.rolname
-      INTO worker_privileged_role
+    SELECT r.rolname,
+           pg_temp.arima_forbidden_acl(r.rolname, 'worker')
+      INTO worker_privileged_role, worker_privileged_acl
       FROM pg_catalog.pg_roles r
      WHERE r.oid <> worker_oid
        AND (
@@ -443,48 +499,14 @@ BEGIN
            )
            OR r.rolname = current_setting('arima.runtime_user')
            -- The effective-privilege predicates above cannot see a NOINHERIT
-           -- membership the worker could activate with SET ROLE. Reject any
-           -- SET-reachable member role holding the forbidden worker ACLs: the
-           -- private registry at table or column level, direct outbox access,
-           -- operator-only SECURITY DEFINER entry points, and forbidden
-           -- runtime write surfaces if activated. The worker's legitimate
-           -- tenant_ids/claim/ack/fail/metrics EXECUTE grants are its normal
-           -- API and are deliberately not flagged here.
-           OR has_table_privilege(r.rolname, 'public.integration_outbox_tenants', 'SELECT')
-           OR has_table_privilege(r.rolname, 'public.integration_outbox_tenants', 'INSERT')
-           OR has_table_privilege(r.rolname, 'public.integration_outbox_tenants', 'UPDATE')
-           OR has_table_privilege(r.rolname, 'public.integration_outbox_tenants', 'DELETE')
-           OR has_table_privilege(r.rolname, 'public.integration_outbox_tenants', 'TRUNCATE')
-           OR has_table_privilege(r.rolname, 'public.integration_outbox_tenants', 'REFERENCES')
-           OR has_table_privilege(r.rolname, 'public.integration_outbox_tenants', 'TRIGGER')
-           OR has_any_column_privilege(r.rolname, 'public.integration_outbox_tenants', 'SELECT')
-           OR has_any_column_privilege(r.rolname, 'public.integration_outbox_tenants', 'INSERT')
-           OR has_any_column_privilege(r.rolname, 'public.integration_outbox_tenants', 'UPDATE')
-           OR has_any_column_privilege(r.rolname, 'public.integration_outbox_tenants', 'REFERENCES')
-           OR has_table_privilege(r.rolname, 'public.integration_outbox', 'SELECT')
-           OR has_table_privilege(r.rolname, 'public.integration_outbox', 'UPDATE')
-           OR has_table_privilege(r.rolname, 'public.integration_outbox', 'DELETE')
-           OR has_table_privilege(r.rolname, 'public.integration_outbox', 'TRUNCATE')
-           OR has_table_privilege(r.rolname, 'public.integration_outbox', 'REFERENCES')
-           OR has_table_privilege(r.rolname, 'public.integration_outbox', 'TRIGGER')
-           OR has_any_column_privilege(r.rolname, 'public.integration_outbox', 'UPDATE')
-           OR has_any_column_privilege(r.rolname, 'public.integration_outbox', 'REFERENCES')
-           OR has_function_privilege(r.rolname, 'public.arima_prune_idempotency_keys(uuid,interval,integer)', 'EXECUTE')
-           OR has_function_privilege(r.rolname, 'public.arima_repair_stock_balances(uuid)', 'EXECUTE')
-           OR has_table_privilege(r.rolname, 'public.idempotency_keys', 'DELETE')
-           OR has_table_privilege(r.rolname, 'public.idempotency_keys', 'TRUNCATE')
-           OR has_table_privilege(r.rolname, 'public.idempotency_keys', 'REFERENCES')
-           OR has_any_column_privilege(r.rolname, 'public.idempotency_keys', 'REFERENCES')
-           OR has_table_privilege(r.rolname, 'public.idempotency_keys', 'TRIGGER')
-           OR has_table_privilege(r.rolname, 'public.permissions', 'INSERT')
-           OR has_table_privilege(r.rolname, 'public.permissions', 'UPDATE')
-           OR has_table_privilege(r.rolname, 'public.permissions', 'DELETE')
-           OR has_table_privilege(r.rolname, 'public.permissions', 'TRUNCATE')
-           OR has_table_privilege(r.rolname, 'public.permissions', 'REFERENCES')
-           OR has_table_privilege(r.rolname, 'public.permissions', 'TRIGGER')
-           OR has_any_column_privilege(r.rolname, 'public.permissions', 'INSERT')
-           OR has_any_column_privilege(r.rolname, 'public.permissions', 'UPDATE')
-           OR has_any_column_privilege(r.rolname, 'public.permissions', 'REFERENCES')
+           -- membership the worker could activate with SET ROLE, so the
+           -- forbidden worker ACL surface is declared once in
+           -- pg_temp.arima_forbidden_acl() with surface 'worker' and is
+           -- OR-ed into this predicate group exactly as the inline list was.
+           -- The worker's own tenant_ids/claim/ack/fail/metrics EXECUTE grants
+           -- are its normal API and are deliberately absent from that list, as
+           -- is its direct integration_outbox SELECT.
+           OR pg_temp.arima_forbidden_acl(r.rolname, 'worker') IS NOT NULL
            OR EXISTS (
                SELECT 1 FROM pg_catalog.pg_class c
                WHERE c.relowner = r.oid
@@ -513,8 +535,10 @@ BEGIN
      LIMIT 1;
 
     IF worker_privileged_role IS NOT NULL THEN
-        RAISE EXCEPTION 'outbox worker role % has effective membership in privileged role %',
-            'arima_outbox_worker', worker_privileged_role;
+        RAISE EXCEPTION
+            'outbox worker role % has effective membership in privileged role % (forbidden ACL: %)',
+            'arima_outbox_worker', worker_privileged_role,
+            COALESCE(worker_privileged_acl, 'n/a (matched a privileged role attribute)');
     END IF;
 
     SELECT format('%I.%I', n.nspname, c.relname)

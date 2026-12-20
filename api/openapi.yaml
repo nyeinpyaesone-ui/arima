@@ -391,6 +391,15 @@ paths:
       responses:
         '200':
           description: Successful response.
+  /app/config.json:
+    get:
+      operationId: getAppConfigJson
+      summary: GET /app/config.json
+      x-arima-status: implemented
+      security: []
+      responses:
+        '200':
+          description: Successful response.
   /api/v1/crm/customers:
     post:
       operationId: createCustomer

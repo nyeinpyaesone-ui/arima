@@ -210,7 +210,7 @@ fn supabase_issuer(project_url: &str) -> Result<String, AuthError> {
     }
 }
 
-fn configured_issuer() -> Result<String, AuthError> {
+pub(crate) fn configured_issuer() -> Result<String, AuthError> {
     if let Some(issuer) = env::var("ARIMA_OIDC_ISSUER")
         .ok()
         .filter(|value| !value.trim().is_empty())

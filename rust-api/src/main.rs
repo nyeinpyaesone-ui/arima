@@ -110,6 +110,26 @@ async fn preview_script() -> impl IntoResponse {
     )
 }
 
+#[derive(Serialize)]
+struct AuthConfig {
+    issuer: Option<String>,
+    client_id: Option<String>,
+}
+
+/// Same-origin public runtime configuration for the embedded preview.
+/// Returns only public OIDC values ({issuer, client_id}); each is null when
+/// its environment variable (or the Supabase-derived issuer) is unset, in
+/// which case the browser preview falls back to paste-token connection.
+async fn auth_config() -> Json<AuthConfig> {
+    Json(AuthConfig {
+        issuer: auth::configured_issuer().ok(),
+        client_id: env::var("ARIMA_OIDC_CLIENT_ID")
+            .ok()
+            .map(|value| value.trim().to_owned())
+            .filter(|value| !value.is_empty()),
+    })
+}
+
 async fn liveness() -> Json<Health> {
     Json(health("alive"))
 }
@@ -204,6 +224,7 @@ fn app(state: AppState) -> Router {
         .route("/app/", get(preview))
         .route("/app/styles.css", get(preview_styles))
         .route("/app/app.js", get(preview_script))
+        .route("/app/config.json", get(auth_config))
         .route("/health/live", get(liveness))
         .route("/health/startup", get(startup))
         .route("/health/ready", get(readiness))
@@ -442,6 +463,13 @@ mod tests {
         assert!(javascript.contains("Idempotency-Key"));
         assert!(css.contains(".app-shell"));
         assert!(javascript.contains("/health/ready"));
+        assert!(html.contains("data-oidc-login"));
+        assert!(javascript.contains("/app/config.json"));
+        assert!(javascript.contains("code_challenge_method"));
+        assert!(javascript.contains("code_verifier"));
+        assert!(!javascript.contains("localStorage"));
+        assert!(!javascript.contains("sessionStorage"));
+        assert!(!javascript.contains("document.cookie"));
     }
 
     #[tokio::test]
@@ -603,5 +631,33 @@ mod tests {
         assert!(body.contains("arima_database_ready 0"));
         assert!(body.contains("arima_http_requests_total"));
         assert!(!body.contains("arima_outbox"));
+    }
+
+    #[tokio::test]
+    async fn auth_config_exposes_only_public_oidc_fields() {
+        let response = app(AppState::default())
+            .oneshot(
+                Request::builder()
+                    .uri("/app/config.json")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .expect("router must respond");
+        assert_eq!(response.status(), StatusCode::OK);
+        let content_type = response
+            .headers()
+            .get(header::CONTENT_TYPE)
+            .unwrap()
+            .to_str()
+            .unwrap();
+        assert!(content_type.contains("application/json"));
+        let body = axum::body::to_bytes(response.into_body(), 4096)
+            .await
+            .unwrap();
+        let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert!(json["issuer"].is_string() || json["issuer"].is_null());
+        assert!(json["client_id"].is_string() || json["client_id"].is_null());
+        assert!(json.get("client_secret").is_none());
     }
 }

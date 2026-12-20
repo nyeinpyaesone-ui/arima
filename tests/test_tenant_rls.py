@@ -575,6 +575,22 @@ def test_runtime_role_can_only_read_permission_catalog(sync_engine) -> None:
             "REVOKE SELECT ON TABLE public.integration_outbox_tenants FROM {role}",
         ),
         (
+            "GRANT SELECT (tenant_id) ON TABLE public.integration_outbox_tenants TO {role}",
+            "REVOKE SELECT (tenant_id) ON TABLE public.integration_outbox_tenants FROM {role}",
+        ),
+        (
+            "GRANT INSERT (tenant_id) ON TABLE public.integration_outbox_tenants TO {role}",
+            "REVOKE INSERT (tenant_id) ON TABLE public.integration_outbox_tenants FROM {role}",
+        ),
+        (
+            "GRANT UPDATE (tenant_id) ON TABLE public.integration_outbox_tenants TO {role}",
+            "REVOKE UPDATE (tenant_id) ON TABLE public.integration_outbox_tenants FROM {role}",
+        ),
+        (
+            "GRANT REFERENCES (tenant_id) ON TABLE public.integration_outbox_tenants TO {role}",
+            "REVOKE REFERENCES (tenant_id) ON TABLE public.integration_outbox_tenants FROM {role}",
+        ),
+        (
             "GRANT EXECUTE ON FUNCTION public.arima_outbox_tenant_ids() TO {role}",
             "REVOKE EXECUTE ON FUNCTION public.arima_outbox_tenant_ids() FROM {role}",
         ),

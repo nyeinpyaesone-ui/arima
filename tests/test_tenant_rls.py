@@ -566,6 +566,88 @@ def test_runtime_role_can_only_read_permission_catalog(sync_engine) -> None:
             )
 
 
+
+@pytest.mark.parametrize(
+    ("grant_statement", "revoke_statement"),
+    [
+        (
+            "GRANT SELECT ON TABLE public.integration_outbox_tenants TO {role}",
+            "REVOKE SELECT ON TABLE public.integration_outbox_tenants FROM {role}",
+        ),
+        (
+            "GRANT EXECUTE ON FUNCTION public.arima_outbox_tenant_ids() TO {role}",
+            "REVOKE EXECUTE ON FUNCTION public.arima_outbox_tenant_ids() FROM {role}",
+        ),
+        (
+            "GRANT EXECUTE ON FUNCTION public.arima_outbox_claim(uuid,integer,integer,integer) TO {role}",
+            "REVOKE EXECUTE ON FUNCTION public.arima_outbox_claim(uuid,integer,integer,integer) FROM {role}",
+        ),
+        (
+            "GRANT EXECUTE ON FUNCTION public.arima_outbox_ack(uuid,uuid,uuid) TO {role}",
+            "REVOKE EXECUTE ON FUNCTION public.arima_outbox_ack(uuid,uuid,uuid) FROM {role}",
+        ),
+        (
+            "GRANT EXECUTE ON FUNCTION public.arima_outbox_fail(uuid,uuid,uuid,text,integer,integer,integer) TO {role}",
+            "REVOKE EXECUTE ON FUNCTION public.arima_outbox_fail(uuid,uuid,uuid,text,integer,integer,integer) FROM {role}",
+        ),
+        (
+            "GRANT EXECUTE ON FUNCTION public.arima_outbox_metrics() TO {role}",
+            "REVOKE EXECUTE ON FUNCTION public.arima_outbox_metrics() FROM {role}",
+        ),
+        (
+            "GRANT EXECUTE ON FUNCTION public.arima_prune_idempotency_keys(uuid,interval,integer) TO {role}",
+            "REVOKE EXECUTE ON FUNCTION public.arima_prune_idempotency_keys(uuid,interval,integer) FROM {role}",
+        ),
+    ],
+)
+def test_runtime_verifier_rejects_activatable_private_outbox_privileges(
+    sync_engine, grant_statement: str, revoke_statement: str
+) -> None:
+    _prepare_runtime_role(sync_engine)
+    baseline = _run_runtime_security_verifier()
+    assert baseline.returncode == 0, (
+        "runtime security verifier must pass before the private privilege probe: "
+        f"stdout:\\n{baseline.stdout}\\nstderr:\\n{baseline.stderr}"
+    )
+
+    probe_role = f"arima_private_acl_probe_{uuid4().hex}"
+    quoted_probe_role = f'"{probe_role}"'
+    granted = False
+    rejected: subprocess.CompletedProcess[str] | None = None
+    try:
+        with sync_engine.begin() as connection:
+            connection.execute(text(f"CREATE ROLE {quoted_probe_role} NOLOGIN"))
+            connection.execute(text(grant_statement.format(role=quoted_probe_role)))
+            connection.execute(
+                text(f"GRANT {quoted_probe_role} TO arima_runtime WITH INHERIT FALSE, SET TRUE")
+            )
+        granted = True
+        rejected = _run_runtime_security_verifier()
+    finally:
+        if granted:
+            with sync_engine.begin() as connection:
+                connection.execute(text(f"REVOKE {quoted_probe_role} FROM arima_runtime"))
+                connection.execute(text(revoke_statement.format(role=quoted_probe_role)))
+                connection.execute(text(f"DROP ROLE {quoted_probe_role}"))
+
+    assert rejected is not None
+    output = f"{rejected.stdout}\\n{rejected.stderr}"
+    assert rejected.returncode != 0, (
+        "runtime security verifier unexpectedly accepted an activatable private privilege; "
+        f"stdout:\\n{rejected.stdout}\\nstderr:\\n{rejected.stderr}"
+    )
+    assert "effective membership in privileged role" in output, (
+        "verifier failed for a reason other than the expected private privilege finding: "
+        f"{output}"
+    )
+
+    recovered = _run_runtime_security_verifier()
+    assert recovered.returncode == 0, (
+        "runtime security verifier must pass after private privilege cleanup: "
+        f"stdout:\\n{recovered.stdout}\\nstderr:\\n{recovered.stderr}"
+    )
+
+
 def test_runtime_role_cannot_read_private_outbox_tenant_registry(sync_engine) -> None:
     _prepare_runtime_role(sync_engine)
 

@@ -282,7 +282,7 @@ A single test verifying multiple requirements gets one primary row and extra `re
 
 ## 4. Worked Example
 
-All baseline rows below are priority **Must** (approved scope baseline). Priority changes require a CR. Owners are accountable roles.
+The examples below show proposed priority **Must** values for the Draft v1.1 baseline; no requirement is approved until the named-owner baseline approval is recorded. After approval, priority changes require a CR. Owners are accountable roles.
 
 ### 4.1 Finance & Accounting
 

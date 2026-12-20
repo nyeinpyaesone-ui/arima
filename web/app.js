@@ -1,16 +1,23 @@
 (() => {
   const $ = (selector) => document.querySelector(selector);
-  const authScreenIds = ["overview", "sales", "pos", "procurement", "finance", "treasury", "inventory", "manufacturing", "people", "customers", "integrations", "reports", "settings"];
+  const authScreenIds = ["overview", "sales", "pos", "procurement", "finance", "treasury", "inventory", "manufacturing", "people", "customers", "integrations", "reports", "settings", "ai"];
   const syncAuthState = (text) => {
+    authStateLabel = text;
     authScreenIds.forEach((screen) => {
       const el = $("#" + screen + "-auth-state");
       if (!el) return;
       el.textContent = text;
       el.className = text === "Not connected" ? "auth-state" : "auth-state connected";
     });
+    syncLoginButtons();
   };
   let accessToken = "";
   let sessionGeneration = 0;
+  let authStateLabel = "Not connected";
+  let oidcConfig = null;
+  let oidcDiscovery = null;
+  let pendingOidcLogin = null;
+  const OIDC_ERROR_MESSAGE = "Sign-in could not be completed. Please try again.";
   let purchaseOrderLineRequest = 0;
   let purchaseOrderCache = [];
   let salesOrderCache = [];
@@ -68,8 +75,7 @@
     if (view === "reports" && accessToken) void refreshReports();
     if (view === "settings" && accessToken) void refreshSettings();
     if (view === "ai") {
-      $("#ai-auth-state").textContent = accessToken ? "Connected · in-memory" : "Not connected";
-      $("#ai-auth-state").className = accessToken ? "auth-state connected" : "auth-state";
+      syncAuthState(authStateLabel);
       if (accessToken) void refreshAi();
     }
   };
@@ -235,6 +241,262 @@
     $("#ai-agent-form").reset();
     clearRequestKey($("#ai-agent-form"));
   };
+  // --- Browser OIDC sign-in (Authorization Code + PKCE, in-memory only) ---
+  // The access token, PKCE verifier, and state live only in the module
+  // variables above. The sign-in popup keeps the opener tab (holding the
+  // verifier) alive across the provider round-trip; the opener polls the
+  // popup back to this origin, verifies state, and exchanges the code.
+  // Nothing sensitive is written to any browser storage or logged.
+  function clearTokenInputs() {
+    authScreenIds.forEach((screen) => {
+      const el = $("#" + screen + "-token");
+      if (el) el.value = "";
+    });
+  }
+  function syncLoginButtons() {
+    const hasConfig = Boolean(oidcConfig);
+    document.querySelectorAll("[data-oidc-login]").forEach((button) => {
+      button.hidden = !hasConfig || Boolean(accessToken);
+    });
+    document.querySelectorAll("[data-oidc-logout]").forEach((button) => {
+      button.hidden = !accessToken;
+    });
+  }
+  const oidcRedirectUri = () => location.origin + "/app/";
+  const base64UrlEncode = (bytes) => {
+    let binary = "";
+    bytes.forEach((byte) => { binary += String.fromCharCode(byte); });
+    return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  };
+  const randomBase64Url = (byteLength) => {
+    const bytes = new Uint8Array(byteLength);
+    crypto.getRandomValues(bytes);
+    return base64UrlEncode(bytes);
+  };
+  const isSafeOidcEndpoint = (value) => {
+    if (typeof value !== "string" || !value) return false;
+    try {
+      const url = new URL(value);
+      return url.protocol === "https:" || (url.protocol === "http:" && (url.hostname === "localhost" || url.hostname === "127.0.0.1" || url.hostname.includes("::1")));
+    } catch {
+      return false;
+    }
+  };
+  async function loadOidcConfig() {
+    try {
+      const response = await fetch(apiBase() + "/app/config.json", { headers: { Accept: "application/json" }, signal: AbortSignal.timeout(5000) });
+      if (!response.ok) return;
+      const config = await response.json();
+      if (typeof config.issuer === "string" && config.issuer.trim() && typeof config.client_id === "string" && config.client_id.trim()) {
+        oidcConfig = { issuer: config.issuer.trim(), client_id: config.client_id.trim() };
+        syncLoginButtons();
+      }
+    } catch {
+      // No public OIDC configuration: sign-in buttons stay hidden and the
+      // paste-token connection below remains the fallback, unchanged.
+    }
+  }
+  async function fetchOidcDiscovery() {
+    if (oidcDiscovery) return oidcDiscovery;
+    const issuer = oidcConfig.issuer.replace(/\/+$/, "");
+    const response = await fetch(issuer + "/.well-known/openid-configuration", { headers: { Accept: "application/json" }, signal: AbortSignal.timeout(8000) });
+    if (!response.ok) throw new Error("discovery unavailable");
+    const doc = await response.json();
+    if (!isSafeOidcEndpoint(doc.authorization_endpoint) || !isSafeOidcEndpoint(doc.token_endpoint)) {
+      throw new Error("discovery unavailable");
+    }
+    oidcDiscovery = { authorization_endpoint: doc.authorization_endpoint, token_endpoint: doc.token_endpoint };
+    return oidcDiscovery;
+  }
+  async function pkceChallenge(verifier) {
+    const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier));
+    return base64UrlEncode(new Uint8Array(digest));
+  }
+  function showOidcError() {
+    toast(OIDC_ERROR_MESSAGE);
+  }
+  function closePendingPopup(pending) {
+    try {
+      if (pending.popup && !pending.popup.closed) pending.popup.close();
+    } catch {
+      // Best effort only; the popup may be mid-navigation cross-origin.
+    }
+  }
+  function failPendingOidcLogin(pending) {
+    if (!pending || pending.completed || pendingOidcLogin !== pending) return;
+    pending.completed = true;
+    window.clearInterval(pending.timer);
+    window.clearTimeout(pending.timeoutTimer);
+    pendingOidcLogin = null;
+    closePendingPopup(pending);
+    showOidcError();
+  }
+  function refreshActiveView() {
+    if (!accessToken) return;
+    const active = document.querySelector(".nav-item.active");
+    if (active && active.dataset.view) navigate(active.dataset.view);
+  }
+  async function completeOidcCallback(pending, callback) {
+    if (!pending || pending.completed || pendingOidcLogin !== pending) return;
+    pending.completed = true;
+    window.clearInterval(pending.timer);
+    window.clearTimeout(pending.timeoutTimer);
+    pendingOidcLogin = null;
+    closePendingPopup(pending);
+    const expectedState = pending.state;
+    const verifier = pending.verifier;
+    const tokenEndpoint = pending.tokenEndpoint;
+    if (callback.error || !callback.code || !callback.state || callback.state !== expectedState || !verifier || !tokenEndpoint) {
+      showOidcError();
+      return;
+    }
+    let candidate = "";
+    try {
+      const body = new URLSearchParams({
+        grant_type: "authorization_code",
+        code: callback.code,
+        redirect_uri: oidcRedirectUri(),
+        client_id: oidcConfig.client_id,
+        code_verifier: verifier
+      });
+      const response = await fetch(tokenEndpoint, {
+        method: "POST",
+        headers: { Accept: "application/json", "Content-Type": "application/x-www-form-urlencoded" },
+        body: body.toString(),
+        signal: AbortSignal.timeout(12000)
+      });
+      const tokenResponse = await response.json().catch(() => ({}));
+      if (!response.ok || typeof tokenResponse.access_token !== "string" || !tokenResponse.access_token.trim()) {
+        throw new Error("token exchange failed");
+      }
+      // Same establishment path as paste-token connect: clear any previous
+      // tenant data first, then verify the token against /me. Tenant and
+      // permissions are derived server-side; the browser never chooses them.
+      $("#procurement-disconnect").click();
+      const generation = ++sessionGeneration;
+      candidate = tokenResponse.access_token;
+      accessToken = candidate;
+      const me = await procurementRequest("/me");
+      if (generation !== sessionGeneration || accessToken !== candidate) return;
+      syncAuthState("Connected · " + String(me.user_id).slice(0, 8));
+      clearTokenInputs();
+      toast("Signed in.");
+      refreshActiveView();
+    } catch {
+      if (candidate && accessToken === candidate) accessToken = "";
+      if (!accessToken) {
+        clearTokenInputs();
+        syncAuthState("Not connected");
+        clearAiSession();
+      }
+      showOidcError();
+    }
+  }
+  function startOidcPolling(pending) {
+    pending.timer = window.setInterval(() => {
+      if (pendingOidcLogin !== pending || pending.completed) return;
+      if (pending.popup.closed) {
+        // Grace period: a callback hand-off message may still be in
+        // flight to this tab when the popup closes itself.
+        const now = Date.now();
+        if (!pending.closedSince) pending.closedSince = now;
+        else if (now - pending.closedSince > 2000) failPendingOidcLogin(pending);
+        return;
+      }
+      pending.closedSince = 0;
+      let href = "";
+      try {
+        href = pending.popup.location.href;
+      } catch {
+        return;
+      }
+      if (!href || !href.startsWith(oidcRedirectUri())) return;
+      let params = null;
+      try {
+        params = new URL(href).searchParams;
+      } catch {
+        return;
+      }
+      if (!params.has("code") && !params.has("error")) return;
+      void completeOidcCallback(pending, { code: params.get("code"), state: params.get("state"), error: params.get("error") });
+    }, 500);
+    pending.timeoutTimer = window.setTimeout(() => failPendingOidcLogin(pending), 5 * 60 * 1000);
+  }
+  async function startOidcLogin() {
+    if (pendingOidcLogin || !oidcConfig) return;
+    if (!window.isSecureContext || !crypto || !crypto.getRandomValues || !crypto.subtle) {
+      showOidcError();
+      return;
+    }
+    const verifier = randomBase64Url(48);
+    const state = randomBase64Url(32);
+    const popup = window.open("about:blank", "arima-oidc-login", "popup=yes,width=560,height=760");
+    if (!popup) {
+      showOidcError();
+      return;
+    }
+    const pending = { state, verifier, popup, completed: false, timer: 0, timeoutTimer: 0, tokenEndpoint: "", closedSince: 0 };
+    pendingOidcLogin = pending;
+    try {
+      const challenge = await pkceChallenge(verifier);
+      const discovery = await fetchOidcDiscovery();
+      if (pendingOidcLogin !== pending || pending.completed) return;
+      pending.tokenEndpoint = discovery.token_endpoint;
+      const authorizationUrl = new URL(discovery.authorization_endpoint);
+      authorizationUrl.searchParams.set("response_type", "code");
+      authorizationUrl.searchParams.set("client_id", oidcConfig.client_id);
+      authorizationUrl.searchParams.set("redirect_uri", oidcRedirectUri());
+      authorizationUrl.searchParams.set("scope", "openid");
+      authorizationUrl.searchParams.set("state", state);
+      authorizationUrl.searchParams.set("code_challenge", challenge);
+      authorizationUrl.searchParams.set("code_challenge_method", "S256");
+      popup.location.href = authorizationUrl.href;
+      startOidcPolling(pending);
+    } catch {
+      failPendingOidcLogin(pending);
+    }
+  }
+  document.querySelectorAll("[data-oidc-login]").forEach((button) => {
+    button.addEventListener("click", () => { void startOidcLogin(); });
+  });
+  $("#oidc-logout").addEventListener("click", () => $("#procurement-disconnect").click());
+  window.addEventListener("message", (event) => {
+    const pending = pendingOidcLogin;
+    if (!pending || pending.completed) return;
+    if (event.origin !== location.origin || event.source !== pending.popup) return;
+    const data = event.data;
+    if (!data || data.type !== "arima-oidc-callback") return;
+    void completeOidcCallback(pending, {
+      code: typeof data.code === "string" ? data.code : null,
+      state: typeof data.state === "string" ? data.state : null,
+      error: typeof data.error === "string" ? data.error : null
+    });
+  });
+  function handleOidcCallbackOnLoad() {
+    const params = new URLSearchParams(location.search);
+    if (!params.has("code") && !params.has("error") && !params.has("state")) return;
+    const callback = { code: params.get("code"), state: params.get("state"), error: params.get("error") };
+    if (window.opener && window.opener !== window) {
+      try {
+        window.opener.postMessage({ type: "arima-oidc-callback", code: callback.code, state: callback.state, error: callback.error }, location.origin);
+      } catch {
+        // The opener tab also polls this popup URL same-origin while it
+        // is open; if neither hand-off lands, that login simply fails
+        // closed there with the generic message.
+      }
+      history.replaceState({}, document.title, location.pathname);
+      window.close();
+      return;
+    }
+    // No opener reference (browsers sever it across the provider's
+    // cross-origin hops): the signing-in tab polls this URL same-origin
+    // and closes the popup. If no tab is waiting, strip the provider
+    // response shortly after and fail closed with a generic message.
+    window.setTimeout(() => {
+      history.replaceState({}, document.title, location.pathname);
+      showOidcError();
+    }, 3000);
+  }
   async function procurementRequest(path, options = {}) {
     if (!accessToken) throw new Error("Connect with an authorized OIDC access token first.");
     const headers = { Accept: "application/json", Authorization: "Bearer " + accessToken, ...(options.body ? { "Content-Type": "application/json" } : {}), ...(options.mutate ? { "Idempotency-Key": options.idempotencyKey || idempotencyKey() } : {}), ...(options.headers || {}) };
@@ -1215,12 +1477,12 @@
       const me = await procurementRequest("/me");
       if (generation !== sessionGeneration || accessToken !== candidate) return;
       syncAuthState("Connected · " + String(me.user_id).slice(0, 8));
-      $("#finance-token").value = "";
+      clearTokenInputs();
       await refreshFinance();
     } catch (error) {
       if (generation !== sessionGeneration || accessToken !== candidate) return;
       accessToken = "";
-      $("#finance-token").value = "";
+      clearTokenInputs();
       syncAuthState("Not connected");
       clearAiSession();
       financeMessage(error.message, "error");
@@ -1240,15 +1502,15 @@
       const me = await procurementRequest("/me");
       if (generation !== sessionGeneration || accessToken !== candidate) return;
       syncAuthState("Connected · " + String(me.user_id).slice(0, 8));
-      $("#sales-token").value = "";
+      clearTokenInputs();
       await refreshSales();
       await refreshProcurement();
     } catch (error) {
       if (generation !== sessionGeneration || accessToken !== candidate) return;
       accessToken = "";
-      $("#sales-token").value = "";
-      clearAiSession();
+      clearTokenInputs();
       syncAuthState("Not connected");
+      clearAiSession();
       salesMessage(error.message, "error");
     }
   });
@@ -1501,14 +1763,13 @@
       const me = await procurementRequest("/me");
       if (generation !== sessionGeneration || accessToken !== candidate) return;
       syncAuthState("Connected · " + String(me.user_id).slice(0, 8));
-      $("#procurement-token").value = "";
+      clearTokenInputs();
       await refreshProcurement();
       await refreshSales();
     } catch (error) {
       if (generation !== sessionGeneration || accessToken !== candidate) return;
       accessToken = "";
-      $("#procurement-token").value = "";
-      $("#sales-token").value = "";
+      clearTokenInputs();
       syncAuthState("Not connected");
       clearAiSession();
       procurementMessage(error.message, "error");
@@ -1603,6 +1864,8 @@
     ["#sales-return-form", "#purchase-return-form"].forEach((selector) => { const form = $(selector); form.reset(); clearRequestKey(form); });
     ["#sales-customer", "#sales-item", "#shipment-order", "#shipment-line", "#shipment-warehouse"].forEach((selector) => $(selector).innerHTML = '<option value="">Connect to load options</option>');
     ["#customer-form", "#sales-order-form", "#shipment-form"].forEach((selector) => { const form = $(selector); form.reset(); clearRequestKey(form); });
+    syncAuthState("Not connected");
+    clearTokenInputs();
     salesMessage("Disconnected. The access token and sales records were cleared from page memory.");
 
     overviewMessage("Disconnected. The access token and overview data were cleared from page memory.");
@@ -2507,5 +2770,7 @@
     }
   });
 
+  void loadOidcConfig();
+  handleOidcCallbackOnLoad();
   checkApi();
 })();

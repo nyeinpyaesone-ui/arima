@@ -34,6 +34,7 @@
 .table-wrap{overflow:auto;min-width:0;margin-top:17px}
 .procurement-table-panel{min-width:0}
 
+[data-oidc-login][hidden], [data-oidc-logout][hidden] { display: none !important; }
 .ai-output { min-height: 180px; overflow-wrap: anywhere; line-height: 1.55; }
 .ai-output > p:first-child { white-space: pre-wrap; }
 .ai-proposal { margin-top: 1rem; padding: 1rem; border: 1px solid var(--border, #dbe2ea); border-radius: 12px; }

@@ -35,6 +35,7 @@ Run ./scripts/dev-env-setup.sh. It creates the ignored `.devcontainer/.env` with
 | SUPABASE_JWKS_URL | Rust API | Public HTTPS JWKS endpoint used to verify asymmetric access-token signatures. |
 | ARIMA_OIDC_ISSUER | Rust/Python auth | Exact HTTPS issuer URL from the chosen OIDC provider. For Supabase this is SUPABASE_URL/auth/v1. |
 | ARIMA_OIDC_AUDIENCE | Rust/Python auth | Expected JWT audience. Supabase authenticated-user tokens use authenticated. |
+| ARIMA_OIDC_CLIENT_ID | Rust API (public) / browser preview | Public OIDC client_id for the browser Authorization Code + PKCE sign-in at `/app/`. Exposed only through the same-origin `GET /app/config.json`. This is a public-client identifier: never set a client secret in this variable (the preview has none). When unset (or when no issuer can be derived from `ARIMA_OIDC_ISSUER`/`SUPABASE_URL`), `/app/config.json` returns null issuer/client_id and the preview falls back to paste-token connection; protected API requests still fail closed without issuer/audience configuration. Register the exact redirect URI `{origin}/app/` with the provider for this client. |
 | ARIMA_OIDC_TENANT_CLAIM | Rust/Python auth | Signed tenant UUID claim path. Both runtimes support dotted paths. For the ARIMA Supabase hook use the top-level tenant_id claim emitted after validating app_metadata.active_tenant_id against an active membership. Never source authorization claims from user_metadata. |
 | ARIMA_LLM_PROVIDER | Rust AI agent | `ollama` or `openai-compatible`; local development defaults to host-managed Ollama. |
 | ARIMA_LLM_BASE_URL | Rust AI agent | OpenAI-compatible base URL. Local Compose defaults to `http://host.docker.internal:11434/v1`; remote endpoints must use HTTPS. |
@@ -80,6 +81,7 @@ Only after Rust API parity and the release gates pass should the production web 
 | SUPABASE_JWKS_URL | Approved Supabase Auth JWKS endpoint | Public HTTPS URL; verify it belongs to the selected issuer. |
 | ARIMA_OIDC_ISSUER | Exact issuer URL from the selected production identity provider | Public configuration; must exactly match JWT iss. |
 | ARIMA_OIDC_AUDIENCE | API audience registered with that provider | Public configuration; must match JWT aud. |
+| ARIMA_OIDC_CLIENT_ID | Public OIDC client_id registered for browser PKCE sign-in (`{origin}/app/` redirect URI) | Public client identifier only; never a secret. Unset disables browser sign-in buttons and leaves the paste-token fallback. |
 | ARIMA_OIDC_TENANT_CLAIM | tenant_id for the ARIMA Supabase hook; otherwise the provider's signed tenant UUID claim | Non-secret configuration. The claim must be populated by trusted admin provisioning and match the existing ARIMA tenant/identity mapping. |
 | RUST_LOG | Approved operational logging level | Non-secret; info is the conservative default. |
 | PORT | Railway platform | Do not hardcode or manually set merely to match a local port; the server binds 0.0.0.0:$PORT. |
@@ -101,5 +103,7 @@ For any future hosting migration, verify the target service, environment, public
 ## Frontend configuration contract
 
 The current browser UI is vanilla HTML/CSS/JavaScript under `web/`, embedded in and served by the Rust API at `/app/`; it is not a separate Vite application and has no `VITE_*` build-time configuration. The browser may receive only public configuration such as an approved API origin. Never embed database URLs, OIDC client secrets, private signing keys, provider API keys, hosting tokens or service credentials in `web/`, HTML, JavaScript, CSS, source maps or container assets. Obtain user access tokens through the selected OIDC client flow and send them as `Authorization: Bearer <access-token>`; do not store bearer tokens in URLs or log them.
+
+The Rust API serves a same-origin public runtime configuration at `GET /app/config.json` returning only `{issuer, client_id}` (each null when unset): issuer is derived exactly as for token validation (`ARIMA_OIDC_ISSUER`, otherwise `SUPABASE_URL` + `/auth/v1`), and client_id comes from `ARIMA_OIDC_CLIENT_ID`. The preview uses it only to start an Authorization Code + PKCE (S256, `openid`) sign-in; access tokens and PKCE verifier/state remain in page memory only and no client secret exists in the browser. When either value is absent the sign-in buttons stay hidden and the existing paste-token connection remains the fallback.
 
 Until a separate frontend origin and hosting topology are explicitly approved, do not add wildcard CORS. Prefer the current same-origin `/app/` deployment; otherwise configure a strict allow-list for the confirmed frontend origin. Any future Vite-based frontend must treat every `VITE_*` value as public and must not receive server secrets.

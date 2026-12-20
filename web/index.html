@@ -40,6 +40,8 @@
         <div class="breadcrumbs">Workspace <span>/</span> <b id="crumb">Overview</b></div>
         <div class="top-actions">
           <label class="search"><span>⌕</span><input id="search" type="search" placeholder="Search anything…" aria-label="Search preview data"><kbd>⌘ K</kbd></label>
+          <button class="button secondary" type="button" data-oidc-login hidden>Sign in</button>
+          <button class="button secondary" type="button" id="oidc-logout" data-oidc-logout hidden>Sign out</button>
           <button class="icon-button" title="Notifications" aria-label="Notifications">♧<em></em></button>
           <div class="top-avatar">AD</div>
         </div>
@@ -391,9 +393,10 @@
             <button class="button secondary" id="finance-refresh" type="button">↻ Refresh records</button>
           </div>
           <div class="panel procurement-connect">
-            <div class="panel-head"><div><h2>Secure API connection</h2><p>Use the same authorized ARIMA OIDC access token used by Sales and Procurement. It remains in page memory only.</p></div><span id="finance-auth-state" class="auth-state">Not connected</span></div>
+            <div class="panel-head"><div><h2>Secure API connection</h2><p>Sign in with OIDC, or use the same authorized ARIMA OIDC access token used by Sales and Procurement. It remains in page memory only.</p></div><span id="finance-auth-state" class="auth-state">Not connected</span></div>
             <form id="finance-connect-form" class="connect-form">
               <label class="field grow">Bearer access token<input id="finance-token" type="password" autocomplete="off" placeholder="Paste OIDC access token" required></label>
+              <button class="button secondary" type="button" data-oidc-login hidden>Sign in with OIDC</button>
               <button class="button primary" type="submit">Connect</button>
               <button class="button secondary" id="finance-disconnect" type="button">Disconnect</button>
             </form>
@@ -557,9 +560,10 @@
             <button class="button secondary" id="sales-refresh" type="button">↻ Refresh records</button>
           </div>
           <div class="panel procurement-connect">
-            <div class="panel-head"><div><h2>Secure API connection</h2><p>Use an authorized ARIMA OIDC access token. It stays in page memory and is sent only to this origin.</p></div><span id="sales-auth-state" class="auth-state">Not connected</span></div>
+            <div class="panel-head"><div><h2>Secure API connection</h2><p>Sign in with OIDC, or use an authorized ARIMA OIDC access token. It stays in page memory and is sent only to this origin.</p></div><span id="sales-auth-state" class="auth-state">Not connected</span></div>
             <form id="sales-connect-form" class="connect-form">
               <label class="field grow">Bearer access token<input id="sales-token" type="password" autocomplete="off" placeholder="Paste OIDC access token" required></label>
+              <button class="button secondary" type="button" data-oidc-login hidden>Sign in with OIDC</button>
               <button class="button primary" type="submit">Connect</button>
               <button class="button secondary" id="sales-disconnect" type="button">Disconnect</button>
             </form>
@@ -640,9 +644,10 @@
             <button class="button secondary" id="procurement-refresh" type="button">↻ Refresh records</button>
           </div>
           <div class="panel procurement-connect">
-            <div class="panel-head"><div><h2>Secure API connection</h2><p>Use an authorized ARIMA OIDC access token. The token stays in memory and is never saved in browser storage.</p></div><span id="procurement-auth-state" class="auth-state">Not connected</span></div>
+            <div class="panel-head"><div><h2>Secure API connection</h2><p>Sign in with OIDC, or use an authorized ARIMA OIDC access token. The token stays in memory and is never saved in browser storage.</p></div><span id="procurement-auth-state" class="auth-state">Not connected</span></div>
             <form id="procurement-connect-form" class="connect-form">
               <label class="field grow">Bearer access token<input id="procurement-token" type="password" autocomplete="off" placeholder="Paste OIDC access token" required></label>
+              <button class="button secondary" type="button" data-oidc-login hidden>Sign in with OIDC</button>
               <button class="button primary" type="submit">Connect</button>
               <button class="button secondary" id="procurement-disconnect" type="button">Disconnect</button>
             </form>
@@ -808,7 +813,8 @@
             <button class="button secondary" id="ai-refresh" type="button">↻ Refresh history</button>
           </div>
           <div class="panel procurement-connect">
-            <div class="panel-head"><div><h2>Secure session</h2><p>Use the same in-memory OIDC session connected from Sales, Procurement or Finance. No token is stored by this screen.</p></div><span id="ai-auth-state" class="auth-state">Not connected</span></div>
+            <div class="panel-head"><div><h2>Secure session</h2><p>Sign in with OIDC, or use the same in-memory OIDC session connected from Sales, Procurement or Finance. No token is stored by this screen.</p></div><span id="ai-auth-state" class="auth-state">Not connected</span></div>
+            <button class="button secondary" type="button" data-oidc-login hidden>Sign in with OIDC</button>
             <p class="form-hint">The agent requires <code>ai.agent.use</code>. Run history requires <code>ai.agent.read</code>. Supplier lookup additionally requires <code>procurement.suppliers.read</code>.</p>
           </div>
           <div id="ai-agent-message" class="procurement-message" role="status" aria-live="polite">Connect an authorized OIDC session from Sales, Procurement or Finance to use the AI agent.</div>

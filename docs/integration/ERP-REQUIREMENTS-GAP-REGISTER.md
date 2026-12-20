@@ -76,7 +76,7 @@ Severity is value-of-gap; "Blocked-by" references the §5 decision register.
 | Platform | No `/metrics` endpoint; traces/SLOs not implemented | Add metrics contract (or safe endpoint), RED/USE dashboards and alerts tied to NFR targets. | Medium |
 | Platform | Approval logic duplicated in `supplier_advances.rs` and `ai_agent.rs` | Introduce shared workflow/approval engine before more domains hand-roll approval fields. | High |
 | Platform | `idempotency_keys` has no automated pruning schedule | Schedule the existing bounded, tenant-scoped operator pruning function; preserve its 30-day minimum and completed-record/AI-history safeguards. | Medium |
-| Platform | CI has no dependency/image vulnerability scan | Add cargo-audit/trivy (or equivalent) stage; block critical/high unresolved findings. | Medium |
+| Platform | Dependency/image scanning is present, but exact-head evidence and release policy must remain current | Preserve cargo-audit, cargo-deny, dependency-review and pinned Trivy checks; verify exact-head results and ensure unresolved critical/high findings block release under the approved exception process. | Medium |
 | Platform | Outbox replay manual only; `integrations.outbox.reconcile` permission unused | Automate audited replay tooling and add lag/backlog alerts. | Medium |
 
 ## Top 10 priorities
@@ -84,7 +84,7 @@ Severity is value-of-gap; "Blocked-by" references the §5 decision register.
 1. **Period close and subledger reconciliation (Finance)** — Without close checklists, reconciliation gates and controlled reopen, no ledger or downstream report is verifiably complete.
 2. **Multi-currency and FX (Finance)** — Currency errors propagate through AP, AR, inventory, payroll and consolidation; no rate or revaluation requirements exist today.
 3. **Tax determination and order tax snapshot (Finance/SCM)** — Statutory exposure and billing disputes remain unmanaged until tax is computed from effective-dated rules and frozen on source documents.
-4. **Three-way match of AP invoices to PO and receipt (Finance)** — Core control against overpayment, duplicate payment and procurement fraud.
+4. **AP exception and payment controls (Finance)** — Three-way matching exists for PO-backed invoices; configurable tolerances, mismatch holds, dual-approved payment runs and vendor bank-detail change verification remain gaps.
 5. **Credit limits and exposure holds (Finance)** — Order release has no connection to customer credit risk.
 6. **Payroll-to-GL posting and tax reconciliation (HCM)** — Payroll is a material liability; accuracy cannot be proven to Finance without posting/reconciliation controls.
 7. **Budget control and encumbrance (Finance)** — Budgets remain reporting-only until commitments and actuals are checked before spend is committed.

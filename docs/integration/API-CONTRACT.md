@@ -7,7 +7,7 @@
 - Local Rust API: `http://localhost:8000`.
 - Rust source implements identity, accounting, inventory, procurement, customer/sales-order and shipment workflows.
 - Finance, inventory and procurement handlers are not yet qualified until exact-head formatting, Clippy, compilation, PostgreSQL integration, tenant-isolation and API contract tests pass. Python/FastAPI remains the parity reference until those gates pass.
-- The repository includes a static browser preview under `web/`, embedded by the Rust API at `/app/`. The overview and non-workflow pages retain illustrative demo data. Procurement and Sales & Fulfillment screens connect to tenant-scoped Rust APIs using an in-memory OIDC access token; browser E2E coverage remains pending.
+- The repository includes a static browser preview under `web/`, embedded by the Rust API at `/app/`. Screens connect to tenant-scoped Rust APIs using an in-memory OIDC access token, including a read-only Overview composed from sales, procurement, inventory and financial read endpoints; browser E2E coverage remains pending.
 
 ## Authentication and mutation conventions
 
@@ -54,7 +54,7 @@ Purchase orders are created in DRAFT and require explicit approval before receiv
 
 Receipt corrections are not destructive edits. Purchase returns are created against posted goods receipts and their original receipt lines; posting locks the source documents, caps cumulative returned quantity at the received quantity, and issues stock from the original receipt warehouse in the same audited transaction. Browser return entry currently submits one source line at a time.
 
-The `/app/` browser workspace includes authenticated procurement and sales/fulfillment screens. Access tokens are held in page memory only; users must reconnect after reload. Inventory item and warehouse selectors use tenant-scoped read endpoints. The overview dashboard and other non-workflow pages remain illustrative demo data.
+The `/app/` browser workspace includes authenticated screens for the implemented workflows. Access tokens are held in page memory only; users must reconnect after reload. Inventory item and warehouse selectors use tenant-scoped read endpoints. The Overview dashboard composes tenant-scoped read endpoints for orders, invoices, stock balances and financial reports with explicit loading, empty and permission/error states; failed calls never substitute demo figures.
 
 
 ## Customer, sales and fulfillment — implemented source, qualification pending

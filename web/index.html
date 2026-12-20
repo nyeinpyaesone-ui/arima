@@ -15,15 +15,20 @@
       <p class="nav-label">WORKSPACE</p>
       <nav class="nav" aria-label="Main navigation">
         <button class="nav-item active" data-view="overview"><span>▦</span> Overview</button>
-        <button class="nav-item" data-view="sales"><span>↗</span> Sales & POS <i>3</i></button>
+        <button class="nav-item" data-view="sales"><span>↗</span> Sales &amp; Fulfillment</button>
+        <button class="nav-item" data-view="pos"><span>▣</span> POS</button>
         <button class="nav-item" data-view="inventory"><span>▤</span> Inventory</button>
+        <button class="nav-item" data-view="manufacturing"><span>⚙</span> Manufacturing</button>
+        <button class="nav-item" data-view="people"><span>♟</span> People</button>
         <button class="nav-item" data-view="procurement"><span>⇣</span> Procurement</button>
         <button class="nav-item" data-view="finance"><span>◫</span> Finance</button>
+        <button class="nav-item" data-view="treasury"><span>▤</span> Treasury</button>
         <button class="nav-item" data-view="ai"><span>✧</span> AI Agent</button>
         <button class="nav-item" data-view="customers"><span>♙</span> Customers</button>
       </nav>
       <p class="nav-label">MANAGEMENT</p>
       <nav class="nav" aria-label="Management navigation">
+        <button class="nav-item" data-view="integrations"><span>⇄</span> Integrations</button>
         <button class="nav-item" data-view="reports"><span>▥</span> Reports</button>
         <button class="nav-item" data-view="settings"><span>⚙</span> Settings</button>
       </nav>
@@ -44,19 +49,342 @@
           <div><div class="eyebrow">SUNDAY, 06 DECEMBER 2026 <span class="live-dot"></span> PREVIEW</div><h1 id="page-title">Good evening, Admin</h1><p id="page-subtitle">Here’s what’s happening across your business today.</p></div>
           <div class="heading-actions"><button class="button secondary" id="refresh">↻ Refresh</button><button class="button primary" id="quick-action">＋ New transaction</button></div>
         </div>
-        <div class="preview-notice"><span>ⓘ</span><span><b>Preview environment</b> — figures below are illustrative demo data, not live ERP records. API connectivity is checked separately.</span><span class="api-state" id="api-state"><i></i> API not checked</span></div>
-        <section class="metrics" aria-label="Business summary">
-          <article class="metric"><div class="metric-top"><span>Net sales</span><span class="metric-icon purple">↗</span></div><strong>MMK 8.42M</strong><div class="metric-foot"><span class="positive">↑ 12.8%</span><span>vs. last month</span></div><div class="sparkline purple-line"><svg viewBox="0 0 180 38" preserveAspectRatio="none"><path d="M0 30 C18 28 20 15 38 21 S62 29 78 16 S105 20 119 9 S145 19 160 5 S173 9 180 2" /></svg></div></article>
-          <article class="metric"><div class="metric-top"><span>Orders</span><span class="metric-icon blue">▤</span></div><strong>1,284</strong><div class="metric-foot"><span class="positive">↑ 8.2%</span><span>vs. last month</span></div><div class="sparkline blue-line"><svg viewBox="0 0 180 38" preserveAspectRatio="none"><path d="M0 32 C18 25 27 30 42 18 S67 22 80 14 S105 20 119 11 S146 14 160 5 S173 8 180 2"/></svg></div></article>
-          <article class="metric"><div class="metric-top"><span>Inventory value</span><span class="metric-icon green">▣</span></div><strong>MMK 42.6M</strong><div class="metric-foot"><span class="positive">↑ 3.4%</span><span>vs. last month</span></div><div class="sparkline green-line"><svg viewBox="0 0 180 38" preserveAspectRatio="none"><path d="M0 25 C18 28 25 18 40 21 S65 13 80 17 S105 8 119 12 S145 7 160 10 S172 3 180 5"/></svg></div></article>
-          <article class="metric"><div class="metric-top"><span>Outstanding receivables</span><span class="metric-icon orange">◷</span></div><strong>MMK 6.18M</strong><div class="metric-foot"><span class="negative">↓ 4.1%</span><span>vs. last month</span></div><div class="sparkline orange-line"><svg viewBox="0 0 180 38" preserveAspectRatio="none"><path d="M0 5 C18 9 24 4 40 14 S66 10 80 19 S105 14 120 25 S146 18 160 28 S174 27 180 34"/></svg></div></article>
+        <div class="preview-notice"><span>ⓘ</span><span><b>Preview environment</b> — connect with an OIDC token to load live tenant overview data. Read endpoint permission or availability failures are shown explicitly; no demo figures are substituted.</span><span class="api-state" id="api-state"><i></i> API not checked</span></div>
+        <section id="overview-view" class="procurement-view">
+          <div class="panel procurement-connect">
+            <div class="panel-head"><div><h2>Secure API connection</h2><p>Use the same in-memory OIDC session used by the ERP workflow screens. It remains in page memory only.</p></div><span id="overview-auth-state" class="auth-state">Not connected</span></div>
+            <form id="overview-connect-form" class="connect-form">
+              <label class="field grow">Bearer access token<input id="overview-token" type="password" autocomplete="off" placeholder="Paste OIDC access token" required></label>
+              <button class="button primary" type="submit">Connect</button>
+              <button class="button secondary" id="overview-disconnect" type="button">Disconnect</button>
+            </form>
+            <p class="form-hint">Overview composes existing read endpoints for sales orders, sales invoices, purchase orders, inventory, stock balances and financial reports. Each endpoint loads independently with <code>loading</code>, empty and permission/error states.</p>
+          </div>
+          <div id="overview-message" class="procurement-message" role="status" aria-live="polite">Connect with an authorized user token to load the live tenant overview.</div>
+          <section class="metrics" aria-label="Business summary">
+            <article class="metric"><div class="metric-top"><span>Revenue (year to date)</span><span class="metric-icon purple">↗</span></div><strong class="overview-value" id="overview-revenue">—</strong><div class="metric-foot"><span id="overview-revenue-note">Connect to load</span></div></article>
+            <article class="metric"><div class="metric-top"><span>Sales orders</span><span class="metric-icon blue">▤</span></div><strong class="overview-value" id="overview-orders">—</strong><div class="metric-foot"><span id="overview-orders-note">Connect to load</span></div></article>
+            <article class="metric"><div class="metric-top"><span>Low stock items</span><span class="metric-icon green">▣</span></div><strong class="overview-value" id="overview-stock">—</strong><div class="metric-foot"><span id="overview-stock-note">Connect to load</span></div></article>
+            <article class="metric"><div class="metric-top"><span>Outstanding receivables</span><span class="metric-icon orange">◷</span></div><strong class="overview-value" id="overview-receivables">—</strong><div class="metric-foot"><span id="overview-receivables-note">Connect to load</span></div></article>
+          </section>
+          <section class="dashboard-grid">
+            <article class="panel">
+              <div class="panel-head"><div><h2>Financial summary</h2><p>Posted general-ledger income statement by currency</p></div><button class="text-button" type="button" data-view-link="reports">Open reports →</button></div>
+              <div class="table-wrap"><table><thead><tr><th>CURRENCY</th><th>REVENUE</th><th>EXPENSES</th><th>NET INCOME</th></tr></thead><tbody id="overview-income"><tr><td colspan="4" class="empty-cell">Connect to load the income statement.</td></tr></tbody></table></div>
+              <p class="form-hint" id="overview-income-note"></p>
+            </article>
+            <article class="panel">
+              <div class="panel-head"><div><h2>Open balances</h2><p>Receivables and payables aging summaries</p></div><button class="text-button" type="button" data-view-link="reports">View aging →</button></div>
+              <div class="table-wrap"><table><thead><tr><th>TYPE</th><th>CURRENCY</th><th>OUTSTANDING</th><th>CURRENT</th><th>OVER 90</th></tr></thead><tbody id="overview-aging"><tr><td colspan="5" class="empty-cell">Connect to load aging summaries.</td></tr></tbody></table></div>
+              <p class="form-hint" id="overview-aging-note"></p>
+            </article>
+          </section>
+          <section class="panel table-panel">
+            <div class="panel-head"><div><h2>Recent transactions</h2><p>Latest sales orders, sales invoices and purchase orders across your tenant</p></div><button class="text-button" type="button" data-view-link="sales">Open sales →</button></div>
+            <div class="table-scroll"><table><thead><tr><th>REFERENCE</th><th>TYPE</th><th>PARTY</th><th>DATE</th><th>AMOUNT</th><th>STATUS</th></tr></thead><tbody id="transactions"><tr><td colspan="6" class="empty-cell">Connect to load recent transactions.</td></tr></tbody></table></div>
+            <p class="form-hint" id="overview-transactions-note"></p>
+          </section>
+          <section class="bottom-grid">
+            <article class="panel">
+              <div class="panel-head"><div><h2>Inventory alerts</h2><p>Active items at or below their reorder or safety threshold</p></div><button class="text-button" type="button" data-view-link="inventory">View inventory →</button></div>
+              <div id="overview-alerts"><div class="alert-row"><div><b>Not connected</b><small>Connect to evaluate tenant inventory thresholds.</small></div></div></div>
+            </article>
+            <article class="panel">
+              <div class="panel-head"><div><h2>Quick actions</h2><p>Open a connected ERP workflow</p></div></div>
+              <div class="quick-grid">
+                <button type="button" data-view-link="sales"><span>＋</span><b>New sale</b><small>Record an order</small></button>
+                <button type="button" data-view-link="procurement"><span>⇣</span><b>Receive goods</b><small>Record procurement</small></button>
+                <button type="button" data-view-link="inventory"><span>▤</span><b>Adjust stock</b><small>Manage inventory</small></button>
+                <button type="button" data-view-link="finance"><span>◫</span><b>Record payment</b><small>Update finance</small></button>
+              </div>
+            </article>
+          </section>
         </section>
-        <section class="dashboard-grid">
-          <article class="panel sales-panel"><div class="panel-head"><div><h2>Sales performance</h2><p>Revenue overview · MMK</p></div><select id="period" aria-label="Sales period"><option>Last 7 days</option><option>Last 30 days</option><option>This year</option></select></div><div class="chart-summary"><strong>MMK 8,420,000</strong><span class="positive">↑ 12.8%</span></div><div class="chart" role="img" aria-label="Illustrative sales chart"><div class="y-labels"><span>10M</span><span>7.5M</span><span>5M</span><span>2.5M</span><span>0</span></div><div class="chart-area"><div class="grid-lines"><i></i><i></i><i></i><i></i><i></i></div><svg viewBox="0 0 640 190" preserveAspectRatio="none"><defs><linearGradient id="fill" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#6c63e8" stop-opacity=".23"/><stop offset="1" stop-color="#6c63e8" stop-opacity="0"/></linearGradient></defs><path class="area" d="M0 150 C35 135 45 142 78 115 S120 130 155 98 S200 118 235 83 S275 100 315 68 S355 85 395 52 S440 72 475 43 S520 58 555 25 S605 40 640 10 L640 190 L0 190Z"/><path class="line" d="M0 150 C35 135 45 142 78 115 S120 130 155 98 S200 118 235 83 S275 100 315 68 S355 85 395 52 S440 72 475 43 S520 58 555 25 S605 40 640 10"/></svg><div class="x-labels"><span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span><span>Sun</span></div></div></div></article>
-          <article class="panel"><div class="panel-head"><div><h2>Order channels</h2><p>Sales distribution</p></div><button class="more-button" aria-label="More options">•••</button></div><div class="donut-wrap"><div class="donut"><div><strong>1,284</strong><small>Total orders</small></div></div><div class="legend"><div><i class="dot violet"></i><span>Retail POS</span><b>52%</b></div><div><i class="dot blue-dot"></i><span>Wholesale</span><b>28%</b></div><div><i class="dot green-dot"></i><span>Online</span><b>20%</b></div></div></div></article>
+        <section id="pos-view" class="procurement-view" hidden>
+          <div class="procurement-heading">
+            <div><div class="eyebrow">REGISTERS · SESSIONS · CASH SALES</div><h1>POS</h1><p>Manage point-of-sale registers, open and close cashier sessions, record cash movements and complete cash sales with transactional stock issue.</p></div>
+            <button class="button secondary" id="pos-refresh" type="button">↻ Refresh POS</button>
+          </div>
+          <div class="panel procurement-connect">
+            <div class="panel-head"><div><h2>Secure API connection</h2><p>Use the same in-memory OIDC session used by the ERP workflow screens. It remains in page memory only.</p></div><span id="pos-auth-state" class="auth-state">Not connected</span></div>
+            <form id="pos-connect-form" class="connect-form">
+              <label class="field grow">Bearer access token<input id="pos-token" type="password" autocomplete="off" placeholder="Paste OIDC access token" required></label>
+              <button class="button primary" type="submit">Connect</button>
+              <button class="button secondary" id="pos-disconnect" type="button">Disconnect</button>
+            </form>
+            <p class="form-hint">POS endpoints enforce <code>pos.*</code> permissions, tenant scope, open-session rules and idempotency. Non-cash tenders remain disabled until provider settlement is verified.</p>
+          </div>
+          <div id="pos-message" class="procurement-message" role="status" aria-live="polite">Connect with an authorized user token to load POS registers, sessions and sales.</div>
+          <div class="procurement-grid">
+            <article class="panel">
+              <div class="panel-head"><div><h2>Create POS register</h2><p>Register a terminal linked to a branch-assigned warehouse.</p></div></div>
+              <form id="pos-register-form" class="form-grid">
+                <label class="field">Branch<select name="branch_id" id="pos-register-branch" required><option value="">Connect to load branches</option></select></label>
+                <label class="field">Warehouse<select name="warehouse_id" id="pos-register-warehouse" required><option value="">Connect to load warehouses</option></select></label>
+                <label class="field">Register code<input name="code" maxlength="40" required></label>
+                <label class="field">Register name<input name="name" maxlength="160" required></label>
+                <button class="button primary form-submit" type="submit">Create register</button>
+              </form>
+            </article>
+            <article class="panel">
+              <div class="panel-head"><div><h2>Open cashier session</h2><p>Each active register can have one open session at a time.</p></div></div>
+              <form id="pos-open-session-form" class="form-grid">
+                <label class="field">Active register<select name="register_id" id="pos-open-register" required><option value="">Connect to load registers</option></select></label>
+                <label class="field">Opening float<input name="opening_float" inputmode="decimal" pattern="[0-9]+(\.[0-9]{1,4})?" value="0" required></label>
+                <button class="button primary form-submit" type="submit">Open session</button>
+              </form>
+            </article>
+          </div>
+          <div class="procurement-grid">
+            <article class="panel">
+              <div class="panel-head"><div><h2>Record cash movement</h2><p>Cash in, cash out or refund against an open session.</p></div></div>
+              <form id="pos-cash-movement-form" class="form-grid">
+                <label class="field field-wide">Open session<select name="session_id" id="pos-cash-session" required><option value="">Connect to load open sessions</option></select></label>
+                <label class="field">Movement<select name="movement_type"><option value="CASH_IN">CASH_IN</option><option value="CASH_OUT">CASH_OUT</option><option value="REFUND">REFUND</option></select></label>
+                <label class="field">Amount<input name="amount" inputmode="decimal" pattern="[0-9]+(\.[0-9]{1,4})?" required></label>
+                <label class="field field-wide">Note<input name="note" maxlength="255"></label>
+                <button class="button primary form-submit" type="submit">Record movement</button>
+              </form>
+            </article>
+            <article class="panel">
+              <div class="panel-head"><div><h2>Close cashier session</h2><p>Reconciles expected cash and rejects draft sales or pending tenders.</p></div></div>
+              <form id="pos-close-session-form" class="form-grid">
+                <label class="field field-wide">Open session<select name="session_id" id="pos-close-session" required><option value="">Connect to load open sessions</option></select></label>
+                <label class="field">Counted cash<input name="closing_cash" inputmode="decimal" pattern="[0-9]+(\.[0-9]{1,4})?" required></label>
+                <label class="field">Note<input name="note" maxlength="500"></label>
+                <button class="button primary form-submit" type="submit">Close session</button>
+              </form>
+            </article>
+          </div>
+          <div class="procurement-grid">
+            <article class="panel">
+              <div class="panel-head"><div><h2>Create POS sale draft</h2><p>Save a one-line sale against an open session, then complete it with a cash tender.</p></div></div>
+              <form id="pos-sale-form" class="form-grid">
+                <label class="field">Open session<select name="session_id" id="pos-sale-session" required><option value="">Connect to load open sessions</option></select></label>
+                <label class="field">Customer (optional)<select name="customer_id" id="pos-sale-customer"><option value="">Walk-in customer</option></select></label>
+                <label class="field">Sale number<input name="sale_number" maxlength="48" required></label>
+                <label class="field">Currency<select name="currency"><option value="MMK">MMK</option><option value="USD">USD</option><option value="THB">THB</option></select></label>
+                <label class="field">Item<select name="item_id" id="pos-sale-item" required><option value="">Connect to load items</option></select></label>
+                <label class="field">Quantity<input name="quantity" inputmode="decimal" pattern="[0-9]+(\.[0-9]{1,4})?" required></label>
+                <label class="field">Unit price<input name="unit_price" inputmode="decimal" pattern="[0-9]+(\.[0-9]{1,4})?" required></label>
+                <label class="field">Discount amount<input name="discount_amount" inputmode="decimal" pattern="[0-9]+(\.[0-9]{1,4})?" value="0"></label>
+                <label class="field">Tax amount<input name="tax_amount" inputmode="decimal" pattern="[0-9]+(\.[0-9]{1,4})?" value="0"></label>
+                <button class="button primary form-submit" type="submit">Create sale draft</button>
+              </form>
+            </article>
+            <article class="panel procurement-table-panel">
+              <div class="panel-head"><div><h2>Registers</h2><p>Tenant-scoped POS terminals.</p></div></div>
+              <div class="table-wrap"><table><thead><tr><th>CODE</th><th>REGISTER</th><th>BRANCH</th><th>WAREHOUSE</th><th>STATUS</th></tr></thead><tbody id="pos-registers"><tr><td colspan="5" class="empty-cell">Connect to load registers.</td></tr></tbody></table></div>
+            </article>
+          </div>
+          <article class="panel procurement-table-panel">
+            <div class="panel-head"><div><h2>Cashier sessions</h2><p>Open and closed sessions with opening floats and cash counts.</p></div></div>
+            <div class="table-wrap"><table><thead><tr><th>SESSION</th><th>REGISTER</th><th>OPENED</th><th>OPENING FLOAT</th><th>STATUS</th><th>CLOSING CASH</th><th>CLOSED</th></tr></thead><tbody id="pos-sessions"><tr><td colspan="7" class="empty-cell">Connect to load sessions.</td></tr></tbody></table></div>
+          </article>
+          <article class="panel procurement-table-panel">
+            <div class="panel-head"><div><h2>POS sales</h2><p>Draft and completed sales. Completing a draft adds a cash tender for the total and accepts it atomically through the API.</p></div></div>
+            <div class="table-wrap"><table><thead><tr><th>SALE</th><th>SESSION</th><th>CURRENCY</th><th>TOTAL</th><th>STATUS</th><th>ACTION</th></tr></thead><tbody id="pos-sales"><tr><td colspan="6" class="empty-cell">Connect to load POS sales.</td></tr></tbody></table></div>
+          </article>
+          <p class="procurement-footnote">Accepting the final cash tender completes the sale and issues sale quantities from the register warehouse in the same PostgreSQL transaction. Failed stock or permission checks never fall back to demo data.</p>
         </section>
-        <section class="panel table-panel"><div class="panel-head"><div><h2>Recent transactions</h2><p>Latest activity across your workspace</p></div><button class="text-button" data-view-link="sales">View all transactions →</button></div><div class="table-scroll"><table><thead><tr><th>REFERENCE</th><th>CUSTOMER</th><th>DATE</th><th>AMOUNT</th><th>STATUS</th><th></th></tr></thead><tbody id="transactions"><tr><td><b>INV-2026-0128</b></td><td>Golden Land Trading</td><td>06 Dec 2026</td><td class="amount">MMK 1,250,000</td><td><span class="status paid">Paid</span></td><td>•••</td></tr><tr><td><b>POS-2026-0842</b></td><td>Walk-in customer</td><td>06 Dec 2026</td><td class="amount">MMK 485,000</td><td><span class="status paid">Paid</span></td><td>•••</td></tr><tr><td><b>SO-2026-0316</b></td><td>Shwe Pyi Supplies</td><td>05 Dec 2026</td><td class="amount">MMK 3,800,000</td><td><span class="status pending">Pending</span></td><td>•••</td></tr><tr><td><b>PO-2026-0204</b></td><td>Ayeyar Distribution</td><td>05 Dec 2026</td><td class="amount">MMK 2,140,000</td><td><span class="status review">In review</span></td><td>•••</td></tr></tbody></table></div></section>
-        <section class="bottom-grid"><article class="panel"><div class="panel-head"><div><h2>Inventory alerts</h2><p>Items requiring attention</p></div><button class="text-button" data-view-link="inventory">View inventory →</button></div><div class="alert-row"><span class="product-icon">📦</span><div><b>Premium Jasmine Rice · 50kg</b><small>SKU-INV-0042 · Yangon warehouse</small></div><span class="stock low">12 left</span></div><div class="alert-row"><span class="product-icon">🧴</span><div><b>Cooking Oil · 5L</b><small>SKU-INV-0018 · Mandalay warehouse</small></div><span class="stock low">8 left</span></div><div class="alert-row"><span class="product-icon">🧃</span><div><b>Drinking Water · 20L</b><small>SKU-INV-0091 · Yangon warehouse</small></div><span class="stock healthy">In stock</span></div></article><article class="panel"><div class="panel-head"><div><h2>Quick actions</h2><p>Common business operations</p></div></div><div class="quick-grid"><button data-action="Create sales order"><span>＋</span><b>New sale</b><small>Record an order</small></button><button data-action="Receive goods"><span>⇣</span><b>Receive goods</b><small>Record procurement</small></button><button data-action="Stock adjustment"><span>▤</span><b>Adjust stock</b><small>Manage inventory</small></button><button data-action="Record payment"><span>◫</span><b>Record payment</b><small>Update finance</small></button></div></article></section>
+        <section id="people-view" class="procurement-view" hidden>
+          <div class="procurement-heading">
+            <div><div class="eyebrow">EMPLOYEES · ATTENDANCE</div><h1>People</h1><p>Maintain the tenant employee directory and record attendance entries for active employees.</p></div>
+            <button class="button secondary" id="people-refresh" type="button">↻ Refresh people</button>
+          </div>
+          <div class="panel procurement-connect">
+            <div class="panel-head"><div><h2>Secure API connection</h2><p>Use the same in-memory OIDC session used by the ERP workflow screens. It remains in page memory only.</p></div><span id="people-auth-state" class="auth-state">Not connected</span></div>
+            <form id="people-connect-form" class="connect-form">
+              <label class="field grow">Bearer access token<input id="people-token" type="password" autocomplete="off" placeholder="Paste OIDC access token" required></label>
+              <button class="button primary" type="submit">Connect</button>
+              <button class="button secondary" id="people-disconnect" type="button">Disconnect</button>
+            </form>
+            <p class="form-hint">People endpoints enforce <code>people.employees.*</code> and <code>people.attendance.*</code> permissions, tenant scope, active-employee checks and idempotency.</p>
+          </div>
+          <div id="people-message" class="procurement-message" role="status" aria-live="polite">Connect with an authorized user token to load employees and attendance.</div>
+          <div class="procurement-grid">
+            <article class="panel">
+              <div class="panel-head"><div><h2>Register employee</h2><p>Create an employee record in the authenticated tenant.</p></div></div>
+              <form id="people-employee-form" class="form-grid">
+                <label class="field">Employee number<input name="employee_number" maxlength="40" required></label>
+                <label class="field">First name<input name="first_name" maxlength="100" required></label>
+                <label class="field">Last name<input name="last_name" maxlength="100"></label>
+                <label class="field">Email<input name="email" type="email" maxlength="320"></label>
+                <label class="field">Phone<input name="phone" maxlength="40"></label>
+                <label class="field">Department<input name="department" maxlength="100"></label>
+                <label class="field">Job title<input name="job_title" maxlength="120"></label>
+                <label class="field">Hire date<input name="hire_date" type="date" required></label>
+                <button class="button primary form-submit" type="submit">Create employee</button>
+              </form>
+            </article>
+            <article class="panel">
+              <div class="panel-head"><div><h2>Record attendance</h2><p>Record one attendance entry for an active employee. Times are interpreted as UTC.</p></div></div>
+              <form id="people-attendance-form" class="form-grid">
+                <label class="field field-wide">Active employee<select name="employee_id" id="people-attendance-employee" required><option value="">Connect to load active employees</option></select></label>
+                <label class="field">Work date<input name="work_date" type="date" required></label>
+                <label class="field">Clock in (UTC)<input name="clock_in_at" type="datetime-local" step="1" required></label>
+                <label class="field">Clock out (UTC)<input name="clock_out_at" type="datetime-local" step="1"></label>
+                <label class="field field-wide">Note<input name="note" maxlength="500"></label>
+                <button class="button primary form-submit" type="submit">Record attendance</button>
+              </form>
+            </article>
+          </div>
+          <article class="panel procurement-table-panel">
+            <div class="panel-head"><div><h2>Employees</h2><p>Tenant employee directory ordered by employee number.</p></div></div>
+            <div class="table-wrap"><table><thead><tr><th>NUMBER</th><th>EMPLOYEE</th><th>EMAIL</th><th>DEPARTMENT</th><th>JOB TITLE</th><th>HIRE DATE</th><th>STATUS</th></tr></thead><tbody id="people-employees"><tr><td colspan="7" class="empty-cell">Connect to load employees.</td></tr></tbody></table></div>
+          </article>
+          <article class="panel procurement-table-panel">
+            <div class="panel-head"><div><h2>Attendance entries</h2><p>Latest 500 attendance records for this tenant.</p></div></div>
+            <div class="table-wrap"><table><thead><tr><th>WORK DATE</th><th>EMPLOYEE</th><th>CLOCK IN</th><th>CLOCK OUT</th><th>NOTE</th></tr></thead><tbody id="people-attendance"><tr><td colspan="5" class="empty-cell">Connect to load attendance entries.</td></tr></tbody></table></div>
+          </article>
+          <p class="procurement-footnote">Employee and attendance writes are permission-checked, audited and enqueue integration outbox events in the same PostgreSQL transaction.</p>
+        </section>
+        <section id="manufacturing-view" class="procurement-view" hidden>
+          <div class="procurement-heading">
+            <div><div class="eyebrow">BILLS OF MATERIAL · WORK ORDERS</div><h1>Manufacturing</h1><p>Define component bills of material, activate them through cycle checks, and plan and release production work orders.</p></div>
+            <button class="button secondary" id="manufacturing-refresh" type="button">↻ Refresh production</button>
+          </div>
+          <div class="panel procurement-connect">
+            <div class="panel-head"><div><h2>Secure API connection</h2><p>Use the same in-memory OIDC session used by the ERP workflow screens. It remains in page memory only.</p></div><span id="manufacturing-auth-state" class="auth-state">Not connected</span></div>
+            <form id="manufacturing-connect-form" class="connect-form">
+              <label class="field grow">Bearer access token<input id="manufacturing-token" type="password" autocomplete="off" placeholder="Paste OIDC access token" required></label>
+              <button class="button primary" type="submit">Connect</button>
+              <button class="button secondary" id="manufacturing-disconnect" type="button">Disconnect</button>
+            </form>
+            <p class="form-hint">Manufacturing endpoints enforce <code>manufacturing.*</code> permissions, tenant scope, active inventory references, BOM cycle detection and idempotency.</p>
+          </div>
+          <div id="manufacturing-message" class="procurement-message" role="status" aria-live="polite">Connect with an authorized user token to load bills of material and work orders.</div>
+          <div class="procurement-grid">
+            <article class="panel">
+              <div class="panel-head"><div><h2>Create bill of material</h2><p>Save a draft BOM with one component line; activate it before creating work orders.</p></div></div>
+              <form id="manufacturing-bom-form" class="form-grid">
+                <label class="field">BOM code<input name="code" maxlength="48" required></label>
+                <label class="field">BOM name<input name="name" maxlength="180" required></label>
+                <label class="field">Output item<select name="output_item_id" id="manufacturing-bom-output" required><option value="">Connect to load active items</option></select></label>
+                <label class="field">Output quantity<input name="output_quantity" inputmode="decimal" pattern="[0-9]+(\.[0-9]{1,4})?" required></label>
+                <label class="field">Component item<select name="component_item_id" id="manufacturing-bom-component" required><option value="">Connect to load active items</option></select></label>
+                <label class="field">Component quantity<input name="quantity" inputmode="decimal" pattern="[0-9]+(\.[0-9]{1,4})?" required></label>
+                <label class="field">Scrap percent<input name="scrap_percent" inputmode="decimal" pattern="[0-9]+(\.[0-9]+)?" value="0"></label>
+                <button class="button primary form-submit" type="submit">Create BOM draft</button>
+              </form>
+            </article>
+            <article class="panel">
+              <div class="panel-head"><div><h2>Create work order</h2><p>Plan production against an active bill of material.</p></div></div>
+              <form id="manufacturing-work-order-form" class="form-grid">
+                <label class="field">Order number<input name="order_number" maxlength="48" required></label>
+                <label class="field">Active BOM<select name="bom_id" id="manufacturing-wo-bom" required><option value="">Connect to load active BOMs</option></select></label>
+                <label class="field">Planned quantity<input name="planned_quantity" inputmode="decimal" pattern="[0-9]+(\.[0-9]{1,4})?" required></label>
+                <label class="field">Planned start<input name="planned_start" type="date"></label>
+                <label class="field">Planned end<input name="planned_end" type="date"></label>
+                <button class="button primary form-submit" type="submit">Create work order</button>
+              </form>
+            </article>
+          </div>
+          <article class="panel procurement-table-panel">
+            <div class="panel-head"><div><h2>Bills of material</h2><p>Draft and active BOMs with output and component details.</p></div></div>
+            <div class="table-wrap"><table><thead><tr><th>CODE</th><th>BOM</th><th>OUTPUT ITEM</th><th>OUTPUT QTY</th><th>COMPONENTS</th><th>STATUS</th><th>ACTION</th></tr></thead><tbody id="manufacturing-boms"><tr><td colspan="7" class="empty-cell">Connect to load bills of material.</td></tr></tbody></table></div>
+          </article>
+          <article class="panel procurement-table-panel">
+            <div class="panel-head"><div><h2>Work orders</h2><p>Planned and released production orders with output quantities.</p></div></div>
+            <div class="table-wrap"><table><thead><tr><th>ORDER</th><th>BOM</th><th>OUTPUT ITEM</th><th>PLANNED</th><th>COMPLETED</th><th>STATUS</th><th>PLANNED DATES</th><th>ACTION</th></tr></thead><tbody id="manufacturing-work-orders"><tr><td colspan="8" class="empty-cell">Connect to load work orders.</td></tr></tbody></table></div>
+          </article>
+          <p class="procurement-footnote">BOM activation rejects cycles or inactive component items. Work orders require an active matching BOM and can be released only from the PLANNED state; writes are audited and enqueue integration outbox events in the same transaction.</p>
+        </section>
+        <section id="inventory-view" class="procurement-view" hidden>
+          <div class="procurement-heading">
+            <div><div class="eyebrow">ITEMS · WAREHOUSES · STOCK LEDGER</div><h1>Inventory</h1><p>Register items and warehouses, review stock balances and movements, and post controlled adjustments and transfers.</p></div>
+            <button class="button secondary" id="inventory-refresh" type="button">↻ Refresh records</button>
+          </div>
+          <div class="panel procurement-connect">
+            <div class="panel-head"><div><h2>Secure API connection</h2><p>Use the same in-memory OIDC session used by Sales, Procurement and Finance. It remains in page memory only.</p></div><span id="inventory-auth-state" class="auth-state">Not connected</span></div>
+            <form id="inventory-connect-form" class="connect-form">
+              <label class="field grow">Bearer access token<input id="inventory-token" type="password" autocomplete="off" placeholder="Paste OIDC access token" required></label>
+              <button class="button primary" type="submit">Connect</button>
+              <button class="button secondary" id="inventory-disconnect" type="button">Disconnect</button>
+            </form>
+            <p class="form-hint">Inventory endpoints enforce tenant scope and the corresponding inventory permissions. The browser does not select or override the tenant.</p>
+          </div>
+          <div id="inventory-message" class="procurement-message" role="status" aria-live="polite">Connect with an authorized user token to load tenant-scoped inventory records.</div>
+          <div class="procurement-grid">
+            <article class="panel">
+              <div class="panel-head"><div><h2>Create inventory item</h2><p>Register a stock item with its base unit of measure.</p></div></div>
+              <form id="inventory-item-form" class="form-grid">
+                <label class="field">SKU<input name="sku" maxlength="64" required></label>
+                <label class="field">Item name<input name="name" maxlength="160" required></label>
+                <label class="field">Base UOM<input name="base_uom" maxlength="12" required placeholder="e.g. EA, KG, L"></label>
+                <label class="field">Reorder point<input name="reorder_point" inputmode="decimal" value="0" pattern="[0-9]+(\.[0-9]{1,4})?"></label>
+                <label class="field">Safety stock<input name="safety_stock" inputmode="decimal" value="0" pattern="[0-9]+(\.[0-9]{1,4})?"></label>
+                <button class="button primary form-submit" type="submit">Create item</button>
+              </form>
+            </article>
+            <article class="panel">
+              <div class="panel-head"><div><h2>Create warehouse</h2><p>Add a storage location in the active tenant.</p></div></div>
+              <form id="inventory-warehouse-form" class="form-grid">
+                <label class="field">Warehouse code<input name="code" maxlength="40" required></label>
+                <label class="field">Warehouse name<input name="name" maxlength="160" required></label>
+                <label class="field field-wide">Location<input name="location" maxlength="255"></label>
+                <button class="button primary form-submit" type="submit">Create warehouse</button>
+              </form>
+            </article>
+          </div>
+          <div class="procurement-grid">
+            <article class="panel">
+              <div class="panel-head"><div><h2>Create stock adjustment</h2><p>Save a draft adjustment with one item line; posting commits the stock movement.</p></div></div>
+              <form id="inventory-adjustment-form" class="form-grid">
+                <label class="field">Adjustment number<input name="adjustment_number" maxlength="48" required></label>
+                <label class="field">Warehouse<select name="warehouse_id" id="inventory-adjustment-warehouse" required><option value="">Connect to load warehouses</option></select></label>
+                <label class="field field-wide">Reason<input name="reason" maxlength="255" required></label>
+                <label class="field field-wide">Item<select name="item_id" id="inventory-adjustment-item" required><option value="">Connect to load items</option></select></label>
+                <label class="field">Direction<select name="direction"><option value="IN">IN · increase</option><option value="OUT">OUT · decrease</option></select></label>
+                <label class="field">Quantity<input name="quantity" inputmode="decimal" pattern="[0-9]+(\.[0-9]{1,4})?" required></label>
+                <label class="field">Unit cost (optional)<input name="unit_cost" inputmode="decimal" pattern="[0-9]+(\.[0-9]{1,4})?"></label>
+                <button class="button primary form-submit" type="submit">Save adjustment draft</button>
+              </form>
+            </article>
+            <article class="panel">
+              <div class="panel-head"><div><h2>Create stock transfer</h2><p>Move one item line between two active warehouses. Posting issues source stock and receives target stock.</p></div></div>
+              <form id="inventory-transfer-form" class="form-grid">
+                <label class="field field-wide">Transfer number<input name="transfer_number" maxlength="48" required></label>
+                <label class="field">Source warehouse<select name="source_warehouse_id" id="inventory-transfer-source" required><option value="">Connect to load warehouses</option></select></label>
+                <label class="field">Target warehouse<select name="target_warehouse_id" id="inventory-transfer-target" required><option value="">Connect to load warehouses</option></select></label>
+                <label class="field field-wide">Item<select name="item_id" id="inventory-transfer-item" required><option value="">Connect to load items</option></select></label>
+                <label class="field">Quantity<input name="quantity" inputmode="decimal" pattern="[0-9]+(\.[0-9]{1,4})?" required></label>
+                <button class="button primary form-submit" type="submit">Save transfer draft</button>
+              </form>
+            </article>
+          </div>
+          <div class="procurement-grid">
+            <article class="panel procurement-table-panel">
+              <div class="panel-head"><div><h2>Inventory items</h2><p>Tenant-scoped stock master data.</p></div></div>
+              <div class="table-wrap"><table><thead><tr><th>SKU</th><th>ITEM</th><th>BASE UOM</th><th>REORDER POINT</th><th>SAFETY STOCK</th><th>STATUS</th></tr></thead><tbody id="inventory-items"><tr><td colspan="6" class="empty-cell">Connect to load inventory items.</td></tr></tbody></table></div>
+            </article>
+            <article class="panel procurement-table-panel">
+              <div class="panel-head"><div><h2>Warehouses</h2><p>Active and inactive tenant warehouses.</p></div></div>
+              <div class="table-wrap"><table><thead><tr><th>CODE</th><th>WAREHOUSE</th><th>LOCATION</th><th>STATUS</th></tr></thead><tbody id="inventory-warehouses"><tr><td colspan="4" class="empty-cell">Connect to load warehouses.</td></tr></tbody></table></div>
+            </article>
+          </div>
+          <div class="procurement-grid">
+            <article class="panel procurement-table-panel">
+              <div class="panel-head"><div><h2>Stock balances</h2><p>Projected on-hand, reserved and available quantities.</p></div></div>
+              <div class="table-wrap"><table><thead><tr><th>WAREHOUSE</th><th>ITEM</th><th>ON HAND</th><th>RESERVED</th><th>AVAILABLE</th></tr></thead><tbody id="inventory-balances"><tr><td colspan="5" class="empty-cell">Connect to load stock balances.</td></tr></tbody></table></div>
+            </article>
+            <article class="panel procurement-table-panel">
+              <div class="panel-head"><div><h2>Recent stock movements</h2><p>Latest 100 ledger movements for this tenant.</p></div></div>
+              <div class="table-wrap"><table><thead><tr><th>OCCURRED</th><th>WAREHOUSE</th><th>ITEM</th><th>TYPE</th><th>DIRECTION</th><th>QUANTITY</th></tr></thead><tbody id="inventory-movements"><tr><td colspan="6" class="empty-cell">Connect to load stock movements.</td></tr></tbody></table></div>
+            </article>
+          </div>
+          <div class="procurement-grid">
+            <article class="panel procurement-table-panel">
+              <div class="panel-head"><div><h2>Stock adjustments</h2><p>Draft adjustments can be posted to the stock ledger.</p></div></div>
+              <div class="table-wrap"><table><thead><tr><th>ADJUSTMENT</th><th>WAREHOUSE</th><th>REASON</th><th>LINES</th><th>STATUS</th><th>ACTION</th></tr></thead><tbody id="inventory-adjustments"><tr><td colspan="6" class="empty-cell">Connect to load stock adjustments.</td></tr></tbody></table></div>
+            </article>
+            <article class="panel procurement-table-panel">
+              <div class="panel-head"><div><h2>Stock transfers</h2><p>Draft transfers can be posted to move stock between warehouses.</p></div></div>
+              <div class="table-wrap"><table><thead><tr><th>TRANSFER</th><th>SOURCE</th><th>TARGET</th><th>LINES</th><th>STATUS</th><th>ACTION</th></tr></thead><tbody id="inventory-transfers"><tr><td colspan="6" class="empty-cell">Connect to load stock transfers.</td></tr></tbody></table></div>
+            </article>
+          </div>
+          <p class="procurement-footnote">Inventory writes require an idempotency key and commit in PostgreSQL through tenant-authorized Rust endpoints. Posting transactions reject insufficient source stock or inactive warehouses/items; the browser never falls back to demo data on failure.</p>
+        </section>
         <section id="finance-view" class="procurement-view" hidden>
           <div class="procurement-heading">
             <div><div class="eyebrow">ACCOUNTS RECEIVABLE · ACCOUNTS PAYABLE · LEDGER</div><h1>Finance</h1><p>Review tenant-scoped invoices and payment documents from the authoritative PostgreSQL ledger.</p></div>
@@ -184,9 +512,9 @@
               <form id="finance-advance-pay-form" class="procurement-form">
                 <h3>Pay approved advance</h3>
                 <label class="field">Approved advance<select name="advance_id" id="finance-advance-pay-id" required><option value="">Connect to load approved advances</option></select></label>
-                <label class="field">Bank account<select name="bank_account_id" data-finance-bank required><option value="">Connect to load active banks</option></select></label>
-                <label class="field">Supplier advance asset account<select name="advance_account_id" data-finance-account="ASSET" required><option value="">Connect to load active asset accounts</option></select></label>
-                <label class="field">Accounting period<select name="period_id" data-finance-period required><option value="">Connect to load open periods</option></select></label>
+                <label class="field">Bank account<select id="finance-advance-pay-bank" name="bank_account_id" data-finance-bank required><option value="">Connect to load active banks</option></select></label>
+                <label class="field">Supplier advance asset account<select id="finance-advance-pay-account" name="advance_account_id" data-finance-account="ASSET" required><option value="">Connect to load active asset accounts</option></select></label>
+                <label class="field">Accounting period<select id="finance-advance-pay-period" name="period_id" data-finance-period required><option value="">Connect to load open periods</option></select></label>
                 <label class="field">Paid on<input name="paid_on" type="date" required></label>
                 <button class="button primary" type="submit">Post advance payment</button>
               </form>
@@ -195,7 +523,7 @@
                 <label class="field">Paid advance<select name="advance_id" id="finance-advance-apply-id" required><option value="">Connect to load paid advances</option></select></label>
                 <label class="field">Posted supplier invoice<select name="invoice_id" id="finance-advance-invoice-id" required><option value="">Connect to load posted invoices</option></select></label>
                 <label class="field">Application amount<input name="amount" inputmode="decimal" pattern="[0-9]+(\.[0-9]{1,4})?" required></label>
-                <label class="field">Accounting period<select name="period_id" data-finance-period required><option value="">Connect to load open periods</option></select></label>
+                <label class="field">Accounting period<select id="finance-advance-apply-period" name="period_id" data-finance-period required><option value="">Connect to load open periods</option></select></label>
                 <label class="field">Applied on<input name="applied_on" type="date" required></label>
                 <button class="button primary" type="submit">Apply advance</button>
               </form>
@@ -390,6 +718,90 @@
           </div>
           <p class="procurement-footnote">Business writes require an idempotency key and are committed by the Rust API in PostgreSQL. Failed authorization or validation never falls back to demo data.</p>
         </section>
+        <section id="treasury-view" class="procurement-view" hidden>
+          <div class="procurement-heading">
+            <div><div class="eyebrow">BANK ACCOUNTS · STATEMENTS · RECONCILIATION</div><h1>Treasury</h1><p>Manage tenant bank accounts, map them to active ledger accounts, import bank statement lines and reconcile statement periods against posted ledger movements.</p></div>
+            <button class="button secondary" id="treasury-refresh" type="button">↻ Refresh treasury</button>
+          </div>
+          <div class="panel procurement-connect">
+            <div class="panel-head"><div><h2>Secure API connection</h2><p>Use the same in-memory OIDC session used by the ERP workflow screens. It remains in page memory only.</p></div><span id="treasury-auth-state" class="auth-state">Not connected</span></div>
+            <form id="treasury-connect-form" class="connect-form">
+              <label class="field grow">Bearer access token<input id="treasury-token" type="password" autocomplete="off" placeholder="Paste OIDC access token" required></label>
+              <button class="button primary" type="submit">Connect</button>
+              <button class="button secondary" id="treasury-disconnect" type="button">Disconnect</button>
+            </form>
+            <p class="form-hint">Treasury endpoints enforce <code>treasury.*</code> permissions, tenant scope, active bank-account and ledger-account checks, exact reconciliation rules and idempotency.</p>
+          </div>
+          <div id="treasury-message" class="procurement-message" role="status" aria-live="polite">Connect with an authorized user token to load treasury records.</div>
+          <div class="procurement-grid">
+            <article class="panel">
+              <div class="panel-head"><div><h2>Create bank account</h2><p>Register a tenant bank account used by receipts, payments and statements.</p></div></div>
+              <form id="treasury-account-form" class="form-grid">
+                <label class="field">Account code<input name="code" maxlength="40" required></label>
+                <label class="field">Account name<input name="name" maxlength="160" required></label>
+                <label class="field">Bank name<input name="bank_name" maxlength="160" required></label>
+                <label class="field">Account reference<input name="account_reference" maxlength="120" required></label>
+                <label class="field">Currency<input name="currency" value="MMK" minlength="3" maxlength="3" required></label>
+                <button class="button primary form-submit" type="submit">Create bank account</button>
+              </form>
+            </article>
+            <article class="panel">
+              <div class="panel-head"><div><h2>Map ledger account</h2><p>Link an active bank account to a tenant-local ASSET ledger account.</p></div></div>
+              <form id="treasury-map-form" class="form-grid">
+                <label class="field">Active bank account<select name="bank_account_id" id="treasury-map-bank" required><option value="">Connect to load bank accounts</option></select></label>
+                <label class="field">Active ASSET ledger account<select name="ledger_account_id" id="treasury-map-ledger" required><option value="">Connect to load accounts</option></select></label>
+                <button class="button primary form-submit" type="submit">Map ledger account</button>
+              </form>
+            </article>
+          </div>
+          <div class="procurement-grid">
+            <article class="panel">
+              <div class="panel-head"><div><h2>Import bank statement line</h2><p>Import one unique statement reference for an active bank account.</p></div></div>
+              <form id="treasury-statement-form" class="form-grid">
+                <label class="field">Active bank account<select name="bank_account_id" id="treasury-statement-bank" required><option value="">Connect to load bank accounts</option></select></label>
+                <label class="field">External reference<input name="external_reference" maxlength="120" required></label>
+                <label class="field">Transaction date<input name="transaction_date" type="date" required></label>
+                <label class="field">Description<input name="description" maxlength="255"></label>
+                <label class="field">Signed amount<input name="amount" inputmode="decimal" pattern="-?[0-9]+(\.[0-9]{1,4})?" required></label>
+                <label class="field">Currency<select name="currency"><option value="MMK">MMK</option><option value="USD">USD</option><option value="THB">THB</option></select></label>
+                <button class="button primary form-submit" type="submit">Import statement line</button>
+              </form>
+            </article>
+            <article class="panel">
+              <div class="panel-head"><div><h2>Complete bank reconciliation</h2><p>Match every unreconciled statement line in the period to a posted ledger line. Enter the posted journal line UUID supplied by your ledger workflow.</p></div></div>
+              <form id="treasury-reconciliation-form" class="form-grid">
+                <label class="field">Active mapped bank account<select name="bank_account_id" id="treasury-recon-bank" required><option value="">Connect to load bank accounts</option></select></label>
+                <label class="field">Statement start<input name="statement_start" type="date" required></label>
+                <label class="field">Statement end<input name="statement_end" type="date" required></label>
+                <label class="field">Opening balance<input name="opening_balance" inputmode="decimal" pattern="-?[0-9]+(\.[0-9]{1,4})?" required></label>
+                <label class="field">Closing balance<input name="closing_balance" inputmode="decimal" pattern="-?[0-9]+(\.[0-9]{1,4})?" required></label>
+                <div class="field field-wide">
+                  <span>Statement-to-ledger matches</span>
+                  <div id="treasury-recon-matches" class="form-grid">
+                    <div class="form-grid field-wide" data-recon-match>
+                      <label class="field">Unreconciled statement line<select name="statement_line_id" required><option value="">Connect to load unreconciled lines</option></select></label>
+                      <label class="field">Posted journal line UUID<input name="journal_line_id" pattern="[0-9a-fA-F-]{36}" placeholder="00000000-0000-0000-0000-000000000000" required></label>
+                      <button class="table-action field-wide" type="button" data-remove-recon-match hidden>Remove this match</button>
+                    </div>
+                  </div>
+                  <button class="table-action" id="treasury-add-match" type="button">＋ Add another match</button>
+                </div>
+                <button class="button primary form-submit" type="submit">Complete reconciliation</button>
+              </form>
+            </article>
+          </div>
+          <div class="procurement-grid">
+            <article class="panel procurement-table-panel">
+              <div class="panel-head"><div><h2>Bank accounts</h2><p>Tenant bank accounts available for settlements and statements.</p></div></div>
+              <div class="table-wrap"><table><thead><tr><th>CODE</th><th>ACCOUNT</th><th>BANK</th><th>REFERENCE</th><th>CURRENCY</th><th>STATUS</th></tr></thead><tbody id="treasury-accounts"><tr><td colspan="6" class="empty-cell">Connect to load bank accounts.</td></tr></tbody></table></div>
+            </article>
+            <article class="panel procurement-table-panel">
+              <div class="panel-head"><div><h2>Statement lines</h2><p>Latest 1000 imported statement lines.</p></div></div>
+              <div class="table-wrap"><table><thead><tr><th>ACCOUNT</th><th>REFERENCE</th><th>DATE</th><th>DESCRIPTION</th><th>AMOUNT</th><th>CURRENCY</th><th>STATUS</th></tr></thead><tbody id="treasury-statements"><tr><td colspan="7" class="empty-cell">Connect to load statement lines.</td></tr></tbody></table></div>
+            </article>
+          </div>
+          <p class="procurement-footnote">Reconciliation completes only when every statement line in the period is matched once, amounts and currencies match posted ledger lines exactly, and both statement and ledger opening/closing balances agree. Failed checks roll back atomically.</p>
+        </section>
         <section id="ai-view" class="procurement-view" hidden>
           <div class="procurement-heading">
             <div><div class="eyebrow">AI ASSISTANT · CONTROLLED ERP CONTEXT</div><h1>AI Agent</h1><p>Ask operational questions and prepare review-only proposals. Business actions are never executed by the agent.</p></div>
@@ -419,7 +831,193 @@
           </article>
           <p class="procurement-footnote">Safety boundary: the agent can only search supplier code/name (maximum 20 matches) when separately authorized. It cannot create purchase orders, post journals, approve payments, alter inventory, or call arbitrary APIs, SQL or shell commands.</p>
         </section>
-        <footer><span>ARIMA v0.1.0 · Browser preview</span><span>Dashboard figures remain illustrative · Procurement uses authenticated PostgreSQL-backed APIs</span></footer>
+        <section id="customers-view" class="procurement-view" hidden>
+          <div class="procurement-heading">
+            <div><div class="eyebrow">CRM · TENANT CUSTOMER DIRECTORY</div><h1>Customers</h1><p>Review tenant-scoped customer records and register new customers used by sales order and invoice workflows.</p></div>
+            <button class="button secondary" id="customers-refresh" type="button">↻ Refresh records</button>
+          </div>
+          <div class="panel procurement-connect">
+            <div class="panel-head"><div><h2>Secure API connection</h2><p>Use the same in-memory OIDC session used by Sales, Procurement, Finance and Inventory. It remains in page memory only.</p></div><span id="customers-auth-state" class="auth-state">Not connected</span></div>
+            <form id="customers-connect-form" class="connect-form">
+              <label class="field grow">Bearer access token<input id="customers-token" type="password" autocomplete="off" placeholder="Paste OIDC access token" required></label>
+              <button class="button primary" type="submit">Connect</button>
+              <button class="button secondary" id="customers-disconnect" type="button">Disconnect</button>
+            </form>
+            <p class="form-hint">Customer reads require <code>crm.customers.read</code>; creation requires <code>crm.customers.create</code>. The API enforces tenant scope, idempotency and audit.</p>
+          </div>
+          <div id="customers-message" class="procurement-message" role="status" aria-live="polite">Connect with an authorized user token to load tenant-scoped customers.</div>
+          <article class="panel">
+            <div class="panel-head"><div><h2>Register customer</h2><p>Create a customer under the authenticated tenant.</p></div></div>
+            <form id="customers-create-form" class="form-grid">
+              <label class="field">Customer code<input name="code" maxlength="40" required></label>
+              <label class="field">Customer name<input name="name" maxlength="180" required></label>
+              <label class="field">Email<input name="email" type="email" maxlength="254"></label>
+              <label class="field">Phone<input name="phone" maxlength="50"></label>
+              <label class="field">Credit limit<input name="credit_limit" inputmode="decimal" value="0" pattern="[0-9]+(\.[0-9]{1,4})?" required></label>
+              <label class="field">Currency<input name="currency" value="MMK" minlength="3" maxlength="3" required></label>
+              <button class="button primary form-submit" type="submit">Create customer</button>
+            </form>
+          </article>
+          <article class="panel procurement-table-panel">
+            <div class="panel-head"><div><h2>Customer directory</h2><p>Latest 500 tenant-scoped customers ordered by code.</p></div></div>
+            <div class="table-wrap"><table><thead><tr><th>CODE</th><th>CUSTOMER</th><th>EMAIL</th><th>PHONE</th><th>CREDIT LIMIT</th><th>CURRENCY</th><th>STATUS</th></tr></thead><tbody id="customers-list"><tr><td colspan="7" class="empty-cell">Connect to load customers.</td></tr></tbody></table></div>
+          </article>
+        </section>
+        <section id="integrations-view" class="procurement-view" hidden>
+          <div class="procurement-heading">
+            <div><div class="eyebrow">OUTBOX · EVENT MONITOR · DELIVERY ERRORS</div><h1>Integrations</h1><p>Review the oldest unpublished tenant outbox events. This screen is read-only and shows delivery attempts, last errors and event payloads from the authoritative PostgreSQL outbox.</p></div>
+            <button class="button secondary" id="integrations-refresh" type="button">↻ Refresh outbox</button>
+          </div>
+          <div class="panel procurement-connect">
+            <div class="panel-head"><div><h2>Secure API connection</h2><p>Use the same in-memory OIDC session used by the ERP workflow screens. It remains in page memory only.</p></div><span id="integrations-auth-state" class="auth-state">Not connected</span></div>
+            <form id="integrations-connect-form" class="connect-form">
+              <label class="field grow">Bearer access token<input id="integrations-token" type="password" autocomplete="off" placeholder="Paste OIDC access token" required></label>
+              <button class="button primary" type="submit">Connect</button>
+              <button class="button secondary" id="integrations-disconnect" type="button">Disconnect</button>
+            </form>
+            <p class="form-hint">The outbox monitor requires <code>integrations.outbox.read</code>. It never delivers, replays or mutates events; the outbox worker handles delivery with at-least-once semantics.</p>
+          </div>
+          <div id="integrations-message" class="procurement-message" role="status" aria-live="polite">Connect with an authorized user token to load unpublished outbox events.</div>
+          <div class="panel procurement-table-panel">
+            <div class="panel-head"><div><h2>Unpublished outbox events</h2><p>Oldest 100 events with no published timestamp, ordered by availability and occurrence.</p></div></div>
+            <div class="table-wrap"><table><thead><tr><th>EVENT ID</th><th>EVENT TYPE</th><th>AGGREGATE</th><th>OCCURRED</th><th>ATTEMPTS</th><th>DELIVERY</th><th>PAYLOAD</th></tr></thead><tbody id="integrations-outbox"><tr><td colspan="7" class="empty-cell">Connect to load unpublished outbox events.</td></tr></tbody></table></div>
+          </div>
+          <p class="procurement-footnote">Payload previews can include business metadata and identifiers from the audit trail. Receiver-side idempotency uses the event identity and delivery token; this monitor does not expose credentials or signing secrets.</p>
+        </section>
+        <section id="reports-view" class="procurement-view" hidden>
+          <div class="procurement-heading">
+            <div><div class="eyebrow">GENERAL LEDGER · AGING · INTEGRITY</div><h1>Reports</h1><p>Run read-only financial statements, aging reports and posting-integrity checks from posted PostgreSQL ledger data.</p></div>
+            <button class="button secondary" id="reports-refresh" type="button">↻ Run reports</button>
+          </div>
+          <div class="panel procurement-connect">
+            <div class="panel-head"><div><h2>Secure API connection</h2><p>Use the same in-memory OIDC session used by Sales, Procurement, Finance and Inventory. It remains in page memory only.</p></div><span id="reports-auth-state" class="auth-state">Not connected</span></div>
+            <form id="reports-connect-form" class="connect-form">
+              <label class="field grow">Bearer access token<input id="reports-token" type="password" autocomplete="off" placeholder="Paste OIDC access token" required></label>
+              <button class="button primary" type="submit">Connect</button>
+              <button class="button secondary" id="reports-disconnect" type="button">Disconnect</button>
+            </form>
+            <form id="reports-filter-form" class="connect-form">
+              <label class="field">From date (income statement)<input id="reports-from-date" name="from_date" type="date"></label>
+              <label class="field">As of date<input id="reports-as-of" name="as_of" type="date"></label>
+              <button class="button primary" type="submit">Run reports</button>
+            </form>
+            <p class="form-hint">Blank dates use API defaults (current year start for the income statement and current date for balances and aging). Reports require their corresponding accounting, sales-invoice or supplier-invoice read permissions.</p>
+          </div>
+          <div id="reports-message" class="procurement-message" role="status" aria-live="polite">Connect with an authorized user token to run financial reports.</div>
+          <article class="panel procurement-table-panel">
+            <div class="panel-head"><div><h2>Trial balance</h2><p>Posted general-ledger activity by account and currency.</p></div></div>
+            <div class="table-wrap"><table><thead><tr><th>CODE</th><th>ACCOUNT</th><th>TYPE</th><th>NORMAL</th><th>CURRENCY</th><th>DEBIT TOTAL</th><th>CREDIT TOTAL</th><th>DEBIT BALANCE</th><th>CREDIT BALANCE</th></tr></thead><tbody id="report-trial-balance"><tr><td colspan="9" class="empty-cell">Connect to load the trial balance.</td></tr></tbody></table></div>
+            <p class="form-hint" id="report-trial-totals"></p>
+          </article>
+          <article class="panel procurement-table-panel">
+            <div class="panel-head"><div><h2>Income statement</h2><p>Revenue and expense account activity for the selected date range.</p></div></div>
+            <div class="table-wrap"><table><thead><tr><th>TYPE</th><th>CODE</th><th>ACCOUNT</th><th>CURRENCY</th><th>NET ACTIVITY</th></tr></thead><tbody id="report-income-statement"><tr><td colspan="5" class="empty-cell">Connect to load the income statement.</td></tr></tbody></table></div>
+            <p class="form-hint" id="report-income-totals"></p>
+          </article>
+          <article class="panel procurement-table-panel">
+            <div class="panel-head"><div><h2>Balance sheet</h2><p>Posted asset, liability and equity balances as of the selected date.</p></div></div>
+            <div class="table-wrap"><table><thead><tr><th>TYPE</th><th>CODE</th><th>ACCOUNT</th><th>CURRENCY</th><th>BALANCE</th></tr></thead><tbody id="report-balance-sheet"><tr><td colspan="5" class="empty-cell">Connect to load the balance sheet.</td></tr></tbody></table></div>
+            <p class="form-hint" id="report-balance-totals"></p>
+          </article>
+          <div class="procurement-grid">
+            <article class="panel procurement-table-panel">
+              <div class="panel-head"><div><h2>Receivables aging</h2><p>Open posted sales invoices by aging bucket.</p></div></div>
+              <div class="table-wrap"><table><thead><tr><th>INVOICE</th><th>PARTY</th><th>DUE DATE</th><th>CURRENCY</th><th>TOTAL</th><th>OUTSTANDING</th><th>DAYS</th><th>BUCKET</th></tr></thead><tbody id="report-receivables-aging"><tr><td colspan="8" class="empty-cell">Connect to load receivables aging.</td></tr></tbody></table></div>
+              <p class="form-hint" id="report-receivables-totals"></p>
+            </article>
+            <article class="panel procurement-table-panel">
+              <div class="panel-head"><div><h2>Payables aging</h2><p>Open posted supplier invoices by aging bucket.</p></div></div>
+              <div class="table-wrap"><table><thead><tr><th>INVOICE</th><th>PARTY</th><th>DUE DATE</th><th>CURRENCY</th><th>TOTAL</th><th>OUTSTANDING</th><th>DAYS</th><th>BUCKET</th></tr></thead><tbody id="report-payables-aging"><tr><td colspan="8" class="empty-cell">Connect to load payables aging.</td></tr></tbody></table></div>
+              <p class="form-hint" id="report-payables-totals"></p>
+            </article>
+          </div>
+          <article class="panel procurement-table-panel">
+            <div class="panel-head"><div><h2>Posting integrity</h2><p>Checks posted documents against their journals and settlement allocations.</p></div></div>
+            <div id="report-posting-status" class="procurement-message" role="status" aria-live="polite">Connect to run posting integrity checks.</div>
+            <div class="table-wrap"><table><thead><tr><th>TYPE</th><th>DOCUMENT</th><th>CURRENCY</th><th>AMOUNT</th><th>ISSUE</th></tr></thead><tbody id="report-posting-issues"><tr><td colspan="5" class="empty-cell">Connect to load posting integrity results.</td></tr></tbody></table></div>
+          </article>
+          <p class="procurement-footnote">Reports are read-only projections of posted PostgreSQL records. They do not post, close periods or modify financial data.</p>
+        </section>
+        <section id="settings-view" class="procurement-view" hidden>
+          <div class="procurement-heading">
+            <div><div class="eyebrow">WORKSPACE · ORGANIZATION · UNITS</div><h1>Settings</h1><p>Inspect the authenticated session, manage tenant branches and units of measure, and assign warehouses to branches.</p></div>
+            <button class="button secondary" id="settings-refresh" type="button">↻ Refresh settings</button>
+          </div>
+          <div class="panel procurement-connect">
+            <div class="panel-head"><div><h2>Secure API connection</h2><p>Use the same in-memory OIDC session used by the ERP workflow screens. It remains in page memory only.</p></div><span id="settings-auth-state" class="auth-state">Not connected</span></div>
+            <form id="settings-connect-form" class="connect-form">
+              <label class="field grow">Bearer access token<input id="settings-token" type="password" autocomplete="off" placeholder="Paste OIDC access token" required></label>
+              <button class="button primary" type="submit">Connect</button>
+              <button class="button secondary" id="settings-disconnect" type="button">Disconnect</button>
+            </form>
+            <p class="form-hint">Organization and UOM endpoints enforce their own permissions. The browser never selects or overrides the tenant.</p>
+          </div>
+          <div id="settings-message" class="procurement-message" role="status" aria-live="polite">Connect with an authorized user token to load workspace settings.</div>
+          <article class="panel">
+            <div class="panel-head"><div><h2>Authenticated session</h2><p>Identity and permissions returned by <code>GET /api/v1/me</code>.</p></div></div>
+            <div class="form-grid">
+              <label class="field">User ID<input id="settings-user-id" readonly value="Not connected"></label>
+              <label class="field">Tenant ID<input id="settings-tenant-id" readonly value="Not connected"></label>
+            </div>
+            <div id="settings-permissions" class="form-hint">Connect to inspect effective permissions for this session.</div>
+          </article>
+          <div class="procurement-grid">
+            <article class="panel">
+              <div class="panel-head"><div><h2>Create branch</h2><p>Register an operating branch in the authenticated tenant.</p></div></div>
+              <form id="settings-branch-form" class="form-grid">
+                <label class="field">Branch code<input name="code" maxlength="40" required></label>
+                <label class="field">Branch name<input name="name" maxlength="160" required></label>
+                <label class="field field-wide">Address<input name="address" maxlength="255"></label>
+                <button class="button primary form-submit" type="submit">Create branch</button>
+              </form>
+            </article>
+            <article class="panel">
+              <div class="panel-head"><div><h2>Create unit of measure</h2><p>Register a tenant unit used by item quantities and conversions.</p></div></div>
+              <form id="settings-uom-form" class="form-grid">
+                <label class="field">UOM code<input name="code" maxlength="12" required></label>
+                <label class="field">UOM name<input name="name" maxlength="160" required></label>
+                <label class="field">Dimension<select name="dimension"><option value="COUNT">COUNT</option><option value="MASS">MASS</option><option value="VOLUME">VOLUME</option><option value="LENGTH">LENGTH</option><option value="AREA">AREA</option><option value="TIME">TIME</option></select></label>
+                <button class="button primary form-submit" type="submit">Create UOM</button>
+              </form>
+            </article>
+          </div>
+          <div class="procurement-grid">
+            <article class="panel procurement-table-panel">
+              <div class="panel-head"><div><h2>Branches</h2><p>Tenant-scoped branches and assigned warehouses.</p></div></div>
+              <div class="table-wrap"><table><thead><tr><th>CODE</th><th>BRANCH</th><th>ADDRESS</th><th>WAREHOUSES</th><th>STATUS</th></tr></thead><tbody id="settings-branch-list"><tr><td colspan="5" class="empty-cell">Connect to load branches.</td></tr></tbody></table></div>
+            </article>
+            <article class="panel procurement-table-panel">
+              <div class="panel-head"><div><h2>Units of measure</h2><p>Tenant-scoped quantity units and dimensions.</p></div></div>
+              <div class="table-wrap"><table><thead><tr><th>CODE</th><th>UNIT</th><th>DIMENSION</th><th>STATUS</th></tr></thead><tbody id="settings-uom-list"><tr><td colspan="4" class="empty-cell">Connect to load units of measure.</td></tr></tbody></table></div>
+            </article>
+          </div>
+          <div class="procurement-grid">
+            <article class="panel">
+              <div class="panel-head"><div><h2>Assign warehouse to branch</h2><p>Link an active warehouse to an active branch.</p></div></div>
+              <form id="settings-branch-assign-form" class="form-grid">
+                <label class="field">Branch<select name="branch_id" id="settings-assign-branch" required><option value="">Connect to load branches</option></select></label>
+                <label class="field">Warehouse<select name="warehouse_id" id="settings-assign-warehouse" required><option value="">Connect to load warehouses</option></select></label>
+                <button class="button primary form-submit" type="submit">Assign warehouse</button>
+              </form>
+            </article>
+            <article class="panel">
+              <div class="panel-head"><div><h2>Create item UOM conversion</h2><p>Define a positive factor between two active units for an inventory item.</p></div></div>
+              <form id="settings-conversion-form" class="form-grid">
+                <label class="field field-wide">Item<select name="item_id" id="settings-conversion-item" required><option value="">Connect to load items</option></select></label>
+                <label class="field">From unit<select name="from_uom_id" id="settings-conversion-from" required><option value="">Connect to load units</option></select></label>
+                <label class="field">To unit<select name="to_uom_id" id="settings-conversion-to" required><option value="">Connect to load units</option></select></label>
+                <label class="field">Factor<input name="factor" inputmode="decimal" pattern="[0-9]+(\.[0-9]{1,8})?" required></label>
+                <button class="button primary form-submit" type="submit">Create conversion</button>
+              </form>
+            </article>
+          </div>
+          <article class="panel procurement-table-panel">
+            <div class="panel-head"><div><h2>Item UOM conversions</h2><p>Tenant-scoped conversion factors ordered by item.</p></div></div>
+            <div class="table-wrap"><table><thead><tr><th>ITEM</th><th>FROM UNIT</th><th>TO UNIT</th><th>FACTOR</th></tr></thead><tbody id="settings-conversion-list"><tr><td colspan="4" class="empty-cell">Connect to load conversions.</td></tr></tbody></table></div>
+          </article>
+          <p class="procurement-footnote">Writes require an idempotency key, tenant-scoped permission checks and audit inside PostgreSQL transactions.</p>
+        </section>
+        <footer><span>ARIMA v0.1.0 · Browser preview</span><span>Overview, Procurement, Sales, POS, Finance, Treasury, Inventory, Manufacturing, People, Customers, Integrations, Reports, Settings and AI Agent use authenticated PostgreSQL-backed APIs · workspace labels remain preview placeholders</span></footer>
       </section>
     </main>
   </div>

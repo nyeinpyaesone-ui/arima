@@ -231,10 +231,12 @@ jobs:
             echo "::error::At least one ${label} tag is required."
             exit 1
           fi
+          quarantine_tag="ghcr.io/${REPOSITORY,,}/${EXPECTED_REPOSITORY_SUFFIX}:ci-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
           {
             echo "tag-set<<TAG_SET_EOF"
             printf '%s\n' "$tag_set"
             echo "TAG_SET_EOF"
+            echo "quarantine-tag=${quarantine_tag}"
           } >> "$GITHUB_OUTPUT"
 
       - name: Set up Docker Buildx
@@ -255,7 +257,7 @@ jobs:
           file: ${{ matrix.image.dockerfile }}
           push: true
           platforms: linux/amd64
-          tags: ${{ steps.tags.outputs.tag-set }}
+          tags: ${{ steps.tags.outputs.quarantine-tag }}
           labels: |
             org.opencontainers.image.revision=${{ github.sha }}
             org.opencontainers.image.version=${{ inputs.version }}
@@ -267,23 +269,19 @@ jobs:
           cache-from: type=gha,scope=${{ matrix.image.cache_scope }}
           cache-to: type=gha,mode=max,scope=${{ matrix.image.cache_scope }}
 
-      - name: Verify registry digests for every pushed tag
+      - name: Verify quarantine tag resolves to the pushed digest
         env:
           IMAGE_DIGEST: ${{ steps.push.outputs.digest }}
-          TAG_SET: ${{ steps.tags.outputs.tag-set }}
+          QUARANTINE_TAG: ${{ steps.tags.outputs.quarantine-tag }}
         shell: bash
         run: |
           set -Eeuo pipefail
           [[ "$IMAGE_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]
-          while IFS= read -r tag; do
-            if [[ -n "$tag" ]]; then
-              observed="$(docker buildx imagetools inspect "$tag" | awk '/^Digest:/ {print $2; exit}')"
-              if [[ "$observed" != "$IMAGE_DIGEST" ]]; then
-                echo "::error::Registry digest mismatch for ${tag}: expected ${IMAGE_DIGEST}, got ${observed:-<none>}"
-                exit 1
-              fi
-            fi
-          done <<< "$TAG_SET"
+          observed="$(docker buildx imagetools inspect "$QUARANTINE_TAG" | awk '/^Digest:/ {print $2; exit}')"
+          if [[ "$observed" != "$IMAGE_DIGEST" ]]; then
+            echo "::error::Quarantine digest mismatch: expected ${IMAGE_DIGEST}, got ${observed:-<none>}"
+            exit 1
+          fi
 
       - name: Cache pinned Trivy archive
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -309,6 +307,36 @@ jobs:
           [[ "$IMAGE_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]
           image="ghcr.io/${REPOSITORY,,}/${EXPECTED_REPOSITORY_SUFFIX}@${IMAGE_DIGEST}"
           bash scripts/ci/scan-container-images.sh "$image"
+
+      # Only expose release/version tags after the exact registry digest has
+      # passed the vulnerability gate. The quarantine tag is unique per run.
+      - name: Promote the scanned digest to release tags
+        env:
+          IMAGE_DIGEST: ${{ steps.push.outputs.digest }}
+          TAG_SET: ${{ steps.tags.outputs.tag-set }}
+          REPOSITORY: ${{ github.repository }}
+          EXPECTED_REPOSITORY_SUFFIX: ${{ matrix.image.repository_suffix }}
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          [[ "$IMAGE_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]
+          source_image="ghcr.io/${REPOSITORY,,}/${EXPECTED_REPOSITORY_SUFFIX}@${IMAGE_DIGEST}"
+          while IFS= read -r tag; do
+            [[ -n "$tag" ]] || continue
+            docker buildx imagetools create --prefer-index=false --tag "$tag" "$source_image"
+            observed="$(docker buildx imagetools inspect "$tag" | awk '/^Digest:/ {print $2; exit}')"
+            if [[ ! "$observed" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+              echo "::error::Unable to resolve promoted tag digest for ${tag}"
+              exit 1
+            fi
+            if [[ "$observed" != "$IMAGE_DIGEST" ]]; then
+              # Scan any registry-transformed manifest before failing closed;
+              # never let a newly exposed digest pass as an unscanned release.
+              bash scripts/ci/scan-container-images.sh "ghcr.io/${REPOSITORY,,}/${EXPECTED_REPOSITORY_SUFFIX}@${observed}"
+              echo "::error::Promotion changed the manifest digest for ${tag}; expected ${IMAGE_DIGEST}, got ${observed}"
+              exit 1
+            fi
+          done <<< "$TAG_SET"
 
       - name: Record digest for the summary job
         env:

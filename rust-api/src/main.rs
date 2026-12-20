@@ -294,6 +294,18 @@ mod tests {
         assert!(html.contains("./styles.css"));
         assert!(html.contains("./app.js"));
         assert!(html.contains("id=\"api-state\""));
+        assert!(html.contains("id=\"overview-view\""));
+        assert!(html.contains("id=\"overview-connect-form\""));
+        assert!(html.contains("id=\"overview-token\""));
+        assert!(html.contains("id=\"overview-auth-state\""));
+        assert!(html.contains("id=\"overview-disconnect\""));
+        assert!(html.contains("id=\"overview-message\""));
+        assert!(html.contains("id=\"overview-income\""));
+        assert!(html.contains("id=\"overview-aging\""));
+        assert!(html.contains("id=\"transactions\""));
+        assert!(html.contains("id=\"overview-alerts\""));
+        assert!(javascript.contains("refreshOverview"));
+        assert!(javascript.contains("overview-connect-form"));
         assert!(html.contains("id=\"procurement-view\""));
         assert!(html.contains("id=\"procurement-connect-form\""));
         assert!(html.contains("id=\"people-view\""));

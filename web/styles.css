@@ -42,3 +42,5 @@
 
 .outbox-payload summary { cursor: pointer; color: #5c52d3; font-size: 9px; font-weight: 600; }
 .outbox-payload pre { margin: 6px 0 0; max-width: 360px; max-height: 200px; overflow: auto; padding: 8px; border-radius: 6px; background: #f4f6f8; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 9px; }
+.metric>strong.overview-value{font-size:16px;line-height:1.35;word-break:break-word;white-space:normal}
+#overview-alerts .alert-row small{line-height:1.45}

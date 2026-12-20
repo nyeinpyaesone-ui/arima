@@ -1,6 +1,6 @@
 (() => {
   const $ = (selector) => document.querySelector(selector);
-  const authScreenIds = ["sales", "pos", "procurement", "finance", "treasury", "inventory", "manufacturing", "people", "customers", "integrations", "reports", "settings"];
+  const authScreenIds = ["overview", "sales", "pos", "procurement", "finance", "treasury", "inventory", "manufacturing", "people", "customers", "integrations", "reports", "settings"];
   const syncAuthState = (text) => {
     authScreenIds.forEach((screen) => {
       const el = $("#" + screen + "-auth-state");
@@ -18,7 +18,7 @@
   let salesShipmentCache = [];
   let goodsReceiptCache = [];
   const titleMap = {
-    overview: ["Good evening, Admin", "Here’s what’s happening across your business today."],
+    overview: ["Good evening, Admin", "Live tenant summary composed from authenticated read APIs."],
     sales: ["Sales & Fulfillment", "Customers, sales orders and warehouse shipments · connected ERP workflow."],
     pos: ["POS & Cashier", "Registers, cashier sessions and cash sales · connected ERP workflow."],
     inventory: ["Inventory", "Stock visibility, low-stock alerts and warehouse operations."],
@@ -46,12 +46,15 @@
     $("#page-subtitle").textContent = copy[1];
     $("#crumb").textContent = copy[0];
     document.querySelectorAll(".nav-item").forEach((item) => item.classList.toggle("active", item.dataset.view === view));
-    const activeScreen = ["procurement", "sales", "pos", "finance", "treasury", "ai", "inventory", "manufacturing", "people", "customers", "integrations", "reports", "settings"].includes(view) ? view + "-view" : null;
+    const activeScreen = ["overview", "procurement", "sales", "pos", "finance", "treasury", "ai", "inventory", "manufacturing", "people", "customers", "integrations", "reports", "settings"].includes(view) ? view + "-view" : null;
+    const viewIds = ["overview-view", "procurement-view", "sales-view", "pos-view", "finance-view", "treasury-view", "ai-view", "inventory-view", "manufacturing-view", "people-view", "customers-view", "integrations-view", "reports-view", "settings-view"];
     document.querySelectorAll(".content > *").forEach((child) => {
-      if (["procurement-view", "sales-view", "pos-view", "finance-view", "treasury-view", "ai-view", "inventory-view", "manufacturing-view", "people-view", "customers-view", "integrations-view", "reports-view", "settings-view"].includes(child.id)) child.hidden = child.id !== activeScreen;
+      if (viewIds.includes(child.id)) child.hidden = child.id !== activeScreen;
+      else if (child.classList.contains("page-heading") || child.classList.contains("preview-notice") || child.tagName === "FOOTER") child.hidden = view !== "overview";
       else child.hidden = activeScreen !== null;
     });
     $("#sidebar").classList.remove("open");
+    if (view === "overview" && accessToken) void refreshOverview();
     if (view === "sales" && accessToken) void refreshSales();
     if (view === "pos" && accessToken) void refreshPos();
     if (view === "procurement" && accessToken) void refreshProcurement();
@@ -72,11 +75,9 @@
   };
   document.querySelectorAll("[data-view]").forEach((item) => item.addEventListener("click", () => navigate(item.dataset.view)));
   document.querySelectorAll("[data-view-link]").forEach((item) => item.addEventListener("click", () => navigate(item.dataset.viewLink)));
-  document.querySelectorAll("[data-action]").forEach((item) => item.addEventListener("click", () => toast(item.dataset.action + " is a UI preview action; API workflow integration is not enabled yet.")));
-  $("#quick-action").addEventListener("click", () => toast("Choose a workflow from Quick actions. This preview does not create business records."));
+  $("#quick-action").addEventListener("click", () => navigate("sales"));
   $("#menu").addEventListener("click", () => $("#sidebar").classList.toggle("open"));
-  $("#refresh").addEventListener("click", checkApi);
-  $("#period").addEventListener("change", (event) => toast("Chart period selected: " + event.target.value + ". Demo series remains illustrative."));
+  $("#refresh").addEventListener("click", () => { void checkApi(); if (accessToken) void refreshOverview(); });
   $("#search").addEventListener("input", (event) => {
     const term = event.target.value.trim().toLowerCase();
     document.querySelectorAll("#transactions tr").forEach((row) => row.hidden = term.length > 0 && !row.textContent.toLowerCase().includes(term));
@@ -112,6 +113,15 @@
     const bv = BigInt(b.whole + b.fraction.padEnd(scale, "0"));
     return av < bv ? -1 : av > bv ? 1 : 0;
   };
+  const addDecimals = (left, right) => {
+    const a = decimalParts(left), b = decimalParts(right), scale = Math.max(a.fraction.length, b.fraction.length);
+    const sum = BigInt(a.whole + a.fraction.padEnd(scale, "0")) + BigInt(b.whole + b.fraction.padEnd(scale, "0"));
+    const digits = sum.toString().padStart(scale + 1, "0");
+    if (!scale) return digits;
+    const whole = digits.slice(0, -scale) || "0";
+    const fraction = digits.slice(-scale).replace(/0+$/, "");
+    return fraction ? whole + "." + fraction : whole;
+  };
   const subtractDecimals = (left, right) => {
     const a = decimalParts(left), b = decimalParts(right), scale = Math.max(a.fraction.length, b.fraction.length);
     const av = BigInt(a.whole + a.fraction.padEnd(scale, "0"));
@@ -130,6 +140,23 @@
     const el = $("#sales-message");
     el.textContent = message;
     el.className = "procurement-message " + kind;
+  };
+  const overviewMessage = (message, kind = "info") => {
+    const el = $("#overview-message");
+    el.textContent = message;
+    el.className = "procurement-message " + kind;
+  };
+  const overviewMetric = (key, valueHtml, note) => {
+    $("#overview-" + key).innerHTML = valueHtml;
+    $("#overview-" + key + "-note").textContent = note;
+  };
+  const resetOverview = () => {
+    ["revenue", "orders", "stock", "receivables"].forEach((key) => overviewMetric(key, "—", "Connect to load"));
+    $("#overview-income").innerHTML = '<tr><td colspan="4" class="empty-cell">Connect to load the income statement.</td></tr>';
+    $("#overview-aging").innerHTML = '<tr><td colspan="5" class="empty-cell">Connect to load aging summaries.</td></tr>';
+    $("#transactions").innerHTML = '<tr><td colspan="6" class="empty-cell">Connect to load recent transactions.</td></tr>';
+    $("#overview-alerts").innerHTML = '<div class="alert-row"><div><b>Not connected</b><small>Connect to evaluate tenant inventory thresholds.</small></div></div>';
+    ["#overview-income-note", "#overview-aging-note", "#overview-transactions-note"].forEach((selector) => { $(selector).textContent = ""; });
   };
   const procurementMessage = (message, kind = "info") => {
     const el = $("#procurement-message");
@@ -437,6 +464,177 @@
       $("#integrations-outbox").innerHTML = '<tr><td colspan="7" class="empty-cell">Outbox access unavailable or endpoint error.</td></tr>';
       integrationsMessage("Outbox history unavailable: " + error.message + ". The endpoint separately requires integrations.outbox.read.", "error");
     }
+  }
+  async function refreshOverview() {
+    if (!accessToken) return;
+    const generation = sessionGeneration;
+    overviewMessage("Loading live tenant overview from authenticated read endpoints…");
+    ["revenue", "orders", "stock", "receivables"].forEach((key) => overviewMetric(key, "Loading…", "Loading tenant data…"));
+    $("#overview-income").innerHTML = '<tr><td colspan="4" class="empty-cell">Loading income statement…</td></tr>';
+    $("#overview-aging").innerHTML = '<tr><td colspan="5" class="empty-cell">Loading aging reports…</td></tr>';
+    $("#transactions").innerHTML = '<tr><td colspan="6" class="empty-cell">Loading recent transactions…</td></tr>';
+    $("#overview-alerts").innerHTML = '<div class="alert-row"><div><b>Loading inventory alerts…</b><small>Evaluating tenant stock balances.</small></div></div>';
+    ["#overview-income-note", "#overview-aging-note", "#overview-transactions-note"].forEach((selector) => { $(selector).textContent = ""; });
+    const tasks = [
+      ["orders", "/sales/orders"],
+      ["invoices", "/sales/invoices"],
+      ["purchaseOrders", "/procurement/purchase-orders"],
+      ["items", "/inventory/items"],
+      ["balances", "/inventory/stock/balances"],
+      ["receivables", "/finance/reports/receivables-aging"],
+      ["payables", "/finance/reports/payables-aging"],
+      ["income", "/accounting/reports/income-statement"]
+    ];
+    const results = await Promise.all(tasks.map(async ([key, path]) => {
+      try { return [key, await procurementRequest(path), null]; }
+      catch (error) { return [key, null, error]; }
+    }));
+    if (generation !== sessionGeneration || !accessToken) return;
+    const data = Object.fromEntries(results.map(([key, value]) => [key, value]));
+    const errors = results.filter(([, , error]) => error).map(([key, , error]) => key + ": " + error.message);
+    const hasError = (key) => errors.some((entry) => entry.startsWith(key + ":"));
+
+    const income = data.income;
+    if (income && typeof income === "object") {
+      const totals = Array.isArray(income.totals_by_currency) ? income.totals_by_currency : [];
+      $("#overview-income").innerHTML = totals.length ? totals.map((row) =>
+        '<tr><td><b>' + escapeHtml(row.currency) + '</b></td><td class="amount">' + escapeHtml(row.revenue) +
+        '</td><td class="amount">' + escapeHtml(row.expenses) + '</td><td class="amount">' + escapeHtml(row.net_income) + '</td></tr>'
+      ).join("") : '<tr><td colspan="4" class="empty-cell">No posted revenue or expense activity found.</td></tr>';
+      $("#overview-income-note").textContent = "From " + (income.from_date || "—") + " to " + (income.as_of || "—") + " · posted general ledger.";
+      const revenue = totals.map((row) => escapeHtml(row.currency) + " " + escapeHtml(row.revenue));
+      overviewMetric("revenue", revenue.length ? revenue.join("<br>") : "0", totals.length ? "From " + (income.from_date || "—") + " to " + (income.as_of || "—") : "No posted revenue for this range.");
+    } else {
+      $("#overview-income").innerHTML = '<tr><td colspan="4" class="empty-cell">' + (hasError("income") ? "Income statement unavailable." : "No income statement data.") + '</td></tr>';
+      $("#overview-income-note").textContent = hasError("income") ? "Income statement requires accounting.journals.read." : "";
+      overviewMetric("revenue", "Unavailable", "Income statement access unavailable.");
+    }
+
+    const orders = data.orders;
+    if (Array.isArray(orders)) {
+      const counts = new Map();
+      orders.forEach((row) => { const status = row.status || "UNKNOWN"; counts.set(status, (counts.get(status) || 0) + 1); });
+      const breakdown = Array.from(counts.entries()).map(([status, count]) => count + " " + status).join(" · ");
+      overviewMetric("orders", escapeHtml(String(orders.length)), orders.length ? breakdown : "No sales orders found.");
+    } else {
+      overviewMetric("orders", "Unavailable", "Sales order access unavailable.");
+    }
+
+    const receivables = data.receivables;
+    if (receivables && typeof receivables === "object") {
+      const totals = Array.isArray(receivables.totals_by_currency) ? receivables.totals_by_currency : [];
+      const outstanding = totals.map((row) => escapeHtml(row.currency) + " " + escapeHtml(row.total));
+      overviewMetric("receivables", outstanding.length ? outstanding.join("<br>") : "0", String(receivables.invoice_count ?? 0) + " open invoice(s) as of " + (receivables.as_of || "—"));
+    } else {
+      overviewMetric("receivables", "Unavailable", "Receivables aging access unavailable.");
+    }
+
+    let alerts = null;
+    if (Array.isArray(data.items) && Array.isArray(data.balances)) {
+      try {
+        const availableByItem = new Map();
+        data.balances.forEach((row) => {
+          const current = availableByItem.get(row.item_id) || "0";
+          availableByItem.set(row.item_id, addDecimals(current, row.available ?? "0"));
+        });
+        alerts = data.items.filter((item) => item.is_active).map((item) => {
+          const available = availableByItem.get(item.id) || "0";
+          const reorder = item.reorder_point ?? "0";
+          const safety = item.safety_stock ?? "0";
+          const threshold = compareDecimals(reorder, safety) >= 0 ? reorder : safety;
+          return { item, available, threshold, low: compareDecimals(threshold, "0") > 0 && compareDecimals(available, threshold) <= 0 };
+        }).filter((entry) => entry.low);
+      } catch (error) {
+        alerts = null;
+        errors.push("inventory summary: " + error.message);
+      }
+    }
+    if (alerts) {
+      const activeItems = Array.isArray(data.items) ? data.items.filter((item) => item.is_active).length : 0;
+      overviewMetric("stock", escapeHtml(String(alerts.length)), alerts.length ? alerts.length + " of " + activeItems + " active item(s) at or below threshold" : (activeItems ? "No active items at or below threshold." : "No active inventory items found."));
+      $("#overview-alerts").innerHTML = alerts.length ? alerts.slice(0, 6).map((entry) => {
+        const item = entry.item;
+        return '<div class="alert-row"><span class="product-icon">📦</span><div><b>' + escapeHtml(item.name) + '</b><small>' +
+          escapeHtml(item.sku) + ' · available ' + escapeHtml(entry.available) + ' ' + escapeHtml(item.base_uom) +
+          ' · threshold ' + escapeHtml(entry.threshold) + '</small></div><span class="stock low">' +
+          escapeHtml(entry.available) + ' left</span></div>';
+      }).join("") + (alerts.length > 6 ? '<div class="alert-row"><div><b>' + escapeHtml(String(alerts.length - 6)) + ' more low-stock item(s)</b><small>Open Inventory to review all balances.</small></div></div>' : "")
+      : '<div class="alert-row"><div><b>No low-stock alerts</b><small>No active items are at or below their reorder or safety threshold.</small></div></div>';
+    } else {
+      overviewMetric("stock", "Unavailable", "Inventory items or stock balances unavailable.");
+      $("#overview-alerts").innerHTML = '<div class="alert-row"><div><b>Inventory alerts unavailable</b><small>' +
+        (hasError("items") ? "Inventory item access unavailable." : hasError("balances") ? "Stock balance access unavailable." : "Inventory thresholds could not be evaluated.") +
+        '</small></div></div>';
+    }
+
+    const renderAgingRows = (report, label) => {
+      if (!report || typeof report !== "object") return '<tr><td colspan="5" class="empty-cell">' + escapeHtml(label) + ' aging unavailable.</td></tr>';
+      const totals = Array.isArray(report.totals_by_currency) ? report.totals_by_currency : [];
+      if (!totals.length) return '<tr><td colspan="5" class="empty-cell">No open ' + escapeHtml(label.toLowerCase()) + ' invoices found.</td></tr>';
+      return totals.map((row) =>
+        '<tr><td>' + escapeHtml(label) + '</td><td><b>' + escapeHtml(row.currency) + '</b></td><td class="amount">' +
+        escapeHtml(row.total) + '</td><td class="amount">' + escapeHtml(row.current) + '</td><td class="amount">' +
+        escapeHtml(row.over_90) + '</td></tr>'
+      ).join("");
+    };
+    $("#overview-aging").innerHTML = renderAgingRows(data.receivables, "Receivable") + renderAgingRows(data.payables, "Payable");
+    const agingNotes = [];
+    if (data.receivables) agingNotes.push("Receivables as of " + (data.receivables.as_of || "—") + " · " + String(data.receivables.invoice_count ?? 0) + " open invoice(s)");
+    if (hasError("receivables")) agingNotes.push("Receivables aging unavailable.");
+    if (data.payables) agingNotes.push("Payables as of " + (data.payables.as_of || "—") + " · " + String(data.payables.invoice_count ?? 0) + " open invoice(s)");
+    if (hasError("payables")) agingNotes.push("Payables aging unavailable.");
+    $("#overview-aging-note").textContent = agingNotes.join(" · ");
+
+    const shortId = (value) => value ? String(value).slice(0, 8) : "—";
+    const statusClass = (status) => ["POSTED", "CONFIRMED", "RECEIVED", "COMPLETED"].includes(status) ? "paid" : status === "DRAFT" ? "pending" : "review";
+    const records = [];
+    if (Array.isArray(data.orders)) data.orders.forEach((row) => records.push({
+      sortDate: row.created_at || "",
+      reference: row.order_number || "—",
+      type: "Sales order",
+      party: row.customer_name || shortId(row.customer_id),
+      date: String(row.created_at || "").slice(0, 10),
+      amount: "—",
+      status: row.status || "—"
+    }));
+    if (Array.isArray(data.purchaseOrders)) data.purchaseOrders.forEach((row) => records.push({
+      sortDate: row.created_at || "",
+      reference: row.order_number || "—",
+      type: "Purchase order",
+      party: shortId(row.supplier_id),
+      date: String(row.created_at || "").slice(0, 10),
+      amount: "—",
+      status: row.status || "—"
+    }));
+    if (Array.isArray(data.invoices)) data.invoices.forEach((row) => records.push({
+      sortDate: "",
+      reference: row.invoice_number || "—",
+      type: "Sales invoice",
+      party: shortId(row.customer_id),
+      date: "—",
+      amount: row.total_amount ? String(row.total_amount) + (row.currency ? " " + row.currency : "") : "—",
+      status: row.status || "—"
+    }));
+    records.sort((a, b) => String(b.sortDate).localeCompare(String(a.sortDate)));
+    const visibleRecords = records.slice(0, 12);
+    $("#transactions").innerHTML = visibleRecords.length ? visibleRecords.map((row) =>
+      '<tr><td><b>' + escapeHtml(row.reference) + '</b></td><td>' + escapeHtml(row.type) + '</td><td>' +
+      escapeHtml(row.party) + '</td><td>' + escapeHtml(row.date || "—") + '</td><td class="amount">' +
+      escapeHtml(row.amount.trim()) + '</td><td><span class="status ' + statusClass(row.status) + '">' + escapeHtml(row.status) + '</span></td></tr>'
+    ).join("") : '<tr><td colspan="6" class="empty-cell">' + (hasError("orders") || hasError("invoices") || hasError("purchaseOrders") ? "No transaction records loaded; some sources are unavailable." : "No sales orders, sales invoices or purchase orders found.") + '</td></tr>';
+    const txNotes = [];
+    if (records.length) txNotes.push("Showing latest " + visibleRecords.length + " of " + records.length + " record(s).");
+    const unavailableTx = [];
+    if (hasError("orders")) unavailableTx.push("sales orders");
+    if (hasError("invoices")) unavailableTx.push("sales invoices");
+    if (hasError("purchaseOrders")) unavailableTx.push("purchase orders");
+    if (unavailableTx.length) txNotes.push("Unavailable: " + unavailableTx.join(", ") + ".");
+    if (Array.isArray(data.purchaseOrders) && data.purchaseOrders.length) txNotes.push("Purchase order amounts are not provided by the list endpoint.");
+    $("#overview-transactions-note").textContent = txNotes.join(" · ");
+
+    if (errors.length) overviewMessage("Overview loaded with permission or endpoint limitations: " + errors.join(" · "), "error");
+    else overviewMessage("Connected. Overview composed from live tenant records: " + (Array.isArray(data.orders) ? data.orders.length : 0) + " sales order(s), " + (Array.isArray(data.invoices) ? data.invoices.length : 0) + " sales invoice(s), " + (Array.isArray(data.purchaseOrders) ? data.purchaseOrders.length : 0) + " purchase order(s), " + (Array.isArray(data.items) ? data.items.length : 0) + " item(s).", "success");
+    if ($("#search").value.trim()) $("#search").dispatchEvent(new Event("input"));
   }
   async function refreshReports() {
     if (!accessToken) return;
@@ -979,6 +1177,31 @@
     if (errors.length) procurementMessage("Some records could not be loaded. " + errors.join(" · "), "error");
     else procurementMessage("Connected. Loaded " + suppliers.length + " suppliers, " + orders.length + " purchase orders, " + items.length + " inventory items and " + warehouses.length + " warehouses.", "success");
   }
+  $("#overview-connect-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const candidate = $("#overview-token").value.trim();
+    if (!candidate) return;
+    // Clear any previous tenant's rows, caches and retry keys before switching identity.
+    $("#procurement-disconnect").click();
+    const generation = ++sessionGeneration;
+    accessToken = candidate;
+    overviewMessage("Verifying token, tenant membership and overview read permissions…");
+    try {
+      const me = await procurementRequest("/me");
+      if (generation !== sessionGeneration || accessToken !== candidate) return;
+      syncAuthState("Connected · " + String(me.user_id).slice(0, 8));
+      $("#overview-token").value = "";
+      await refreshOverview();
+    } catch (error) {
+      if (generation !== sessionGeneration || accessToken !== candidate) return;
+      accessToken = "";
+      $("#overview-token").value = "";
+      clearAiSession();
+      syncAuthState("Not connected");
+      overviewMessage(error.message, "error");
+    }
+  });
+  $("#overview-disconnect").addEventListener("click", () => $("#procurement-disconnect").click());
   $("#finance-connect-form").addEventListener("submit", async (event) => {
     event.preventDefault();
     const candidate = $("#finance-token").value.trim();
@@ -1298,6 +1521,8 @@
     accessToken = "";
     purchaseOrderCache = [];
     clearAiSession();
+    $("#overview-token").value = "";
+    resetOverview();
     $("#procurement-token").value = "";
     $("#sales-token").value = "";
     $("#finance-token").value = "";
@@ -1379,6 +1604,8 @@
     ["#sales-customer", "#sales-item", "#shipment-order", "#shipment-line", "#shipment-warehouse"].forEach((selector) => $(selector).innerHTML = '<option value="">Connect to load options</option>');
     ["#customer-form", "#sales-order-form", "#shipment-form"].forEach((selector) => { const form = $(selector); form.reset(); clearRequestKey(form); });
     salesMessage("Disconnected. The access token and sales records were cleared from page memory.");
+
+    overviewMessage("Disconnected. The access token and overview data were cleared from page memory.");
 
     procurementMessage("Disconnected. The access token and tenant records were cleared from page memory.");
 

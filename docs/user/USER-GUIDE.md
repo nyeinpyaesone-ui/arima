@@ -39,7 +39,7 @@ The preview is a partial workflow client, not a complete ERP user interface.
 | Procurement | Supplier creation; single-line purchase-order creation and approval; single-line goods receipt posting; purchase returns against posted receipt lines | Use approved test records. Do not assume broader purchasing, matching or receiving scenarios are qualified. |
 | Sales and fulfillment | Customer registration; single-line sales-order creation and confirmation; draft shipment creation and posting; draft sales returns and return posting | This is not a complete picking, packing, delivery or order-to-cash experience. |
 | Finance | Tenant-scoped reads for invoices, receipts, payments, accounts and periods; draft invoices and settlement documents; invoice posting; receipt/payment posting with one invoice allocation per submission; supplier advance request, approval, payment and invoice application where enabled by the deployed build | Financial posting is consequential. Use test data and an approved test tenant only. Full accounting and reconciliation qualification remains outstanding. |
-| Overview and other screens | Some dashboard figures, transaction rows, alerts, labels and screens are demonstration fixtures | Treat fixture values as illustrative, not live business records or reports. |
+| Overview | Read-only live tenant metrics, recent transactions, financial summaries and inventory alerts composed from authenticated read endpoints; failed endpoints show explicit unavailable states | Values are displayed only after connecting with an authorized token; sidebar workspace/account labels remain preview placeholders. |
 
 The preview guide in [web/README.md](../../web/README.md) records the current screen-level behavior and integration boundaries. The [implementation roadmap](../operations/ERP-IMPLEMENTATION-ROADMAP.md) is authoritative for implementation progress and remaining qualification.
 
@@ -61,7 +61,7 @@ The API enforces authorization and business constraints server-side. The browser
 - **Unauthorized or forbidden:** the token may be expired/invalid, the user may be inactive, the tenant membership may be missing/suspended, or the required permission may not be assigned. Request access through the environment owner.
 - **A document action fails:** read the displayed error and check the source document state, open accounting period, quantities, balances and required fields. Do not bypass server-side validation.
 - **A request times out:** do not assume it failed. Check the document list/status before retrying to avoid duplicate or confusing submissions.
-- **Dashboard numbers look unexpected:** some overview values are fixtures and are not yet live tenant reporting.
+- **Dashboard numbers look unexpected:** overview values require an authorized in-memory session and are composed from tenant-scoped read endpoints; permission-limited endpoints show unavailable states rather than demo figures.
 
 ## Getting help and reporting a problem
 
@@ -80,7 +80,7 @@ Remove tokens, passwords, personal data, payment details, production records and
 
 Do not assume the preview provides:
 - self-service production authentication or full session management;
-- complete dashboard/reporting data;
+- complete dashboard/reporting data or export workflows;
 - every procurement, inventory, POS, sales, fulfillment or treasury workflow;
 - full payment-provider webhook, refund and reversal handling;
 - complete accounting close and subledger-to-general-ledger reconciliation;

@@ -9,11 +9,15 @@
     "files.exclude": {
       "**/.git": true,
       "**/target": true,
-      "**/.venv": true
+      "**/.venv": true,
+      "**/vendor": true,
+      "**/.phpunit.cache": true
     },
     "search.exclude": {
       "**/target": true,
-      "**/.venv": true
+      "**/.venv": true,
+      "**/vendor": true,
+      "**/.phpunit.cache": true
     },
     "rust-analyzer.check.command": "clippy",
     "rust-analyzer.check.extraArgs": [
@@ -65,6 +69,50 @@
         "command": "bash scripts/arima-rust.sh down",
         "problemMatcher": [],
         "detail": "Host-only: requires Docker Engine and Compose v2 on the Docker host."
+      },
+      {
+        "label": "ARIMA: Trigger remote qualification (GitHub Actions)",
+        "type": "shell",
+        "command": "bash",
+        "args": [
+          "-lc",
+          "set -Eeuo pipefail; ref=\"$(git branch --show-current)\"; test -n \"$ref\" || { echo 'Detached HEAD: check out a pushed branch first.' >&2; exit 1; }; gh workflow run arima-core-qualification.yml --ref \"$ref\""
+        ],
+        "problemMatcher": [],
+        "detail": "Remote: dispatches arima-core-qualification.yml for the current pushed branch; no local Docker or test execution."
+      },
+      {
+        "label": "ARIMA: Watch latest remote qualification (GitHub Actions)",
+        "type": "shell",
+        "command": "bash",
+        "args": [
+          "-lc",
+          "set -Eeuo pipefail; ref=\"$(git branch --show-current)\"; test -n \"$ref\" || { echo 'Detached HEAD: check out a branch first.' >&2; exit 1; }; run_id=\"$(gh run list --workflow arima-core-qualification.yml --branch \"$ref\" --limit 20 --json databaseId,status --jq '(map(select(.status != \"completed\")) + .) | .[0].databaseId')\"; test -n \"$run_id\" || { echo \"No qualification run found for branch $ref.\" >&2; exit 1; }; gh run watch \"$run_id\" --exit-status"
+        ],
+        "problemMatcher": [],
+        "detail": "Remote: follows the latest GitHub Actions qualification run for the current branch."
+      },
+      {
+        "label": "ARIMA: Trigger remote PHP qualification (GitHub Actions)",
+        "type": "shell",
+        "command": "bash",
+        "args": [
+          "-lc",
+          "set -Eeuo pipefail; ref=\"$(git branch --show-current)\"; test -n \"$ref\" || { echo 'Detached HEAD: check out a pushed branch first.' >&2; exit 1; }; gh workflow run php-integration.yml --ref \"$ref\""
+        ],
+        "problemMatcher": [],
+        "detail": "Remote: dispatches php-integration.yml for the current pushed branch; PHP 8.5 Composer/PHPUnit checks run on the GitHub-hosted runner."
+      },
+      {
+        "label": "ARIMA: Watch latest remote PHP qualification (GitHub Actions)",
+        "type": "shell",
+        "command": "bash",
+        "args": [
+          "-lc",
+          "set -Eeuo pipefail; ref=\"$(git branch --show-current)\"; test -n \"$ref\" || { echo 'Detached HEAD: check out a branch first.' >&2; exit 1; }; run_id=\"$(gh run list --workflow php-integration.yml --branch \"$ref\" --limit 20 --json databaseId,status --jq '(map(select(.status != \"completed\")) + .) | .[0].databaseId')\"; test -n \"$run_id\" || { echo \"No PHP qualification run found for branch $ref.\" >&2; exit 1; }; gh run watch \"$run_id\" --exit-status"
+        ],
+        "problemMatcher": [],
+        "detail": "Remote: follows the latest PHP integration workflow run for the current branch."
       }
     ]
   }

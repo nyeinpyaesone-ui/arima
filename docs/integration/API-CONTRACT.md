@@ -86,6 +86,12 @@ The browser Sales & Fulfillment screen supports customer registration, single-li
 | GET / POST | `/api/v1/finance/customer-receipts` | `finance.customer_receipts.read` / `finance.customer_receipts.create` |
 | POST | `/api/v1/finance/customer-receipts/{receipt_id}/post` | `finance.customer_receipts.post` |
 | GET | `/api/v1/finance/customers/{customer_id}/credit-exposure` | `finance.receivables.read` |
+| GET | `/api/v1/finance/collections/worklist` | `finance.collections.read` |
+| GET / POST | `/api/v1/finance/dunning-levels` | `finance.collections.read` / `finance.collections.configure` |
+| POST | `/api/v1/finance/dunning-levels/{level_id}/deactivate` | `finance.collections.configure` |
+| GET / POST | `/api/v1/finance/dunning-actions` | `finance.collections.read` / `finance.collections.record` |
+| GET / POST | `/api/v1/finance/customer-promises` | `finance.collections.read` / `finance.collections.promises.create` |
+| POST | `/api/v1/finance/customer-promises/{promise_id}/resolve` | `finance.collections.promises.resolve` |
 | GET / POST | `/api/v1/finance/supplier-payments` | `finance.supplier_payments.read` / `finance.supplier_payments.create` |
 | POST | `/api/v1/finance/supplier-payments/{payment_id}/post` | `finance.supplier_payments.post` |
 | GET | `/api/v1/accounting/accounts` | `accounting.accounts.read` |
@@ -95,6 +101,8 @@ The browser Sales & Fulfillment screen supports customer registration, single-li
 Invoice posting requires an open accounting period containing the effective date and compatible active ledger account types. The API creates and posts a balanced journal and transitions the invoice in one tenant-scoped transaction. Settlement posting requires an active mapped bank account, compatible control account, open period, posted invoices for the same party/currency, allocations summing exactly to the settlement amount, and no allocation beyond outstanding invoice balances. Journal, allocation, document status, audit and idempotency commit together. The current browser settlement form exposes one invoice allocation per submission; the API accepts multiple allocations. Finance posting and settlement remain unqualified until PostgreSQL integration, concurrency, RLS-negative and subledger-to-GL reconciliation tests pass.
 
 Customer credit control is enforced on sales-order confirmation and on direct (order-unlinked) sales-invoice creation. A positive `credit_limit` on the customer master caps exposure, computed as open DRAFT/POSTED sales invoices net of POSTED receipt allocations plus the uninvoiced remainder of CONFIRMED sales orders in the customer currency; exceeding the limit returns `409`, and a document currency that cannot be evaluated against the limit (including existing foreign-currency exposure) returns `422`. A zero limit disables credit control so existing customers keep their previous behavior. `GET /api/v1/finance/customers/{customer_id}/credit-exposure` reports the limit, exposure, available credit and any foreign-currency documents.
+
+AR collections Phase 1 adds a read-only worklist (`GET /api/v1/finance/collections/worklist?as_of=YYYY-MM-DD`) of POSTED sales invoices with a positive outstanding balance after POSTED receipt allocations effective as of `as_of` and a due date on or before `as_of` (null due dates are treated as `as_of`). Rows include exact-decimal outstanding, days overdue, aging bucket, the highest active configured dunning level met by days overdue, the latest dunning action and the open promise, ordered by days overdue descending then invoice number. Dunning levels can be created and deactivated (never deleted or redefined); dunning actions are append-only and require a POSTED invoice, positive outstanding balance at `occurred_on`, an active level and met days-overdue threshold; customer promises require a POSTED invoice, positive outstanding balance at current date, amount within outstanding, a non-past `promised_on`, and at most one open promise per invoice. Promises resolve once from OPEN to KEPT, BROKEN or CANCELLED. Every mutation requires `Idempotency-Key`, is tenant-scoped, audited in the same transaction and immutable history is enforced by PostgreSQL guards and runtime ACL revokes. Automated dunning runs/notifications and write-off or credit-limit-change approval workflows remain future slices.
 
 ## Existing accounting endpoints
 

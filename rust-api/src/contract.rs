@@ -344,6 +344,10 @@ mod tests {
         assert!(OPENAPI_SPEC.contains("InvoicePostingRequest:"));
         assert!(OPENAPI_SPEC.contains("SettlementPostingRequest:"));
         assert!(OPENAPI_SPEC.contains("ReturnDraftRequest:"));
+        assert!(OPENAPI_SPEC.contains("DunningLevelCreateRequest:"));
+        assert!(OPENAPI_SPEC.contains("DunningActionCreateRequest:"));
+        assert!(OPENAPI_SPEC.contains("CustomerPromiseCreateRequest:"));
+        assert!(OPENAPI_SPEC.contains("CustomerPromiseResolveRequest:"));
         assert!(OPENAPI_SPEC.contains("x-arima-status: contract-only"));
     }
 
@@ -371,6 +375,12 @@ mod tests {
             "/api/v1/procurement/returns/{id}/post",
             "/api/v1/sales/invoices/{invoice_id}/post",
             "/api/v1/finance/customers/{customer_id}/credit-exposure",
+            "/api/v1/finance/collections/worklist",
+            "/api/v1/finance/dunning-levels",
+            "/api/v1/finance/dunning-levels/{level_id}/deactivate",
+            "/api/v1/finance/dunning-actions",
+            "/api/v1/finance/customer-promises",
+            "/api/v1/finance/customer-promises/{promise_id}/resolve",
             "/api/v1/finance/supplier-invoices/{invoice_id}/post",
             "/api/v1/finance/customer-receipts/{receipt_id}/post",
             "/api/v1/finance/supplier-payments/{payment_id}/post",

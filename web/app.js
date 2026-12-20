@@ -1,6 +1,6 @@
 (() => {
   const $ = (selector) => document.querySelector(selector);
-  const authScreenIds = ["sales", "procurement", "finance", "inventory", "customers", "reports"];
+  const authScreenIds = ["sales", "procurement", "finance", "inventory", "customers", "reports", "settings"];
   const syncAuthState = (text) => {
     authScreenIds.forEach((screen) => {
       const el = $("#" + screen + "-auth-state");
@@ -41,9 +41,9 @@
     $("#page-subtitle").textContent = copy[1];
     $("#crumb").textContent = copy[0];
     document.querySelectorAll(".nav-item").forEach((item) => item.classList.toggle("active", item.dataset.view === view));
-    const activeScreen = ["procurement", "sales", "finance", "ai", "inventory", "customers", "reports"].includes(view) ? view + "-view" : null;
+    const activeScreen = ["procurement", "sales", "finance", "ai", "inventory", "customers", "reports", "settings"].includes(view) ? view + "-view" : null;
     document.querySelectorAll(".content > *").forEach((child) => {
-      if (["procurement-view", "sales-view", "finance-view", "ai-view", "inventory-view", "customers-view", "reports-view"].includes(child.id)) child.hidden = child.id !== activeScreen;
+      if (["procurement-view", "sales-view", "finance-view", "ai-view", "inventory-view", "customers-view", "reports-view", "settings-view"].includes(child.id)) child.hidden = child.id !== activeScreen;
       else child.hidden = activeScreen !== null;
     });
     $("#sidebar").classList.remove("open");
@@ -53,6 +53,7 @@
     if (view === "inventory" && accessToken) void refreshInventory();
     if (view === "customers" && accessToken) void refreshCustomers();
     if (view === "reports" && accessToken) void refreshReports();
+    if (view === "settings" && accessToken) void refreshSettings();
     if (view === "ai") {
       $("#ai-auth-state").textContent = accessToken ? "Connected · in-memory" : "Not connected";
       $("#ai-auth-state").className = accessToken ? "auth-state connected" : "auth-state";
@@ -142,6 +143,11 @@
   };
   const reportsMessage = (message, kind = "info") => {
     const el = $("#reports-message");
+    el.textContent = message;
+    el.className = "procurement-message " + kind;
+  };
+  const settingsMessage = (message, kind = "info") => {
+    const el = $("#settings-message");
     el.textContent = message;
     el.className = "procurement-message " + kind;
   };
@@ -472,6 +478,78 @@
     if (errors.length) reportsMessage("Reports loaded with permission or endpoint limitations: " + errors.join(" · "), "error");
     else reportsMessage("Connected. Financial reports loaded from posted tenant records.", "success");
   }
+  async function refreshSettings() {
+    if (!accessToken) return;
+    const generation = sessionGeneration;
+    settingsMessage("Loading session, branches and unit configuration…");
+    const tasks = [
+      ["me", "/me"],
+      ["branches", "/organization/branches"],
+      ["uoms", "/inventory/uom"],
+      ["conversions", "/inventory/uom/conversions"],
+      ["items", "/inventory/items"],
+      ["warehouses", "/inventory/warehouses"]
+    ];
+    const results = await Promise.all(tasks.map(async ([key, path]) => {
+      try { return [key, await procurementRequest(path), null]; }
+      catch (error) { return [key, null, error]; }
+    }));
+    if (generation !== sessionGeneration || !accessToken) return;
+    const data = Object.fromEntries(results.map(([key, value]) => [key, value]));
+    const errors = results.filter(([, , error]) => error).map(([key, , error]) => key + ": " + error.message);
+    const hasError = (key) => errors.some((entry) => entry.startsWith(key + ":"));
+    const branches = data.branches || [];
+    const uoms = data.uoms || [];
+    const conversions = data.conversions || [];
+    const items = data.items || [];
+    const warehouses = data.warehouses || [];
+    const warehouseNames = new Map(warehouses.map((row) => [row.id, row.name || row.code || row.id]));
+    const uomNames = new Map(uoms.map((row) => [row.id, row.code + " · " + row.name]));
+    const itemNames = new Map(items.map((row) => [row.id, row.sku + " · " + row.name]));
+
+    const me = data.me;
+    if (me) {
+      $("#settings-user-id").value = me.user_id || "";
+      $("#settings-tenant-id").value = me.tenant_id || "";
+      const permissions = Array.isArray(me.permissions) ? me.permissions : [];
+      $("#settings-permissions").textContent = permissions.length
+        ? "Effective permissions (" + permissions.length + "): " + permissions.join(", ")
+        : "Session authenticated but no permissions were returned.";
+    } else {
+      $("#settings-user-id").value = "Unavailable";
+      $("#settings-tenant-id").value = "Unavailable";
+      $("#settings-permissions").textContent = "Session details unavailable for this token.";
+    }
+
+    $("#settings-branch-list").innerHTML = branches.length ? branches.map((row) => {
+      const assigned = (Array.isArray(row.warehouse_ids) ? row.warehouse_ids : []).map((id) => warehouseNames.get(id) || id);
+      return '<tr><td><b>' + escapeHtml(row.code) + '</b></td><td>' + escapeHtml(row.name) + '</td><td>' +
+        escapeHtml(row.address || "—") + '</td><td>' + escapeHtml(assigned.length ? assigned.join(", ") : "—") +
+        '</td><td><span class="status ' + (row.is_active ? "paid" : "pending") + '">' + (row.is_active ? "Active" : "Inactive") + '</span></td></tr>';
+    }).join("") : '<tr><td colspan="5" class="empty-cell">' + (hasError("branches") ? "Branch access unavailable." : "No branches found.") + '</td></tr>';
+
+    $("#settings-uom-list").innerHTML = uoms.length ? uoms.map((row) =>
+      '<tr><td><b>' + escapeHtml(row.code) + '</b></td><td>' + escapeHtml(row.name) + '</td><td>' +
+      escapeHtml(row.dimension) + '</td><td><span class="status ' + (row.is_active ? "paid" : "pending") + '">' +
+      (row.is_active ? "Active" : "Inactive") + '</span></td></tr>'
+    ).join("") : '<tr><td colspan="4" class="empty-cell">' + (hasError("uoms") ? "Unit access unavailable." : "No units of measure found.") + '</td></tr>';
+
+    $("#settings-conversion-list").innerHTML = conversions.length ? conversions.map((row) =>
+      '<tr><td>' + escapeHtml(itemNames.get(row.item_id) || row.item_id) + '</td><td>' +
+      escapeHtml(uomNames.get(row.from_uom_id) || row.from_uom_id) + '</td><td>' +
+      escapeHtml(uomNames.get(row.to_uom_id) || row.to_uom_id) + '</td><td class="amount">' +
+      escapeHtml(row.factor) + '</td></tr>'
+    ).join("") : '<tr><td colspan="4" class="empty-cell">' + (hasError("conversions") ? "Conversion access unavailable." : "No item conversions found.") + '</td></tr>';
+
+    setOptions("#settings-assign-branch", branches.filter((row) => row.is_active).map((row) => ({ id: row.id, label: row.code + " · " + row.name })), "Select active branch");
+    setOptions("#settings-assign-warehouse", warehouses.filter((row) => row.is_active).map((row) => ({ id: row.id, label: row.code + " · " + row.name })), "Select active warehouse");
+    setOptions("#settings-conversion-item", items.filter((row) => row.is_active).map((row) => ({ id: row.id, label: row.sku + " · " + row.name })), "Select active item");
+    setOptions("#settings-conversion-from", uoms.filter((row) => row.is_active).map((row) => ({ id: row.id, label: row.code + " · " + row.name + " (" + row.dimension + ")" })), "Select source unit");
+    setOptions("#settings-conversion-to", uoms.filter((row) => row.is_active).map((row) => ({ id: row.id, label: row.code + " · " + row.name + " (" + row.dimension + ")" })), "Select target unit");
+
+    if (errors.length) settingsMessage("Settings loaded with permission or endpoint limitations: " + errors.join(" · "), "error");
+    else settingsMessage("Connected. Loaded " + branches.length + " branch(es), " + uoms.length + " unit(s) and " + conversions.length + " conversion(s).", "success");
+  }
   async function refreshSales() {
     if (!accessToken) return;
     const generation = sessionGeneration;
@@ -710,12 +788,38 @@
     }
   });
   $("#reports-disconnect").addEventListener("click", () => $("#procurement-disconnect").click());
+  $("#settings-connect-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const candidate = $("#settings-token").value.trim();
+    if (!candidate) return;
+    // Clear any previous tenant's rows, caches and retry keys before switching identity.
+    $("#procurement-disconnect").click();
+    const generation = ++sessionGeneration;
+    accessToken = candidate;
+    settingsMessage("Verifying token, tenant membership and permissions…");
+    try {
+      const me = await procurementRequest("/me");
+      if (generation !== sessionGeneration || accessToken !== candidate) return;
+      syncAuthState("Connected · " + String(me.user_id).slice(0, 8));
+      $("#settings-token").value = "";
+      await refreshSettings();
+    } catch (error) {
+      if (generation !== sessionGeneration || accessToken !== candidate) return;
+      accessToken = "";
+      $("#settings-token").value = "";
+      clearAiSession();
+      syncAuthState("Not connected");
+      settingsMessage(error.message, "error");
+    }
+  });
+  $("#settings-disconnect").addEventListener("click", () => $("#procurement-disconnect").click());
   $("#sales-refresh").addEventListener("click", refreshSales);
   $("#finance-refresh").addEventListener("click", refreshFinance);
   $("#inventory-refresh").addEventListener("click", refreshInventory);
   $("#customers-refresh").addEventListener("click", refreshCustomers);
   $("#reports-refresh").addEventListener("click", refreshReports);
   $("#reports-filter-form").addEventListener("submit", (event) => { event.preventDefault(); void refreshReports(); });
+  $("#settings-refresh").addEventListener("click", refreshSettings);
   $("#procurement-connect-form").addEventListener("submit", async (event) => {
     event.preventDefault();
     const candidate = $("#procurement-token").value.trim();
@@ -755,7 +859,16 @@
     $("#inventory-token").value = "";
     $("#customers-token").value = "";
     $("#reports-token").value = "";
+    $("#settings-token").value = "";
     syncAuthState("Not connected");
+    $("#settings-user-id").value = "Not connected";
+    $("#settings-tenant-id").value = "Not connected";
+    $("#settings-permissions").textContent = "Connect to inspect effective permissions for this session.";
+    $("#settings-branch-list").innerHTML = '<tr><td colspan="5" class="empty-cell">Connect to load branches.</td></tr>';
+    $("#settings-uom-list").innerHTML = '<tr><td colspan="4" class="empty-cell">Connect to load units of measure.</td></tr>';
+    $("#settings-conversion-list").innerHTML = '<tr><td colspan="4" class="empty-cell">Connect to load conversions.</td></tr>';
+    ["#settings-assign-branch", "#settings-assign-warehouse", "#settings-conversion-item", "#settings-conversion-from", "#settings-conversion-to"].forEach((selector) => { $(selector).innerHTML = '<option value="">Connect to load options</option>'; });
+    ["#settings-branch-form", "#settings-uom-form", "#settings-branch-assign-form", "#settings-conversion-form"].forEach((selector) => { const form = $(selector); form.reset(); clearRequestKey(form); });
     $("#customers-list").innerHTML = '<tr><td colspan="7" class="empty-cell">Connect to load customers.</td></tr>';
     $("#customers-create-form").reset();
     clearRequestKey($("#customers-create-form"));
@@ -811,6 +924,8 @@
     customersMessage("Disconnected. The access token and customer records were cleared from page memory.");
 
     reportsMessage("Disconnected. The access token and report results were cleared from page memory.");
+
+    settingsMessage("Disconnected. The access token and workspace settings were cleared from page memory.");
   });
   $("#procurement-refresh").addEventListener("click", refreshProcurement);
   $("#receipt-order").addEventListener("change", (event) => loadPurchaseOrderLines(event.target.value));
@@ -882,6 +997,57 @@
   };
   bindCustomerForm("#customer-form", salesMessage, refreshSales);
   bindCustomerForm("#customers-create-form", customersMessage, refreshCustomers);
+  const bindSettingsForm = (selector, endpoint, buildBody, successLabel) => {
+    $(selector).addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const formElement = event.currentTarget;
+      const submit = formElement.querySelector('[type="submit"]');
+      const form = new FormData(formElement);
+      const body = buildBody(form);
+      submit.disabled = true;
+      try {
+        const result = await procurementRequest(endpoint, { method: "POST", mutate: true, body, idempotencyKey: requestKeyFor(formElement, body) });
+        clearRequestKey(formElement);
+        formElement.reset();
+        settingsMessage(successLabel + " " + (result.code || result.advance_number || result.id || "") + ".", "success");
+        await refreshSettings();
+      } catch (error) { settingsMessage(error.message, "error"); }
+      finally { submit.disabled = false; }
+    });
+  };
+  bindSettingsForm("#settings-branch-form", "/organization/branches", (form) => ({
+    code: String(form.get("code") || "").trim(),
+    name: String(form.get("name") || "").trim(),
+    address: String(form.get("address") || "").trim() || null
+  }), "Branch created:");
+  bindSettingsForm("#settings-uom-form", "/inventory/uom", (form) => ({
+    code: String(form.get("code") || "").trim(),
+    name: String(form.get("name") || "").trim(),
+    dimension: String(form.get("dimension") || "COUNT")
+  }), "Unit of measure created:");
+  bindSettingsForm("#settings-conversion-form", "/inventory/uom/conversions", (form) => ({
+    item_id: String(form.get("item_id") || ""),
+    from_uom_id: String(form.get("from_uom_id") || ""),
+    to_uom_id: String(form.get("to_uom_id") || ""),
+    factor: String(form.get("factor") || "").trim()
+  }), "Item conversion created:");
+  $("#settings-branch-assign-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const formElement = event.currentTarget;
+    const submit = formElement.querySelector('[type="submit"]');
+    const form = new FormData(formElement);
+    const branchId = String(form.get("branch_id") || "");
+    const warehouseId = String(form.get("warehouse_id") || "");
+    const body = { branch_id: branchId, warehouse_id: warehouseId };
+    submit.disabled = true;
+    try {
+      await procurementRequest("/organization/branches/" + encodeURIComponent(branchId) + "/warehouses/" + encodeURIComponent(warehouseId), { method: "POST", mutate: true, idempotencyKey: requestKeyFor(formElement, body) });
+      clearRequestKey(formElement);
+      settingsMessage("Warehouse assigned to branch.", "success");
+      await refreshSettings();
+    } catch (error) { settingsMessage(error.message, "error"); }
+    finally { submit.disabled = false; }
+  });
   $("#sales-order-form").addEventListener("submit", async (event) => {
     event.preventDefault();
     const formElement = event.currentTarget, submit = formElement.querySelector('[type="submit"]'), form = new FormData(formElement);

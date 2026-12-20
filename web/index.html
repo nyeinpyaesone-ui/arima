@@ -600,7 +600,86 @@
           </article>
           <p class="procurement-footnote">Reports are read-only projections of posted PostgreSQL records. They do not post, close periods or modify financial data.</p>
         </section>
-        <footer><span>ARIMA v0.1.0 · Browser preview</span><span>Dashboard figures remain illustrative · Procurement, Sales, Finance, Inventory, Customers and Reports use authenticated PostgreSQL-backed APIs</span></footer>
+        <section id="settings-view" class="procurement-view" hidden>
+          <div class="procurement-heading">
+            <div><div class="eyebrow">WORKSPACE · ORGANIZATION · UNITS</div><h1>Settings</h1><p>Inspect the authenticated session, manage tenant branches and units of measure, and assign warehouses to branches.</p></div>
+            <button class="button secondary" id="settings-refresh" type="button">↻ Refresh settings</button>
+          </div>
+          <div class="panel procurement-connect">
+            <div class="panel-head"><div><h2>Secure API connection</h2><p>Use the same in-memory OIDC session used by the ERP workflow screens. It remains in page memory only.</p></div><span id="settings-auth-state" class="auth-state">Not connected</span></div>
+            <form id="settings-connect-form" class="connect-form">
+              <label class="field grow">Bearer access token<input id="settings-token" type="password" autocomplete="off" placeholder="Paste OIDC access token" required></label>
+              <button class="button primary" type="submit">Connect</button>
+              <button class="button secondary" id="settings-disconnect" type="button">Disconnect</button>
+            </form>
+            <p class="form-hint">Organization and UOM endpoints enforce their own permissions. The browser never selects or overrides the tenant.</p>
+          </div>
+          <div id="settings-message" class="procurement-message" role="status" aria-live="polite">Connect with an authorized user token to load workspace settings.</div>
+          <article class="panel">
+            <div class="panel-head"><div><h2>Authenticated session</h2><p>Identity and permissions returned by <code>GET /api/v1/me</code>.</p></div></div>
+            <div class="form-grid">
+              <label class="field">User ID<input id="settings-user-id" readonly value="Not connected"></label>
+              <label class="field">Tenant ID<input id="settings-tenant-id" readonly value="Not connected"></label>
+            </div>
+            <div id="settings-permissions" class="form-hint">Connect to inspect effective permissions for this session.</div>
+          </article>
+          <div class="procurement-grid">
+            <article class="panel">
+              <div class="panel-head"><div><h2>Create branch</h2><p>Register an operating branch in the authenticated tenant.</p></div></div>
+              <form id="settings-branch-form" class="form-grid">
+                <label class="field">Branch code<input name="code" maxlength="40" required></label>
+                <label class="field">Branch name<input name="name" maxlength="160" required></label>
+                <label class="field field-wide">Address<input name="address" maxlength="255"></label>
+                <button class="button primary form-submit" type="submit">Create branch</button>
+              </form>
+            </article>
+            <article class="panel">
+              <div class="panel-head"><div><h2>Create unit of measure</h2><p>Register a tenant unit used by item quantities and conversions.</p></div></div>
+              <form id="settings-uom-form" class="form-grid">
+                <label class="field">UOM code<input name="code" maxlength="12" required></label>
+                <label class="field">UOM name<input name="name" maxlength="160" required></label>
+                <label class="field">Dimension<select name="dimension"><option value="COUNT">COUNT</option><option value="MASS">MASS</option><option value="VOLUME">VOLUME</option><option value="LENGTH">LENGTH</option><option value="AREA">AREA</option><option value="TIME">TIME</option></select></label>
+                <button class="button primary form-submit" type="submit">Create UOM</button>
+              </form>
+            </article>
+          </div>
+          <div class="procurement-grid">
+            <article class="panel procurement-table-panel">
+              <div class="panel-head"><div><h2>Branches</h2><p>Tenant-scoped branches and assigned warehouses.</p></div></div>
+              <div class="table-wrap"><table><thead><tr><th>CODE</th><th>BRANCH</th><th>ADDRESS</th><th>WAREHOUSES</th><th>STATUS</th></tr></thead><tbody id="settings-branch-list"><tr><td colspan="5" class="empty-cell">Connect to load branches.</td></tr></tbody></table></div>
+            </article>
+            <article class="panel procurement-table-panel">
+              <div class="panel-head"><div><h2>Units of measure</h2><p>Tenant-scoped quantity units and dimensions.</p></div></div>
+              <div class="table-wrap"><table><thead><tr><th>CODE</th><th>UNIT</th><th>DIMENSION</th><th>STATUS</th></tr></thead><tbody id="settings-uom-list"><tr><td colspan="4" class="empty-cell">Connect to load units of measure.</td></tr></tbody></table></div>
+            </article>
+          </div>
+          <div class="procurement-grid">
+            <article class="panel">
+              <div class="panel-head"><div><h2>Assign warehouse to branch</h2><p>Link an active warehouse to an active branch.</p></div></div>
+              <form id="settings-branch-assign-form" class="form-grid">
+                <label class="field">Branch<select name="branch_id" id="settings-assign-branch" required><option value="">Connect to load branches</option></select></label>
+                <label class="field">Warehouse<select name="warehouse_id" id="settings-assign-warehouse" required><option value="">Connect to load warehouses</option></select></label>
+                <button class="button primary form-submit" type="submit">Assign warehouse</button>
+              </form>
+            </article>
+            <article class="panel">
+              <div class="panel-head"><div><h2>Create item UOM conversion</h2><p>Define a positive factor between two active units for an inventory item.</p></div></div>
+              <form id="settings-conversion-form" class="form-grid">
+                <label class="field field-wide">Item<select name="item_id" id="settings-conversion-item" required><option value="">Connect to load items</option></select></label>
+                <label class="field">From unit<select name="from_uom_id" id="settings-conversion-from" required><option value="">Connect to load units</option></select></label>
+                <label class="field">To unit<select name="to_uom_id" id="settings-conversion-to" required><option value="">Connect to load units</option></select></label>
+                <label class="field">Factor<input name="factor" inputmode="decimal" pattern="[0-9]+(\.[0-9]{1,8})?" required></label>
+                <button class="button primary form-submit" type="submit">Create conversion</button>
+              </form>
+            </article>
+          </div>
+          <article class="panel procurement-table-panel">
+            <div class="panel-head"><div><h2>Item UOM conversions</h2><p>Tenant-scoped conversion factors ordered by item.</p></div></div>
+            <div class="table-wrap"><table><thead><tr><th>ITEM</th><th>FROM UNIT</th><th>TO UNIT</th><th>FACTOR</th></tr></thead><tbody id="settings-conversion-list"><tr><td colspan="4" class="empty-cell">Connect to load conversions.</td></tr></tbody></table></div>
+          </article>
+          <p class="procurement-footnote">Writes require an idempotency key, tenant-scoped permission checks and audit inside PostgreSQL transactions.</p>
+        </section>
+        <footer><span>ARIMA v0.1.0 · Browser preview</span><span>Dashboard figures remain illustrative · Procurement, Sales, Finance, Inventory, Customers, Reports and Settings use authenticated PostgreSQL-backed APIs</span></footer>
       </section>
     </main>
   </div>

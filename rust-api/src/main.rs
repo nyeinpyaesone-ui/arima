@@ -306,6 +306,15 @@ mod tests {
         assert!(html.contains("id=\"customers-create-form\""));
         assert!(html.contains("id=\"reports-view\""));
         assert!(html.contains("id=\"reports-filter-form\""));
+        assert!(html.contains("id=\"settings-view\""));
+        assert!(html.contains("id=\"settings-connect-form\""));
+        assert!(html.contains("id=\"settings-branch-form\""));
+        assert!(html.contains("id=\"settings-uom-form\""));
+        assert!(html.contains("id=\"settings-branch-assign-form\""));
+        assert!(html.contains("id=\"settings-conversion-form\""));
+        assert!(javascript.contains("/organization/branches"));
+        assert!(javascript.contains("/inventory/uom"));
+        assert!(javascript.contains("/inventory/uom/conversions"));
         assert!(javascript.contains("/crm/customers"));
         assert!(javascript.contains("/accounting/reports/trial-balance"));
         assert!(javascript.contains("/accounting/reports/income-statement"));

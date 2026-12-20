@@ -1,6 +1,6 @@
 (() => {
   const $ = (selector) => document.querySelector(selector);
-  const authScreenIds = ["sales", "pos", "procurement", "finance", "treasury", "inventory", "manufacturing", "people", "customers", "reports", "settings"];
+  const authScreenIds = ["sales", "pos", "procurement", "finance", "treasury", "inventory", "manufacturing", "people", "customers", "integrations", "reports", "settings"];
   const syncAuthState = (text) => {
     authScreenIds.forEach((screen) => {
       const el = $("#" + screen + "-auth-state");
@@ -29,6 +29,7 @@
     treasury: ["Treasury", "Bank accounts, statements and reconciliation · authenticated treasury workflows."],
     ai: ["AI Agent", "Controlled ERP assistant · tenant-scoped read-only context and review-only proposals."],
     customers: ["Customers", "Customer directory and account activity."],
+    integrations: ["Integrations", "Unpublished outbox events and delivery diagnostics · read-only monitor."],
     reports: ["Reports", "Operational and financial reporting workspace."],
     settings: ["Workspace settings", "Preview configuration and integration status."]
   };
@@ -45,9 +46,9 @@
     $("#page-subtitle").textContent = copy[1];
     $("#crumb").textContent = copy[0];
     document.querySelectorAll(".nav-item").forEach((item) => item.classList.toggle("active", item.dataset.view === view));
-    const activeScreen = ["procurement", "sales", "pos", "finance", "treasury", "ai", "inventory", "manufacturing", "people", "customers", "reports", "settings"].includes(view) ? view + "-view" : null;
+    const activeScreen = ["procurement", "sales", "pos", "finance", "treasury", "ai", "inventory", "manufacturing", "people", "customers", "integrations", "reports", "settings"].includes(view) ? view + "-view" : null;
     document.querySelectorAll(".content > *").forEach((child) => {
-      if (["procurement-view", "sales-view", "pos-view", "finance-view", "treasury-view", "ai-view", "inventory-view", "manufacturing-view", "people-view", "customers-view", "reports-view", "settings-view"].includes(child.id)) child.hidden = child.id !== activeScreen;
+      if (["procurement-view", "sales-view", "pos-view", "finance-view", "treasury-view", "ai-view", "inventory-view", "manufacturing-view", "people-view", "customers-view", "integrations-view", "reports-view", "settings-view"].includes(child.id)) child.hidden = child.id !== activeScreen;
       else child.hidden = activeScreen !== null;
     });
     $("#sidebar").classList.remove("open");
@@ -60,6 +61,7 @@
     if (view === "manufacturing" && accessToken) void refreshManufacturing();
     if (view === "people" && accessToken) void refreshPeople();
     if (view === "customers" && accessToken) void refreshCustomers();
+    if (view === "integrations" && accessToken) void refreshIntegrations();
     if (view === "reports" && accessToken) void refreshReports();
     if (view === "settings" && accessToken) void refreshSettings();
     if (view === "ai") {
@@ -146,6 +148,11 @@
   };
   const treasuryMessage = (message, kind = "info") => {
     const el = $("#treasury-message");
+    el.textContent = message;
+    el.className = "procurement-message " + kind;
+  };
+  const integrationsMessage = (message, kind = "info") => {
+    const el = $("#integrations-message");
     el.textContent = message;
     el.className = "procurement-message " + kind;
   };
@@ -398,6 +405,37 @@
       if (generation !== sessionGeneration || !accessToken) return;
       $("#customers-list").innerHTML = '<tr><td colspan="7" class="empty-cell">Customer directory unavailable for this session.</td></tr>';
       customersMessage(error.message, "error");
+    }
+  }
+  async function refreshIntegrations() {
+    if (!accessToken) return;
+    const generation = sessionGeneration;
+    integrationsMessage("Loading unpublished tenant outbox events…");
+    try {
+      const rows = await procurementRequest("/integrations/outbox");
+      if (generation !== sessionGeneration || !accessToken) return;
+      const events = Array.isArray(rows) ? rows : [];
+      $("#integrations-outbox").innerHTML = events.length ? events.map((row) => {
+        const attempts = Number(row.attempts || 0);
+        const hasError = Boolean(row.last_error);
+        const statusClass = hasError ? "pending" : attempts > 0 ? "review" : "paid";
+        const statusLabel = hasError ? "DELIVERY ERROR" : attempts > 0 ? "RETRYING" : "QUEUED";
+        const payload = JSON.stringify(row.payload ?? {}, null, 2);
+        return '<tr><td><b>' + escapeHtml(String(row.id || "").slice(0, 8)) + '</b></td><td>' +
+          escapeHtml(row.event_type || "—") + '</td><td>' + escapeHtml(row.aggregate_type || "—") +
+          '<br>' + escapeHtml(String(row.aggregate_id || "").slice(0, 8)) + '</td><td>' +
+          escapeHtml(row.occurred_at || "—") + '</td><td>' + escapeHtml(String(attempts)) +
+          '</td><td><span class="status ' + statusClass + '">' + statusLabel + '</span>' +
+          (hasError ? '<br>' + escapeHtml(row.last_error) : "") +
+          '</td><td><details class="outbox-payload"><summary>Preview JSON</summary><pre>' +
+          escapeHtml(payload) + '</pre></details></td></tr>';
+      }).join("") : '<tr><td colspan="7" class="empty-cell">No unpublished outbox events found.</td></tr>';
+      const failed = events.filter((row) => Boolean(row.last_error)).length;
+      integrationsMessage("Connected. Loaded " + events.length + " unpublished outbox event(s)" + (failed ? " · " + failed + " with a last delivery error." : "."), failed ? "info" : "success");
+    } catch (error) {
+      if (generation !== sessionGeneration || !accessToken) return;
+      $("#integrations-outbox").innerHTML = '<tr><td colspan="7" class="empty-cell">Outbox access unavailable or endpoint error.</td></tr>';
+      integrationsMessage("Outbox history unavailable: " + error.message + ". The endpoint separately requires integrations.outbox.read.", "error");
     }
   }
   async function refreshReports() {
@@ -1191,6 +1229,32 @@
   });
   $("#treasury-disconnect").addEventListener("click", () => $("#procurement-disconnect").click());
   $("#treasury-refresh").addEventListener("click", refreshTreasury);
+  $("#integrations-connect-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const candidate = $("#integrations-token").value.trim();
+    if (!candidate) return;
+    // Clear any previous tenant's rows, caches and retry keys before switching identity.
+    $("#procurement-disconnect").click();
+    const generation = ++sessionGeneration;
+    accessToken = candidate;
+    integrationsMessage("Verifying token, tenant membership and outbox permissions…");
+    try {
+      const me = await procurementRequest("/me");
+      if (generation !== sessionGeneration || accessToken !== candidate) return;
+      syncAuthState("Connected · " + String(me.user_id).slice(0, 8));
+      $("#integrations-token").value = "";
+      await refreshIntegrations();
+    } catch (error) {
+      if (generation !== sessionGeneration || accessToken !== candidate) return;
+      accessToken = "";
+      $("#integrations-token").value = "";
+      clearAiSession();
+      syncAuthState("Not connected");
+      integrationsMessage(error.message, "error");
+    }
+  });
+  $("#integrations-disconnect").addEventListener("click", () => $("#procurement-disconnect").click());
+  $("#integrations-refresh").addEventListener("click", refreshIntegrations);
   $("#sales-refresh").addEventListener("click", refreshSales);
   $("#finance-refresh").addEventListener("click", refreshFinance);
   $("#inventory-refresh").addEventListener("click", refreshInventory);
@@ -1245,6 +1309,7 @@
     $("#manufacturing-token").value = "";
     $("#people-token").value = "";
     $("#treasury-token").value = "";
+    $("#integrations-token").value = "";
     syncAuthState("Not connected");
     $("#people-employees").innerHTML = '<tr><td colspan="7" class="empty-cell">Connect to load employees.</td></tr>';
     $("#people-attendance").innerHTML = '<tr><td colspan="5" class="empty-cell">Connect to load attendance entries.</td></tr>';
@@ -1337,6 +1402,9 @@
     ["#treasury-map-bank", "#treasury-map-ledger", "#treasury-statement-bank", "#treasury-recon-bank"].forEach((selector) => { $(selector).innerHTML = '<option value="">Connect to load options</option>'; });
     ["#treasury-account-form", "#treasury-map-form", "#treasury-statement-form", "#treasury-reconciliation-form"].forEach((selector) => { const form = $(selector); form.reset(); clearRequestKey(form); });
     treasuryMessage("Disconnected. The access token and treasury records were cleared from page memory.");
+
+    $("#integrations-outbox").innerHTML = '<tr><td colspan="7" class="empty-cell">Connect to load unpublished outbox events.</td></tr>';
+    integrationsMessage("Disconnected. The access token and outbox records were cleared from page memory.");
   });
   $("#procurement-refresh").addEventListener("click", refreshProcurement);
   $("#receipt-order").addEventListener("change", (event) => loadPurchaseOrderLines(event.target.value));

@@ -409,6 +409,11 @@ mod tests {
         assert!(javascript.contains("/treasury/bank-statements/lines"));
         assert!(javascript.contains("/treasury/bank-reconciliations"));
         assert!(javascript.contains("ledger-account"));
+        assert!(html.contains("id=\"integrations-view\""));
+        assert!(html.contains("id=\"integrations-connect-form\""));
+        assert!(html.contains("id=\"integrations-outbox\""));
+        assert!(javascript.contains("/integrations/outbox"));
+        assert!(javascript.contains("integrations.outbox.read"));
         assert!(javascript.contains("finance-sales-invoice-post-id"));
         assert!(javascript.contains("finance-customer-receipt-invoice"));
         assert!(javascript.contains("data-finance-document"));

@@ -28,6 +28,7 @@
       </nav>
       <p class="nav-label">MANAGEMENT</p>
       <nav class="nav" aria-label="Management navigation">
+        <button class="nav-item" data-view="integrations"><span>⇄</span> Integrations</button>
         <button class="nav-item" data-view="reports"><span>▥</span> Reports</button>
         <button class="nav-item" data-view="settings"><span>⚙</span> Settings</button>
       </nav>
@@ -824,6 +825,27 @@
             <div class="table-wrap"><table><thead><tr><th>CODE</th><th>CUSTOMER</th><th>EMAIL</th><th>PHONE</th><th>CREDIT LIMIT</th><th>CURRENCY</th><th>STATUS</th></tr></thead><tbody id="customers-list"><tr><td colspan="7" class="empty-cell">Connect to load customers.</td></tr></tbody></table></div>
           </article>
         </section>
+        <section id="integrations-view" class="procurement-view" hidden>
+          <div class="procurement-heading">
+            <div><div class="eyebrow">OUTBOX · EVENT MONITOR · DELIVERY ERRORS</div><h1>Integrations</h1><p>Review the oldest unpublished tenant outbox events. This screen is read-only and shows delivery attempts, last errors and event payloads from the authoritative PostgreSQL outbox.</p></div>
+            <button class="button secondary" id="integrations-refresh" type="button">↻ Refresh outbox</button>
+          </div>
+          <div class="panel procurement-connect">
+            <div class="panel-head"><div><h2>Secure API connection</h2><p>Use the same in-memory OIDC session used by the ERP workflow screens. It remains in page memory only.</p></div><span id="integrations-auth-state" class="auth-state">Not connected</span></div>
+            <form id="integrations-connect-form" class="connect-form">
+              <label class="field grow">Bearer access token<input id="integrations-token" type="password" autocomplete="off" placeholder="Paste OIDC access token" required></label>
+              <button class="button primary" type="submit">Connect</button>
+              <button class="button secondary" id="integrations-disconnect" type="button">Disconnect</button>
+            </form>
+            <p class="form-hint">The outbox monitor requires <code>integrations.outbox.read</code>. It never delivers, replays or mutates events; the outbox worker handles delivery with at-least-once semantics.</p>
+          </div>
+          <div id="integrations-message" class="procurement-message" role="status" aria-live="polite">Connect with an authorized user token to load unpublished outbox events.</div>
+          <div class="panel procurement-table-panel">
+            <div class="panel-head"><div><h2>Unpublished outbox events</h2><p>Oldest 100 events with no published timestamp, ordered by availability and occurrence.</p></div></div>
+            <div class="table-wrap"><table><thead><tr><th>EVENT ID</th><th>EVENT TYPE</th><th>AGGREGATE</th><th>OCCURRED</th><th>ATTEMPTS</th><th>DELIVERY</th><th>PAYLOAD</th></tr></thead><tbody id="integrations-outbox"><tr><td colspan="7" class="empty-cell">Connect to load unpublished outbox events.</td></tr></tbody></table></div>
+          </div>
+          <p class="procurement-footnote">Payload previews can include business metadata and identifiers from the audit trail. Receiver-side idempotency uses the event identity and delivery token; this monitor does not expose credentials or signing secrets.</p>
+        </section>
         <section id="reports-view" class="procurement-view" hidden>
           <div class="procurement-heading">
             <div><div class="eyebrow">GENERAL LEDGER · AGING · INTEGRITY</div><h1>Reports</h1><p>Run read-only financial statements, aging reports and posting-integrity checks from posted PostgreSQL ledger data.</p></div>
@@ -957,7 +979,7 @@
           </article>
           <p class="procurement-footnote">Writes require an idempotency key, tenant-scoped permission checks and audit inside PostgreSQL transactions.</p>
         </section>
-        <footer><span>ARIMA v0.1.0 · Browser preview</span><span>Dashboard figures remain illustrative · Procurement, Sales, POS, Finance, Treasury, Inventory, Manufacturing, People, Customers, Reports and Settings use authenticated PostgreSQL-backed APIs</span></footer>
+        <footer><span>ARIMA v0.1.0 · Browser preview</span><span>Dashboard figures remain illustrative · Procurement, Sales, POS, Finance, Treasury, Inventory, Manufacturing, People, Customers, Integrations, Reports and Settings use authenticated PostgreSQL-backed APIs</span></footer>
       </section>
     </main>
   </div>

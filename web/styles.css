@@ -39,3 +39,6 @@
 .ai-proposal { margin-top: 1rem; padding: 1rem; border: 1px solid var(--border, #dbe2ea); border-radius: 12px; }
 .ai-proposal p { margin: .5rem 0; }
 .ai-proposal pre { max-height: 220px; overflow: auto; padding: .75rem; border-radius: 8px; background: var(--surface-muted, #f4f6f8); white-space: pre-wrap; overflow-wrap: anywhere; font-size: .78rem; }
+
+.outbox-payload summary { cursor: pointer; color: #5c52d3; font-size: 9px; font-weight: 600; }
+.outbox-payload pre { margin: 6px 0 0; max-width: 360px; max-height: 200px; overflow: auto; padding: 8px; border-radius: 6px; background: #f4f6f8; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 9px; }

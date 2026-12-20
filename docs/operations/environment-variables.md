@@ -23,7 +23,7 @@ Run ./scripts/dev-env-setup.sh. It creates the ignored `.devcontainer/.env` with
 |---|---|---|
 | ARIMA_DB_NAME | local Compose | Local database name; default arima_dev. |
 | ARIMA_DB_ADMIN_USER, ARIMA_DB_ADMIN_PASSWORD | local Compose/bootstrap only | Disposable local bootstrap administrator. Never place this identity in an API service. |
-| ARIMA_DB_RUNTIME_USER, ARIMA_DB_RUNTIME_PASSWORD | local Compose/bootstrap and every `alembic upgrade` | Dedicated non-owner NOBYPASSRLS application role. `ARIMA_DB_RUNTIME_USER` must be exported when migrations run in any environment: migration `0027_idempotency_retention` grants and revokes against that identity and fails closed when it is unset. See `docs/operations/pre-deployment-runbook.md`. |
+| ARIMA_DB_RUNTIME_USER, ARIMA_DB_RUNTIME_PASSWORD | local Compose/bootstrap and every `alembic upgrade` | Dedicated non-owner NOBYPASSRLS application role. `ARIMA_DB_RUNTIME_USER` must be exported when migrations run in any environment: migrations `0027_idempotency_retention` and `0029_stock_reconciliation_repair` grant/revoke against that identity and fail closed when it is unset. See `docs/operations/pre-deployment-runbook.md`. |
 | ARIMA_DB_MIGRATOR_USER, ARIMA_DB_MIGRATOR_PASSWORD | local Compose/bootstrap | Separate migration-owner role. Do not expose it to the API process. |
 | ARIMA_DB_OUTBOX_PASSWORD | local Compose/bootstrap | Dedicated outbox worker role credential; separate from the API and migration roles. |
 | ARIMA_DB_ADMIN_URL | local bootstrap/tests | Admin connection; used only by the local setup script and test fixtures. |

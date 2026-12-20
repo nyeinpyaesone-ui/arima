@@ -2201,6 +2201,44 @@ paths:
         '503':
           $ref: '#/components/responses/ErrorResponse'
 
+  /api/v1/inventory/stock/reconciliation/repair:
+    post:
+      operationId: repairInventoryStockReconciliation
+      summary: Repair stock balance projections from immutable stock and reservation ledgers
+      description: >-
+        Rebuilds tenant-scoped stock balance projections from the append-only stock movement
+        ledger and active reservations. Requires an Idempotency-Key and a non-empty reason.
+        Every repaired projection is recorded in the same transaction with an immutable audit
+        event; the repair never creates or alters stock movements or financial journals.
+      x-arima-status: implemented
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StockReconciliationRepairRequest'
+      responses:
+        '200':
+          description: >-
+            All projections matched the ledgers (status RECONCILED) or discrepancies were
+            repaired atomically (status REPAIRED).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StockReconciliationRepairResult'
+        '400':
+          $ref: '#/components/responses/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/ErrorResponse'
+        '503':
+          $ref: '#/components/responses/ErrorResponse'
+
   /api/v1/ai/agent/runs:
     get:
       operationId: listAiAgentRuns
@@ -2964,6 +3002,52 @@ components:
                 $ref: '#/components/schemas/DecimalString'
               active_reserved:
                 $ref: '#/components/schemas/DecimalString'
+    StockReconciliationRepairRequest:
+      type: object
+      additionalProperties: false
+      required: [reason]
+      properties:
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 500
+    StockReconciliationRepairedItem:
+      type: object
+      additionalProperties: false
+      required: [warehouse_id, item_id, previous_on_hand, ledger_on_hand, previous_reserved, active_reserved]
+      properties:
+        warehouse_id:
+          type: string
+          format: uuid
+        item_id:
+          type: string
+          format: uuid
+        previous_on_hand:
+          $ref: '#/components/schemas/DecimalString'
+        ledger_on_hand:
+          $ref: '#/components/schemas/DecimalString'
+        previous_reserved:
+          $ref: '#/components/schemas/DecimalString'
+        active_reserved:
+          $ref: '#/components/schemas/DecimalString'
+    StockReconciliationRepairResult:
+      type: object
+      additionalProperties: false
+      required: [repair_id, status, repaired_count, repaired]
+      properties:
+        repair_id:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum: [RECONCILED, REPAIRED]
+        repaired_count:
+          type: integer
+          minimum: 0
+        repaired:
+          type: array
+          items:
+            $ref: '#/components/schemas/StockReconciliationRepairedItem'
     AccountPage:
       type: object
       required: [items, next_cursor]

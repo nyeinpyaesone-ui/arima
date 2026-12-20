@@ -672,6 +672,68 @@ def test_runtime_verifier_rejects_activatable_private_outbox_privileges(
     )
 
 
+def test_worker_verifier_rejects_set_reachable_registry_column_grant(sync_engine) -> None:
+    _prepare_runtime_role(sync_engine)
+    baseline = _run_runtime_security_verifier()
+    assert baseline.returncode == 0, (
+        "runtime security verifier must pass before the worker SET ROLE probe: "
+        f"stdout:\n{baseline.stdout}\nstderr:\n{baseline.stderr}"
+    )
+
+    probe_role = f"arima_worker_acl_probe_{uuid4().hex}"
+    quoted_probe_role = f'"{probe_role}"'
+    granted = False
+    rejected: subprocess.CompletedProcess[str] | None = None
+    try:
+        with sync_engine.begin() as connection:
+            connection.execute(text(f"CREATE ROLE {quoted_probe_role} NOLOGIN"))
+            connection.execute(
+                text(
+                    f"GRANT SELECT (tenant_id) ON TABLE "
+                    f"public.integration_outbox_tenants TO {quoted_probe_role}"
+                )
+            )
+            connection.execute(
+                text(
+                    f"GRANT {quoted_probe_role} TO arima_outbox_worker "
+                    f"WITH INHERIT FALSE, SET TRUE"
+                )
+            )
+        granted = True
+        rejected = _run_runtime_security_verifier()
+    finally:
+        if granted:
+            with sync_engine.begin() as connection:
+                connection.execute(text(f"REVOKE {quoted_probe_role} FROM arima_outbox_worker"))
+                connection.execute(
+                    text(
+                        f"REVOKE SELECT (tenant_id) ON TABLE "
+                        f"public.integration_outbox_tenants FROM {quoted_probe_role}"
+                    )
+                )
+                connection.execute(text(f"DROP ROLE {quoted_probe_role}"))
+
+    assert rejected is not None
+    output = f"{rejected.stdout}\n{rejected.stderr}"
+    assert rejected.returncode != 0, (
+        "runtime security verifier unexpectedly accepted a worker SET-reachable "
+        f"registry column grant; stdout:\n{rejected.stdout}\nstderr:\n{rejected.stderr}"
+    )
+    assert (
+        "outbox worker role arima_outbox_worker has effective membership "
+        "in privileged role" in output
+    ), (
+        "verifier failed for a reason other than the expected worker "
+        f"SET ROLE finding: {output}"
+    )
+
+    recovered = _run_runtime_security_verifier()
+    assert recovered.returncode == 0, (
+        "runtime security verifier must pass after worker probe cleanup: "
+        f"stdout:\n{recovered.stdout}\nstderr:\n{recovered.stderr}"
+    )
+
+
 
 @pytest.mark.parametrize(
     ("role_name", "grant_statement", "revoke_statement"),

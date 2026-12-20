@@ -18,6 +18,7 @@
         <button class="nav-item" data-view="sales"><span>↗</span> Sales &amp; Fulfillment</button>
         <button class="nav-item" data-view="pos"><span>▣</span> POS</button>
         <button class="nav-item" data-view="inventory"><span>▤</span> Inventory</button>
+        <button class="nav-item" data-view="manufacturing"><span>⚙</span> Manufacturing</button>
         <button class="nav-item" data-view="procurement"><span>⇣</span> Procurement</button>
         <button class="nav-item" data-view="finance"><span>◫</span> Finance</button>
         <button class="nav-item" data-view="ai"><span>✧</span> AI Agent</button>
@@ -144,6 +145,57 @@
             <div class="table-wrap"><table><thead><tr><th>SALE</th><th>SESSION</th><th>CURRENCY</th><th>TOTAL</th><th>STATUS</th><th>ACTION</th></tr></thead><tbody id="pos-sales"><tr><td colspan="6" class="empty-cell">Connect to load POS sales.</td></tr></tbody></table></div>
           </article>
           <p class="procurement-footnote">Accepting the final cash tender completes the sale and issues sale quantities from the register warehouse in the same PostgreSQL transaction. Failed stock or permission checks never fall back to demo data.</p>
+        </section>
+        <section id="manufacturing-view" class="procurement-view" hidden>
+          <div class="procurement-heading">
+            <div><div class="eyebrow">BILLS OF MATERIAL · WORK ORDERS</div><h1>Manufacturing</h1><p>Define component bills of material, activate them through cycle checks, and plan and release production work orders.</p></div>
+            <button class="button secondary" id="manufacturing-refresh" type="button">↻ Refresh production</button>
+          </div>
+          <div class="panel procurement-connect">
+            <div class="panel-head"><div><h2>Secure API connection</h2><p>Use the same in-memory OIDC session used by the ERP workflow screens. It remains in page memory only.</p></div><span id="manufacturing-auth-state" class="auth-state">Not connected</span></div>
+            <form id="manufacturing-connect-form" class="connect-form">
+              <label class="field grow">Bearer access token<input id="manufacturing-token" type="password" autocomplete="off" placeholder="Paste OIDC access token" required></label>
+              <button class="button primary" type="submit">Connect</button>
+              <button class="button secondary" id="manufacturing-disconnect" type="button">Disconnect</button>
+            </form>
+            <p class="form-hint">Manufacturing endpoints enforce <code>manufacturing.*</code> permissions, tenant scope, active inventory references, BOM cycle detection and idempotency.</p>
+          </div>
+          <div id="manufacturing-message" class="procurement-message" role="status" aria-live="polite">Connect with an authorized user token to load bills of material and work orders.</div>
+          <div class="procurement-grid">
+            <article class="panel">
+              <div class="panel-head"><div><h2>Create bill of material</h2><p>Save a draft BOM with one component line; activate it before creating work orders.</p></div></div>
+              <form id="manufacturing-bom-form" class="form-grid">
+                <label class="field">BOM code<input name="code" maxlength="48" required></label>
+                <label class="field">BOM name<input name="name" maxlength="180" required></label>
+                <label class="field">Output item<select name="output_item_id" id="manufacturing-bom-output" required><option value="">Connect to load active items</option></select></label>
+                <label class="field">Output quantity<input name="output_quantity" inputmode="decimal" pattern="[0-9]+(\.[0-9]{1,4})?" required></label>
+                <label class="field">Component item<select name="component_item_id" id="manufacturing-bom-component" required><option value="">Connect to load active items</option></select></label>
+                <label class="field">Component quantity<input name="quantity" inputmode="decimal" pattern="[0-9]+(\.[0-9]{1,4})?" required></label>
+                <label class="field">Scrap percent<input name="scrap_percent" inputmode="decimal" pattern="[0-9]+(\.[0-9]+)?" value="0"></label>
+                <button class="button primary form-submit" type="submit">Create BOM draft</button>
+              </form>
+            </article>
+            <article class="panel">
+              <div class="panel-head"><div><h2>Create work order</h2><p>Plan production against an active bill of material.</p></div></div>
+              <form id="manufacturing-work-order-form" class="form-grid">
+                <label class="field">Order number<input name="order_number" maxlength="48" required></label>
+                <label class="field">Active BOM<select name="bom_id" id="manufacturing-wo-bom" required><option value="">Connect to load active BOMs</option></select></label>
+                <label class="field">Planned quantity<input name="planned_quantity" inputmode="decimal" pattern="[0-9]+(\.[0-9]{1,4})?" required></label>
+                <label class="field">Planned start<input name="planned_start" type="date"></label>
+                <label class="field">Planned end<input name="planned_end" type="date"></label>
+                <button class="button primary form-submit" type="submit">Create work order</button>
+              </form>
+            </article>
+          </div>
+          <article class="panel procurement-table-panel">
+            <div class="panel-head"><div><h2>Bills of material</h2><p>Draft and active BOMs with output and component details.</p></div></div>
+            <div class="table-wrap"><table><thead><tr><th>CODE</th><th>BOM</th><th>OUTPUT ITEM</th><th>OUTPUT QTY</th><th>COMPONENTS</th><th>STATUS</th><th>ACTION</th></tr></thead><tbody id="manufacturing-boms"><tr><td colspan="7" class="empty-cell">Connect to load bills of material.</td></tr></tbody></table></div>
+          </article>
+          <article class="panel procurement-table-panel">
+            <div class="panel-head"><div><h2>Work orders</h2><p>Planned and released production orders with output quantities.</p></div></div>
+            <div class="table-wrap"><table><thead><tr><th>ORDER</th><th>BOM</th><th>OUTPUT ITEM</th><th>PLANNED</th><th>COMPLETED</th><th>STATUS</th><th>PLANNED DATES</th><th>ACTION</th></tr></thead><tbody id="manufacturing-work-orders"><tr><td colspan="8" class="empty-cell">Connect to load work orders.</td></tr></tbody></table></div>
+          </article>
+          <p class="procurement-footnote">BOM activation rejects cycles or inactive component items. Work orders require an active matching BOM and can be released only from the PLANNED state; writes are audited and enqueue integration outbox events in the same transaction.</p>
         </section>
         <section id="inventory-view" class="procurement-view" hidden>
           <div class="procurement-heading">
@@ -767,7 +819,7 @@
           </article>
           <p class="procurement-footnote">Writes require an idempotency key, tenant-scoped permission checks and audit inside PostgreSQL transactions.</p>
         </section>
-        <footer><span>ARIMA v0.1.0 · Browser preview</span><span>Dashboard figures remain illustrative · Procurement, Sales, POS, Finance, Inventory, Customers, Reports and Settings use authenticated PostgreSQL-backed APIs</span></footer>
+        <footer><span>ARIMA v0.1.0 · Browser preview</span><span>Dashboard figures remain illustrative · Procurement, Sales, POS, Finance, Inventory, Manufacturing, Customers, Reports and Settings use authenticated PostgreSQL-backed APIs</span></footer>
       </section>
     </main>
   </div>

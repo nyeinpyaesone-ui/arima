@@ -1,6 +1,6 @@
 (() => {
   const $ = (selector) => document.querySelector(selector);
-  const authScreenIds = ["sales", "pos", "procurement", "finance", "inventory", "customers", "reports", "settings"];
+  const authScreenIds = ["sales", "pos", "procurement", "finance", "inventory", "manufacturing", "customers", "reports", "settings"];
   const syncAuthState = (text) => {
     authScreenIds.forEach((screen) => {
       const el = $("#" + screen + "-auth-state");
@@ -22,6 +22,7 @@
     sales: ["Sales & Fulfillment", "Customers, sales orders and warehouse shipments · connected ERP workflow."],
     pos: ["POS & Cashier", "Registers, cashier sessions and cash sales · connected ERP workflow."],
     inventory: ["Inventory", "Stock visibility, low-stock alerts and warehouse operations."],
+    manufacturing: ["Manufacturing", "Bills of material and production work orders · connected ERP workflow."],
     procurement: ["Procurement", "Purchase orders, supplier activity and goods receiving."],
     finance: ["Finance", "Invoices, settlements and ledger posting · authenticated accounting workflows."],
     ai: ["AI Agent", "Controlled ERP assistant · tenant-scoped read-only context and review-only proposals."],
@@ -42,9 +43,9 @@
     $("#page-subtitle").textContent = copy[1];
     $("#crumb").textContent = copy[0];
     document.querySelectorAll(".nav-item").forEach((item) => item.classList.toggle("active", item.dataset.view === view));
-    const activeScreen = ["procurement", "sales", "pos", "finance", "ai", "inventory", "customers", "reports", "settings"].includes(view) ? view + "-view" : null;
+    const activeScreen = ["procurement", "sales", "pos", "finance", "ai", "inventory", "manufacturing", "customers", "reports", "settings"].includes(view) ? view + "-view" : null;
     document.querySelectorAll(".content > *").forEach((child) => {
-      if (["procurement-view", "sales-view", "pos-view", "finance-view", "ai-view", "inventory-view", "customers-view", "reports-view", "settings-view"].includes(child.id)) child.hidden = child.id !== activeScreen;
+      if (["procurement-view", "sales-view", "pos-view", "finance-view", "ai-view", "inventory-view", "manufacturing-view", "customers-view", "reports-view", "settings-view"].includes(child.id)) child.hidden = child.id !== activeScreen;
       else child.hidden = activeScreen !== null;
     });
     $("#sidebar").classList.remove("open");
@@ -53,6 +54,7 @@
     if (view === "procurement" && accessToken) void refreshProcurement();
     if (view === "finance" && accessToken) void refreshFinance();
     if (view === "inventory" && accessToken) void refreshInventory();
+    if (view === "manufacturing" && accessToken) void refreshManufacturing();
     if (view === "customers" && accessToken) void refreshCustomers();
     if (view === "reports" && accessToken) void refreshReports();
     if (view === "settings" && accessToken) void refreshSettings();
@@ -155,6 +157,11 @@
   };
   const posMessage = (message, kind = "info") => {
     const el = $("#pos-message");
+    el.textContent = message;
+    el.className = "procurement-message " + kind;
+  };
+  const manufacturingMessage = (message, kind = "info") => {
+    const el = $("#manufacturing-message");
     el.textContent = message;
     el.className = "procurement-message " + kind;
   };
@@ -484,6 +491,64 @@
     }
     if (errors.length) reportsMessage("Reports loaded with permission or endpoint limitations: " + errors.join(" · "), "error");
     else reportsMessage("Connected. Financial reports loaded from posted tenant records.", "success");
+  }
+  async function refreshManufacturing() {
+    if (!accessToken) return;
+    const generation = sessionGeneration;
+    manufacturingMessage("Loading bills of material and work orders…");
+    const tasks = [
+      ["boms", "/manufacturing/boms"],
+      ["workOrders", "/manufacturing/work-orders"],
+      ["items", "/inventory/items"]
+    ];
+    const results = await Promise.all(tasks.map(async ([key, path]) => {
+      try { return [key, await procurementRequest(path), null]; }
+      catch (error) { return [key, null, error]; }
+    }));
+    if (generation !== sessionGeneration || !accessToken) return;
+    const data = Object.fromEntries(results.map(([key, value]) => [key, value]));
+    const errors = results.filter(([, , error]) => error).map(([key, , error]) => key + ": " + error.message);
+    const hasError = (key) => errors.some((entry) => entry.startsWith(key + ":"));
+    const boms = data.boms || [];
+    const workOrders = data.workOrders || [];
+    const items = data.items || [];
+    const itemNames = new Map(items.map((row) => [row.id, row.sku + " · " + row.name]));
+    const bomNames = new Map(boms.map((row) => [row.id, row.code + " · " + row.name]));
+    const itemLabel = (id) => itemNames.get(id) || id;
+
+    $("#manufacturing-boms").innerHTML = boms.length ? boms.map((row) => {
+      const lines = Array.isArray(row.lines) ? row.lines : [];
+      const components = lines.map((line) => (itemNames.get(line.component_item_id) || line.component_item_id) + " × " + line.quantity + (line.scrap_percent && line.scrap_percent !== "0" ? " (+" + line.scrap_percent + "% scrap)" : "")).join("; ");
+      return '<tr><td><b>' + escapeHtml(row.code) + '</b></td><td>' + escapeHtml(row.name) + '</td><td>' +
+        escapeHtml(itemLabel(row.output_item_id)) + '</td><td class="amount">' + escapeHtml(row.output_quantity) +
+        '</td><td>' + escapeHtml(components || "—") + '</td><td><span class="status ' +
+        (row.status === "ACTIVE" ? "paid" : "pending") + '">' + escapeHtml(row.status) + '</span></td><td>' +
+        (row.status === "DRAFT" ? '<button class="table-action" type="button" data-activate-bom="' + escapeHtml(row.id) + '">Activate BOM</button>' : "—") + '</td></tr>';
+    }).join("") : '<tr><td colspan="7" class="empty-cell">' + (hasError("boms") ? "BOM access unavailable." : "No bills of material found.") + '</td></tr>';
+
+    $("#manufacturing-work-orders").innerHTML = workOrders.length ? workOrders.map((row) =>
+      '<tr><td><b>' + escapeHtml(row.order_number) + '</b></td><td>' +
+      escapeHtml(bomNames.get(row.bom_id) || row.bom_id) + '</td><td>' + escapeHtml(itemLabel(row.output_item_id)) +
+      '</td><td class="amount">' + escapeHtml(row.planned_quantity) + '</td><td class="amount">' +
+      escapeHtml(row.completed_quantity) + '</td><td><span class="status ' +
+      (row.status === "RELEASED" ? "paid" : "pending") + '">' + escapeHtml(row.status) + '</span></td><td>' +
+      escapeHtml([row.planned_start, row.planned_end].filter(Boolean).join(" → ") || "—") + '</td><td>' +
+      (row.status === "PLANNED" ? '<button class="table-action" type="button" data-release-work-order="' + escapeHtml(row.id) + '">Release order</button>' : "—") + '</td></tr>'
+    ).join("") : '<tr><td colspan="8" class="empty-cell">' + (hasError("workOrders") ? "Work order access unavailable." : "No work orders found.") + '</td></tr>';
+
+    const activeItems = items.filter((row) => row.is_active).map((row) => ({ id: row.id, label: row.sku + " · " + row.name }));
+    setOptions("#manufacturing-bom-output", activeItems, "Select active output item");
+    setOptions("#manufacturing-bom-component", activeItems, "Select active component item");
+    const bomSelect = $("#manufacturing-wo-bom");
+    const selectedBom = bomSelect.value;
+    bomSelect.innerHTML = '<option value="">Select active BOM</option>' + boms.filter((row) => row.status === "ACTIVE").map((row) =>
+      '<option value="' + escapeHtml(row.id) + '" data-output-item="' + escapeHtml(row.output_item_id) + '">' +
+      escapeHtml(row.code + " · " + row.name + " → " + itemLabel(row.output_item_id)) + '</option>'
+    ).join("");
+    if (boms.some((row) => row.id === selectedBom && row.status === "ACTIVE")) bomSelect.value = selectedBom;
+
+    if (errors.length) manufacturingMessage("Manufacturing data loaded with permission or endpoint limitations: " + errors.join(" · "), "error");
+    else manufacturingMessage("Connected. Loaded " + boms.length + " BOM(s) and " + workOrders.length + " work order(s).", "success");
   }
   async function refreshPos() {
     if (!accessToken) return;
@@ -917,6 +982,31 @@
     }
   });
   $("#pos-disconnect").addEventListener("click", () => $("#procurement-disconnect").click());
+  $("#manufacturing-connect-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const candidate = $("#manufacturing-token").value.trim();
+    if (!candidate) return;
+    // Clear any previous tenant's rows, caches and retry keys before switching identity.
+    $("#procurement-disconnect").click();
+    const generation = ++sessionGeneration;
+    accessToken = candidate;
+    manufacturingMessage("Verifying token, tenant membership and manufacturing permissions…");
+    try {
+      const me = await procurementRequest("/me");
+      if (generation !== sessionGeneration || accessToken !== candidate) return;
+      syncAuthState("Connected · " + String(me.user_id).slice(0, 8));
+      $("#manufacturing-token").value = "";
+      await refreshManufacturing();
+    } catch (error) {
+      if (generation !== sessionGeneration || accessToken !== candidate) return;
+      accessToken = "";
+      $("#manufacturing-token").value = "";
+      clearAiSession();
+      syncAuthState("Not connected");
+      manufacturingMessage(error.message, "error");
+    }
+  });
+  $("#manufacturing-disconnect").addEventListener("click", () => $("#procurement-disconnect").click());
   $("#sales-refresh").addEventListener("click", refreshSales);
   $("#finance-refresh").addEventListener("click", refreshFinance);
   $("#inventory-refresh").addEventListener("click", refreshInventory);
@@ -925,6 +1015,7 @@
   $("#reports-filter-form").addEventListener("submit", (event) => { event.preventDefault(); void refreshReports(); });
   $("#settings-refresh").addEventListener("click", refreshSettings);
   $("#pos-refresh").addEventListener("click", refreshPos);
+  $("#manufacturing-refresh").addEventListener("click", refreshManufacturing);
   $("#procurement-connect-form").addEventListener("submit", async (event) => {
     event.preventDefault();
     const candidate = $("#procurement-token").value.trim();
@@ -966,7 +1057,12 @@
     $("#reports-token").value = "";
     $("#settings-token").value = "";
     $("#pos-token").value = "";
+    $("#manufacturing-token").value = "";
     syncAuthState("Not connected");
+    $("#manufacturing-boms").innerHTML = '<tr><td colspan="7" class="empty-cell">Connect to load bills of material.</td></tr>';
+    $("#manufacturing-work-orders").innerHTML = '<tr><td colspan="8" class="empty-cell">Connect to load work orders.</td></tr>';
+    ["#manufacturing-bom-output", "#manufacturing-bom-component", "#manufacturing-wo-bom"].forEach((selector) => { $(selector).innerHTML = '<option value="">Connect to load options</option>'; });
+    ["#manufacturing-bom-form", "#manufacturing-work-order-form"].forEach((selector) => { const form = $(selector); form.reset(); clearRequestKey(form); });
     $("#pos-registers").innerHTML = '<tr><td colspan="5" class="empty-cell">Connect to load registers.</td></tr>';
     $("#pos-sessions").innerHTML = '<tr><td colspan="7" class="empty-cell">Connect to load sessions.</td></tr>';
     $("#pos-sales").innerHTML = '<tr><td colspan="6" class="empty-cell">Connect to load POS sales.</td></tr>';
@@ -1039,6 +1135,8 @@
     settingsMessage("Disconnected. The access token and workspace settings were cleared from page memory.");
 
     posMessage("Disconnected. The access token and POS records were cleared from page memory.");
+
+    manufacturingMessage("Disconnected. The access token and manufacturing records were cleared from page memory.");
   });
   $("#procurement-refresh").addEventListener("click", refreshProcurement);
   $("#receipt-order").addEventListener("change", (event) => loadPurchaseOrderLines(event.target.value));
@@ -1245,6 +1343,72 @@
       button.disabled = false;
     }
   });
+  $("#manufacturing-bom-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const formElement = event.currentTarget;
+    const submit = formElement.querySelector('[type="submit"]');
+    const form = new FormData(formElement);
+    const body = {
+      code: String(form.get("code") || "").trim(),
+      name: String(form.get("name") || "").trim(),
+      output_item_id: String(form.get("output_item_id") || ""),
+      output_quantity: String(form.get("output_quantity") || "").trim(),
+      lines: [{
+        component_item_id: String(form.get("component_item_id") || ""),
+        quantity: String(form.get("quantity") || "").trim(),
+        scrap_percent: String(form.get("scrap_percent") || "0").trim() || "0"
+      }]
+    };
+    submit.disabled = true;
+    try {
+      const result = await procurementRequest("/manufacturing/boms", { method: "POST", mutate: true, body, idempotencyKey: requestKeyFor(formElement, body) });
+      clearRequestKey(formElement);
+      formElement.reset();
+      manufacturingMessage("BOM " + result.code + " saved as DRAFT with " + result.line_count + " component line(s).", "success");
+      await refreshManufacturing();
+    } catch (error) { manufacturingMessage(error.message, "error"); }
+    finally { submit.disabled = false; }
+  });
+  $("#manufacturing-work-order-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const formElement = event.currentTarget;
+    const submit = formElement.querySelector('[type="submit"]');
+    const form = new FormData(formElement);
+    const selectedBom = formElement.querySelector("#manufacturing-wo-bom").selectedOptions[0];
+    const body = {
+      order_number: String(form.get("order_number") || "").trim(),
+      bom_id: String(form.get("bom_id") || ""),
+      output_item_id: selectedBom ? selectedBom.dataset.outputItem || "" : "",
+      planned_quantity: String(form.get("planned_quantity") || "").trim(),
+      planned_start: String(form.get("planned_start") || "") || null,
+      planned_end: String(form.get("planned_end") || "") || null
+    };
+    submit.disabled = true;
+    try {
+      const result = await procurementRequest("/manufacturing/work-orders", { method: "POST", mutate: true, body, idempotencyKey: requestKeyFor(formElement, body) });
+      clearRequestKey(formElement);
+      formElement.reset();
+      manufacturingMessage("Work order " + result.order_number + " saved as " + result.status + ".", "success");
+      await refreshManufacturing();
+    } catch (error) { manufacturingMessage(error.message, "error"); }
+    finally { submit.disabled = false; }
+  });
+  const bindManufacturingAction = (selector, attribute, buildEndpoint, successText) => {
+    $(selector).addEventListener("click", async (event) => {
+      const button = event.target.closest("[" + attribute + "]");
+      if (!button) return;
+      button.disabled = true;
+      button.dataset.requestKey ||= idempotencyKey();
+      try {
+        const result = await procurementRequest(buildEndpoint(button.getAttribute(attribute)), { method: "POST", mutate: true, idempotencyKey: button.dataset.requestKey });
+        delete button.dataset.requestKey;
+        manufacturingMessage(successText + " " + (result.status || "") + ".", "success");
+        await refreshManufacturing();
+      } catch (error) { manufacturingMessage(error.message, "error"); button.disabled = false; }
+    });
+  };
+  bindManufacturingAction("#manufacturing-boms", "data-activate-bom", (id) => "/manufacturing/boms/" + encodeURIComponent(id) + "/activate", "BOM activated:");
+  bindManufacturingAction("#manufacturing-work-orders", "data-release-work-order", (id) => "/manufacturing/work-orders/" + encodeURIComponent(id) + "/release", "Work order released:");
   $("#sales-order-form").addEventListener("submit", async (event) => {
     event.preventDefault();
     const formElement = event.currentTarget, submit = formElement.querySelector('[type="submit"]'), form = new FormData(formElement);

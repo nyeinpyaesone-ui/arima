@@ -310,6 +310,15 @@ async fn create_invoice(input: InvoiceCreate<'_>) -> Result<(u16, Value), Status
             }
         }
     }
+    if table == "sales_invoices" && source.is_none() {
+        let total = sqlx::query_scalar::<_, String>("SELECT ($1::numeric + $2::numeric)::text")
+            .bind(subtotal)
+            .bind(tax)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+        crate::credit::ensure_credit_available(&mut tx, tenant, party, &total, curr).await?;
+    }
     let id = Uuid::new_v4();
     let sql = format!(
         "INSERT INTO {table}(id,tenant_id,{party_column},{source_column},invoice_number,currency,subtotal,tax_amount,total_amount,due_date,created_by) VALUES($1,$2,$3,$4,$5,$6,$7::numeric,$8::numeric,$7::numeric+$8::numeric,$9::date,$10)"

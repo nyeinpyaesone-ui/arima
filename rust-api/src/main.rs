@@ -4,6 +4,7 @@ mod ai_tools;
 mod auth;
 mod commerce;
 mod contract;
+mod credit;
 mod domain;
 mod erp_extensions;
 mod finance;
@@ -249,6 +250,7 @@ fn app(state: AppState) -> Router {
                 .merge(finance_reports::routes())
                 .merge(finance_statement_reports::routes())
                 .merge(finance_integrity::routes())
+                .merge(credit::routes())
                 .merge(org_inventory_setup::routes())
                 .merge(pos::routes())
                 .merge(pos_close::routes())

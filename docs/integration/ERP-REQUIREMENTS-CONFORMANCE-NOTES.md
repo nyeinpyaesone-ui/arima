@@ -46,7 +46,7 @@ missing scope:
 - Stock projection reconciliation repair through tenant-context-checked `SECURITY DEFINER` function (`0029_stock_reconciliation_repair`).
 - Exact-decimal (`NUMERIC`) money/quantity handling.
 - UOM tables and item-specific conversion factors; branches and branch-to-warehouse assignment.
-- Customer master with credit limit and currency; treasury bank accounts and statement-line import.
+- Customer master with credit limit and currency; credit limits are enforced at sales-order confirmation and direct sales-invoice creation, with exposed exposure/available-credit view (`rust-api/src/credit.rs`); treasury bank accounts and statement-line import.
 - POS, stock transfer/adjustment posting, invoice posting and settlement slices (partial, documented
   in `docs/operations/business-modules.md`).
 - Purchase-order approval is an existing workflow; it must not be described as wholly absent when identifying remaining procurement gaps.

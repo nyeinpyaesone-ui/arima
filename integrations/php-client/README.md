@@ -98,5 +98,7 @@ composer test
 ```
 
 Tests use Guzzle's mock handler; they do not require a live ERP or Supabase
-environment. API integration and tenant-isolation qualification must still be
+environment. `OpenApiEndpointTest` exercises every client-facing operation in
+`api/openapi.yaml` and checks method, path, bearer-token and mutation-header
+preservation. API integration and tenant-isolation qualification must still be
 run against a disposable ARIMA staging stack before production use.

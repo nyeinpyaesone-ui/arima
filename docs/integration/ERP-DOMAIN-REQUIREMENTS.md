@@ -9,8 +9,7 @@
 ### 1.1 Finance & Accounting
 
 | ID | Capability | Required behavior | Key controls |
-|---|---|---|---|
-|---|---|---|
+|---|---|---|---|---|
 | `ERP-FIN-GL-001` | General Ledger | Chart of accounts, journal drafts/posting, trial balance, income statement, balance sheet | Debits equal credits; open-period/date checks; immutable posted journals; reversal workflow |
 | `ERP-FIN-AP-001` | Accounts Payable | Vendor master, invoice capture/validation, due dates, payment tracking | Duplicate invoice detection; approval limits; vendor/tenant scope |
 | `ERP-FIN-AR-001` | Accounts Receivable | Customer invoices, receipts/collections, aging | Allocation rules; credit notes; receivable subledger-to-GL reconciliation |
@@ -21,8 +20,7 @@
 ### 1.2 Human Capital Management
 
 | ID | Capability | Required behavior | Key controls |
-|---|---|---|---|
-|---|---|---|
+|---|---|---|---|---|
 | `ERP-HCM-EMP-001` | Employee Directory | Employee records, employment status, organization hierarchy | Field-level permissions; effective-dated changes |
 | `ERP-HCM-PAY-001` | Payroll | Gross-to-net calculations, tax withholding, benefits, payslips | Jurisdiction-specific rules; payroll period lock; dual approval; immutable finalized payroll |
 | `ERP-HCM-TNA-001` | Time & Attendance | Timesheets, leave, shifts, overtime | Time-zone and policy rules; approval; correction history |
@@ -33,8 +31,7 @@
 ### 1.3 Supply Chain Management
 
 | ID | Capability | Required behavior | Key controls |
-|---|---|---|---|
-|---|---|---|
+|---|---|---|---|---|
 | `ERP-SCM-INV-001` | Inventory | On-hand/reserved/available stock, locations, valuation | Append-only movements; concurrency-safe balances; valuation policy before financial posting |
 | `ERP-SCM-PROC-001` | Procurement | Requisitions, supplier selection, purchase orders | Approval matrix; supplier and price history |
 | `ERP-SCM-ORD-001` | Order Management | Sales orders, fulfillment, shipment coordination | Reservation/fulfillment state machine; partial shipments |
@@ -45,8 +42,7 @@
 ### 1.4 Manufacturing / MRP
 
 | ID | Capability | Required behavior | Key controls |
-|---|---|---|---|
-|---|---|---|
+|---|---|---|---|---|
 | `ERP-MFG-BOM-001` | BOM and Routings | Multi-level BOMs, revisions, operations and work centers | Effective dates; cycle detection; revision control |
 | `ERP-MFG-PP-001` | Production Planning | Master schedule, capacity and material requirements | Time-phased demand; lead times; finite/infinite capacity policy |
 | `ERP-MFG-WO-001` | Work Orders | Release/execute/complete orders and shop-floor reporting | Material issue/return; labor/time capture; controlled transitions |
@@ -57,8 +53,7 @@
 ### 1.5 Customer Relationship Management
 
 | ID | Capability | Required behavior | Key controls |
-|---|---|---|---|
-|---|---|---|
+|---|---|---|---|---|
 | `ERP-CRM-CON-001` | Contacts | Customer accounts, contacts, interaction and communication history | Consent, purpose limitation, access logging |
 | `ERP-CRM-PIPE-001` | Sales Pipeline | Leads, opportunities, stages, forecasting | Stage transition history; forecast snapshots |
 | `ERP-CRM-CAMP-001` | Campaigns | Campaign planning, execution, attribution and ROI | Consent/preferences; attribution definitions |

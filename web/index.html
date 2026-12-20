@@ -19,6 +19,7 @@
         <button class="nav-item" data-view="pos"><span>▣</span> POS</button>
         <button class="nav-item" data-view="inventory"><span>▤</span> Inventory</button>
         <button class="nav-item" data-view="manufacturing"><span>⚙</span> Manufacturing</button>
+        <button class="nav-item" data-view="people"><span>♟</span> People</button>
         <button class="nav-item" data-view="procurement"><span>⇣</span> Procurement</button>
         <button class="nav-item" data-view="finance"><span>◫</span> Finance</button>
         <button class="nav-item" data-view="ai"><span>✧</span> AI Agent</button>
@@ -145,6 +146,58 @@
             <div class="table-wrap"><table><thead><tr><th>SALE</th><th>SESSION</th><th>CURRENCY</th><th>TOTAL</th><th>STATUS</th><th>ACTION</th></tr></thead><tbody id="pos-sales"><tr><td colspan="6" class="empty-cell">Connect to load POS sales.</td></tr></tbody></table></div>
           </article>
           <p class="procurement-footnote">Accepting the final cash tender completes the sale and issues sale quantities from the register warehouse in the same PostgreSQL transaction. Failed stock or permission checks never fall back to demo data.</p>
+        </section>
+        <section id="people-view" class="procurement-view" hidden>
+          <div class="procurement-heading">
+            <div><div class="eyebrow">EMPLOYEES · ATTENDANCE</div><h1>People</h1><p>Maintain the tenant employee directory and record attendance entries for active employees.</p></div>
+            <button class="button secondary" id="people-refresh" type="button">↻ Refresh people</button>
+          </div>
+          <div class="panel procurement-connect">
+            <div class="panel-head"><div><h2>Secure API connection</h2><p>Use the same in-memory OIDC session used by the ERP workflow screens. It remains in page memory only.</p></div><span id="people-auth-state" class="auth-state">Not connected</span></div>
+            <form id="people-connect-form" class="connect-form">
+              <label class="field grow">Bearer access token<input id="people-token" type="password" autocomplete="off" placeholder="Paste OIDC access token" required></label>
+              <button class="button primary" type="submit">Connect</button>
+              <button class="button secondary" id="people-disconnect" type="button">Disconnect</button>
+            </form>
+            <p class="form-hint">People endpoints enforce <code>people.employees.*</code> and <code>people.attendance.*</code> permissions, tenant scope, active-employee checks and idempotency.</p>
+          </div>
+          <div id="people-message" class="procurement-message" role="status" aria-live="polite">Connect with an authorized user token to load employees and attendance.</div>
+          <div class="procurement-grid">
+            <article class="panel">
+              <div class="panel-head"><div><h2>Register employee</h2><p>Create an employee record in the authenticated tenant.</p></div></div>
+              <form id="people-employee-form" class="form-grid">
+                <label class="field">Employee number<input name="employee_number" maxlength="40" required></label>
+                <label class="field">First name<input name="first_name" maxlength="100" required></label>
+                <label class="field">Last name<input name="last_name" maxlength="100"></label>
+                <label class="field">Email<input name="email" type="email" maxlength="320"></label>
+                <label class="field">Phone<input name="phone" maxlength="40"></label>
+                <label class="field">Department<input name="department" maxlength="100"></label>
+                <label class="field">Job title<input name="job_title" maxlength="120"></label>
+                <label class="field">Hire date<input name="hire_date" type="date" required></label>
+                <button class="button primary form-submit" type="submit">Create employee</button>
+              </form>
+            </article>
+            <article class="panel">
+              <div class="panel-head"><div><h2>Record attendance</h2><p>Record one attendance entry for an active employee. Times are interpreted as UTC.</p></div></div>
+              <form id="people-attendance-form" class="form-grid">
+                <label class="field field-wide">Active employee<select name="employee_id" id="people-attendance-employee" required><option value="">Connect to load active employees</option></select></label>
+                <label class="field">Work date<input name="work_date" type="date" required></label>
+                <label class="field">Clock in (UTC)<input name="clock_in_at" type="datetime-local" step="1" required></label>
+                <label class="field">Clock out (UTC)<input name="clock_out_at" type="datetime-local" step="1"></label>
+                <label class="field field-wide">Note<input name="note" maxlength="500"></label>
+                <button class="button primary form-submit" type="submit">Record attendance</button>
+              </form>
+            </article>
+          </div>
+          <article class="panel procurement-table-panel">
+            <div class="panel-head"><div><h2>Employees</h2><p>Tenant employee directory ordered by employee number.</p></div></div>
+            <div class="table-wrap"><table><thead><tr><th>NUMBER</th><th>EMPLOYEE</th><th>EMAIL</th><th>DEPARTMENT</th><th>JOB TITLE</th><th>HIRE DATE</th><th>STATUS</th></tr></thead><tbody id="people-employees"><tr><td colspan="7" class="empty-cell">Connect to load employees.</td></tr></tbody></table></div>
+          </article>
+          <article class="panel procurement-table-panel">
+            <div class="panel-head"><div><h2>Attendance entries</h2><p>Latest 500 attendance records for this tenant.</p></div></div>
+            <div class="table-wrap"><table><thead><tr><th>WORK DATE</th><th>EMPLOYEE</th><th>CLOCK IN</th><th>CLOCK OUT</th><th>NOTE</th></tr></thead><tbody id="people-attendance"><tr><td colspan="5" class="empty-cell">Connect to load attendance entries.</td></tr></tbody></table></div>
+          </article>
+          <p class="procurement-footnote">Employee and attendance writes are permission-checked, audited and enqueue integration outbox events in the same PostgreSQL transaction.</p>
         </section>
         <section id="manufacturing-view" class="procurement-view" hidden>
           <div class="procurement-heading">
@@ -819,7 +872,7 @@
           </article>
           <p class="procurement-footnote">Writes require an idempotency key, tenant-scoped permission checks and audit inside PostgreSQL transactions.</p>
         </section>
-        <footer><span>ARIMA v0.1.0 · Browser preview</span><span>Dashboard figures remain illustrative · Procurement, Sales, POS, Finance, Inventory, Manufacturing, Customers, Reports and Settings use authenticated PostgreSQL-backed APIs</span></footer>
+        <footer><span>ARIMA v0.1.0 · Browser preview</span><span>Dashboard figures remain illustrative · Procurement, Sales, POS, Finance, Inventory, Manufacturing, People, Customers, Reports and Settings use authenticated PostgreSQL-backed APIs</span></footer>
       </section>
     </main>
   </div>

@@ -1,6 +1,6 @@
 (() => {
   const $ = (selector) => document.querySelector(selector);
-  const authScreenIds = ["sales", "pos", "procurement", "finance", "inventory", "manufacturing", "customers", "reports", "settings"];
+  const authScreenIds = ["sales", "pos", "procurement", "finance", "inventory", "manufacturing", "people", "customers", "reports", "settings"];
   const syncAuthState = (text) => {
     authScreenIds.forEach((screen) => {
       const el = $("#" + screen + "-auth-state");
@@ -23,6 +23,7 @@
     pos: ["POS & Cashier", "Registers, cashier sessions and cash sales · connected ERP workflow."],
     inventory: ["Inventory", "Stock visibility, low-stock alerts and warehouse operations."],
     manufacturing: ["Manufacturing", "Bills of material and production work orders · connected ERP workflow."],
+    people: ["People", "Employee directory and attendance records · connected ERP workflow."],
     procurement: ["Procurement", "Purchase orders, supplier activity and goods receiving."],
     finance: ["Finance", "Invoices, settlements and ledger posting · authenticated accounting workflows."],
     ai: ["AI Agent", "Controlled ERP assistant · tenant-scoped read-only context and review-only proposals."],
@@ -43,9 +44,9 @@
     $("#page-subtitle").textContent = copy[1];
     $("#crumb").textContent = copy[0];
     document.querySelectorAll(".nav-item").forEach((item) => item.classList.toggle("active", item.dataset.view === view));
-    const activeScreen = ["procurement", "sales", "pos", "finance", "ai", "inventory", "manufacturing", "customers", "reports", "settings"].includes(view) ? view + "-view" : null;
+    const activeScreen = ["procurement", "sales", "pos", "finance", "ai", "inventory", "manufacturing", "people", "customers", "reports", "settings"].includes(view) ? view + "-view" : null;
     document.querySelectorAll(".content > *").forEach((child) => {
-      if (["procurement-view", "sales-view", "pos-view", "finance-view", "ai-view", "inventory-view", "manufacturing-view", "customers-view", "reports-view", "settings-view"].includes(child.id)) child.hidden = child.id !== activeScreen;
+      if (["procurement-view", "sales-view", "pos-view", "finance-view", "ai-view", "inventory-view", "manufacturing-view", "people-view", "customers-view", "reports-view", "settings-view"].includes(child.id)) child.hidden = child.id !== activeScreen;
       else child.hidden = activeScreen !== null;
     });
     $("#sidebar").classList.remove("open");
@@ -55,6 +56,7 @@
     if (view === "finance" && accessToken) void refreshFinance();
     if (view === "inventory" && accessToken) void refreshInventory();
     if (view === "manufacturing" && accessToken) void refreshManufacturing();
+    if (view === "people" && accessToken) void refreshPeople();
     if (view === "customers" && accessToken) void refreshCustomers();
     if (view === "reports" && accessToken) void refreshReports();
     if (view === "settings" && accessToken) void refreshSettings();
@@ -162,6 +164,11 @@
   };
   const manufacturingMessage = (message, kind = "info") => {
     const el = $("#manufacturing-message");
+    el.textContent = message;
+    el.className = "procurement-message " + kind;
+  };
+  const peopleMessage = (message, kind = "info") => {
+    const el = $("#people-message");
     el.textContent = message;
     el.className = "procurement-message " + kind;
   };
@@ -491,6 +498,49 @@
     }
     if (errors.length) reportsMessage("Reports loaded with permission or endpoint limitations: " + errors.join(" · "), "error");
     else reportsMessage("Connected. Financial reports loaded from posted tenant records.", "success");
+  }
+  async function refreshPeople() {
+    if (!accessToken) return;
+    const generation = sessionGeneration;
+    peopleMessage("Loading employees and attendance records…");
+    const tasks = [
+      ["employees", "/people/employees"],
+      ["attendance", "/people/attendance"]
+    ];
+    const results = await Promise.all(tasks.map(async ([key, path]) => {
+      try { return [key, await procurementRequest(path), null]; }
+      catch (error) { return [key, null, error]; }
+    }));
+    if (generation !== sessionGeneration || !accessToken) return;
+    const data = Object.fromEntries(results.map(([key, value]) => [key, value]));
+    const errors = results.filter(([, , error]) => error).map(([key, , error]) => key + ": " + error.message);
+    const hasError = (key) => errors.some((entry) => entry.startsWith(key + ":"));
+    const employees = data.employees || [];
+    const attendance = data.attendance || [];
+    const employeeNames = new Map(employees.map((row) => [row.id, (row.employee_number || "") + " · " + (row.first_name || "") + " " + (row.last_name || "")]));
+
+    $("#people-employees").innerHTML = employees.length ? employees.map((row) =>
+      '<tr><td><b>' + escapeHtml(row.employee_number) + '</b></td><td>' +
+      escapeHtml((row.first_name + " " + (row.last_name || "")).trim()) + '</td><td>' + escapeHtml(row.email || "—") +
+      '</td><td>' + escapeHtml(row.department || "—") + '</td><td>' + escapeHtml(row.job_title || "—") +
+      '</td><td>' + escapeHtml(row.hire_date || "—") + '</td><td><span class="status ' +
+      (row.employment_status === "ACTIVE" ? "paid" : "pending") + '">' + escapeHtml(row.employment_status) + '</span></td></tr>'
+    ).join("") : '<tr><td colspan="7" class="empty-cell">' + (hasError("employees") ? "Employee access unavailable." : "No employees found.") + '</td></tr>';
+
+    $("#people-attendance").innerHTML = attendance.length ? attendance.map((row) =>
+      '<tr><td>' + escapeHtml(row.work_date) + '</td><td>' +
+      escapeHtml(employeeNames.get(row.employee_id) || row.employee_number || row.employee_id) + '</td><td>' +
+      escapeHtml(row.clock_in_at || "—") + '</td><td>' + escapeHtml(row.clock_out_at || "—") + '</td><td>' +
+      escapeHtml(row.note || "—") + '</td></tr>'
+    ).join("") : '<tr><td colspan="5" class="empty-cell">' + (hasError("attendance") ? "Attendance access unavailable." : "No attendance entries found.") + '</td></tr>';
+
+    setOptions("#people-attendance-employee", employees.filter((row) => row.employment_status === "ACTIVE").map((row) => ({
+      id: row.id,
+      label: row.employee_number + " · " + ((row.first_name + " " + (row.last_name || "")).trim()) + (row.department ? " · " + row.department : "")
+    })), "Select active employee");
+
+    if (errors.length) peopleMessage("People data loaded with permission or endpoint limitations: " + errors.join(" · "), "error");
+    else peopleMessage("Connected. Loaded " + employees.length + " employee(s) and " + attendance.length + " attendance record(s).", "success");
   }
   async function refreshManufacturing() {
     if (!accessToken) return;
@@ -1007,6 +1057,31 @@
     }
   });
   $("#manufacturing-disconnect").addEventListener("click", () => $("#procurement-disconnect").click());
+  $("#people-connect-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const candidate = $("#people-token").value.trim();
+    if (!candidate) return;
+    // Clear any previous tenant's rows, caches and retry keys before switching identity.
+    $("#procurement-disconnect").click();
+    const generation = ++sessionGeneration;
+    accessToken = candidate;
+    peopleMessage("Verifying token, tenant membership and people permissions…");
+    try {
+      const me = await procurementRequest("/me");
+      if (generation !== sessionGeneration || accessToken !== candidate) return;
+      syncAuthState("Connected · " + String(me.user_id).slice(0, 8));
+      $("#people-token").value = "";
+      await refreshPeople();
+    } catch (error) {
+      if (generation !== sessionGeneration || accessToken !== candidate) return;
+      accessToken = "";
+      $("#people-token").value = "";
+      clearAiSession();
+      syncAuthState("Not connected");
+      peopleMessage(error.message, "error");
+    }
+  });
+  $("#people-disconnect").addEventListener("click", () => $("#procurement-disconnect").click());
   $("#sales-refresh").addEventListener("click", refreshSales);
   $("#finance-refresh").addEventListener("click", refreshFinance);
   $("#inventory-refresh").addEventListener("click", refreshInventory);
@@ -1016,6 +1091,7 @@
   $("#settings-refresh").addEventListener("click", refreshSettings);
   $("#pos-refresh").addEventListener("click", refreshPos);
   $("#manufacturing-refresh").addEventListener("click", refreshManufacturing);
+  $("#people-refresh").addEventListener("click", refreshPeople);
   $("#procurement-connect-form").addEventListener("submit", async (event) => {
     event.preventDefault();
     const candidate = $("#procurement-token").value.trim();
@@ -1058,7 +1134,12 @@
     $("#settings-token").value = "";
     $("#pos-token").value = "";
     $("#manufacturing-token").value = "";
+    $("#people-token").value = "";
     syncAuthState("Not connected");
+    $("#people-employees").innerHTML = '<tr><td colspan="7" class="empty-cell">Connect to load employees.</td></tr>';
+    $("#people-attendance").innerHTML = '<tr><td colspan="5" class="empty-cell">Connect to load attendance entries.</td></tr>';
+    $("#people-attendance-employee").innerHTML = '<option value="">Connect to load active employees</option>';
+    ["#people-employee-form", "#people-attendance-form"].forEach((selector) => { const form = $(selector); form.reset(); clearRequestKey(form); });
     $("#manufacturing-boms").innerHTML = '<tr><td colspan="7" class="empty-cell">Connect to load bills of material.</td></tr>';
     $("#manufacturing-work-orders").innerHTML = '<tr><td colspan="8" class="empty-cell">Connect to load work orders.</td></tr>';
     ["#manufacturing-bom-output", "#manufacturing-bom-component", "#manufacturing-wo-bom"].forEach((selector) => { $(selector).innerHTML = '<option value="">Connect to load options</option>'; });
@@ -1137,6 +1218,8 @@
     posMessage("Disconnected. The access token and POS records were cleared from page memory.");
 
     manufacturingMessage("Disconnected. The access token and manufacturing records were cleared from page memory.");
+
+    peopleMessage("Disconnected. The access token and people records were cleared from page memory.");
   });
   $("#procurement-refresh").addEventListener("click", refreshProcurement);
   $("#receipt-order").addEventListener("change", (event) => loadPurchaseOrderLines(event.target.value));
@@ -1409,6 +1492,59 @@
   };
   bindManufacturingAction("#manufacturing-boms", "data-activate-bom", (id) => "/manufacturing/boms/" + encodeURIComponent(id) + "/activate", "BOM activated:");
   bindManufacturingAction("#manufacturing-work-orders", "data-release-work-order", (id) => "/manufacturing/work-orders/" + encodeURIComponent(id) + "/release", "Work order released:");
+  const peopleTimestamp = (value) => {
+    if (!value) return null;
+    if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(value)) return value + ":00Z";
+    if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$/.test(value)) return value + "Z";
+    return value;
+  };
+  $("#people-employee-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const formElement = event.currentTarget;
+    const submit = formElement.querySelector('[type="submit"]');
+    const form = new FormData(formElement);
+    const body = {
+      employee_number: String(form.get("employee_number") || "").trim(),
+      first_name: String(form.get("first_name") || "").trim(),
+      last_name: String(form.get("last_name") || "").trim(),
+      email: String(form.get("email") || "").trim() || null,
+      phone: String(form.get("phone") || "").trim() || null,
+      department: String(form.get("department") || "").trim() || null,
+      job_title: String(form.get("job_title") || "").trim() || null,
+      hire_date: String(form.get("hire_date") || "")
+    };
+    submit.disabled = true;
+    try {
+      const result = await procurementRequest("/people/employees", { method: "POST", mutate: true, body, idempotencyKey: requestKeyFor(formElement, body) });
+      clearRequestKey(formElement);
+      formElement.reset();
+      peopleMessage("Employee " + result.employee_number + " created with status " + result.employment_status + ".", "success");
+      await refreshPeople();
+    } catch (error) { peopleMessage(error.message, "error"); }
+    finally { submit.disabled = false; }
+  });
+  $("#people-attendance-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const formElement = event.currentTarget;
+    const submit = formElement.querySelector('[type="submit"]');
+    const form = new FormData(formElement);
+    const body = {
+      employee_id: String(form.get("employee_id") || ""),
+      work_date: String(form.get("work_date") || ""),
+      clock_in_at: peopleTimestamp(String(form.get("clock_in_at") || "")),
+      clock_out_at: peopleTimestamp(String(form.get("clock_out_at") || "")),
+      note: String(form.get("note") || "").trim() || null
+    };
+    submit.disabled = true;
+    try {
+      const result = await procurementRequest("/people/attendance", { method: "POST", mutate: true, body, idempotencyKey: requestKeyFor(formElement, body) });
+      clearRequestKey(formElement);
+      formElement.reset();
+      peopleMessage("Attendance recorded for " + result.work_date + ".", "success");
+      await refreshPeople();
+    } catch (error) { peopleMessage(error.message, "error"); }
+    finally { submit.disabled = false; }
+  });
   $("#sales-order-form").addEventListener("submit", async (event) => {
     event.preventDefault();
     const formElement = event.currentTarget, submit = formElement.querySelector('[type="submit"]'), form = new FormData(formElement);

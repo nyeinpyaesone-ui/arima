@@ -296,6 +296,12 @@ mod tests {
         assert!(html.contains("id=\"api-state\""));
         assert!(html.contains("id=\"procurement-view\""));
         assert!(html.contains("id=\"procurement-connect-form\""));
+        assert!(html.contains("id=\"people-view\""));
+        assert!(html.contains("id=\"people-connect-form\""));
+        assert!(html.contains("id=\"people-employee-form\""));
+        assert!(html.contains("id=\"people-attendance-form\""));
+        assert!(javascript.contains("/people/employees"));
+        assert!(javascript.contains("/people/attendance"));
         assert!(html.contains("id=\"manufacturing-view\""));
         assert!(html.contains("id=\"manufacturing-connect-form\""));
         assert!(html.contains("id=\"manufacturing-bom-form\""));

@@ -18,7 +18,7 @@ root Python `Dockerfile`) still requires explicit owner approval per
 - Merge order matters when two branches touch the same files. Land dependency/CI PRs first,
   then feature PRs, rebasing each one onto the new `main`.
 - Record the Alembic head the merge introduces (`migrations/versions/`, currently
-  `0029_stock_reconciliation_repair`).
+  `0030_audit_chain`).
 
 ## 2. Schema rollout (hosted database)
 
@@ -61,10 +61,11 @@ privilege regression.
 | `0027_idempotency_retention` | Adds `arima_prune_idempotency_keys(uuid, interval, integer)`, a `SECURITY DEFINER` operator-only function (≥30 days, batch 1–1000, excludes AI-linked rows); revokes `DELETE` on `idempotency_keys` from the runtime role | Python parity runtime and Rust API only insert/update replay evidence, never delete it |
 | `0028_ai_provenance` | Adds `ai_agent_runs.provenance` (`NOT NULL DEFAULT 'ai_generated'`) plus a check constraint | Additive with a server default; inserts that omit the column keep working |
 | `0029_stock_reconciliation_repair` | Adds tenant-context-checked `SECURITY DEFINER` function `arima_repair_stock_balances(uuid)` with pinned `search_path` and runtime `EXECUTE`; seeds `inventory.stock.reconcile` | Runtime keeps no direct DML on `stock_balances`; the audited repair endpoint calls the function inside its idempotent transaction |
+| `0030_audit_chain` | Adds `audit_events.request_id` plus per-tenant `chain_seq`, `prev_hash` and `event_hash`; trigger chains every insert (legacy rows labeled `legacy` and backfilled in time/id order) | Runtime inserts audit events as before; database computes the immutable per-tenant chain, including operator-script rows |
 
-All three revisions are reversible (`alembic downgrade 0026_supplier_advances_force_rls`
+All four revisions are reversible (`alembic downgrade 0026_supplier_advances_force_rls`
 restores the prior grants). Prefer rolling forward; a downgrade drops the repair and
-pruning functions and their revocations.
+pruning functions, their revocations and the audit chain columns/trigger.
 
 ## 3. Application rollout
 

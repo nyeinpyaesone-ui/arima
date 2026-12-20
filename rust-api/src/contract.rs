@@ -370,6 +370,7 @@ mod tests {
             "/api/v1/procurement/returns",
             "/api/v1/procurement/returns/{id}/post",
             "/api/v1/sales/invoices/{invoice_id}/post",
+            "/api/v1/finance/customers/{customer_id}/credit-exposure",
             "/api/v1/finance/supplier-invoices/{invoice_id}/post",
             "/api/v1/finance/customer-receipts/{receipt_id}/post",
             "/api/v1/finance/supplier-payments/{payment_id}/post",

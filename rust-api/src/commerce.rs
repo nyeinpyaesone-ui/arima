@@ -449,7 +449,7 @@ async fn confirm_sales_order(
         unreachable!()
     };
     let row =
-        sqlx::query("SELECT status FROM sales_orders WHERE tenant_id=$1 AND id=$2 FOR UPDATE")
+        sqlx::query("SELECT status, customer_id, currency FROM sales_orders WHERE tenant_id=$1 AND id=$2 FOR UPDATE")
             .bind(p.tenant_id)
             .bind(id)
             .fetch_optional(&mut *tx)
@@ -463,18 +463,50 @@ async fn confirm_sales_order(
             "only draft sales orders can be confirmed",
         );
     }
-    let count = sqlx::query_scalar::<_, i64>(
-        "SELECT COUNT(*) FROM sales_order_lines WHERE tenant_id=$1 AND sales_order_id=$2",
+    let line_stats = sqlx::query(
+        "SELECT COUNT(*)::bigint AS line_count, \
+         COALESCE(SUM(ROUND(quantity * unit_price - discount_amount, 4)), 0)::text AS order_total \
+         FROM sales_order_lines WHERE tenant_id=$1 AND sales_order_id=$2",
     )
     .bind(p.tenant_id)
     .bind(id)
     .fetch_one(&mut *tx)
     .await;
-    if !matches!(count,Ok(n) if n>0) {
+    let Ok(line_stats) = line_stats else {
+        return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+    };
+    if line_stats.get::<i64, _>("line_count") == 0 {
         return error(
             StatusCode::CONFLICT,
             "sales order must contain at least one line",
         );
+    }
+    let order_total: String = line_stats.get("order_total");
+    let customer_id: Uuid = row.get("customer_id");
+    let currency: String = row.get("currency");
+    let credit_result = crate::credit::ensure_credit_available(
+        &mut tx,
+        p.tenant_id,
+        customer_id,
+        &order_total,
+        &currency,
+    )
+    .await;
+    if let Err(status) = credit_result {
+        return match status {
+            StatusCode::CONFLICT => error(StatusCode::CONFLICT, "customer credit limit exceeded"),
+            StatusCode::UNPROCESSABLE_ENTITY => error(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "customer credit exposure cannot be evaluated in this currency",
+            ),
+            StatusCode::NOT_FOUND => {
+                error(StatusCode::CONFLICT, "customer not found in this tenant")
+            }
+            _ => error(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "credit limit check unavailable",
+            ),
+        };
     }
     if sqlx::query("UPDATE sales_orders SET status='CONFIRMED' WHERE tenant_id=$1 AND id=$2")
         .bind(p.tenant_id)

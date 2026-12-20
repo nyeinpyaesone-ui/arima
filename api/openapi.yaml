@@ -498,6 +498,35 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+  /api/v1/finance/customers/{customer_id}/credit-exposure:
+    get:
+      operationId: getFinanceCustomersCustomerIdCreditExposure
+      summary: GET /api/v1/finance/customers/{customer_id}/credit-exposure
+      description: >-
+        Returns the customer credit limit, open receivables, confirmed order
+        commitments, total exposure and available credit. A zero credit limit
+        disables credit control. Exposure sums documents in the customer
+        currency; foreign-currency documents are reported and block new
+        commitments while credit control is enabled.
+      x-arima-status: implemented
+      parameters:
+        - name: customer_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Successful response.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/ErrorResponse'
+        '503':
+          $ref: '#/components/responses/ErrorResponse'
   /api/v1/finance/payables:
     post:
       operationId: createPayable

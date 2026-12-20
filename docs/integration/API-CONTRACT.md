@@ -85,6 +85,7 @@ The browser Sales & Fulfillment screen supports customer registration, single-li
 | POST | `/api/v1/finance/supplier-invoices/{invoice_id}/post` | `finance.supplier_invoices.post` |
 | GET / POST | `/api/v1/finance/customer-receipts` | `finance.customer_receipts.read` / `finance.customer_receipts.create` |
 | POST | `/api/v1/finance/customer-receipts/{receipt_id}/post` | `finance.customer_receipts.post` |
+| GET | `/api/v1/finance/customers/{customer_id}/credit-exposure` | `finance.receivables.read` |
 | GET / POST | `/api/v1/finance/supplier-payments` | `finance.supplier_payments.read` / `finance.supplier_payments.create` |
 | POST | `/api/v1/finance/supplier-payments/{payment_id}/post` | `finance.supplier_payments.post` |
 | GET | `/api/v1/accounting/accounts` | `accounting.accounts.read` |
@@ -92,6 +93,8 @@ The browser Sales & Fulfillment screen supports customer registration, single-li
 | GET | `/api/v1/treasury/bank-accounts` | `treasury.bank_accounts.read` |
 
 Invoice posting requires an open accounting period containing the effective date and compatible active ledger account types. The API creates and posts a balanced journal and transitions the invoice in one tenant-scoped transaction. Settlement posting requires an active mapped bank account, compatible control account, open period, posted invoices for the same party/currency, allocations summing exactly to the settlement amount, and no allocation beyond outstanding invoice balances. Journal, allocation, document status, audit and idempotency commit together. The current browser settlement form exposes one invoice allocation per submission; the API accepts multiple allocations. Finance posting and settlement remain unqualified until PostgreSQL integration, concurrency, RLS-negative and subledger-to-GL reconciliation tests pass.
+
+Customer credit control is enforced on sales-order confirmation and on direct (order-unlinked) sales-invoice creation. A positive `credit_limit` on the customer master caps exposure, computed as open DRAFT/POSTED sales invoices net of POSTED receipt allocations plus the uninvoiced remainder of CONFIRMED sales orders in the customer currency; exceeding the limit returns `409`, and a document currency that cannot be evaluated against the limit (including existing foreign-currency exposure) returns `422`. A zero limit disables credit control so existing customers keep their previous behavior. `GET /api/v1/finance/customers/{customer_id}/credit-exposure` reports the limit, exposure, available credit and any foreign-currency documents.
 
 ## Existing accounting endpoints
 

@@ -177,7 +177,8 @@ pub(crate) async fn request_layer(
             .headers_mut()
             .insert(HeaderName::from_static(REQUEST_ID_HEADER), value);
     }
-    let mut response = next.run(request).await;
+    let mut response =
+        crate::request_context::with_request_id(request_id.clone(), next.run(request)).await;
     let status = response.status();
     if status.is_client_error() || status.is_server_error() {
         response = normalize_error_response(response, status, &request_id).await;

@@ -121,5 +121,5 @@ Before any move, rename, consolidation or deletion:
 
 ### Known review candidates (not approved for deletion)
 
-- `docs/operations/MASTER-IMPLEMENTATION-PLAN.md` and `docs/operations/REMAINING-IMPLEMENTATION-PLAN.md` are described by `AGENTS.md` as retired snapshots. Keep them until their history and any unique references are checked; the roadmap remains the live delivery source.
+- `docs/operations/history/MASTER-IMPLEMENTATION-PLAN.md` and `docs/operations/history/REMAINING-IMPLEMENTATION-PLAN.md` are retired planning snapshots retained for traceability only. The roadmap remains the live delivery source.
 - Root-level manifests and configuration are not automatically misplaced. Their location may be required by Cargo, Python packaging, Docker, Alembic, GitHub Actions or deployment tooling.

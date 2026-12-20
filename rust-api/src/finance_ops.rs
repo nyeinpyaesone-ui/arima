@@ -317,7 +317,7 @@ async fn create_invoice(input: InvoiceCreate<'_>) -> Result<(u16, Value), Status
             .fetch_one(&mut *tx)
             .await
             .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
-        crate::credit::ensure_credit_available(&mut tx, tenant, party, &total, curr).await?;
+        crate::credit::ensure_credit_available(&mut tx, tenant, party, &total, &curr).await?;
     }
     let id = Uuid::new_v4();
     let sql = format!(

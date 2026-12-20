@@ -173,15 +173,14 @@ pub(crate) async fn ensure_credit_available(
     if position.currency != currency || position.foreign_currency_documents > 0 {
         return Err(StatusCode::UNPROCESSABLE_ENTITY);
     }
-    let within_limit = sqlx::query_scalar::<_, bool>(
-        "SELECT $1::numeric + $2::numeric <= $3::numeric",
-    )
-    .bind(&position.exposure)
-    .bind(amount)
-    .bind(&position.credit_limit)
-    .fetch_one(&mut **tx)
-    .await
-    .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+    let within_limit =
+        sqlx::query_scalar::<_, bool>("SELECT $1::numeric + $2::numeric <= $3::numeric")
+            .bind(&position.exposure)
+            .bind(amount)
+            .bind(&position.credit_limit)
+            .fetch_one(&mut **tx)
+            .await
+            .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
     if within_limit {
         Ok(())
     } else {

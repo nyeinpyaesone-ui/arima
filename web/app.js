@@ -32,15 +32,16 @@
     $("#page-subtitle").textContent = copy[1];
     $("#crumb").textContent = copy[0];
     document.querySelectorAll(".nav-item").forEach((item) => item.classList.toggle("active", item.dataset.view === view));
-    const activeScreen = ["procurement", "sales", "finance", "ai"].includes(view) ? view + "-view" : null;
+    const activeScreen = ["procurement", "sales", "finance", "ai", "inventory"].includes(view) ? view + "-view" : null;
     document.querySelectorAll(".content > *").forEach((child) => {
-      if (["procurement-view", "sales-view", "finance-view", "ai-view"].includes(child.id)) child.hidden = child.id !== activeScreen;
+      if (["procurement-view", "sales-view", "finance-view", "ai-view", "inventory-view"].includes(child.id)) child.hidden = child.id !== activeScreen;
       else child.hidden = activeScreen !== null;
     });
     $("#sidebar").classList.remove("open");
     if (view === "sales" && accessToken) void refreshSales();
     if (view === "procurement" && accessToken) void refreshProcurement();
     if (view === "finance" && accessToken) void refreshFinance();
+    if (view === "inventory" && accessToken) void refreshInventory();
     if (view === "ai") {
       $("#ai-auth-state").textContent = accessToken ? "Connected · in-memory" : "Not connected";
       $("#ai-auth-state").className = accessToken ? "auth-state connected" : "auth-state";
@@ -115,6 +116,11 @@
   };
   const financeMessage = (message, kind = "info") => {
     const el = $("#finance-message");
+    el.textContent = message;
+    el.className = "procurement-message " + kind;
+  };
+  const inventoryMessage = (message, kind = "info") => {
+    const el = $("#inventory-message");
     el.textContent = message;
     el.className = "procurement-message " + kind;
   };
@@ -246,6 +252,76 @@
     setOptions("#finance-advance-invoice-id", (data.supplierInvoices || []).filter((row) => row.status === "POSTED").map((row) => ({ id: row.id, label: documentLabel(row, "invoice_number", "total_amount") })), "Select posted supplier invoice");
     if (errors.length) financeMessage("Finance data loaded with permission or endpoint limitations: " + errors.join(" · "), "error");
     else financeMessage("Connected. Loaded " + (data.salesInvoices || []).length + " customer invoices, " + (data.supplierInvoices || []).length + " supplier invoices, " + (data.customerReceipts || []).length + " customer receipts and " + (data.supplierPayments || []).length + " supplier payments.", "success");
+  }
+  async function refreshInventory() {
+    if (!accessToken) return;
+    const generation = sessionGeneration;
+    inventoryMessage("Loading tenant-scoped inventory items, warehouses, balances and stock ledger records…");
+    const tasks = [
+      ["items", "/inventory/items"],
+      ["warehouses", "/inventory/warehouses"],
+      ["balances", "/inventory/stock/balances"],
+      ["movements", "/inventory/stock/movements"],
+      ["adjustments", "/inventory/stock/adjustments"],
+      ["transfers", "/inventory/stock/transfers"]
+    ];
+    const results = await Promise.all(tasks.map(async ([key, path]) => {
+      try { return [key, await procurementRequest(path), null]; }
+      catch (error) { return [key, null, error]; }
+    }));
+    if (generation !== sessionGeneration || !accessToken) return;
+    const data = Object.fromEntries(results.map(([key, value]) => [key, value]));
+    const errors = results.filter(([, , error]) => error).map(([key, , error]) => key + ": " + error.message);
+    const items = data.items || [];
+    const warehouses = data.warehouses || [];
+    const balances = data.balances || [];
+    const movements = data.movements || [];
+    const adjustments = data.adjustments || [];
+    const transfers = data.transfers || [];
+    const itemNames = new Map(items.map((row) => [row.id, row.sku + " · " + row.name]));
+    const warehouseNames = new Map(warehouses.map((row) => [row.id, row.name || row.code || row.id]));
+    const hasError = (key) => errors.some((entry) => entry.startsWith(key + ":"));
+    $("#inventory-items").innerHTML = items.length ? items.map((row) =>
+      '<tr><td><b>' + escapeHtml(row.sku) + '</b></td><td>' + escapeHtml(row.name) + '</td><td>' + escapeHtml(row.base_uom) +
+      '</td><td class="amount">' + escapeHtml(row.reorder_point) + '</td><td class="amount">' + escapeHtml(row.safety_stock) +
+      '</td><td><span class="status ' + (row.is_active ? "paid" : "pending") + '">' + (row.is_active ? "Active" : "Inactive") + '</span></td></tr>'
+    ).join("") : '<tr><td colspan="6" class="empty-cell">' + (hasError("items") ? "Inventory item access unavailable." : "No inventory items found.") + '</td></tr>';
+    $("#inventory-warehouses").innerHTML = warehouses.length ? warehouses.map((row) =>
+      '<tr><td><b>' + escapeHtml(row.code) + '</b></td><td>' + escapeHtml(row.name) + '</td><td>' + escapeHtml(row.location || "—") +
+      '</td><td><span class="status ' + (row.is_active ? "paid" : "pending") + '">' + (row.is_active ? "Active" : "Inactive") + '</span></td></tr>'
+    ).join("") : '<tr><td colspan="4" class="empty-cell">' + (hasError("warehouses") ? "Warehouse access unavailable." : "No warehouses found.") + '</td></tr>';
+    $("#inventory-balances").innerHTML = balances.length ? balances.map((row) =>
+      '<tr><td>' + escapeHtml(warehouseNames.get(row.warehouse_id) || row.warehouse_id) + '</td><td>' +
+      escapeHtml(itemNames.get(row.item_id) || row.item_id) + '</td><td class="amount">' + escapeHtml(row.quantity_on_hand) +
+      '</td><td class="amount">' + escapeHtml(row.quantity_reserved) + '</td><td class="amount">' + escapeHtml(row.available) + '</td></tr>'
+    ).join("") : '<tr><td colspan="5" class="empty-cell">' + (hasError("balances") ? "Stock balance access unavailable." : "No stock balances found.") + '</td></tr>';
+    $("#inventory-movements").innerHTML = movements.length ? movements.slice(0, 100).map((row) =>
+      '<tr><td>' + escapeHtml(String(row.occurred_at || "").slice(0, 19).replace("T", " ")) + '</td><td>' +
+      escapeHtml(warehouseNames.get(row.warehouse_id) || row.warehouse_id) + '</td><td>' +
+      escapeHtml(itemNames.get(row.item_id) || row.item_id) + '</td><td>' + escapeHtml(row.movement_type) + '</td><td>' +
+      escapeHtml(row.direction) + '</td><td class="amount">' + escapeHtml(row.quantity) + '</td></tr>'
+    ).join("") : '<tr><td colspan="6" class="empty-cell">' + (hasError("movements") ? "Stock movement access unavailable." : "No stock movements found.") + '</td></tr>';
+    $("#inventory-adjustments").innerHTML = adjustments.length ? adjustments.map((row) =>
+      '<tr><td><b>' + escapeHtml(row.adjustment_number) + '</b></td><td>' +
+      escapeHtml(warehouseNames.get(row.warehouse_id) || row.warehouse_id) + '</td><td>' + escapeHtml(row.reason) +
+      '</td><td>' + escapeHtml(String((row.lines || []).length)) + '</td><td><span class="status ' +
+      (row.status === "POSTED" ? "paid" : "pending") + '">' + escapeHtml(row.status) + '</span></td><td>' +
+      (row.status === "DRAFT" ? '<button class="table-action" type="button" data-post-adjustment="' + escapeHtml(row.id) + '">Post adjustment</button>' : "—") + '</td></tr>'
+    ).join("") : '<tr><td colspan="6" class="empty-cell">' + (hasError("adjustments") ? "Stock adjustment access unavailable." : "No stock adjustments found.") + '</td></tr>';
+    $("#inventory-transfers").innerHTML = transfers.length ? transfers.map((row) =>
+      '<tr><td><b>' + escapeHtml(row.transfer_number) + '</b></td><td>' +
+      escapeHtml(warehouseNames.get(row.source_warehouse_id) || row.source_warehouse_id) + '</td><td>' +
+      escapeHtml(warehouseNames.get(row.target_warehouse_id) || row.target_warehouse_id) + '</td><td>' +
+      escapeHtml(String((row.lines || []).length)) + '</td><td><span class="status ' +
+      (row.status === "POSTED" ? "paid" : "pending") + '">' + escapeHtml(row.status) + '</span></td><td>' +
+      (row.status === "DRAFT" ? '<button class="table-action" type="button" data-post-transfer="' + escapeHtml(row.id) + '">Post transfer</button>' : "—") + '</td></tr>'
+    ).join("") : '<tr><td colspan="6" class="empty-cell">' + (hasError("transfers") ? "Stock transfer access unavailable." : "No stock transfers found.") + '</td></tr>';
+    const activeWarehouses = warehouses.filter((row) => row.is_active).map((row) => ({ id: row.id, label: row.code + " · " + row.name }));
+    ["#inventory-adjustment-warehouse", "#inventory-transfer-source", "#inventory-transfer-target"].forEach((selector) => setOptions(selector, activeWarehouses, "Select warehouse"));
+    const activeItems = items.filter((row) => row.is_active).map((row) => ({ id: row.id, label: row.sku + " · " + row.name + " (" + row.base_uom + ")" }));
+    ["#inventory-adjustment-item", "#inventory-transfer-item"].forEach((selector) => setOptions(selector, activeItems, "Select inventory item"));
+    if (errors.length) inventoryMessage("Some records could not be loaded. " + errors.join(" · "), "error");
+    else inventoryMessage("Connected. Loaded " + items.length + " items, " + warehouses.length + " warehouses, " + balances.length + " stock balances and " + movements.length + " movements.", "success");
   }
   async function refreshSales() {
     if (!accessToken) return;
@@ -379,6 +455,8 @@
       $("#sales-auth-state").className = "auth-state connected";
       $("#procurement-auth-state").textContent = $("#finance-auth-state").textContent;
       $("#procurement-auth-state").className = "auth-state connected";
+      $("#inventory-auth-state").textContent = $("#finance-auth-state").textContent;
+      $("#inventory-auth-state").className = "auth-state connected";
       $("#finance-token").value = "";
       await refreshFinance();
     } catch (error) {
@@ -410,6 +488,8 @@
       $("#procurement-auth-state").className = "auth-state connected";
       $("#finance-auth-state").textContent = $("#sales-auth-state").textContent;
       $("#finance-auth-state").className = "auth-state connected";
+      $("#inventory-auth-state").textContent = $("#sales-auth-state").textContent;
+      $("#inventory-auth-state").className = "auth-state connected";
       $("#sales-token").value = "";
       await refreshSales();
       await refreshProcurement();
@@ -425,8 +505,40 @@
       salesMessage(error.message, "error");
     }
   });
+  $("#inventory-connect-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const candidate = $("#inventory-token").value.trim();
+    if (!candidate) return;
+    // Clear any previous tenant's rows, caches and retry keys before switching identity.
+    $("#procurement-disconnect").click();
+    const generation = ++sessionGeneration;
+    accessToken = candidate;
+    inventoryMessage("Verifying token and tenant authorization…");
+    try {
+      const me = await procurementRequest("/me");
+      if (generation !== sessionGeneration || accessToken !== candidate) return;
+      $("#inventory-auth-state").textContent = "Connected · " + String(me.user_id).slice(0, 8);
+      $("#inventory-auth-state").className = "auth-state connected";
+      $("#sales-auth-state").textContent = $("#inventory-auth-state").textContent;
+      $("#sales-auth-state").className = "auth-state connected";
+      $("#procurement-auth-state").textContent = $("#inventory-auth-state").textContent;
+      $("#procurement-auth-state").className = "auth-state connected";
+      $("#finance-auth-state").textContent = $("#inventory-auth-state").textContent;
+      $("#finance-auth-state").className = "auth-state connected";
+      $("#inventory-token").value = "";
+      await refreshInventory();
+    } catch (error) {
+      if (generation !== sessionGeneration || accessToken !== candidate) return;
+      accessToken = "";
+      $("#inventory-token").value = "";
+      clearAiSession();
+      inventoryMessage(error.message, "error");
+    }
+  });
+  $("#inventory-disconnect").addEventListener("click", () => $("#procurement-disconnect").click());
   $("#sales-refresh").addEventListener("click", refreshSales);
   $("#finance-refresh").addEventListener("click", refreshFinance);
+  $("#inventory-refresh").addEventListener("click", refreshInventory);
   $("#procurement-connect-form").addEventListener("submit", async (event) => {
     event.preventDefault();
     const candidate = $("#procurement-token").value.trim();
@@ -445,6 +557,8 @@
       $("#sales-auth-state").className = "auth-state connected";
       $("#finance-auth-state").textContent = $("#procurement-auth-state").textContent;
       $("#finance-auth-state").className = "auth-state connected";
+      $("#inventory-auth-state").textContent = $("#procurement-auth-state").textContent;
+      $("#inventory-auth-state").className = "auth-state connected";
       $("#procurement-token").value = "";
       await refreshProcurement();
       await refreshSales();
@@ -475,6 +589,17 @@
     $("#finance-token").value = "";
     $("#finance-auth-state").textContent = "Not connected";
     $("#finance-auth-state").className = "auth-state";
+    $("#inventory-token").value = "";
+    $("#inventory-auth-state").textContent = "Not connected";
+    $("#inventory-auth-state").className = "auth-state";
+    $("#inventory-items").innerHTML = '<tr><td colspan="6" class="empty-cell">Connect to load inventory items.</td></tr>';
+    $("#inventory-warehouses").innerHTML = '<tr><td colspan="4" class="empty-cell">Connect to load warehouses.</td></tr>';
+    $("#inventory-balances").innerHTML = '<tr><td colspan="5" class="empty-cell">Connect to load stock balances.</td></tr>';
+    $("#inventory-movements").innerHTML = '<tr><td colspan="6" class="empty-cell">Connect to load stock movements.</td></tr>';
+    $("#inventory-adjustments").innerHTML = '<tr><td colspan="6" class="empty-cell">Connect to load stock adjustments.</td></tr>';
+    $("#inventory-transfers").innerHTML = '<tr><td colspan="6" class="empty-cell">Connect to load stock transfers.</td></tr>';
+    ["#inventory-adjustment-warehouse", "#inventory-adjustment-item", "#inventory-transfer-source", "#inventory-transfer-target", "#inventory-transfer-item"].forEach((selector) => $(selector).innerHTML = '<option value="">Connect to load options</option>');
+    ["#inventory-item-form", "#inventory-warehouse-form", "#inventory-adjustment-form", "#inventory-transfer-form"].forEach((selector) => { const form = $(selector); form.reset(); clearRequestKey(form); });
     $("#finance-sales-invoices").innerHTML = '<tr><td colspan="7" class="empty-cell">Connect to load invoices.</td></tr>';
     $("#finance-supplier-invoices").innerHTML = '<tr><td colspan="7" class="empty-cell">Connect to load invoices.</td></tr>';
     $("#finance-customer-receipts").innerHTML = '<tr><td colspan="5" class="empty-cell">Connect to load receipts.</td></tr>';
@@ -504,6 +629,8 @@
     salesMessage("Disconnected. The access token and sales records were cleared from page memory.");
 
     procurementMessage("Disconnected. The access token and tenant records were cleared from page memory.");
+
+    inventoryMessage("Disconnected. The access token and inventory records were cleared from page memory.");
   });
   $("#procurement-refresh").addEventListener("click", refreshProcurement);
   $("#receipt-order").addEventListener("change", (event) => loadPurchaseOrderLines(event.target.value));
@@ -862,6 +989,74 @@
     applied_on: financeFormValue(form, "applied_on")
   }), "Supplier advance application");
 
+
+  const bindInventoryCreateForm = (selector, endpoint, buildBody, successText) => {
+    $(selector).addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const formElement = event.currentTarget;
+      const submit = formElement.querySelector('[type="submit"]');
+      const form = new FormData(formElement);
+      const body = buildBody(form);
+      submit.disabled = true;
+      try {
+        const result = await procurementRequest(endpoint, { method: "POST", mutate: true, body, idempotencyKey: requestKeyFor(formElement, body) });
+        clearRequestKey(formElement);
+        formElement.reset();
+        const label = result.sku || result.code || result.adjustment_number || result.transfer_number || "";
+        inventoryMessage(successText + " " + label + ".", "success");
+        await refreshInventory();
+      } catch (error) { inventoryMessage(error.message, "error"); }
+      finally { submit.disabled = false; }
+    });
+  };
+  bindInventoryCreateForm("#inventory-item-form", "/inventory/items", (form) => ({
+    sku: String(form.get("sku") || "").trim(),
+    name: String(form.get("name") || "").trim(),
+    base_uom: String(form.get("base_uom") || "").trim(),
+    reorder_point: String(form.get("reorder_point") || "0").trim() || "0",
+    safety_stock: String(form.get("safety_stock") || "0").trim() || "0"
+  }), "Inventory item created:");
+  bindInventoryCreateForm("#inventory-warehouse-form", "/inventory/warehouses", (form) => ({
+    code: String(form.get("code") || "").trim(),
+    name: String(form.get("name") || "").trim(),
+    location: String(form.get("location") || "").trim() || null
+  }), "Warehouse created:");
+  bindInventoryCreateForm("#inventory-adjustment-form", "/inventory/stock/adjustments", (form) => ({
+    adjustment_number: String(form.get("adjustment_number") || "").trim(),
+    warehouse_id: String(form.get("warehouse_id") || ""),
+    reason: String(form.get("reason") || "").trim(),
+    lines: [{
+      item_id: String(form.get("item_id") || ""),
+      direction: String(form.get("direction") || "IN"),
+      quantity: String(form.get("quantity") || "").trim(),
+      unit_cost: String(form.get("unit_cost") || "").trim() || null
+    }]
+  }), "Stock adjustment saved as DRAFT:");
+  bindInventoryCreateForm("#inventory-transfer-form", "/inventory/stock/transfers", (form) => ({
+    transfer_number: String(form.get("transfer_number") || "").trim(),
+    source_warehouse_id: String(form.get("source_warehouse_id") || ""),
+    target_warehouse_id: String(form.get("target_warehouse_id") || ""),
+    lines: [{
+      item_id: String(form.get("item_id") || ""),
+      quantity: String(form.get("quantity") || "").trim()
+    }]
+  }), "Stock transfer saved as DRAFT:");
+  const bindInventoryPosting = (selector, attribute, endpointPrefix, successText) => {
+    $(selector).addEventListener("click", async (event) => {
+      const button = event.target.closest("[" + attribute + "]");
+      if (!button) return;
+      button.disabled = true;
+      button.dataset.requestKey ||= idempotencyKey();
+      try {
+        const result = await procurementRequest(endpointPrefix + encodeURIComponent(button.getAttribute(attribute)) + "/post", { method: "POST", mutate: true, idempotencyKey: button.dataset.requestKey });
+        delete button.dataset.requestKey;
+        inventoryMessage(successText + " " + (result.line_count || "Stock") + " line(s) committed to the stock ledger.", "success");
+        await refreshInventory();
+      } catch (error) { inventoryMessage(error.message, "error"); button.disabled = false; }
+    });
+  };
+  bindInventoryPosting("#inventory-adjustments", "data-post-adjustment", "/inventory/stock/adjustments/", "Stock adjustment posted.");
+  bindInventoryPosting("#inventory-transfers", "data-post-transfer", "/inventory/stock/transfers/", "Stock transfer posted.");
 
   function renderAiRun(run) {
     const proposals = Array.isArray(run.proposals) ? run.proposals : [];

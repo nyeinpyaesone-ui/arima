@@ -296,6 +296,16 @@ mod tests {
         assert!(html.contains("id=\"api-state\""));
         assert!(html.contains("id=\"procurement-view\""));
         assert!(html.contains("id=\"procurement-connect-form\""));
+        assert!(html.contains("id=\"inventory-view\""));
+        assert!(html.contains("id=\"inventory-connect-form\""));
+        assert!(html.contains("id=\"inventory-item-form\""));
+        assert!(html.contains("id=\"inventory-warehouse-form\""));
+        assert!(html.contains("id=\"inventory-adjustment-form\""));
+        assert!(html.contains("id=\"inventory-transfer-form\""));
+        assert!(javascript.contains("/inventory/stock/adjustments"));
+        assert!(javascript.contains("/inventory/stock/transfers"));
+        assert!(javascript.contains("/inventory/stock/balances"));
+        assert!(javascript.contains("/inventory/stock/movements"));
         assert!(html.contains("id=\"sales-view\""));
         assert!(html.contains("id=\"sales-connect-form\""));
         assert!(html.contains("id=\"sales-return-form\""));

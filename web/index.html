@@ -57,6 +57,101 @@
         </section>
         <section class="panel table-panel"><div class="panel-head"><div><h2>Recent transactions</h2><p>Latest activity across your workspace</p></div><button class="text-button" data-view-link="sales">View all transactions →</button></div><div class="table-scroll"><table><thead><tr><th>REFERENCE</th><th>CUSTOMER</th><th>DATE</th><th>AMOUNT</th><th>STATUS</th><th></th></tr></thead><tbody id="transactions"><tr><td><b>INV-2026-0128</b></td><td>Golden Land Trading</td><td>06 Dec 2026</td><td class="amount">MMK 1,250,000</td><td><span class="status paid">Paid</span></td><td>•••</td></tr><tr><td><b>POS-2026-0842</b></td><td>Walk-in customer</td><td>06 Dec 2026</td><td class="amount">MMK 485,000</td><td><span class="status paid">Paid</span></td><td>•••</td></tr><tr><td><b>SO-2026-0316</b></td><td>Shwe Pyi Supplies</td><td>05 Dec 2026</td><td class="amount">MMK 3,800,000</td><td><span class="status pending">Pending</span></td><td>•••</td></tr><tr><td><b>PO-2026-0204</b></td><td>Ayeyar Distribution</td><td>05 Dec 2026</td><td class="amount">MMK 2,140,000</td><td><span class="status review">In review</span></td><td>•••</td></tr></tbody></table></div></section>
         <section class="bottom-grid"><article class="panel"><div class="panel-head"><div><h2>Inventory alerts</h2><p>Items requiring attention</p></div><button class="text-button" data-view-link="inventory">View inventory →</button></div><div class="alert-row"><span class="product-icon">📦</span><div><b>Premium Jasmine Rice · 50kg</b><small>SKU-INV-0042 · Yangon warehouse</small></div><span class="stock low">12 left</span></div><div class="alert-row"><span class="product-icon">🧴</span><div><b>Cooking Oil · 5L</b><small>SKU-INV-0018 · Mandalay warehouse</small></div><span class="stock low">8 left</span></div><div class="alert-row"><span class="product-icon">🧃</span><div><b>Drinking Water · 20L</b><small>SKU-INV-0091 · Yangon warehouse</small></div><span class="stock healthy">In stock</span></div></article><article class="panel"><div class="panel-head"><div><h2>Quick actions</h2><p>Common business operations</p></div></div><div class="quick-grid"><button data-action="Create sales order"><span>＋</span><b>New sale</b><small>Record an order</small></button><button data-action="Receive goods"><span>⇣</span><b>Receive goods</b><small>Record procurement</small></button><button data-action="Stock adjustment"><span>▤</span><b>Adjust stock</b><small>Manage inventory</small></button><button data-action="Record payment"><span>◫</span><b>Record payment</b><small>Update finance</small></button></div></article></section>
+        <section id="inventory-view" class="procurement-view" hidden>
+          <div class="procurement-heading">
+            <div><div class="eyebrow">ITEMS · WAREHOUSES · STOCK LEDGER</div><h1>Inventory</h1><p>Register items and warehouses, review stock balances and movements, and post controlled adjustments and transfers.</p></div>
+            <button class="button secondary" id="inventory-refresh" type="button">↻ Refresh records</button>
+          </div>
+          <div class="panel procurement-connect">
+            <div class="panel-head"><div><h2>Secure API connection</h2><p>Use the same in-memory OIDC session used by Sales, Procurement and Finance. It remains in page memory only.</p></div><span id="inventory-auth-state" class="auth-state">Not connected</span></div>
+            <form id="inventory-connect-form" class="connect-form">
+              <label class="field grow">Bearer access token<input id="inventory-token" type="password" autocomplete="off" placeholder="Paste OIDC access token" required></label>
+              <button class="button primary" type="submit">Connect</button>
+              <button class="button secondary" id="inventory-disconnect" type="button">Disconnect</button>
+            </form>
+            <p class="form-hint">Inventory endpoints enforce tenant scope and the corresponding inventory permissions. The browser does not select or override the tenant.</p>
+          </div>
+          <div id="inventory-message" class="procurement-message" role="status" aria-live="polite">Connect with an authorized user token to load tenant-scoped inventory records.</div>
+          <div class="procurement-grid">
+            <article class="panel">
+              <div class="panel-head"><div><h2>Create inventory item</h2><p>Register a stock item with its base unit of measure.</p></div></div>
+              <form id="inventory-item-form" class="form-grid">
+                <label class="field">SKU<input name="sku" maxlength="64" required></label>
+                <label class="field">Item name<input name="name" maxlength="160" required></label>
+                <label class="field">Base UOM<input name="base_uom" maxlength="12" required placeholder="e.g. EA, KG, L"></label>
+                <label class="field">Reorder point<input name="reorder_point" inputmode="decimal" value="0" pattern="[0-9]+(\.[0-9]{1,4})?"></label>
+                <label class="field">Safety stock<input name="safety_stock" inputmode="decimal" value="0" pattern="[0-9]+(\.[0-9]{1,4})?"></label>
+                <button class="button primary form-submit" type="submit">Create item</button>
+              </form>
+            </article>
+            <article class="panel">
+              <div class="panel-head"><div><h2>Create warehouse</h2><p>Add a storage location in the active tenant.</p></div></div>
+              <form id="inventory-warehouse-form" class="form-grid">
+                <label class="field">Warehouse code<input name="code" maxlength="40" required></label>
+                <label class="field">Warehouse name<input name="name" maxlength="160" required></label>
+                <label class="field field-wide">Location<input name="location" maxlength="255"></label>
+                <button class="button primary form-submit" type="submit">Create warehouse</button>
+              </form>
+            </article>
+          </div>
+          <div class="procurement-grid">
+            <article class="panel">
+              <div class="panel-head"><div><h2>Create stock adjustment</h2><p>Save a draft adjustment with one item line; posting commits the stock movement.</p></div></div>
+              <form id="inventory-adjustment-form" class="form-grid">
+                <label class="field">Adjustment number<input name="adjustment_number" maxlength="48" required></label>
+                <label class="field">Warehouse<select name="warehouse_id" id="inventory-adjustment-warehouse" required><option value="">Connect to load warehouses</option></select></label>
+                <label class="field field-wide">Reason<input name="reason" maxlength="255" required></label>
+                <label class="field field-wide">Item<select name="item_id" id="inventory-adjustment-item" required><option value="">Connect to load items</option></select></label>
+                <label class="field">Direction<select name="direction"><option value="IN">IN · increase</option><option value="OUT">OUT · decrease</option></select></label>
+                <label class="field">Quantity<input name="quantity" inputmode="decimal" pattern="[0-9]+(\.[0-9]{1,4})?" required></label>
+                <label class="field">Unit cost (optional)<input name="unit_cost" inputmode="decimal" pattern="[0-9]+(\.[0-9]{1,4})?"></label>
+                <button class="button primary form-submit" type="submit">Save adjustment draft</button>
+              </form>
+            </article>
+            <article class="panel">
+              <div class="panel-head"><div><h2>Create stock transfer</h2><p>Move one item line between two active warehouses. Posting issues source stock and receives target stock.</p></div></div>
+              <form id="inventory-transfer-form" class="form-grid">
+                <label class="field field-wide">Transfer number<input name="transfer_number" maxlength="48" required></label>
+                <label class="field">Source warehouse<select name="source_warehouse_id" id="inventory-transfer-source" required><option value="">Connect to load warehouses</option></select></label>
+                <label class="field">Target warehouse<select name="target_warehouse_id" id="inventory-transfer-target" required><option value="">Connect to load warehouses</option></select></label>
+                <label class="field field-wide">Item<select name="item_id" id="inventory-transfer-item" required><option value="">Connect to load items</option></select></label>
+                <label class="field">Quantity<input name="quantity" inputmode="decimal" pattern="[0-9]+(\.[0-9]{1,4})?" required></label>
+                <button class="button primary form-submit" type="submit">Save transfer draft</button>
+              </form>
+            </article>
+          </div>
+          <div class="procurement-grid">
+            <article class="panel procurement-table-panel">
+              <div class="panel-head"><div><h2>Inventory items</h2><p>Tenant-scoped stock master data.</p></div></div>
+              <div class="table-wrap"><table><thead><tr><th>SKU</th><th>ITEM</th><th>BASE UOM</th><th>REORDER POINT</th><th>SAFETY STOCK</th><th>STATUS</th></tr></thead><tbody id="inventory-items"><tr><td colspan="6" class="empty-cell">Connect to load inventory items.</td></tr></tbody></table></div>
+            </article>
+            <article class="panel procurement-table-panel">
+              <div class="panel-head"><div><h2>Warehouses</h2><p>Active and inactive tenant warehouses.</p></div></div>
+              <div class="table-wrap"><table><thead><tr><th>CODE</th><th>WAREHOUSE</th><th>LOCATION</th><th>STATUS</th></tr></thead><tbody id="inventory-warehouses"><tr><td colspan="4" class="empty-cell">Connect to load warehouses.</td></tr></tbody></table></div>
+            </article>
+          </div>
+          <div class="procurement-grid">
+            <article class="panel procurement-table-panel">
+              <div class="panel-head"><div><h2>Stock balances</h2><p>Projected on-hand, reserved and available quantities.</p></div></div>
+              <div class="table-wrap"><table><thead><tr><th>WAREHOUSE</th><th>ITEM</th><th>ON HAND</th><th>RESERVED</th><th>AVAILABLE</th></tr></thead><tbody id="inventory-balances"><tr><td colspan="5" class="empty-cell">Connect to load stock balances.</td></tr></tbody></table></div>
+            </article>
+            <article class="panel procurement-table-panel">
+              <div class="panel-head"><div><h2>Recent stock movements</h2><p>Latest 100 ledger movements for this tenant.</p></div></div>
+              <div class="table-wrap"><table><thead><tr><th>OCCURRED</th><th>WAREHOUSE</th><th>ITEM</th><th>TYPE</th><th>DIRECTION</th><th>QUANTITY</th></tr></thead><tbody id="inventory-movements"><tr><td colspan="6" class="empty-cell">Connect to load stock movements.</td></tr></tbody></table></div>
+            </article>
+          </div>
+          <div class="procurement-grid">
+            <article class="panel procurement-table-panel">
+              <div class="panel-head"><div><h2>Stock adjustments</h2><p>Draft adjustments can be posted to the stock ledger.</p></div></div>
+              <div class="table-wrap"><table><thead><tr><th>ADJUSTMENT</th><th>WAREHOUSE</th><th>REASON</th><th>LINES</th><th>STATUS</th><th>ACTION</th></tr></thead><tbody id="inventory-adjustments"><tr><td colspan="6" class="empty-cell">Connect to load stock adjustments.</td></tr></tbody></table></div>
+            </article>
+            <article class="panel procurement-table-panel">
+              <div class="panel-head"><div><h2>Stock transfers</h2><p>Draft transfers can be posted to move stock between warehouses.</p></div></div>
+              <div class="table-wrap"><table><thead><tr><th>TRANSFER</th><th>SOURCE</th><th>TARGET</th><th>LINES</th><th>STATUS</th><th>ACTION</th></tr></thead><tbody id="inventory-transfers"><tr><td colspan="6" class="empty-cell">Connect to load stock transfers.</td></tr></tbody></table></div>
+            </article>
+          </div>
+          <p class="procurement-footnote">Inventory writes require an idempotency key and commit in PostgreSQL through tenant-authorized Rust endpoints. Posting transactions reject insufficient source stock or inactive warehouses/items; the browser never falls back to demo data on failure.</p>
+        </section>
         <section id="finance-view" class="procurement-view" hidden>
           <div class="procurement-heading">
             <div><div class="eyebrow">ACCOUNTS RECEIVABLE · ACCOUNTS PAYABLE · LEDGER</div><h1>Finance</h1><p>Review tenant-scoped invoices and payment documents from the authoritative PostgreSQL ledger.</p></div>
@@ -419,7 +514,7 @@
           </article>
           <p class="procurement-footnote">Safety boundary: the agent can only search supplier code/name (maximum 20 matches) when separately authorized. It cannot create purchase orders, post journals, approve payments, alter inventory, or call arbitrary APIs, SQL or shell commands.</p>
         </section>
-        <footer><span>ARIMA v0.1.0 · Browser preview</span><span>Dashboard figures remain illustrative · Procurement uses authenticated PostgreSQL-backed APIs</span></footer>
+        <footer><span>ARIMA v0.1.0 · Browser preview</span><span>Dashboard figures remain illustrative · Procurement, Sales, Finance and Inventory use authenticated PostgreSQL-backed APIs</span></footer>
       </section>
     </main>
   </div>

@@ -293,6 +293,23 @@ BEGIN
                'pg_signal_backend'
            )
            OR r.rolname = 'arima_outbox_worker'
+           -- Private worker registry access must not be reachable through an
+           -- activatable membership, even when the member has no direct grant.
+           OR has_table_privilege(r.rolname, 'public.integration_outbox_tenants', 'SELECT')
+           OR has_table_privilege(r.rolname, 'public.integration_outbox_tenants', 'INSERT')
+           OR has_table_privilege(r.rolname, 'public.integration_outbox_tenants', 'UPDATE')
+           OR has_table_privilege(r.rolname, 'public.integration_outbox_tenants', 'DELETE')
+           OR has_table_privilege(r.rolname, 'public.integration_outbox_tenants', 'TRUNCATE')
+           OR has_table_privilege(r.rolname, 'public.integration_outbox_tenants', 'REFERENCES')
+           OR has_table_privilege(r.rolname, 'public.integration_outbox_tenants', 'TRIGGER')
+           -- These SECURITY DEFINER entry points are a privileged cross-tenant
+           -- surface. A runtime-activatable role must not expose their EXECUTE ACL.
+           OR has_function_privilege(r.rolname, 'public.arima_outbox_tenant_ids()', 'EXECUTE')
+           OR has_function_privilege(r.rolname, 'public.arima_outbox_claim(uuid,integer,integer,integer)', 'EXECUTE')
+           OR has_function_privilege(r.rolname, 'public.arima_outbox_ack(uuid,uuid,uuid)', 'EXECUTE')
+           OR has_function_privilege(r.rolname, 'public.arima_outbox_fail(uuid,uuid,uuid,text,integer,integer,integer)', 'EXECUTE')
+           OR has_function_privilege(r.rolname, 'public.arima_outbox_metrics()', 'EXECUTE')
+           OR has_function_privilege(r.rolname, 'public.arima_prune_idempotency_keys(uuid,interval,integer)', 'EXECUTE')
            -- A NOINHERIT membership can still be activated with SET ROLE. Reject
            -- memberships that would expose any forbidden runtime ACL if activated.
            OR has_table_privilege(r.rolname, 'public.integration_outbox', 'UPDATE')

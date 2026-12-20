@@ -572,14 +572,12 @@ mod tests {
         // Hold the customer's row lock on the admin connection. The GET path
         // must remain a plain read and complete without waiting for this lock.
         let mut held_lock = admin.begin().await.expect("begin customer lock");
-        sqlx::query(
-            "SELECT id FROM customers WHERE tenant_id=$1 AND id=$2::uuid FOR UPDATE",
-        )
-        .bind(tenant)
-        .bind(&customer_id)
-        .fetch_one(&mut *held_lock)
-        .await
-        .expect("lock customer row");
+        sqlx::query("SELECT id FROM customers WHERE tenant_id=$1 AND id=$2::uuid FOR UPDATE")
+            .bind(tenant)
+            .bind(&customer_id)
+            .fetch_one(&mut *held_lock)
+            .await
+            .expect("lock customer row");
 
         let uri = format!("/finance/customers/{customer_id}/credit-exposure");
         let (status, _) = tokio::time::timeout(

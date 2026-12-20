@@ -45,14 +45,10 @@ pub(crate) fn routes() -> Router<AppState> {
 }
 
 /// Lock the customer row before computing exposure for a write-side credit decision.
- ///
- /// The separate statement after acquiring the lock observes commitments
- /// committed before the lock.
-async fn position_impl(
+pub(crate) async fn position_for_update(
     tx: &mut Transaction<'_, Postgres>,
     tenant: Uuid,
     customer_id: Uuid,
-    lock_customer: bool,
 ) -> Result<Option<CreditPosition>, StatusCode> {
     position_impl(tx, tenant, customer_id, true).await
 }
@@ -66,15 +62,11 @@ pub(crate) async fn position_read_only(
     position_impl(tx, tenant, customer_id, false).await
 }
 
-
-///
-/// The customer lock serializes order confirmation and direct invoice creation
-/// per customer. The exposure query runs as a separate statement after the
-/// lock is acquired so it observes commitments committed before the lock.
-pub(crate) async fn position_for_update(
+async fn position_impl(
     tx: &mut Transaction<'_, Postgres>,
     tenant: Uuid,
     customer_id: Uuid,
+    lock_customer: bool,
 ) -> Result<Option<CreditPosition>, StatusCode> {
     let customer_sql = if lock_customer {
         "SELECT credit_limit::text AS credit_limit, currency, (credit_limit > 0) AS enforced
@@ -84,11 +76,11 @@ pub(crate) async fn position_for_update(
          FROM customers WHERE tenant_id=$1 AND id=$2"
     };
     let customer = sqlx::query(customer_sql)
-    .bind(tenant)
-    .bind(customer_id)
-    .fetch_optional(&mut **tx)
-    .await
-    .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+        .bind(tenant)
+        .bind(customer_id)
+        .fetch_optional(&mut **tx)
+        .await
+        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
     let Some(customer) = customer else {
         return Ok(None);
     };

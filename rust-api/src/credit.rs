@@ -44,7 +44,29 @@ pub(crate) fn routes() -> Router<AppState> {
     )
 }
 
-/// Lock the customer row and compute its current credit position.
+/// Lock the customer row before computing exposure for a write-side credit decision.
+ ///
+ /// The separate statement after acquiring the lock observes commitments
+ /// committed before the lock.
+async fn position_impl(
+    tx: &mut Transaction<'_, Postgres>,
+    tenant: Uuid,
+    customer_id: Uuid,
+    lock_customer: bool,
+) -> Result<Option<CreditPosition>, StatusCode> {
+    position_impl(tx, tenant, customer_id, true).await
+}
+
+/// Compute a credit position for a read-only request without taking a row lock.
+pub(crate) async fn position_read_only(
+    tx: &mut Transaction<'_, Postgres>,
+    tenant: Uuid,
+    customer_id: Uuid,
+) -> Result<Option<CreditPosition>, StatusCode> {
+    position_impl(tx, tenant, customer_id, false).await
+}
+
+
 ///
 /// The customer lock serializes order confirmation and direct invoice creation
 /// per customer. The exposure query runs as a separate statement after the
@@ -54,10 +76,14 @@ pub(crate) async fn position_for_update(
     tenant: Uuid,
     customer_id: Uuid,
 ) -> Result<Option<CreditPosition>, StatusCode> {
-    let customer = sqlx::query(
+    let customer_sql = if lock_customer {
         "SELECT credit_limit::text AS credit_limit, currency, (credit_limit > 0) AS enforced
-         FROM customers WHERE tenant_id=$1 AND id=$2 FOR UPDATE",
-    )
+         FROM customers WHERE tenant_id=$1 AND id=$2 FOR UPDATE"
+    } else {
+        "SELECT credit_limit::text AS credit_limit, currency, (credit_limit > 0) AS enforced
+         FROM customers WHERE tenant_id=$1 AND id=$2"
+    };
+    let customer = sqlx::query(customer_sql)
     .bind(tenant)
     .bind(customer_id)
     .fetch_optional(&mut **tx)
@@ -216,7 +242,7 @@ async fn credit_exposure(
         Ok(value) => value,
         Err(status) => return error(status, "authorization failed"),
     };
-    let position = match position_for_update(&mut tx, p.tenant_id, customer_id).await {
+    let position = match position_read_only(&mut tx, p.tenant_id, customer_id).await {
         Ok(Some(value)) => value,
         Ok(None) => return error(StatusCode::NOT_FOUND, "customer not found in this tenant"),
         Err(status) => return error(status, "database unavailable"),
@@ -505,6 +531,74 @@ mod tests {
         assert_eq!(unlimited_exposure["credit_enforced"], false);
         assert_eq!(unlimited_exposure["available_credit"], Value::Null);
 
+        identity.finish().await;
+        admin.close().await;
+        runtime.close().await;
+    }
+
+    #[tokio::test]
+    async fn credit_exposure_read_does_not_lock_customer_row() {
+        let _guard = crate::auth::TEST_AUTH_ENV_LOCK.lock().await;
+        let (admin, runtime) = connect_pools().await;
+        let identity = seed_identity(
+            &admin,
+            "credit-read-lock",
+            &[
+                "crm.customers.read",
+                "crm.customers.create",
+                "finance.receivables.read",
+            ],
+        )
+        .await;
+        let tenant = identity.tenant;
+        let token = identity.token.clone();
+        let app = Router::new()
+            .merge(routes())
+            .merge(crate::commerce::routes())
+            .with_state(AppState {
+                database: Some(runtime.clone()),
+                ..AppState::default()
+            });
+
+        let (create_status, customer) = send_json(
+            &app,
+            Method::POST,
+            "/crm/customers",
+            &token,
+            Some("credit-read-lock-customer"),
+            Some(json!({
+                "code": format!("CRL-{tenant}"),
+                "name": "Credit read lock customer",
+                "credit_limit": "100.0000",
+                "currency": "MMK"
+            })),
+        )
+        .await;
+        assert_eq!(create_status, StatusCode::CREATED);
+        let customer_id = customer["id"].as_str().expect("customer id").to_owned();
+
+        // Hold the customer's row lock on the admin connection. The GET path
+        // must remain a plain read and complete without waiting for this lock.
+        let mut held_lock = admin.begin().await.expect("begin customer lock");
+        sqlx::query(
+            "SELECT id FROM customers WHERE tenant_id=$1 AND id=$2::uuid FOR UPDATE",
+        )
+        .bind(tenant)
+        .bind(&customer_id)
+        .fetch_one(&mut *held_lock)
+        .await
+        .expect("lock customer row");
+
+        let uri = format!("/finance/customers/{customer_id}/credit-exposure");
+        let (status, _) = tokio::time::timeout(
+            std::time::Duration::from_secs(2),
+            send_json(&app, Method::GET, &uri, &token, None, None),
+        )
+        .await
+        .expect("credit exposure GET must not wait on a customer row lock");
+        assert_eq!(status, StatusCode::OK);
+
+        held_lock.rollback().await.expect("release customer lock");
         identity.finish().await;
         admin.close().await;
         runtime.close().await;

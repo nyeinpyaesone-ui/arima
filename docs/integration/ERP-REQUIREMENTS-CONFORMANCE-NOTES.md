@@ -43,9 +43,6 @@ missing scope:
 - PO-backed supplier invoice posting performs a three-way check against accepted receipts, item, price and remaining quantity (`rust-api/src/invoice_posting.rs`); tolerance/exception handling and payment controls remain gaps.
 - Sales returns already link to posted shipments and post inbound stock movements (`rust-api/src/fulfillment/returns.rs`); inspection/disposition and credit-note/refund linkage remain gaps.
 - Procurement returns already link to posted goods receipts and post outbound stock movements (`rust-api/src/fulfillment/returns.rs`); PO revision history and debit-note/AP integration remain gaps.
-- PO-backed supplier invoice posting performs a three-way check against accepted receipts, item, price and remaining quantity (`rust-api/src/invoice_posting.rs`); tolerance/exception handling and payment controls remain gaps.
-- Sales returns already link to posted shipments and post inbound stock movements (`rust-api/src/fulfillment/returns.rs`); inspection/disposition and credit-note/refund linkage remain gaps.
-- Procurement returns already link to posted goods receipts and post outbound stock movements (`rust-api/src/fulfillment/returns.rs`); PO revision history and debit-note/AP integration remain gaps.
 
 ## 3. Recommended edits to the scope baseline itself
 

@@ -44,6 +44,18 @@ impl ToolAuditContext {
             denied_action: "ai.agent.tool.denied",
         }
     }
+
+    /// For the MCP tool-call surface, which audits against its own entity
+    /// rather than an `ai_agent_run`. Unused until that surface lands.
+    #[allow(dead_code)]
+    pub fn mcp_tool_call(call_id: Uuid) -> Self {
+        Self {
+            entity_type: "mcp_tool_call",
+            entity_id: call_id,
+            executed_action: "mcp.tool.executed",
+            denied_action: "mcp.tool.denied",
+        }
+    }
 }
 
 pub fn is_registered_tool(name: &str) -> bool {
@@ -245,5 +257,22 @@ mod tests {
             tool_descriptors(&["admin:*".to_owned()])[0]["name"],
             SEARCH_SUPPLIERS_TOOL
         );
+    }
+
+    #[test]
+    fn audit_contexts_pin_their_own_entity_and_action_names() {
+        let run_id = Uuid::new_v4();
+        let run = ToolAuditContext::ai_agent_run(run_id);
+        assert_eq!(run.entity_type, "ai_agent_run");
+        assert_eq!(run.entity_id, run_id);
+        assert_eq!(run.executed_action, "ai.agent.tool.executed");
+        assert_eq!(run.denied_action, "ai.agent.tool.denied");
+
+        let call_id = Uuid::new_v4();
+        let call = ToolAuditContext::mcp_tool_call(call_id);
+        assert_eq!(call.entity_type, "mcp_tool_call");
+        assert_eq!(call.entity_id, call_id);
+        assert_eq!(call.executed_action, "mcp.tool.executed");
+        assert_eq!(call.denied_action, "mcp.tool.denied");
     }
 }

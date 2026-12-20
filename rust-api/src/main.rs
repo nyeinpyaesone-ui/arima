@@ -306,6 +306,11 @@ mod tests {
         assert!(html.contains("id=\"overview-alerts\""));
         assert!(javascript.contains("refreshOverview"));
         assert!(javascript.contains("overview-connect-form"));
+        assert!(html.contains("id=\"finance-advance-pay-bank\""));
+        assert!(html.contains("id=\"finance-advance-pay-account\""));
+        assert!(html.contains("id=\"finance-advance-pay-period\""));
+        assert!(html.contains("id=\"finance-advance-apply-period\""));
+        assert!(javascript.contains("setOptions(select, openPeriods"));
         assert!(html.contains("id=\"procurement-view\""));
         assert!(html.contains("id=\"procurement-connect-form\""));
         assert!(html.contains("id=\"people-view\""));

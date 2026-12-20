@@ -320,15 +320,15 @@
     $("#finance-customer-receipts").innerHTML = renderPayments(data.customerReceipts || [], customers, "customer_id", "receipt_number", "received_on", "No customer receipts found.");
     $("#finance-supplier-payments").innerHTML = renderPayments(data.supplierPayments || [], suppliers, "supplier_id", "payment_number", "paid_on", "No supplier payments found.");
     const openPeriods = (data.periods || []).filter((row) => row.status === "OPEN").map((row) => ({ id: row.id, label: row.name + " · " + row.starts_on + "–" + row.ends_on }));
-    document.querySelectorAll("[data-finance-period]").forEach((select) => setOptions("#" + select.id, openPeriods, "Select open accounting period"));
+    document.querySelectorAll("[data-finance-period]").forEach((select) => setOptions(select, openPeriods, "Select open accounting period"));
     const activeAccounts = (data.accounts || []).filter((row) => row.is_active);
     document.querySelectorAll("[data-finance-account]").forEach((select) => {
       const allowed = (select.dataset.financeAccount || "").split(",").filter(Boolean);
       const options = activeAccounts.filter((row) => allowed.includes(row.account_type)).map((row) => ({ id: row.id, label: row.code + " · " + row.name + " (" + row.account_type + ")" }));
-      setOptions("#" + select.id, options, "Select compatible account");
+      setOptions(select, options, "Select compatible account");
     });
     const activeBanks = (data.bankAccounts || []).filter((row) => row.is_active).map((row) => ({ id: row.id, label: row.code + " · " + row.name + " · " + row.currency }));
-    document.querySelectorAll("[data-finance-bank]").forEach((select) => setOptions("#" + select.id, activeBanks, "Select active bank account"));
+    document.querySelectorAll("[data-finance-bank]").forEach((select) => setOptions(select, activeBanks, "Select active bank account"));
     const documentLabel = (row, numberKey, amountKey) => row[numberKey] + " · " + row[amountKey] + " " + row.currency;
     setOptions("#finance-sales-invoice-post-id", (data.salesInvoices || []).filter((row) => row.status === "DRAFT").map((row) => ({ id: row.id, label: documentLabel(row, "invoice_number", "total_amount") })), "Select draft customer invoice");
     setOptions("#finance-supplier-invoice-post-id", (data.supplierInvoices || []).filter((row) => row.status === "DRAFT").map((row) => ({ id: row.id, label: documentLabel(row, "invoice_number", "total_amount") })), "Select draft supplier invoice");
@@ -514,7 +514,7 @@
     if (Array.isArray(orders)) {
       const counts = new Map();
       orders.forEach((row) => { const status = row.status || "UNKNOWN"; counts.set(status, (counts.get(status) || 0) + 1); });
-      const breakdown = Array.from(counts.entries()).map(([status, count]) => count + " " + status).join(" · ");
+      const breakdown = Array.from(counts.entries()).map(([status, count]) => escapeHtml(String(count)) + " " + escapeHtml(status)).join(" · ");
       overviewMetric("orders", escapeHtml(String(orders.length)), orders.length ? breakdown : "No sales orders found.");
     } else {
       overviewMetric("orders", "Unavailable", "Sales order access unavailable.");

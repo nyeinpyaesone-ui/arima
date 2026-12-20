@@ -512,9 +512,9 @@
               <form id="finance-advance-pay-form" class="procurement-form">
                 <h3>Pay approved advance</h3>
                 <label class="field">Approved advance<select name="advance_id" id="finance-advance-pay-id" required><option value="">Connect to load approved advances</option></select></label>
-                <label class="field">Bank account<select name="bank_account_id" data-finance-bank required><option value="">Connect to load active banks</option></select></label>
-                <label class="field">Supplier advance asset account<select name="advance_account_id" data-finance-account="ASSET" required><option value="">Connect to load active asset accounts</option></select></label>
-                <label class="field">Accounting period<select name="period_id" data-finance-period required><option value="">Connect to load open periods</option></select></label>
+                <label class="field">Bank account<select id="finance-advance-pay-bank" name="bank_account_id" data-finance-bank required><option value="">Connect to load active banks</option></select></label>
+                <label class="field">Supplier advance asset account<select id="finance-advance-pay-account" name="advance_account_id" data-finance-account="ASSET" required><option value="">Connect to load active asset accounts</option></select></label>
+                <label class="field">Accounting period<select id="finance-advance-pay-period" name="period_id" data-finance-period required><option value="">Connect to load open periods</option></select></label>
                 <label class="field">Paid on<input name="paid_on" type="date" required></label>
                 <button class="button primary" type="submit">Post advance payment</button>
               </form>
@@ -523,7 +523,7 @@
                 <label class="field">Paid advance<select name="advance_id" id="finance-advance-apply-id" required><option value="">Connect to load paid advances</option></select></label>
                 <label class="field">Posted supplier invoice<select name="invoice_id" id="finance-advance-invoice-id" required><option value="">Connect to load posted invoices</option></select></label>
                 <label class="field">Application amount<input name="amount" inputmode="decimal" pattern="[0-9]+(\.[0-9]{1,4})?" required></label>
-                <label class="field">Accounting period<select name="period_id" data-finance-period required><option value="">Connect to load open periods</option></select></label>
+                <label class="field">Accounting period<select id="finance-advance-apply-period" name="period_id" data-finance-period required><option value="">Connect to load open periods</option></select></label>
                 <label class="field">Applied on<input name="applied_on" type="date" required></label>
                 <button class="button primary" type="submit">Apply advance</button>
               </form>

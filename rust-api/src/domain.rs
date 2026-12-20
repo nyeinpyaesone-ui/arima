@@ -93,8 +93,9 @@ pub async fn audit(
     id: Uuid,
     data: Value,
 ) -> Result<(), sqlx::Error> {
-    sqlx::query("INSERT INTO audit_events (id,tenant_id,actor_user_id,action,entity_type,entity_id,event_data) VALUES ($1,$2,$3,$4,$5,$6,$7)")
-        .bind(Uuid::new_v4()).bind(tenant).bind(actor).bind(action).bind(entity).bind(id.to_string()).bind(data)
+    let request_id = crate::request_context::current_request_id();
+    sqlx::query("INSERT INTO audit_events (id,tenant_id,actor_user_id,action,entity_type,entity_id,request_id,event_data) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)")
+        .bind(Uuid::new_v4()).bind(tenant).bind(actor).bind(action).bind(entity).bind(id.to_string()).bind(request_id).bind(data)
         .execute(&mut **tx).await?;
     Ok(())
 }

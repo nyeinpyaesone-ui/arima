@@ -132,7 +132,7 @@ jobs:
             --arg run_id "$WORKFLOW_RUN_ID" \
             --arg run_url "$WORKFLOW_RUN_URL" \
             --arg created_at "$RUN_STARTED_AT" \
-            --arg alembic_revision "0029_stock_reconciliation_repair" \
+            --arg alembic_revision "0030_audit_chain" \
             '{
               schema_version: 1,
               version: $version,
@@ -195,7 +195,7 @@ jobs:
           - Commit: `@COMMIT@`
           - Rust API digest: `@API_DIGEST@`
           - Outbox worker digest: `@WORKER_DIGEST@`
-          - Alembic head: `0029_stock_reconciliation_repair`
+          - Alembic head: `0030_audit_chain`
           - SBOM/provenance: attached by Buildx (`sbom: true`, `provenance: mode=max`)
 
           ### Installation

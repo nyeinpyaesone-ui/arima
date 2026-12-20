@@ -17,7 +17,7 @@ clarification, not a fix.
 
 | Requirement (doc) | Evidence in repo (current HEAD) | Status |
 |---|---|---|
-| §2 Audit records "request ID", actor, legal entity, redacted before/after, tamper evidence | `observability.rs`/`contract.rs` normalize `x-request-id`, echo it and set error-envelope `trace_id`; JSON logs are default (`logging.rs`). `audit_events` (`0001`/`0002`) has append-only/truncate triggers but no request ID, legal-entity, impersonator, IP/user-agent or hash-chain/WORM columns, and audit reads are not audited. | **Partial** |
+| §2 Audit records "request ID", actor, legal entity, redacted before/after, tamper evidence | `observability.rs`/`contract.rs` normalize `x-request-id`, echo it and set error-envelope `trace_id`; JSON logs are default (`logging.rs`); `request_context.rs` propagates the request ID into API audit inserts. Migration `0030_audit_chain` adds `request_id`, per-tenant `chain_seq`, `prev_hash` and `event_hash` with a trigger chaining every writer (including legacy backfill). Still no legal-entity, impersonator, IP/user-agent metadata, allowlisted before/after redaction, audited audit reads or WORM layer. | **Partial** |
 | §3 Observability, §5.7 API governance | `/metrics` (`main.rs`, `observability.rs`) exposes build identity, DB readiness/pool and bounded HTTP series; health endpoints expose version/revision. No W3C `traceparent`/OpenTelemetry spans, tenant/actor log context, outbox lag metrics on API, dashboards/SLO burn alerts, rate limiting, uniform cursor pagination, ETag/If-Match or 202 job resources. | **Partial** |
 | §2 Approval: configurable policy, immutable decision history | Approval logic is hand-rolled in `supplier_advances.rs`, `ai_agent.rs`, the routed `approve_purchase_order` handler (`procurement/purchase_orders.rs`) and other lifecycle handlers; no shared workflow engine, approval matrix, delegation/SLA or append-only transition history. | **Partial** |
 | §3 Dependency/vulnerability scanning, SBOM/provenance | `.github/workflows/dependency-security.yml` runs cargo-audit, cargo-deny, PR dependency review and weekly schedule; `security-scans.yml` runs cargo-audit and HIGH/CRITICAL Trivy; pinned Trivy scans run in core qualification, publishing and staging deploy; release/publish attach SBOM/provenance. | **Implemented in CI; exact-head results remain release evidence** |
@@ -41,6 +41,7 @@ missing scope:
 - OIDC/JWKS authorization-code + PKCE browser sign-in via public `/app/config.json` with in-memory token/verifier/state; paste-token fallback remains when OIDC client config is absent (`web/`, `main.rs`).
 - PostgreSQL RLS with forced tenant isolation and non-owner/NOBYPASSRLS runtime roles, runtime ACL verifier (`scripts/db/verify-runtime-security.sql`) and grant source (`scripts/db/grant-runtime-privileges.sql`).
 - Bounded tenant-scoped operator idempotency pruning (`0027`) with qualification tests; no runtime `DELETE` on `idempotency_keys`.
+- Request-correlated, per-tenant hash-chained append-only audit events (`0030_audit_chain`) with a database trigger covering API and operator-script writers.
 - AI run endpoints (`/api/v1/ai/agent/runs`, `/api/v1/ai/agent/runs/{run_id}`) with provenance/recovery, one read-only permission-checked tool (`procurement.search_suppliers`) and unused `#[allow(dead_code)]` MCP descriptor/audit scaffolding with unit tests.
 - Stock projection reconciliation repair through tenant-context-checked `SECURITY DEFINER` function (`0029_stock_reconciliation_repair`).
 - Exact-decimal (`NUMERIC`) money/quantity handling.
@@ -59,7 +60,7 @@ The review package has incorporated these baseline edits: runtime/migration line
 
 ## 4. Immediate code-level follow-ups (not doc edits)
 
-- Carry request IDs into `audit_events`, add required audit metadata/redaction, tamper-evident integrity and audited audit reads.
+- Audit request correlation and tamper-evident hash chaining through `0030_audit_chain` (per-tenant trigger-maintained chain, including operator-script writes); remaining gaps are legal-entity/impersonator/IP/user-agent metadata, before/after redaction policy and audited audit reads.
 - Extend observability beyond request correlation/HTTP metrics: W3C trace propagation/spans, safe tenant/actor context, outbox lag/DLQ telemetry, dashboards, SLO burn alerts and runbooks.
 - Keep the existing dependency/image scanning gates current and record exact-head results as release evidence.
 - Add an automated schedule for the existing bounded operator-only idempotency pruning procedure; preserve its tenant scope and 30-day minimum, and tighten key scope to tenant+actor+route.

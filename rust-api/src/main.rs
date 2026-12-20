@@ -21,6 +21,7 @@ mod org_inventory_setup;
 mod pos;
 mod pos_close;
 mod procurement;
+mod request_context;
 mod settlement;
 mod stock_ops;
 mod supplier_advances;

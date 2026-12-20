@@ -302,6 +302,10 @@ BEGIN
            OR has_table_privilege(r.rolname, 'public.integration_outbox_tenants', 'TRUNCATE')
            OR has_table_privilege(r.rolname, 'public.integration_outbox_tenants', 'REFERENCES')
            OR has_table_privilege(r.rolname, 'public.integration_outbox_tenants', 'TRIGGER')
+           OR has_any_column_privilege(r.rolname, 'public.integration_outbox_tenants', 'SELECT')
+           OR has_any_column_privilege(r.rolname, 'public.integration_outbox_tenants', 'INSERT')
+           OR has_any_column_privilege(r.rolname, 'public.integration_outbox_tenants', 'UPDATE')
+           OR has_any_column_privilege(r.rolname, 'public.integration_outbox_tenants', 'REFERENCES')
            -- These SECURITY DEFINER entry points are a privileged cross-tenant
            -- surface. A runtime-activatable role must not expose their EXECUTE ACL.
            OR has_function_privilege(r.rolname, 'public.arima_outbox_tenant_ids()', 'EXECUTE')

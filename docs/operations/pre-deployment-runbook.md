@@ -18,7 +18,7 @@ root Python `Dockerfile`) still requires explicit owner approval per
 - Merge order matters when two branches touch the same files. Land dependency/CI PRs first,
   then feature PRs, rebasing each one onto the new `main`.
 - Record the Alembic head the merge introduces (`migrations/versions/`, currently
-  `0028_ai_provenance`).
+  `0029_stock_reconciliation_repair`).
 
 ## 2. Schema rollout (hosted database)
 
@@ -27,7 +27,7 @@ migration identity before the new application behaviour is exercised.
 
 ```bash
 export MIGRATION_DATABASE_URL=...        # arima_migrator (schema owner), never a runtime URL
-export ARIMA_DB_RUNTIME_USER=arima_runtime   # required: migration 0027 grants/revokes against it
+export ARIMA_DB_RUNTIME_USER=arima_runtime   # required: migrations 0027 and 0029 grant/revoke against it
 alembic current
 alembic upgrade head
 alembic current                          # must print the expected head
@@ -35,7 +35,9 @@ alembic current                          # must print the expected head
 
 `ARIMA_DB_RUNTIME_USER` must be the **actual** non-owner runtime role of that database.
 Migration `0027_idempotency_retention` fails closed without it, and using the wrong name
-would revoke `DELETE` on `idempotency_keys` from the wrong role.
+would revoke `DELETE` on `idempotency_keys` from the wrong role. Migration
+`0029_stock_reconciliation_repair` also grants `EXECUTE` on its repair function to this
+role and fails closed without it.
 
 Then re-apply grants and verify, as the bootstrap/migration administrator:
 
@@ -58,10 +60,11 @@ privilege regression.
 |---|---|---|
 | `0027_idempotency_retention` | Adds `arima_prune_idempotency_keys(uuid, interval, integer)`, a `SECURITY DEFINER` operator-only function (≥30 days, batch 1–1000, excludes AI-linked rows); revokes `DELETE` on `idempotency_keys` from the runtime role | Python parity runtime and Rust API only insert/update replay evidence, never delete it |
 | `0028_ai_provenance` | Adds `ai_agent_runs.provenance` (`NOT NULL DEFAULT 'ai_generated'`) plus a check constraint | Additive with a server default; inserts that omit the column keep working |
+| `0029_stock_reconciliation_repair` | Adds tenant-context-checked `SECURITY DEFINER` function `arima_repair_stock_balances(uuid)` with pinned `search_path` and runtime `EXECUTE`; seeds `inventory.stock.reconcile` | Runtime keeps no direct DML on `stock_balances`; the audited repair endpoint calls the function inside its idempotent transaction |
 
-Both revisions are reversible (`alembic downgrade 0026_supplier_advances_force_rls`
-restores the prior grants). Prefer rolling forward; a downgrade drops the pruning function
-and its revocations.
+All three revisions are reversible (`alembic downgrade 0026_supplier_advances_force_rls`
+restores the prior grants). Prefer rolling forward; a downgrade drops the repair and
+pruning functions and their revocations.
 
 ## 3. Application rollout
 
@@ -94,7 +97,7 @@ placeholder manifests.
 |---|---|
 | `staging` environment secret `KUBE_CONFIG_STAGING` (base64 kubeconfig) | absent — deploy job fails closed |
 | `staging` environment variable `STAGING_KUBE_CONTEXT` (non-production) | absent |
-| Published `sha-<commit>` API and worker images with digests | produced by the core workflow `publish-images` job on `main` |
+| Published release API and worker images with digests | produced by tag-driven `release.yml` via `reusable-container-publish.yml`; dispatch staging with `image-tag=<published tag>` |
 | Approved default-deny NetworkPolicy plus narrow API/worker, DNS, database and webhook exceptions | missing; `scripts/operations/staging-deploy-preflight.py` rejects it |
 | Staging PostgreSQL with separate runtime/worker/migration roles, staging OIDC issuer, approved webhook receiver and secret delivery | operator-supplied |
 | `python3 scripts/operations/staging-deploy-preflight.py <rendered.yaml>` passes on the operator-rendered manifest | passes only after digests and NetworkPolicy are supplied |

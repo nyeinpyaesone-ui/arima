@@ -68,15 +68,20 @@ publishing is centralized in `reusable-container-publish.yml`, and GitHub
 Release creation waits for `docker-publish` to finish scanning and publishing.
 Do not add a second release path. Release `workflow_dispatch` runs on the
 validated tag ref still pass through hosted qualification and `trusted-gate`.
-Trusted `main` pushes publish `sha-<commit>`/`main` images and
-then auto-deploy the publisher's exact digests to staging through
-`kubernetes-staging-manifest-validation.yml` (`environment: staging`,
-`confirm=arima-staging`, prod-context refusal, digest pinning, pre-apply scan
-and captured-revision rollback); manual dispatch remains the fallback and
-resolves then scans the tag digest before applying. Called reusable workflows do
-not receive caller secrets implicitly, so the staging deploy caller passes
-`KUBE_CONFIG_STAGING` explicitly and the called workflow declares it as a
-required `workflow_call` secret.
+`main` pushes do not publish or auto-deploy. Tag-driven `release.yml` calls
+`reusable-container-publish.yml`, which scans locally built candidates,
+pushes the immutable version tag with SBOM/provenance attestations, and verifies
+and reports registry digests. Staging deployment is a manual dispatch of
+`kubernetes-staging-manifest-validation.yml` on `main` (`deploy=true`,
+`confirm=arima-staging`, `image-tag=<published tag>`) or a `workflow_call`
+caller on `main` (`auto-deploy=true`, `confirm=arima-staging`, `api-digest`,
+`worker-digest`; `environment: staging`, prod-context refusal, digest pinning,
+pre-apply scan and captured-revision rollback); deployment requests outside
+`main` fail closed instead of being skipped. Manual dispatch resolves the
+supplied published tag to digests and scans them before applying.
+Called reusable workflows do not receive caller secrets implicitly, so the
+staging deploy caller passes `KUBE_CONFIG_STAGING` explicitly and the called
+workflow declares it as a required `workflow_call` secret.
 
 ### GitHub-hosted runners
 

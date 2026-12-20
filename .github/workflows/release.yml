@@ -132,7 +132,7 @@ jobs:
             --arg run_id "$WORKFLOW_RUN_ID" \
             --arg run_url "$WORKFLOW_RUN_URL" \
             --arg created_at "$RUN_STARTED_AT" \
-            --arg alembic_revision "0028_ai_provenance" \
+            --arg alembic_revision "0029_stock_reconciliation_repair" \
             '{
               schema_version: 1,
               version: $version,
@@ -195,7 +195,7 @@ jobs:
           - Commit: `@COMMIT@`
           - Rust API digest: `@API_DIGEST@`
           - Outbox worker digest: `@WORKER_DIGEST@`
-          - Alembic head: `0028_ai_provenance`
+          - Alembic head: `0029_stock_reconciliation_repair`
           - SBOM/provenance: attached by Buildx (`sbom: true`, `provenance: mode=max`)
 
           ### Installation
@@ -252,7 +252,5 @@ jobs:
       version: ${{ needs.validate-version.outputs.version }}
       api-tags: |
         ghcr.io/${{ github.repository }}/arima-rust-api:${{ needs.validate-version.outputs.version }}
-        ghcr.io/${{ github.repository }}/arima-rust-api:latest
       worker-tags: |
         ghcr.io/${{ github.repository }}/arima-outbox-worker:${{ needs.validate-version.outputs.version }}
-        ghcr.io/${{ github.repository }}/arima-outbox-worker:latest

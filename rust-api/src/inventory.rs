@@ -46,9 +46,17 @@ struct ReservationInput {
     reference_id: String,
     quantity: String,
 }
+#[derive(Deserialize)]
+struct StockRepairInput {
+    reason: String,
+}
 
 fn error(status: StatusCode, detail: &'static str) -> Response {
     crate::contract::error_response(status, detail)
+}
+fn repair_reason(value: &str) -> Option<&str> {
+    let value = value.trim();
+    (!value.is_empty() && value.chars().count() <= 500).then_some(value)
 }
 fn valid_idempotency_key(value: &str) -> bool {
     (8..=200).contains(&value.trim().len())
@@ -96,6 +104,10 @@ pub(crate) fn routes() -> Router<AppState> {
         .route(
             "/inventory/stock/reconciliation",
             get(reconcile_stock_balances),
+        )
+        .route(
+            "/inventory/stock/reconciliation/repair",
+            post(repair_stock_balances),
         )
         .route("/inventory/stock/movements", get(list_movements))
 }
@@ -773,6 +785,171 @@ async fn reconcile_stock_balances(State(s): State<AppState>, h: HeaderMap) -> im
     }
 }
 
+async fn repair_stock_balances(
+    State(s): State<AppState>,
+    h: HeaderMap,
+    Json(input): Json<StockRepairInput>,
+) -> Response {
+    let Some(pool) = s.database else {
+        return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+    };
+    let principal = match domain::authorize(&h, &pool, "inventory.stock.reconcile").await {
+        Ok(v) => v,
+        Err(c) => return error(c, "authorization failed"),
+    };
+    let idem = match key(&h) {
+        Ok(v) => v,
+        Err(c) => return error(c, "Idempotency-Key required"),
+    };
+    let Some(reason) = repair_reason(&input.reason) else {
+        return error(
+            StatusCode::BAD_REQUEST,
+            "repair reason is required and must be at most 500 characters",
+        );
+    };
+    let request = json!({"action":"repair_stock_reconciliation","reason":reason});
+    let mut tx = match pool.begin().await {
+        Ok(v) => v,
+        Err(_) => return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable"),
+    };
+    if sqlx::query("SET TRANSACTION ISOLATION LEVEL SERIALIZABLE")
+        .execute(&mut *tx)
+        .await
+        .is_err()
+        || domain::set_tenant(&mut tx, principal.tenant_id)
+            .await
+            .is_err()
+    {
+        return error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "database transaction could not be initialized",
+        );
+    }
+    let p = match domain::authorize_in_transaction(&h, &mut tx, "inventory.stock.reconcile").await {
+        Ok(v) => v,
+        Err(c) => return error(c, "authorization failed"),
+    };
+    let claim = match domain::claim_idempotency(&mut tx, p.tenant_id, idem, &request).await {
+        Ok(v) => v,
+        Err(c) => return error(c, "idempotency conflict"),
+    };
+    if let IdempotencyResult::Replay(status, body) = claim {
+        return (
+            StatusCode::from_u16(status).unwrap_or(StatusCode::OK),
+            Json(body),
+        )
+            .into_response();
+    }
+    let IdempotencyResult::New(iid) = claim else {
+        unreachable!()
+    };
+    let rows = sqlx::query(
+        "SELECT out_warehouse_id AS warehouse_id,
+                out_item_id AS item_id,
+                out_previous_on_hand::text AS previous_on_hand,
+                out_ledger_on_hand::text AS ledger_on_hand,
+                out_previous_reserved::text AS previous_reserved,
+                out_active_reserved::text AS active_reserved
+         FROM public.arima_repair_stock_balances($1)",
+    )
+    .bind(p.tenant_id)
+    .fetch_all(&mut *tx)
+    .await;
+    let rows = match rows {
+        Ok(v) => v,
+        Err(err) => {
+            return match &err {
+                sqlx::Error::Database(db)
+                    if matches!(db.code().as_deref(), Some("40001" | "40P01")) =>
+                {
+                    error(
+                        StatusCode::CONFLICT,
+                        "concurrent stock change detected; retry stock reconciliation repair",
+                    )
+                }
+                sqlx::Error::Database(db)
+                    if matches!(db.code().as_deref(), Some("23503" | "23505" | "23514")) =>
+                {
+                    error(
+                        StatusCode::CONFLICT,
+                        "stock projection repair would violate stock constraints; reconcile reservations or source movements first",
+                    )
+                }
+                _ => error(
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    "stock projection repair failed",
+                ),
+            };
+        }
+    };
+    let repair_id = Uuid::new_v4();
+    let mut repaired = Vec::new();
+    for row in &rows {
+        repaired.push(json!({
+            "warehouse_id": row.get::<Uuid, _>("warehouse_id"),
+            "item_id": row.get::<Uuid, _>("item_id"),
+            "previous_on_hand": row.get::<String, _>("previous_on_hand"),
+            "ledger_on_hand": row.get::<String, _>("ledger_on_hand"),
+            "previous_reserved": row.get::<String, _>("previous_reserved"),
+            "active_reserved": row.get::<String, _>("active_reserved")
+        }));
+    }
+    let repaired_count = repaired.len();
+    let status = if repaired_count == 0 {
+        "RECONCILED"
+    } else {
+        "REPAIRED"
+    };
+    let body = json!({
+        "repair_id": repair_id,
+        "status": status,
+        "repaired_count": repaired_count,
+        "repaired": repaired
+    });
+    let audit_result = if repaired_count == 0 {
+        Ok(())
+    } else {
+        domain::audit(
+            &mut tx,
+            p.tenant_id,
+            p.user_id,
+            "stock_reconciliation.repaired",
+            "stock_reconciliation",
+            repair_id,
+            json!({"reason": reason, "result": body.clone()}),
+        )
+        .await
+    };
+    if audit_result.is_err()
+        || domain::complete_idempotency(&mut tx, iid, 200, body.clone())
+            .await
+            .is_err()
+    {
+        return error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "audit/idempotency write failed",
+        );
+    }
+    if let Err(err) = tx.commit().await {
+        return if matches!(
+            &err,
+            sqlx::Error::Database(db)
+                if matches!(db.code().as_deref(), Some("40001" | "40P01"))
+        ) {
+            error(
+                StatusCode::CONFLICT,
+                "concurrent stock change detected; retry stock reconciliation repair",
+            )
+        } else {
+            error(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "stock reconciliation repair commit failed",
+            )
+        };
+    }
+    (StatusCode::OK, Json(body)).into_response()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -869,5 +1046,215 @@ mod idempotency_key_tests {
         assert!(valid_idempotency_key(&"x".repeat(200)));
         assert!(!valid_idempotency_key(&"x".repeat(201)));
         assert!(!valid_idempotency_key("        "));
+    }
+}
+
+#[cfg(test)]
+mod reconciliation_repair_tests {
+    use super::{repair_reason, routes};
+    use crate::{
+        AppState,
+        test_support::{connect_pools, seed_identity, seed_stock_receipt, send_json},
+    };
+    use axum::http::StatusCode;
+    use axum::{Router, http::Method};
+    use serde_json::json;
+    use sqlx::Row;
+    use uuid::Uuid;
+
+    #[test]
+    fn repair_reason_is_trimmed_and_bounded() {
+        assert_eq!(
+            repair_reason("  projection drift after manual update  "),
+            Some("projection drift after manual update")
+        );
+        assert_eq!(repair_reason("   "), None);
+        assert_eq!(repair_reason(&"x".repeat(500)).map(str::len), Some(500));
+        assert_eq!(repair_reason(&"x".repeat(501)), None);
+    }
+
+    #[tokio::test]
+    async fn repair_workflow_restores_balances_and_replays_idempotently() {
+        let _guard = crate::auth::TEST_AUTH_ENV_LOCK.lock().await;
+        let (admin, runtime) = connect_pools().await;
+        let identity = seed_identity(
+            &admin,
+            "stock-repair",
+            &["inventory.stock.read", "inventory.stock.reconcile"],
+        )
+        .await;
+        let tenant = identity.tenant;
+        let user = identity.user;
+        let token = identity.token.clone();
+        let warehouse = Uuid::new_v4();
+        let item = Uuid::new_v4();
+        sqlx::query(
+            "INSERT INTO warehouses(id,tenant_id,code,name) VALUES($1,$2,$3,'Repair warehouse')",
+        )
+        .bind(warehouse)
+        .bind(tenant)
+        .bind(warehouse.simple().to_string())
+        .execute(&admin)
+        .await
+        .expect("seed repair warehouse");
+        sqlx::query(
+            "INSERT INTO inventory_items(id,tenant_id,sku,name,base_uom) VALUES($1,$2,$3,'Repair item','EA')",
+        )
+        .bind(item)
+        .bind(tenant)
+        .bind(format!("SKU-R-{item}"))
+        .execute(&admin)
+        .await
+        .expect("seed repair item");
+        seed_stock_receipt(&admin, tenant, warehouse, item, user, "10").await;
+
+        let mut seed = admin.begin().await.expect("begin reservation seed");
+        sqlx::query("SELECT set_config('app.tenant_id',$1,true)")
+            .bind(tenant.to_string())
+            .execute(&mut *seed)
+            .await
+            .expect("set tenant context for reservation seed");
+        let reservation_id = Uuid::new_v4();
+        sqlx::query(
+            "INSERT INTO stock_reservations
+             (id,tenant_id,warehouse_id,item_id,reference_type,reference_id,quantity,created_by)
+             VALUES($1,$2,$3,$4,'TEST',$5,4,$6)",
+        )
+        .bind(reservation_id)
+        .bind(tenant)
+        .bind(warehouse)
+        .bind(item)
+        .bind(format!("reservation-{reservation_id}"))
+        .bind(user)
+        .execute(&mut *seed)
+        .await
+        .expect("seed active reservation");
+        sqlx::query(
+            "UPDATE stock_balances SET quantity_on_hand=99, quantity_reserved=0
+             WHERE tenant_id=$1 AND warehouse_id=$2 AND item_id=$3",
+        )
+        .bind(tenant)
+        .bind(warehouse)
+        .bind(item)
+        .execute(&mut *seed)
+        .await
+        .expect("create stock projection drift");
+        seed.commit().await.expect("commit stock repair fixture");
+
+        let app = Router::new().merge(routes()).with_state(AppState {
+            database: Some(runtime.clone()),
+            ..AppState::default()
+        });
+        let (check_status, check) = send_json(
+            &app,
+            Method::GET,
+            "/inventory/stock/reconciliation",
+            &token,
+            None,
+            None,
+        )
+        .await;
+        assert_eq!(check_status, StatusCode::OK);
+        assert_eq!(check["status"], "DRIFT_DETECTED");
+        assert_eq!(check["discrepancy_count"], 1);
+
+        let payload = json!({"reason":"restore projection after manual corruption"});
+        let (repair_status, repaired) = send_json(
+            &app,
+            Method::POST,
+            "/inventory/stock/reconciliation/repair",
+            &token,
+            Some("stock-repair-001"),
+            Some(payload.clone()),
+        )
+        .await;
+        assert_eq!(repair_status, StatusCode::OK);
+        assert_eq!(repaired["status"], "REPAIRED");
+        assert_eq!(repaired["repaired_count"], 1);
+        assert_eq!(repaired["repaired"][0]["warehouse_id"], json!(warehouse));
+        assert_eq!(repaired["repaired"][0]["item_id"], json!(item));
+        assert_eq!(repaired["repaired"][0]["previous_on_hand"], "99.0000");
+        assert_eq!(repaired["repaired"][0]["ledger_on_hand"], "10.0000");
+        assert_eq!(repaired["repaired"][0]["previous_reserved"], "0.0000");
+        assert_eq!(repaired["repaired"][0]["active_reserved"], "4.0000");
+        let repair_id = repaired["repair_id"]
+            .as_str()
+            .expect("repair id must be returned")
+            .to_owned();
+
+        let balance = sqlx::query(
+            "SELECT quantity_on_hand::text AS on_hand, quantity_reserved::text AS reserved
+             FROM stock_balances WHERE tenant_id=$1 AND warehouse_id=$2 AND item_id=$3",
+        )
+        .bind(tenant)
+        .bind(warehouse)
+        .bind(item)
+        .fetch_one(&admin)
+        .await
+        .expect("read repaired stock balance");
+        assert_eq!(balance.get::<String, _>("on_hand"), "10.0000");
+        assert_eq!(balance.get::<String, _>("reserved"), "4.0000");
+
+        let audit_count: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM audit_events
+             WHERE tenant_id=$1 AND action='stock_reconciliation.repaired' AND entity_id=$2",
+        )
+        .bind(tenant)
+        .bind(&repair_id)
+        .fetch_one(&admin)
+        .await
+        .expect("count stock repair audit rows");
+        assert_eq!(audit_count, 1);
+
+        let (replay_status, replayed) = send_json(
+            &app,
+            Method::POST,
+            "/inventory/stock/reconciliation/repair",
+            &token,
+            Some("stock-repair-001"),
+            Some(payload.clone()),
+        )
+        .await;
+        assert_eq!(replay_status, StatusCode::OK);
+        assert_eq!(replayed["repair_id"], repaired["repair_id"]);
+        assert_eq!(replayed["repaired_count"], 1);
+
+        let (conflict_status, _) = send_json(
+            &app,
+            Method::POST,
+            "/inventory/stock/reconciliation/repair",
+            &token,
+            Some("stock-repair-001"),
+            Some(json!({"reason":"a different repair request"})),
+        )
+        .await;
+        assert_eq!(conflict_status, StatusCode::CONFLICT);
+
+        let (clean_status, clean) = send_json(
+            &app,
+            Method::POST,
+            "/inventory/stock/reconciliation/repair",
+            &token,
+            Some("stock-repair-002"),
+            Some(payload),
+        )
+        .await;
+        assert_eq!(clean_status, StatusCode::OK);
+        assert_eq!(clean["status"], "RECONCILED");
+        assert_eq!(clean["repaired_count"], 0);
+
+        let denied = seed_identity(&admin, "stock-repair-denied", &["inventory.stock.read"]).await;
+        let (denied_status, _) = send_json(
+            &app,
+            Method::POST,
+            "/inventory/stock/reconciliation/repair",
+            &denied.token,
+            Some("stock-repair-denied-001"),
+            Some(json!({"reason":"must be denied"})),
+        )
+        .await;
+        assert_eq!(denied_status, StatusCode::FORBIDDEN);
+        denied.finish().await;
+        identity.finish().await;
     }
 }

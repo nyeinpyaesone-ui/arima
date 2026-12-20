@@ -639,7 +639,7 @@ mod tests {
             "return quantity must not exceed unreturned source quantity"
         );
         let return_state =
-            sqlx::query("SELECT status FROM sales_returns WHERE tenant_id=$1 AND id=$2")
+            sqlx::query("SELECT status FROM sales_returns WHERE tenant_id=$1 AND id=$2::uuid")
                 .bind(tenant)
                 .bind(&over_return_id)
                 .fetch_one(&admin)

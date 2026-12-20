@@ -27,10 +27,15 @@ on:
         required: false
         type: string
         default: ""
+      image-tag:
+        description: "Published GHCR image tag to resolve for manual staging deployment (required when deploying without digests)"
+        required: false
+        type: string
+        default: ""
   workflow_call:
     inputs:
       auto-deploy:
-        description: "Deploy the qualified main images after validation"
+        description: "Deploy the caller-provided digests after validation on main (requires confirm=arima-staging)"
         required: false
         type: boolean
         default: false
@@ -40,12 +45,12 @@ on:
         type: string
         default: ""
       api-digest:
-        description: "Publisher-reported immutable digest for the Rust API image (auto-deploy path)"
+        description: "Publisher-reported immutable digest for the Rust API image (workflow_call deployment path)"
         required: false
         type: string
         default: ""
       worker-digest:
-        description: "Publisher-reported immutable digest for the outbox worker image (auto-deploy path)"
+        description: "Publisher-reported immutable digest for the outbox worker image (workflow_call deployment path)"
         required: false
         type: string
         default: ""
@@ -70,6 +75,18 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
+      - name: Reject deployment request outside main
+        if: inputs.deploy == true || inputs['auto-deploy'] == true
+        env:
+          EVENT_REF: ${{ github.ref }}
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          if [[ "$EVENT_REF" != "refs/heads/main" ]]; then
+            echo "::error::Staging deployment is only allowed from refs/heads/main (got ${EVENT_REF})."
+            exit 1
+          fi
+
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -80,12 +97,22 @@ jobs:
         with:
           python-version: "3.12.16"
 
-      - name: Render Kustomize resources
+      - name: Render Kustomize resources with dynamic repo
+        env:
+          REPOSITORY: ${{ github.repository }}
         shell: bash
         run: |
           set -Eeuo pipefail
           command -v kubectl
-          kubectl kustomize k8s/staging > "$RUNNER_TEMP/arima-staging-rendered.yaml"
+          workdir="${RUNNER_TEMP}/k8s-staging-validation"
+          rm -rf "$workdir"
+          mkdir -p "$workdir"
+          cp -R k8s/staging/. "$workdir/"
+          # Rewrite image repository references in all copied manifests for fork compatibility
+          for manifest in "$workdir"/*.yaml; do
+            sed -i "s|ghcr.io/nyeinpyaesone-ui/arima/|ghcr.io/${REPOSITORY}/|g" "$manifest"
+          done
+          kubectl kustomize "$workdir" > "$RUNNER_TEMP/arima-staging-rendered.yaml"
           test -s "$RUNNER_TEMP/arima-staging-rendered.yaml"
 
       - name: Authenticate to GHCR for public validator image
@@ -117,6 +144,8 @@ jobs:
           grep -q "zero digest placeholder" "$RUNNER_TEMP/preflight.log"
 
       - name: Enforce staging safety invariants
+        env:
+          REPOSITORY: ${{ github.repository }}
         shell: bash
         run: |
           set -Eeuo pipefail
@@ -130,8 +159,8 @@ jobs:
           grep -q 'allowPrivilegeEscalation: false' "$rendered"
           grep -q 'readOnlyRootFilesystem: true' "$rendered"
           grep -q 'type: ClusterIP' "$rendered"
-          grep -q 'ghcr.io/nyeinpyaesone-ui/arima/arima-rust-api@sha256:' "$rendered"
-          grep -q 'ghcr.io/nyeinpyaesone-ui/arima/arima-outbox-worker@sha256:' "$rendered"
+          grep -q "ghcr.io/${REPOSITORY}/arima-rust-api@sha256:" "$rendered"
+          grep -q "ghcr.io/${REPOSITORY}/arima-outbox-worker@sha256:" "$rendered"
           grep -q 'minAvailable: 1' "$rendered"
           grep -q 'containerPort: 10001' "$rendered"
           grep -q 'path: /health/live' "$rendered"
@@ -153,11 +182,14 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     needs: validate-manifests
+    # `inputs` holds the inputs for the triggering event: `deploy` for manual
+    # dispatch, `auto-deploy` for workflow_call. Do not branch on
+    # github.event_name here: called workflows inherit the caller's event.
     if: >-
       github.ref == 'refs/heads/main' &&
       (
-        (github.event_name == 'workflow_dispatch' && github.event.inputs.deploy == 'true') ||
-        (github.event_name == 'push' && inputs['auto-deploy'] == true)
+        inputs.deploy == true ||
+        inputs['auto-deploy'] == true
       )
     environment: staging
     permissions:
@@ -169,7 +201,7 @@ jobs:
     env:
       API_IMAGE: ghcr.io/${{ github.repository }}/arima-rust-api
       WORKER_IMAGE: ghcr.io/${{ github.repository }}/arima-outbox-worker
-      IMAGE_TAG: sha-${{ github.sha }}
+      IMAGE_TAG: ${{ inputs['image-tag'] }}
       API_DIGEST_INPUT: ${{ inputs['api-digest'] }}
       WORKER_DIGEST_INPUT: ${{ inputs['worker-digest'] }}
       KUBE_NAMESPACE: arima-staging
@@ -184,12 +216,23 @@ jobs:
         env:
           KUBE_CONFIG_B64: ${{ secrets.KUBE_CONFIG_STAGING }}
           KUBE_CONTEXT: ${{ vars.STAGING_KUBE_CONTEXT }}
-          CONFIRM: ${{ github.event.inputs.confirm || inputs.confirm }}
+          CONFIRM: ${{ inputs.confirm }}
+          IMAGE_TAG: ${{ inputs['image-tag'] }}
+          API_DIGEST_INPUT: ${{ inputs['api-digest'] }}
+          WORKER_DIGEST_INPUT: ${{ inputs['worker-digest'] }}
         shell: bash
         run: |
           set -Eeuo pipefail
           if [[ "$CONFIRM" != "arima-staging" ]]; then
             echo "::error::Set the confirm input to arima-staging to deploy."
+            exit 1
+          fi
+          if [[ -z "${IMAGE_TAG}" && ( -z "${API_DIGEST_INPUT}" || -z "${WORKER_DIGEST_INPUT}" ) ]]; then
+            echo "::error::Manual staging dispatch requires image-tag=<published tag>; workflow_call requires api-digest and worker-digest."
+            exit 1
+          fi
+          if [[ -n "${IMAGE_TAG}" && ! "${IMAGE_TAG}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Manual staging image-tag must be an immutable release version such as 0.1.0, not ${IMAGE_TAG}."
             exit 1
           fi
           if [[ -z "${KUBE_CONFIG_B64}" ]]; then
@@ -307,6 +350,10 @@ jobs:
           rm -rf "$workdir"
           mkdir -p "$workdir"
           cp -R k8s/staging/. "$workdir/"
+          image_repository="${API_IMAGE%/*}"
+          for manifest in "$workdir"/*.yaml; do
+            sed -i "s|ghcr.io/nyeinpyaesone-ui/arima/|${image_repository}/|g" "$manifest"
+          done
           sed -i '/^  - namespace\.yaml$/d' "$workdir/kustomization.yaml"
           python3 - "$workdir/kustomization.yaml" "$API_IMAGE" "$API_DIGEST" "$WORKER_IMAGE" "$WORKER_DIGEST" <<'PY'
           import sys

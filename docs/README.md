@@ -51,6 +51,7 @@ Use this index to find the authoritative Markdown document for each audience and
 
 ## Operations and support
 
+- [Engineering maintenance loops](operations/MAINTENANCE-LOOPS.md) — recurring repository, environment, CI, database, security, domain, delivery, documentation and release-maintenance checks.
 - [Environment variables and secrets](operations/environment-variables.md) — configuration inventory and secret-handling rules.
 - [Business modules](operations/business-modules.md) — operational module overview.
 - [Kubernetes staging plan](operations/KUBERNETES-STAGING-PLAN.md) — staging topology and prerequisites.

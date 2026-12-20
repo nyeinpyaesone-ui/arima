@@ -83,10 +83,9 @@ fn positive_decimal(value: &str) -> bool {
         || whole.is_empty()
         || whole.len() > 16
         || !whole.bytes().all(|byte| byte.is_ascii_digit())
-        || fraction
-            .is_some_and(|part| {
-                part.is_empty() || part.len() > 4 || !part.bytes().all(|byte| byte.is_ascii_digit())
-            })
+        || fraction.is_some_and(|part| {
+            part.is_empty() || part.len() > 4 || !part.bytes().all(|byte| byte.is_ascii_digit())
+        })
     {
         return false;
     }
@@ -196,16 +195,12 @@ async fn worklist(
         Ok(value) => value,
         Err(status) => return error(status, "database unavailable"),
     };
-    let principal = match domain::authorize_in_transaction(
-        &headers,
-        &mut tx,
-        "finance.collections.read",
-    )
-    .await
-    {
-        Ok(value) => value,
-        Err(status) => return error(status, "authorization failed"),
-    };
+    let principal =
+        match domain::authorize_in_transaction(&headers, &mut tx, "finance.collections.read").await
+        {
+            Ok(value) => value,
+            Err(status) => return error(status, "authorization failed"),
+        };
 
     let rows = match sqlx::query(
         "WITH open_invoices AS (
@@ -315,24 +310,28 @@ async fn worklist(
                 "as_of must be a valid YYYY-MM-DD date",
             );
         }
-        Err(_) => return error(StatusCode::SERVICE_UNAVAILABLE, "collections worklist unavailable"),
-    };
-
-    let resolved_as_of = match sqlx::query_scalar::<_, String>(
-        "SELECT COALESCE($1::date, CURRENT_DATE)::text",
-    )
-    .bind(as_of)
-    .fetch_one(&mut *tx)
-    .await
-    {
-        Ok(value) => value,
         Err(_) => {
             return error(
-                StatusCode::BAD_REQUEST,
-                "as_of must be a valid YYYY-MM-DD date",
+                StatusCode::SERVICE_UNAVAILABLE,
+                "collections worklist unavailable",
             );
         }
     };
+
+    let resolved_as_of =
+        match sqlx::query_scalar::<_, String>("SELECT COALESCE($1::date, CURRENT_DATE)::text")
+            .bind(as_of)
+            .fetch_one(&mut *tx)
+            .await
+        {
+            Ok(value) => value,
+            Err(_) => {
+                return error(
+                    StatusCode::BAD_REQUEST,
+                    "as_of must be a valid YYYY-MM-DD date",
+                );
+            }
+        };
 
     let invoices: Vec<Value> = rows
         .iter()
@@ -377,16 +376,12 @@ async fn list_dunning_levels(State(state): State<AppState>, headers: HeaderMap) 
         Ok(value) => value,
         Err(status) => return error(status, "database unavailable"),
     };
-    let principal = match domain::authorize_in_transaction(
-        &headers,
-        &mut tx,
-        "finance.collections.read",
-    )
-    .await
-    {
-        Ok(value) => value,
-        Err(status) => return error(status, "authorization failed"),
-    };
+    let principal =
+        match domain::authorize_in_transaction(&headers, &mut tx, "finance.collections.read").await
+        {
+            Ok(value) => value,
+            Err(status) => return error(status, "authorization failed"),
+        };
     let rows = match sqlx::query(
         "SELECT id, level_number, name, days_overdue_min, is_active,
                 created_by, created_at::text AS created_at
@@ -399,7 +394,12 @@ async fn list_dunning_levels(State(state): State<AppState>, headers: HeaderMap) 
     .await
     {
         Ok(rows) => rows,
-        Err(_) => return error(StatusCode::SERVICE_UNAVAILABLE, "dunning levels unavailable"),
+        Err(_) => {
+            return error(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "dunning levels unavailable",
+            );
+        }
     };
     let body: Vec<Value> = rows
         .iter()
@@ -426,11 +426,11 @@ async fn create_dunning_level(
     let Some(pool) = state.database else {
         return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
     };
-    let principal =
-        match domain::authorize(&headers, &pool, "finance.collections.configure").await {
-            Ok(value) => value,
-            Err(status) => return error(status, "authorization failed"),
-        };
+    let principal = match domain::authorize(&headers, &pool, "finance.collections.configure").await
+    {
+        Ok(value) => value,
+        Err(status) => return error(status, "authorization failed"),
+    };
     let idem = match key(&headers) {
         Ok(value) => value,
         Err(status) => return error(status, "Idempotency-Key required"),
@@ -450,16 +450,13 @@ async fn create_dunning_level(
         Ok(value) => value,
         Err(status) => return error(status, "database unavailable"),
     };
-    let principal = match domain::authorize_in_transaction(
-        &headers,
-        &mut tx,
-        "finance.collections.configure",
-    )
-    .await
-    {
-        Ok(value) => value,
-        Err(status) => return error(status, "authorization failed"),
-    };
+    let principal =
+        match domain::authorize_in_transaction(&headers, &mut tx, "finance.collections.configure")
+            .await
+        {
+            Ok(value) => value,
+            Err(status) => return error(status, "authorization failed"),
+        };
     let request = json!({
         "operation": "create_dunning_level",
         "level_number": input.level_number,
@@ -543,11 +540,11 @@ async fn deactivate_dunning_level(
     let Some(pool) = state.database else {
         return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
     };
-    let principal =
-        match domain::authorize(&headers, &pool, "finance.collections.configure").await {
-            Ok(value) => value,
-            Err(status) => return error(status, "authorization failed"),
-        };
+    let principal = match domain::authorize(&headers, &pool, "finance.collections.configure").await
+    {
+        Ok(value) => value,
+        Err(status) => return error(status, "authorization failed"),
+    };
     let idem = match key(&headers) {
         Ok(value) => value,
         Err(status) => return error(status, "Idempotency-Key required"),
@@ -556,16 +553,13 @@ async fn deactivate_dunning_level(
         Ok(value) => value,
         Err(status) => return error(status, "database unavailable"),
     };
-    let principal = match domain::authorize_in_transaction(
-        &headers,
-        &mut tx,
-        "finance.collections.configure",
-    )
-    .await
-    {
-        Ok(value) => value,
-        Err(status) => return error(status, "authorization failed"),
-    };
+    let principal =
+        match domain::authorize_in_transaction(&headers, &mut tx, "finance.collections.configure")
+            .await
+        {
+            Ok(value) => value,
+            Err(status) => return error(status, "authorization failed"),
+        };
     let request = json!({"operation": "deactivate_dunning_level", "level_id": level_id});
     let claim = match domain::claim_idempotency(&mut tx, principal.tenant_id, idem, &request).await
     {
@@ -612,8 +606,18 @@ async fn deactivate_dunning_level(
     .await
     {
         Ok(result) if result.rows_affected() == 1 => {}
-        Ok(_) => return error(StatusCode::CONFLICT, "dunning level state transition failed"),
-        Err(err) => return error(db_error_status(&err), "dunning level could not be deactivated"),
+        Ok(_) => {
+            return error(
+                StatusCode::CONFLICT,
+                "dunning level state transition failed",
+            );
+        }
+        Err(err) => {
+            return error(
+                db_error_status(&err),
+                "dunning level could not be deactivated",
+            );
+        }
     }
     let body = json!({
         "id": level_id,
@@ -662,16 +666,12 @@ async fn list_dunning_actions(State(state): State<AppState>, headers: HeaderMap)
         Ok(value) => value,
         Err(status) => return error(status, "database unavailable"),
     };
-    let principal = match domain::authorize_in_transaction(
-        &headers,
-        &mut tx,
-        "finance.collections.read",
-    )
-    .await
-    {
-        Ok(value) => value,
-        Err(status) => return error(status, "authorization failed"),
-    };
+    let principal =
+        match domain::authorize_in_transaction(&headers, &mut tx, "finance.collections.read").await
+        {
+            Ok(value) => value,
+            Err(status) => return error(status, "authorization failed"),
+        };
     let rows = match sqlx::query(
         "SELECT id, invoice_id, level_id, action_type, occurred_on::text AS occurred_on,
                 note, created_by, created_at::text AS created_at
@@ -685,7 +685,12 @@ async fn list_dunning_actions(State(state): State<AppState>, headers: HeaderMap)
     .await
     {
         Ok(rows) => rows,
-        Err(_) => return error(StatusCode::SERVICE_UNAVAILABLE, "dunning actions unavailable"),
+        Err(_) => {
+            return error(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "dunning actions unavailable",
+            );
+        }
     };
     let body: Vec<Value> = rows
         .iter()
@@ -724,10 +729,7 @@ async fn create_dunning_action(
     let action_type = input.action_type.trim().to_ascii_uppercase();
     let occurred_on = input.occurred_on.trim();
     let note = input.note.unwrap_or_default().trim().to_owned();
-    if !valid_action_type(&action_type)
-        || !valid_date_shape(occurred_on)
-        || !valid_note(&note)
-    {
+    if !valid_action_type(&action_type) || !valid_date_shape(occurred_on) || !valid_note(&note) {
         return error(
             StatusCode::BAD_REQUEST,
             "action type, occurred_on date or note is invalid",
@@ -737,16 +739,13 @@ async fn create_dunning_action(
         Ok(value) => value,
         Err(status) => return error(status, "database unavailable"),
     };
-    let principal = match domain::authorize_in_transaction(
-        &headers,
-        &mut tx,
-        "finance.collections.record",
-    )
-    .await
-    {
-        Ok(value) => value,
-        Err(status) => return error(status, "authorization failed"),
-    };
+    let principal =
+        match domain::authorize_in_transaction(&headers, &mut tx, "finance.collections.record")
+            .await
+        {
+            Ok(value) => value,
+            Err(status) => return error(status, "authorization failed"),
+        };
     let request = json!({
         "operation": "record_dunning_action",
         "invoice_id": input.invoice_id,
@@ -868,7 +867,12 @@ async fn create_dunning_action(
     .await
     {
         Ok(row) => row.get::<String, _>("created_at"),
-        Err(err) => return error(db_error_status(&err), "dunning action could not be recorded"),
+        Err(err) => {
+            return error(
+                db_error_status(&err),
+                "dunning action could not be recorded",
+            );
+        }
     };
     let body = json!({
         "id": id,
@@ -918,16 +922,12 @@ async fn list_customer_promises(State(state): State<AppState>, headers: HeaderMa
         Ok(value) => value,
         Err(status) => return error(status, "database unavailable"),
     };
-    let principal = match domain::authorize_in_transaction(
-        &headers,
-        &mut tx,
-        "finance.collections.read",
-    )
-    .await
-    {
-        Ok(value) => value,
-        Err(status) => return error(status, "authorization failed"),
-    };
+    let principal =
+        match domain::authorize_in_transaction(&headers, &mut tx, "finance.collections.read").await
+        {
+            Ok(value) => value,
+            Err(status) => return error(status, "authorization failed"),
+        };
     let rows = match sqlx::query(
         "SELECT id, invoice_id, promised_amount::text AS promised_amount,
                 promised_on::text AS promised_on, status, note, created_by,
@@ -943,7 +943,12 @@ async fn list_customer_promises(State(state): State<AppState>, headers: HeaderMa
     .await
     {
         Ok(rows) => rows,
-        Err(_) => return error(StatusCode::SERVICE_UNAVAILABLE, "customer promises unavailable"),
+        Err(_) => {
+            return error(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "customer promises unavailable",
+            );
+        }
     };
     let body: Vec<Value> = rows
         .iter()
@@ -1103,12 +1108,14 @@ async fn create_customer_promise(
     {
         Ok(row) => row,
         Err(sqlx::Error::Database(db)) if db.code().as_deref() == Some("23505") => {
+            return error(StatusCode::CONFLICT, "invoice already has an open promise");
+        }
+        Err(err) => {
             return error(
-                StatusCode::CONFLICT,
-                "invoice already has an open promise",
+                db_error_status(&err),
+                "customer promise could not be created",
             );
         }
-        Err(err) => return error(db_error_status(&err), "customer promise could not be created"),
     };
     let body = json!({
         "id": id,
@@ -1168,11 +1175,7 @@ async fn resolve_customer_promise(
         Err(status) => return error(status, "Idempotency-Key required"),
     };
     let status = input.status.trim().to_ascii_uppercase();
-    let resolution_note = input
-        .resolution_note
-        .unwrap_or_default()
-        .trim()
-        .to_owned();
+    let resolution_note = input.resolution_note.unwrap_or_default().trim().to_owned();
     if !valid_promise_status(&status) || !valid_note(&resolution_note) {
         return error(
             StatusCode::BAD_REQUEST,
@@ -1249,8 +1252,18 @@ async fn resolve_customer_promise(
     .await
     {
         Ok(Some(row)) => row,
-        Ok(None) => return error(StatusCode::CONFLICT, "customer promise state transition failed"),
-        Err(err) => return error(db_error_status(&err), "customer promise could not be resolved"),
+        Ok(None) => {
+            return error(
+                StatusCode::CONFLICT,
+                "customer promise state transition failed",
+            );
+        }
+        Err(err) => {
+            return error(
+                db_error_status(&err),
+                "customer promise could not be resolved",
+            );
+        }
     };
     let body = json!({
         "id": updated.get::<Uuid, _>("id"),
@@ -1373,14 +1386,13 @@ mod tests {
         .into_iter()
         .enumerate()
         {
-            let existing: Option<Uuid> = sqlx::query_scalar(
-                "SELECT id FROM accounts WHERE tenant_id = $1 AND code = $2",
-            )
-            .bind(tenant)
-            .bind(code)
-            .fetch_optional(&mut **tx)
-            .await
-            .expect("lookup fixture ledger account");
+            let existing: Option<Uuid> =
+                sqlx::query_scalar("SELECT id FROM accounts WHERE tenant_id = $1 AND code = $2")
+                    .bind(tenant)
+                    .bind(code)
+                    .fetch_optional(&mut **tx)
+                    .await
+                    .expect("lookup fixture ledger account");
             let account = match existing {
                 Some(account) => account,
                 None => {
@@ -1649,7 +1661,15 @@ mod tests {
             due_draft.as_str(),
         )
         .await;
-        seed_posted_receipt(&admin, tenant, user, paid_invoice, "40.0000", &received_paid).await;
+        seed_posted_receipt(
+            &admin,
+            tenant,
+            user,
+            paid_invoice,
+            "40.0000",
+            &received_paid,
+        )
+        .await;
         let later_receipt_invoice = seed_customer_and_invoice(
             &admin,
             tenant,
@@ -1690,9 +1710,15 @@ mod tests {
         let (denied_status, _) =
             send_json(&app, Method::GET, worklist_uri, &denied.token, None, None).await;
         assert_eq!(denied_status, StatusCode::FORBIDDEN);
-        let (denied_write, _) =
-            send_json(&app, Method::GET, "/finance/dunning-levels", &denied.token, None, None)
-                .await;
+        let (denied_write, _) = send_json(
+            &app,
+            Method::GET,
+            "/finance/dunning-levels",
+            &denied.token,
+            None,
+            None,
+        )
+        .await;
         assert_eq!(denied_write, StatusCode::FORBIDDEN);
 
         // Create two levels with idempotent retries.
@@ -1857,12 +1883,7 @@ mod tests {
         let invoices = worklist["invoices"].as_array().expect("worklist invoices");
         let ids: Vec<String> = invoices
             .iter()
-            .map(|row| {
-                row["invoice_id"]
-                    .as_str()
-                    .expect("invoice id")
-                    .to_owned()
-            })
+            .map(|row| row["invoice_id"].as_str().expect("invoice id").to_owned())
             .collect();
         assert_eq!(
             ids,
@@ -1946,7 +1967,10 @@ mod tests {
         let (status, foreign_worklist) =
             send_json(&app, Method::GET, worklist_uri, &foreign.token, None, None).await;
         assert_eq!(status, StatusCode::OK);
-        assert_eq!(foreign_worklist["invoices"].as_array().map(Vec::len), Some(1));
+        assert_eq!(
+            foreign_worklist["invoices"].as_array().map(Vec::len),
+            Some(1)
+        );
         assert_eq!(
             foreign_worklist["invoices"][0]["invoice_id"],
             json!(foreign_invoice)

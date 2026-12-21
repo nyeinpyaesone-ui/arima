@@ -76,6 +76,10 @@ SELECT 1 / CASE WHEN
     AND has_table_privilege(:'runtime_user','public.encumbrance_lines','INSERT')
     AND NOT has_table_privilege(:'runtime_user','public.encumbrance_lines','UPDATE')
     AND NOT has_table_privilege(:'runtime_user','public.encumbrance_lines','DELETE')
+    -- AI agent runs are append-only history; runtime never deletes them.
+    -- UPDATE is mediated by finalize_run's PROCESSING->terminal transition
+    -- through the existing trg_ai_agent_run_guard trigger.
+    AND NOT has_table_privilege(:'runtime_user','public.ai_agent_runs','DELETE')
 THEN 1 ELSE 0 END;
 
 SELECT 1 / CASE WHEN count(*) = 2 THEN 1 ELSE 0 END
@@ -450,7 +454,11 @@ AS $arima_forbidden_acl$
             ('*', 'table', 'public.encumbrance_lines', 'TRUNCATE'),
             ('*', 'table', 'public.encumbrance_lines', 'REFERENCES'),
             ('*', 'table', 'public.encumbrance_lines', 'TRIGGER'),
-            ('*', 'column', 'public.encumbrance_lines', 'UPDATE')
+            ('*', 'column', 'public.encumbrance_lines', 'UPDATE'),
+            -- AI agent runs are append-only history; runtime never deletes them.
+            -- UPDATE is mediated by finalize_run via the existing
+            -- trg_ai_agent_run_guard trigger (PROCESSING->terminal only).
+            ('*', 'table', 'public.ai_agent_runs', 'DELETE')
       ) AS v(surface, kind, object, privilege)
      WHERE (v.surface = '*' OR v.surface = probe_surface)
        AND (

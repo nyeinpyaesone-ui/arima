@@ -176,25 +176,33 @@ jobs:
           alembic upgrade head
           python - <<'PY'
           import os
+          from alembic.config import Config
+          from alembic.script import ScriptDirectory
           from sqlalchemy import create_engine, text
 
+          expected = ScriptDirectory.from_config(Config("alembic.ini")).get_current_head()
+          print(f"Expected Alembic graph head: {expected}")
           engine = create_engine(os.environ["MIGRATION_DATABASE_URL"])
           with engine.connect() as connection:
               revision = connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
-          if revision != "0032_inventory_cycle_counts":
-              raise SystemExit(f"unexpected Alembic head after upgrade: {revision}")
+          if revision != expected:
+              raise SystemExit(f"unexpected Alembic head after upgrade: expected {expected}, got {revision}")
           print(f"initial Alembic upgrade reached {revision}")
           PY
           alembic downgrade 0018_fin_doc_immutable
           alembic upgrade head
           python - <<'PY'
           import os
+          from alembic.config import Config
+          from alembic.script import ScriptDirectory
           from sqlalchemy import create_engine, text
 
+          expected = ScriptDirectory.from_config(Config("alembic.ini")).get_current_head()
+          print(f"Expected Alembic graph head: {expected}")
           engine = create_engine(os.environ["MIGRATION_DATABASE_URL"])
           with engine.connect() as connection:
               revision = connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
-          if revision != "0032_inventory_cycle_counts":
-              raise SystemExit(f"unexpected Alembic head after re-upgrade: {revision}")
+          if revision != expected:
+              raise SystemExit(f"unexpected Alembic head after re-upgrade: expected {expected}, got {revision}")
           print(f"downgrade/re-upgrade reached {revision}")
           PY

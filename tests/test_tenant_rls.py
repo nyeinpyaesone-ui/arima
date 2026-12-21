@@ -130,6 +130,9 @@ def _prepare_runtime_role(sync_engine) -> None:
         connection.execute(text("REVOKE UPDATE, DELETE ON stock_movements FROM arima_runtime"))
         connection.execute(text("REVOKE DELETE ON idempotency_keys FROM arima_runtime"))
         connection.execute(text("REVOKE UPDATE, DELETE ON integration_outbox FROM arima_runtime"))
+        connection.execute(text("REVOKE DELETE ON dunning_levels FROM arima_runtime"))
+        connection.execute(text("REVOKE UPDATE, DELETE ON dunning_actions FROM arima_runtime"))
+        connection.execute(text("REVOKE DELETE ON customer_promises FROM arima_runtime"))
         connection.execute(
             text(
                 "REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON permissions FROM arima_runtime"
@@ -991,3 +994,69 @@ def test_audit_events_reject_update_and_truncate(sync_engine) -> None:
 
     with pytest.raises(DBAPIError), sync_engine.begin() as connection:
         connection.execute(text("TRUNCATE TABLE audit_events"))
+
+
+def test_audit_events_record_request_id_and_chain_per_tenant(sync_engine) -> None:
+    tenant_a, tenant_b = uuid4(), uuid4()
+    first_a, second_a, first_b = uuid4(), uuid4(), uuid4()
+
+    with sync_engine.begin() as connection:
+        for tenant_id in (tenant_a, tenant_b):
+            connection.execute(
+                text("INSERT INTO tenants (id, name, slug) VALUES (:id, 'Audit chain tenant', :slug)"),
+                {"id": tenant_id, "slug": f"audit-chain-{tenant_id}"},
+            )
+        connection.execute(
+            text(
+                """
+                INSERT INTO audit_events
+                    (id, tenant_id, action, entity_type, entity_id, request_id, event_data)
+                VALUES (:id, :tenant_id, 'first', 'test', 'one', 'req-a-1', '{}'::json)
+                """
+            ),
+            {"id": first_a, "tenant_id": tenant_a},
+        )
+        connection.execute(
+            text(
+                """
+                INSERT INTO audit_events
+                    (id, tenant_id, action, entity_type, entity_id, event_data)
+                VALUES (:id, :tenant_id, 'second', 'test', 'two', '{}'::json)
+                """
+            ),
+            {"id": second_a, "tenant_id": tenant_a},
+        )
+        connection.execute(
+            text(
+                """
+                INSERT INTO audit_events
+                    (id, tenant_id, action, entity_type, entity_id, request_id, event_data)
+                VALUES (:id, :tenant_id, 'first', 'test', 'one', 'req-b-1', '{}'::json)
+                """
+            ),
+            {"id": first_b, "tenant_id": tenant_b},
+        )
+        rows = connection.execute(
+            text(
+                """
+                SELECT id, tenant_id, request_id, chain_seq, prev_hash, event_hash
+                  FROM audit_events
+                 WHERE id = ANY(:ids)
+                 ORDER BY tenant_id, chain_seq
+                """
+            ),
+            {"ids": [first_a, second_a, first_b]},
+        ).mappings().all()
+
+    by_id = {row["id"]: row for row in rows}
+    assert by_id[first_a]["request_id"] == "req-a-1"
+    assert by_id[first_a]["chain_seq"] == 1
+    assert by_id[first_a]["prev_hash"] == "0" * 64
+    assert by_id[second_a]["request_id"] == "system"
+    assert by_id[second_a]["chain_seq"] == 2
+    assert by_id[second_a]["prev_hash"] == by_id[first_a]["event_hash"]
+    assert by_id[first_b]["chain_seq"] == 1
+    assert by_id[first_b]["prev_hash"] == "0" * 64
+    for event_id in (first_a, second_a, first_b):
+        assert len(by_id[event_id]["event_hash"]) == 64
+        int(by_id[event_id]["event_hash"], 16)

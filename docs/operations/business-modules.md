@@ -23,7 +23,7 @@ This is the first document-capture slice, not a complete posting/settlement impl
 
 ## Typed ERP module implementation — 2026-12-02
 
-- CRM: tenant-scoped customer master data with code uniqueness, credit limit and currency constraints; GET/POST /api/v1/crm/customers.
+- CRM: tenant-scoped customer master data with code uniqueness, credit limit and currency constraints; GET/POST /api/v1/crm/customers. Positive credit limits are enforced at sales-order confirmation and direct sales-invoice creation; GET /api/v1/finance/customers/{customer_id}/credit-exposure reports exposure and available credit (a zero limit disables credit control).
 - Sales: sales order headers and itemized lines with tenant-bound customer/item references, decimal quantity/price/discount constraints and atomic idempotent draft creation; GET/POST /api/v1/sales/orders.
 - Finance document capture: sales invoices with itemized lines and database-checked subtotal equality; supplier invoices with optional purchase-order line references; customer receipt drafts and supplier payment drafts. Routes: /api/v1/sales/invoices, /api/v1/finance/supplier-invoices, /api/v1/finance/customer-receipts, /api/v1/finance/supplier-payments.
 - Inventory operations: stock transfer drafts with itemized lines and an explicit post action. Posting creates paired outbound/inbound stock movements in one PostgreSQL transaction; source stock constraints reject insufficient stock. Routes: /api/v1/inventory/stock/transfers and /api/v1/inventory/stock/transfers/{id}/post.
@@ -40,7 +40,7 @@ All new tenant-owned tables use forced RLS and are included in the runtime secur
 - Branch and UOM supporting tables exist; branch-scoped authorization/accounting and conversion use in stock/order transactions are not yet wired into the APIs.
 - Stock transfers and adjustments now have posting routes, but require PostgreSQL integration tests for concurrency, duplicate lines, insufficient stock rollback, same-item multi-line behavior, idempotent replay and append-only movement evidence.
 - Sales order fulfillment/shipment, returns and purchase returns still need explicit stock reservation/consumption/reversal workflows and lifecycle state transitions.
-- Customer credit exposure/limit enforcement, pricing/tax policy, approval workflow, POS sessions/tenders/cash drawer, barcode, discounts and daily closing are not complete.
+- Customer credit exposure/limit enforcement and exposure reporting exist for sales-order confirmation and direct sales invoices; AR collections Phase 1 adds overdue worklist, dunning levels/actions and promise-to-pay. Automated dunning schedules/notifications, write-off approval, credit-limit change approval/history, pricing/tax policy, approval workflow, POS sessions/tenders/cash drawer, barcode, discounts and daily closing are not complete.
 - The current generic operational-document routes are draft capture only; they must not be treated as authoritative posting records.
 - Migration 0009 and all new Rust modules must pass exact-head formatting, Clippy, compile, migration-upgrade, runtime-role RLS, API contract and PostgreSQL integration tests before use outside isolated development.
 

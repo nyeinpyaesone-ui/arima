@@ -108,10 +108,7 @@ async fn audit(
     id: Uuid,
     data: Value,
 ) -> Result<(), sqlx::Error> {
-    sqlx::query("INSERT INTO audit_events (id, tenant_id, actor_user_id, action, entity_type, entity_id, event_data) VALUES ($1,$2,$3,$4,$5,$6,$7)")
-        .bind(Uuid::new_v4()).bind(tenant).bind(actor).bind(action).bind(entity).bind(id.to_string()).bind(data)
-        .execute(&mut **tx).await?;
-    Ok(())
+    domain::audit(tx, tenant, actor, action, entity, id, data).await
 }
 
 pub(crate) fn routes() -> Router<AppState> {

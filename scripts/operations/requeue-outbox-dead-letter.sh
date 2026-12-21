@@ -74,10 +74,11 @@ BEGIN
     END IF;
 
     INSERT INTO public.audit_events
-        (id, tenant_id, actor_user_id, action, entity_type, entity_id, event_data)
+        (id, tenant_id, actor_user_id, action, entity_type, entity_id, request_id, event_data)
     VALUES
         (gen_random_uuid(), v_tenant_id, v_actor_id,
          'integration_outbox.requeued', 'integration_outbox', v_event_id::text,
+         'operator-requeue:' || v_event_id::text,
          json_build_object('reason', v_reason, 'source', 'operator_script'));
 END;
 $$;

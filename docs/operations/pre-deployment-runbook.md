@@ -18,7 +18,7 @@ root Python `Dockerfile`) still requires explicit owner approval per
 - Merge order matters when two branches touch the same files. Land dependency/CI PRs first,
   then feature PRs, rebasing each one onto the new `main`.
 - Record the Alembic head the merge introduces (`migrations/versions/`, currently
-  `0029_stock_reconciliation_repair`).
+  `0031_ar_collections`).
 
 ## 2. Schema rollout (hosted database)
 
@@ -49,7 +49,8 @@ psql "$ADMIN_URL" -v ON_ERROR_STOP=1 -f scripts/qualification/rls-audit.sql
 `grant-runtime-privileges.sql` is required after **every** schema change: it re-grants
 baseline DML and re-applies the append-only carve-outs (audit events, stock movements and
 balances, `alembic_version`, `idempotency_keys` DELETE, `integration_outbox`
-UPDATE/DELETE, read-only `permissions`). `scripts/db/verify-runtime-security.sql` asserts
+UPDATE/DELETE, `dunning_levels` DELETE, `dunning_actions` UPDATE/DELETE,
+`customer_promises` DELETE, read-only `permissions`). `scripts/db/verify-runtime-security.sql` asserts
 the full CI role topology, including the `arima_outbox_worker` role; run it only where that
 role exists, otherwise its worker assertions fail on an absent role rather than on a real
 privilege regression.
@@ -61,10 +62,13 @@ privilege regression.
 | `0027_idempotency_retention` | Adds `arima_prune_idempotency_keys(uuid, interval, integer)`, a `SECURITY DEFINER` operator-only function (≥30 days, batch 1–1000, excludes AI-linked rows); revokes `DELETE` on `idempotency_keys` from the runtime role | Python parity runtime and Rust API only insert/update replay evidence, never delete it |
 | `0028_ai_provenance` | Adds `ai_agent_runs.provenance` (`NOT NULL DEFAULT 'ai_generated'`) plus a check constraint | Additive with a server default; inserts that omit the column keep working |
 | `0029_stock_reconciliation_repair` | Adds tenant-context-checked `SECURITY DEFINER` function `arima_repair_stock_balances(uuid)` with pinned `search_path` and runtime `EXECUTE`; seeds `inventory.stock.reconcile` | Runtime keeps no direct DML on `stock_balances`; the audited repair endpoint calls the function inside its idempotent transaction |
+| `0030_audit_chain` | Adds `audit_events.request_id` plus per-tenant `chain_seq`, `prev_hash` and `event_hash`; trigger chains every insert (legacy rows labeled `legacy` and backfilled in time/id order) | Runtime inserts audit events as before; database computes the immutable per-tenant chain, including operator-script rows |
+| `0031_ar_collections` | Adds `dunning_levels`, append-only `dunning_actions` and `customer_promises` with forced RLS, eligibility triggers, one-open-promise partial unique index and `finance.collections.*` permissions | Runtime configures levels, records dunning actions and resolves promises; deletes and dunning-action updates remain forbidden |
 
-All three revisions are reversible (`alembic downgrade 0026_supplier_advances_force_rls`
-restores the prior grants). Prefer rolling forward; a downgrade drops the repair and
-pruning functions and their revocations.
+All five revisions are reversible (`alembic downgrade 0026_supplier_advances_force_rls`
+restores the prior grants). Prefer rolling forward; a downgrade drops the collections
+tables/functions/permissions, repair and pruning functions, revocations and the audit
+chain columns/trigger.
 
 ## 3. Application rollout
 

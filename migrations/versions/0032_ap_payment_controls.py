@@ -193,8 +193,8 @@ def downgrade():
     op.execute("DROP TABLE IF EXISTS public.ap_vendor_bank_detail_changes")
 
     op.execute("DROP INDEX IF EXISTS ix_supplier_payments_tenant_approval_status")
-    op.execute("DROP CONSTRAINT IF EXISTS fk_supplier_payments_approved_by_tenant ON supplier_payments")
-    op.execute("DROP CONSTRAINT IF EXISTS ck_supplier_payments_approval_status ON supplier_payments")
+    op.execute("ALTER TABLE supplier_payments DROP CONSTRAINT IF EXISTS fk_supplier_payments_approved_by_tenant")
+    op.execute("ALTER TABLE supplier_payments DROP CONSTRAINT IF EXISTS ck_supplier_payments_approval_status")
     op.execute("DROP COLUMN IF EXISTS hold_reason ON supplier_payments")
     op.execute("DROP COLUMN IF EXISTS approved_at ON supplier_payments")
     op.execute("DROP COLUMN IF EXISTS approved_by ON supplier_payments")

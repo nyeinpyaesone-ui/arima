@@ -22,8 +22,10 @@ REVOKE UPDATE, DELETE ON TABLE budgets FROM :"runtime_user";
 REVOKE UPDATE, DELETE ON TABLE budget_lines FROM :"runtime_user";
 REVOKE UPDATE, DELETE ON TABLE encumbrances FROM :"runtime_user";
 REVOKE UPDATE, DELETE ON TABLE encumbrance_lines FROM :"runtime_user";
--- AI agent runs are append-only provenance evidence; runtime never mutates them.
-REVOKE UPDATE, DELETE ON TABLE ai_agent_runs FROM :"runtime_user";
+-- AI agent runs: append-only history (trigger guards DELETE; UPDATE is
+-- mediated by finalize_run's PROCESSING->terminal transition). Runtime
+-- never deletes them.
+REVOKE DELETE ON TABLE ai_agent_runs FROM :"runtime_user";
 -- The permissions catalog is global reference data seeded by migrations; runtime only reads it.
 REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON TABLE permissions FROM :"runtime_user";
 -- Idempotency evidence of AI runs is immutable history; runtime deletes are operator-only.

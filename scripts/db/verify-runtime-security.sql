@@ -120,7 +120,7 @@ THEN 1 ELSE 0 END;
 
 
 -- Budget/cycle-count state transitions are mediated by narrowly granted
--- SECURITY DEFINER functions (migration 0034_budget_cycle_count_mediators).
+-- SECURITY DEFINER functions (migration 0034_budget_cycle_mediators).
 -- The runtime role holds EXECUTE on the mediators and no direct UPDATE/DELETE
 -- on the underlying tables; PUBLIC holds no EXECUTE on any mediator.
 SELECT 1 / CASE WHEN count(*) = 6 THEN 1 ELSE 0 END

@@ -14,7 +14,7 @@ privilege changes; the runtime role still cannot UPDATE or DELETE these tables.
 
 from alembic import op
 
-revision = "0034_budget_cycle_count_mediators"
+revision = "0034_budget_cycle_mediators"
 down_revision = "0033_inventory_cycle_counts"
 branch_labels = None
 depends_on = None

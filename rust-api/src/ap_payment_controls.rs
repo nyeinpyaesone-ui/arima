@@ -113,7 +113,10 @@ fn idempotency_key(h: &HeaderMap) -> Result<&str, StatusCode> {
 
 pub(crate) fn routes() -> Router<AppState> {
     Router::new()
-        .route("/finance/ap/approval-rules", get(list_approval_rules).post(create_approval_rule))
+        .route(
+            "/finance/ap/approval-rules",
+            get(list_approval_rules).post(create_approval_rule),
+        )
         .route(
             "/finance/supplier-payments/{payment_id}/approve",
             post(approve_payment),
@@ -172,11 +175,7 @@ async fn matching_rule(
 }
 
 fn required_approvals(requires_dual: bool) -> i64 {
-    if requires_dual {
-        2
-    } else {
-        1
-    }
+    if requires_dual { 2 } else { 1 }
 }
 
 // positive_decimal: string-based exact-decimal validation (no float).
@@ -243,11 +242,13 @@ async fn create_approval_rule(
     if set_tenant(&mut tx, p.tenant_id).await.is_err() {
         return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable").into_response();
     }
-    let p = match domain::authorize_in_transaction(&h, &mut tx, "finance.ap.approval_rules.configure").await
-    {
-        Ok(p) => p,
-        Err(status) => return error(status, "authorization failed").into_response(),
-    };
+    let p =
+        match domain::authorize_in_transaction(&h, &mut tx, "finance.ap.approval_rules.configure")
+            .await
+        {
+            Ok(p) => p,
+            Err(status) => return error(status, "authorization failed").into_response(),
+        };
     let dual = input.requires_dual_approval.unwrap_or(false);
     let auto = input.auto_approve.unwrap_or(false);
     let req = json!({"min_amount":min,"max_amount":max,"requires_dual_approval":dual,"auto_approve":auto});
@@ -313,10 +314,7 @@ async fn create_approval_rule(
     (StatusCode::CREATED, Json(response)).into_response()
 }
 
-async fn list_approval_rules(
-    State(s): State<AppState>,
-    h: HeaderMap,
-) -> Response {
+async fn list_approval_rules(State(s): State<AppState>, h: HeaderMap) -> Response {
     let Some(pool) = s.database else {
         return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
     };
@@ -333,11 +331,13 @@ async fn list_approval_rules(
     if set_tenant(&mut tx, p.tenant_id).await.is_err() {
         return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable").into_response();
     }
-    let p = match domain::authorize_in_transaction(&h, &mut tx, "finance.ap.approval_rules.configure").await
-    {
-        Ok(p) => p,
-        Err(status) => return error(status, "authorization failed").into_response(),
-    };
+    let p =
+        match domain::authorize_in_transaction(&h, &mut tx, "finance.ap.approval_rules.configure")
+            .await
+        {
+            Ok(p) => p,
+            Err(status) => return error(status, "authorization failed").into_response(),
+        };
     let rows = sqlx::query(
         "SELECT id,min_amount::text AS min_amount,max_amount::text AS max_amount,requires_dual_approval,auto_approve,is_active,created_at::text AS created_at
           FROM ap_payment_approval_rules
@@ -641,14 +641,12 @@ async fn recompute_approval_status(
         .await
         .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
     } else {
-        sqlx::query(
-            "UPDATE supplier_payments SET approval_status=$1::text WHERE id=$2",
-        )
-        .bind(new_status)
-        .bind(payment_id)
-        .execute(&mut **tx)
-        .await
-        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+        sqlx::query("UPDATE supplier_payments SET approval_status=$1::text WHERE id=$2")
+            .bind(new_status)
+            .bind(payment_id)
+            .execute(&mut **tx)
+            .await
+            .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
     }
     Ok(new_status.to_owned())
 }
@@ -672,7 +670,10 @@ async fn hold_payment(
     };
     let reason = input.reason.unwrap_or_default().trim().to_owned();
     if reason.is_empty() || reason.len() > 1000 {
-        return error(StatusCode::BAD_REQUEST, "hold reason is required (1-1000 chars)");
+        return error(
+            StatusCode::BAD_REQUEST,
+            "hold reason is required (1-1000 chars)",
+        );
     }
     let mut tx = match pool.begin().await {
         Ok(t) => t,
@@ -683,7 +684,8 @@ async fn hold_payment(
     if set_tenant(&mut tx, p.tenant_id).await.is_err() {
         return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable").into_response();
     }
-    let p = match domain::authorize_in_transaction(&h, &mut tx, "finance.supplier_payments.hold").await
+    let p = match domain::authorize_in_transaction(&h, &mut tx, "finance.supplier_payments.hold")
+        .await
     {
         Ok(p) => p,
         Err(status) => return error(status, "authorization failed").into_response(),
@@ -747,11 +749,7 @@ async fn hold_payment(
     .await
     .is_err()
     {
-        return error(
-            StatusCode::CONFLICT,
-            "payment hold could not be applied",
-        )
-        .into_response();
+        return error(StatusCode::CONFLICT, "payment hold could not be applied").into_response();
     }
     let response = json!({"id":payment_id,"approval_status":"HELD","hold_reason":reason});
     if audit(
@@ -807,7 +805,8 @@ async fn release_hold(
     if set_tenant(&mut tx, p.tenant_id).await.is_err() {
         return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable").into_response();
     }
-    let p = match domain::authorize_in_transaction(&h, &mut tx, "finance.supplier_payments.hold").await
+    let p = match domain::authorize_in_transaction(&h, &mut tx, "finance.supplier_payments.hold")
+        .await
     {
         Ok(p) => p,
         Err(status) => return error(status, "authorization failed").into_response(),
@@ -856,11 +855,7 @@ async fn release_hold(
         .into_response();
     }
     if approval_status != "HELD" {
-        return error(
-            StatusCode::CONFLICT,
-            "payment is not on hold",
-        )
-        .into_response();
+        return error(StatusCode::CONFLICT, "payment is not on hold").into_response();
     }
     if sqlx::query(
         "UPDATE supplier_payments SET approval_status='PENDING', hold_reason=NULL WHERE id=$1",
@@ -870,11 +865,7 @@ async fn release_hold(
     .await
     .is_err()
     {
-        return error(
-            StatusCode::CONFLICT,
-            "payment hold could not be released",
-        )
-        .into_response();
+        return error(StatusCode::CONFLICT, "payment hold could not be released").into_response();
     }
     let response = json!({"id":payment_id,"approval_status":"PENDING","hold_reason":null});
     if audit(
@@ -904,10 +895,7 @@ async fn release_hold(
     (StatusCode::OK, Json(response)).into_response()
 }
 
-async fn list_vendor_bank_detail_changes(
-    State(s): State<AppState>,
-    h: HeaderMap,
-) -> Response {
+async fn list_vendor_bank_detail_changes(State(s): State<AppState>, h: HeaderMap) -> Response {
     let Some(pool) = s.database else {
         return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
     };
@@ -924,7 +912,8 @@ async fn list_vendor_bank_detail_changes(
     if set_tenant(&mut tx, p.tenant_id).await.is_err() {
         return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable").into_response();
     }
-    let p = match domain::authorize_in_transaction(&h, &mut tx, "finance.ap.bank_details.verify").await
+    let p = match domain::authorize_in_transaction(&h, &mut tx, "finance.ap.bank_details.verify")
+        .await
     {
         Ok(p) => p,
         Err(status) => return error(status, "authorization failed").into_response(),
@@ -997,7 +986,8 @@ async fn verify_vendor_bank_detail_change(
     if set_tenant(&mut tx, p.tenant_id).await.is_err() {
         return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable").into_response();
     }
-    let p = match domain::authorize_in_transaction(&h, &mut tx, "finance.ap.bank_details.verify").await
+    let p = match domain::authorize_in_transaction(&h, &mut tx, "finance.ap.bank_details.verify")
+        .await
     {
         Ok(p) => p,
         Err(status) => return error(status, "authorization failed").into_response(),
@@ -1044,7 +1034,11 @@ async fn verify_vendor_bank_detail_change(
         )
         .into_response();
     }
-    let new_status = if decision == "VERIFIED" { "VERIFIED" } else { "REJECTED" };
+    let new_status = if decision == "VERIFIED" {
+        "VERIFIED"
+    } else {
+        "REJECTED"
+    };
     if sqlx::query(
         "UPDATE ap_vendor_bank_detail_changes SET status=$1, verified_by=$2, verified_at=now() WHERE id=$3",
     )

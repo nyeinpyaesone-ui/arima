@@ -161,10 +161,10 @@ pub(crate) async fn test_select_issuer(issuer: &str) {
     // responded and shut down. Empty entries are safe to replace because their refresh
     // cooldown has elapsed by the time they are first used.
     let mut guard = cache().write().await;
-    if let Some(entry) = guard.get(issuer) {
-        if entry.set.is_none() {
-            guard.remove(issuer);
-        }
+    if let Some(entry) = guard.get(issuer)
+        && entry.set.is_none()
+    {
+        guard.remove(issuer);
     }
 }
 

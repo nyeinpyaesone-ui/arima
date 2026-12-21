@@ -450,8 +450,14 @@ async fn approve_budget(
     if status != "DRAFT" {
         return error(StatusCode::CONFLICT, "only DRAFT budgets can be approved").into_response();
     }
-    sqlx::query("UPDATE budgets SET status='APPROVED', approved_by=$3, approved_at=now(), updated_at=now() WHERE tenant_id=$1 AND id=$2")
-        .bind(p.tenant_id).bind(id).bind(p.user_id).execute(&mut *tx).await.ok();
+    // Mediated transition (ACL contract: runtime has no direct UPDATE on budgets).
+    sqlx::query("SELECT public.arima_budget_approve($1, $2, $3)")
+        .bind(p.tenant_id)
+        .bind(id)
+        .bind(p.user_id)
+        .execute(&mut *tx)
+        .await
+        .ok();
     let response = json!({"id":id,"status":"APPROVED"});
     if domain::audit(
         &mut tx,
@@ -535,8 +541,14 @@ async fn lock_budget(
     if status != "APPROVED" {
         return error(StatusCode::CONFLICT, "only APPROVED budgets can be locked").into_response();
     }
-    sqlx::query("UPDATE budgets SET status='LOCKED', locked_by=$3, locked_at=now(), updated_at=now() WHERE tenant_id=$1 AND id=$2")
-        .bind(p.tenant_id).bind(id).bind(p.user_id).execute(&mut *tx).await.ok();
+    // Mediated transition (ACL contract: runtime has no direct UPDATE on budgets).
+    sqlx::query("SELECT public.arima_budget_lock($1, $2, $3)")
+        .bind(p.tenant_id)
+        .bind(id)
+        .bind(p.user_id)
+        .execute(&mut *tx)
+        .await
+        .ok();
     let response = json!({"id":id,"status":"LOCKED"});
     if domain::audit(
         &mut tx,
@@ -838,9 +850,9 @@ async fn add_encumbrance_line(
     }
     let budget_id = e.get::<Uuid, _>("budget_id");
     let bl = sqlx::query(
-        "SELECT id,amount,encumbered_amount FROM budget_lines WHERE tenant_id=$1 AND id=$2 AND budget_id=$3 FOR UPDATE",
+        "SELECT id,amount,encumbered_amount, encumbered_amount + $4::numeric > amount AS would_exceed FROM budget_lines WHERE tenant_id=$1 AND id=$2 AND budget_id=$3 FOR UPDATE",
     )
-    .bind(p.tenant_id).bind(input.budget_line_id).bind(budget_id).fetch_optional(&mut *tx).await;
+    .bind(p.tenant_id).bind(input.budget_line_id).bind(budget_id).bind(&input.amount).fetch_optional(&mut *tx).await;
     let bl = match bl {
         Ok(Some(v)) => v,
         Ok(None) => {
@@ -854,13 +866,11 @@ async fn add_encumbrance_line(
             return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable").into_response();
         }
     };
-    let line_amount: f64 = bl.get::<String, _>("amount").parse().unwrap_or(0.0);
-    let encumbered: f64 = bl
-        .get::<String, _>("encumbered_amount")
-        .parse()
-        .unwrap_or(0.0);
-    let line_qty: f64 = input.amount.parse().unwrap_or(0.0);
-    if encumbered + line_qty > line_amount {
+    // Authoritative availability check in NUMERIC arithmetic on the locked row
+    // (exact for NUMERIC(20,4)); the previous f64 comparison plus
+    // `unwrap_or(0.0)` defaults were a precision and fail-open hazard on a
+    // financial control decision.
+    if bl.get::<bool, _>("would_exceed") {
         return error(
             StatusCode::CONFLICT,
             "encumbrance would exceed budget line amount",
@@ -891,8 +901,14 @@ async fn add_encumbrance_line(
         )
         .into_response();
     }
-    sqlx::query("UPDATE budget_lines SET encumbered_amount = encumbered_amount + $1::numeric WHERE tenant_id=$2 AND id=$3")
-        .bind(&input.amount).bind(p.tenant_id).bind(input.budget_line_id).execute(&mut *tx).await.ok();
+    // Mediated transition (ACL contract: runtime has no direct UPDATE on budget_lines).
+    sqlx::query("SELECT public.arima_budget_line_encumber($1, $2, $3)")
+        .bind(p.tenant_id)
+        .bind(input.budget_line_id)
+        .bind(&input.amount)
+        .execute(&mut *tx)
+        .await
+        .ok();
     let response = json!({"id":line_id,"line_number":line_number,"budget_line_id":input.budget_line_id,"amount":input.amount});
     if domain::audit(
         &mut tx,

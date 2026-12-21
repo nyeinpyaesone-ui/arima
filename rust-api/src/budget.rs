@@ -51,7 +51,7 @@ fn key(h: &HeaderMap) -> Result<&str, StatusCode> {
 }
 
 fn positive_decimal(v: &str) -> bool {
-    v.parse::<f64>().map_or(false, |n| n > 0.0)
+    v.parse::<f64>().is_ok_and(|n| n > 0.0)
 }
 
 async fn begin_tenant(

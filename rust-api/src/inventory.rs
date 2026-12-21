@@ -124,19 +124,16 @@ pub(crate) fn routes() -> Router<AppState> {
             post(repair_stock_balances),
         )
         .route("/inventory/stock/movements", get(list_movements))
-        .route("/inventory/cycle-counts", get(list_cycle_counts).post(create_cycle_count))
         .route(
-            "/inventory/cycle-counts/{id}",
-            get(get_cycle_count),
+            "/inventory/cycle-counts",
+            get(list_cycle_counts).post(create_cycle_count),
         )
+        .route("/inventory/cycle-counts/{id}", get(get_cycle_count))
         .route(
             "/inventory/cycle-counts/{id}/lines",
             post(add_cycle_count_line),
         )
-        .route(
-            "/inventory/cycle-counts/{id}/post",
-            post(post_cycle_count),
-        )
+        .route("/inventory/cycle-counts/{id}/post", post(post_cycle_count))
         .route(
             "/inventory/cycle-counts/{id}/approve",
             post(approve_cycle_count),
@@ -752,7 +749,8 @@ async fn list_cycle_counts(State(s): State<AppState>, h: HeaderMap) -> impl Into
         Ok(v) => v,
         Err(c) => return error(c, "database unavailable").into_response(),
     };
-    let p = match domain::authorize_in_transaction(&h, &mut tx, "inventory.cycle_counts.read").await {
+    let p = match domain::authorize_in_transaction(&h, &mut tx, "inventory.cycle_counts.read").await
+    {
         Ok(v) => v,
         Err(c) => return error(c, "authorization failed").into_response(),
     };
@@ -763,16 +761,23 @@ async fn list_cycle_counts(State(s): State<AppState>, h: HeaderMap) -> impl Into
     .fetch_all(&mut *tx)
     .await;
     match rows {
-        Ok(v) => Json(Value::Array(v.iter().map(|r| json!({
-            "id": r.get::<Uuid, _>("id"),
-            "warehouse_id": r.get::<Uuid, _>("warehouse_id"),
-            "count_date": r.get::<String, _>("count_date"),
-            "count_type": r.get::<String, _>("count_type"),
-            "status": r.get::<String, _>("status"),
-            "approved_by": r.get::<Option<Uuid>, _>("approved_by"),
-            "approved_at": r.get::<Option<String>, _>("approved_at"),
-            "created_at": r.get::<String, _>("created_at"),
-        })).collect())).into_response(),
+        Ok(v) => Json(Value::Array(
+            v.iter()
+                .map(|r| {
+                    json!({
+                        "id": r.get::<Uuid, _>("id"),
+                        "warehouse_id": r.get::<Uuid, _>("warehouse_id"),
+                        "count_date": r.get::<String, _>("count_date"),
+                        "count_type": r.get::<String, _>("count_type"),
+                        "status": r.get::<String, _>("status"),
+                        "approved_by": r.get::<Option<Uuid>, _>("approved_by"),
+                        "approved_at": r.get::<Option<String>, _>("approved_at"),
+                        "created_at": r.get::<String, _>("created_at"),
+                    })
+                })
+                .collect(),
+        ))
+        .into_response(),
         Err(_) => error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable").into_response(),
     }
 }
@@ -793,7 +798,8 @@ async fn get_cycle_count(
         Ok(v) => v,
         Err(c) => return error(c, "database unavailable").into_response(),
     };
-    let p = match domain::authorize_in_transaction(&h, &mut tx, "inventory.cycle_counts.read").await {
+    let p = match domain::authorize_in_transaction(&h, &mut tx, "inventory.cycle_counts.read").await
+    {
         Ok(v) => v,
         Err(c) => return error(c, "authorization failed").into_response(),
     };
@@ -804,7 +810,9 @@ async fn get_cycle_count(
     let header = match header {
         Ok(Some(v)) => v,
         Ok(None) => return error(StatusCode::NOT_FOUND, "cycle count not found").into_response(),
-        Err(_) => return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable").into_response(),
+        Err(_) => {
+            return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable").into_response();
+        }
     };
     let lines = sqlx::query(
         "SELECT id,line_number,item_id,counted_quantity::text AS counted_quantity,system_quantity::text AS system_quantity,variance_quantity::text AS variance_quantity,variance_reason FROM inventory_cycle_count_lines WHERE tenant_id=$1 AND cycle_count_id=$2 ORDER BY line_number",
@@ -829,7 +837,8 @@ async fn get_cycle_count(
                 "variance_quantity": r.get::<String, _>("variance_quantity"),
                 "variance_reason": r.get::<String, _>("variance_reason"),
             })).collect::<Vec<_>>(),
-        })).into_response(),
+        }))
+        .into_response(),
         Err(_) => error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable").into_response(),
     }
 }
@@ -852,14 +861,20 @@ async fn create_cycle_count(
     };
     let count_type = input.count_type.as_deref().unwrap_or("BLIND");
     if count_type != "BLIND" && count_type != "PHYSICAL" {
-        return error(StatusCode::BAD_REQUEST, "count_type must be BLIND or PHYSICAL").into_response();
+        return error(
+            StatusCode::BAD_REQUEST,
+            "count_type must be BLIND or PHYSICAL",
+        )
+        .into_response();
     }
     let body = json!({"warehouse_id":input.warehouse_id,"count_date":input.count_date,"count_type":count_type});
     let mut tx = match begin_tenant(&pool, p.tenant_id).await {
         Ok(v) => v,
         Err(c) => return error(c, "database unavailable").into_response(),
     };
-    let p = match domain::authorize_in_transaction(&h, &mut tx, "inventory.cycle_counts.create").await {
+    let p = match domain::authorize_in_transaction(&h, &mut tx, "inventory.cycle_counts.create")
+        .await
+    {
         Ok(v) => v,
         Err(c) => return error(c, "authorization failed").into_response(),
     };
@@ -868,7 +883,11 @@ async fn create_cycle_count(
         Err(c) => return error(c, "idempotency conflict").into_response(),
     };
     if let IdempotencyResult::Replay(status, b) = claim {
-        return (StatusCode::from_u16(status).unwrap_or(StatusCode::OK), Json(b.clone())).into_response();
+        return (
+            StatusCode::from_u16(status).unwrap_or(StatusCode::OK),
+            Json(b.clone()),
+        )
+            .into_response();
     }
     let IdempotencyResult::New(iid) = claim else {
         unreachable!()
@@ -880,16 +899,33 @@ async fn create_cycle_count(
     .bind(id).bind(p.tenant_id).bind(input.warehouse_id).bind(input.count_date.as_str()).bind(count_type).bind(p.user_id)
     .execute(&mut *tx).await;
     if r.is_err() {
-        return error(StatusCode::CONFLICT, "cycle count violates tenant or uniqueness constraints").into_response();
+        return error(
+            StatusCode::CONFLICT,
+            "cycle count violates tenant or uniqueness constraints",
+        )
+        .into_response();
     }
     let response = json!({"id":id,"warehouse_id":input.warehouse_id,"count_date":input.count_date,"count_type":count_type,"status":"SCHEDULED"});
     if domain::audit(
-        &mut tx, p.tenant_id, p.user_id, "inventory.cycle_count.created", "inventory_cycle_count",
-        id, response.clone(),
-    ).await.is_err()
-        || domain::complete_idempotency(&mut tx, iid, 201, response.clone()).await.is_err()
+        &mut tx,
+        p.tenant_id,
+        p.user_id,
+        "inventory.cycle_count.created",
+        "inventory_cycle_count",
+        id,
+        response.clone(),
+    )
+    .await
+    .is_err()
+        || domain::complete_idempotency(&mut tx, iid, 201, response.clone())
+            .await
+            .is_err()
     {
-        return error(StatusCode::SERVICE_UNAVAILABLE, "audit/idempotency write failed").into_response();
+        return error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "audit/idempotency write failed",
+        )
+        .into_response();
     }
     if tx.commit().await.is_err() {
         return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable").into_response();
@@ -919,7 +955,9 @@ async fn add_cycle_count_line(
         Ok(v) => v,
         Err(c) => return error(c, "database unavailable").into_response(),
     };
-    let p = match domain::authorize_in_transaction(&h, &mut tx, "inventory.cycle_counts.create").await {
+    let p = match domain::authorize_in_transaction(&h, &mut tx, "inventory.cycle_counts.create")
+        .await
+    {
         Ok(v) => v,
         Err(c) => return error(c, "authorization failed").into_response(),
     };
@@ -928,7 +966,11 @@ async fn add_cycle_count_line(
         Err(c) => return error(c, "idempotency conflict").into_response(),
     };
     if let IdempotencyResult::Replay(status, b) = claim {
-        return (StatusCode::from_u16(status).unwrap_or(StatusCode::OK), Json(b.clone())).into_response();
+        return (
+            StatusCode::from_u16(status).unwrap_or(StatusCode::OK),
+            Json(b.clone()),
+        )
+            .into_response();
     }
     let IdempotencyResult::New(iid) = claim else {
         unreachable!()
@@ -936,15 +978,24 @@ async fn add_cycle_count_line(
     let cc = sqlx::query(
         "SELECT status FROM inventory_cycle_counts WHERE tenant_id=$1 AND id=$2 FOR UPDATE",
     )
-    .bind(p.tenant_id).bind(id).fetch_optional(&mut *tx).await;
+    .bind(p.tenant_id)
+    .bind(id)
+    .fetch_optional(&mut *tx)
+    .await;
     let cc = match cc {
         Ok(Some(v)) => v,
         Ok(None) => return error(StatusCode::NOT_FOUND, "cycle count not found").into_response(),
-        Err(_) => return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable").into_response(),
+        Err(_) => {
+            return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable").into_response();
+        }
     };
     let status = cc.get::<String, _>("status");
     if status != "SCHEDULED" && status != "IN_PROGRESS" {
-        return error(StatusCode::CONFLICT, "cycle count is not open for line entries").into_response();
+        return error(
+            StatusCode::CONFLICT,
+            "cycle count is not open for line entries",
+        )
+        .into_response();
     }
     let line_id = Uuid::new_v4();
     let line_number = sqlx::query_scalar::<_, i32>(
@@ -953,11 +1004,17 @@ async fn add_cycle_count_line(
     .bind(p.tenant_id).bind(id).fetch_one(&mut *tx).await;
     let line_number = match line_number {
         Ok(v) => v,
-        Err(_) => return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable").into_response(),
+        Err(_) => {
+            return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable").into_response();
+        }
     };
     let counted_q = input.counted_quantity.parse::<f64>().unwrap_or(-1.0);
     if counted_q < 0.0 {
-        return error(StatusCode::BAD_REQUEST, "counted_quantity must be a non-negative decimal").into_response();
+        return error(
+            StatusCode::BAD_REQUEST,
+            "counted_quantity must be a non-negative decimal",
+        )
+        .into_response();
     }
     let r = sqlx::query(
         "INSERT INTO inventory_cycle_count_lines(id,tenant_id,cycle_count_id,line_number,item_id,counted_quantity,system_quantity,variance_quantity,variance_reason)
@@ -966,7 +1023,11 @@ async fn add_cycle_count_line(
     .bind(line_id).bind(p.tenant_id).bind(id).bind(line_number).bind(input.item_id).bind(&input.counted_quantity).bind(input.variance_reason.as_deref().unwrap_or(""))
     .execute(&mut *tx).await;
     if r.is_err() {
-        return error(StatusCode::CONFLICT, "cycle count line violates constraints").into_response();
+        return error(
+            StatusCode::CONFLICT,
+            "cycle count line violates constraints",
+        )
+        .into_response();
     }
     if status == "SCHEDULED" {
         sqlx::query("UPDATE inventory_cycle_counts SET status='IN_PROGRESS', updated_at=now() WHERE tenant_id=$1 AND id=$2")
@@ -974,12 +1035,25 @@ async fn add_cycle_count_line(
     }
     let response = json!({"id":line_id,"line_number":line_number,"item_id":input.item_id,"counted_quantity":input.counted_quantity});
     if domain::audit(
-        &mut tx, p.tenant_id, p.user_id, "inventory.cycle_count.line_added", "inventory_cycle_count_line",
-        line_id, response.clone(),
-    ).await.is_err()
-        || domain::complete_idempotency(&mut tx, iid, 201, response.clone()).await.is_err()
+        &mut tx,
+        p.tenant_id,
+        p.user_id,
+        "inventory.cycle_count.line_added",
+        "inventory_cycle_count_line",
+        line_id,
+        response.clone(),
+    )
+    .await
+    .is_err()
+        || domain::complete_idempotency(&mut tx, iid, 201, response.clone())
+            .await
+            .is_err()
     {
-        return error(StatusCode::SERVICE_UNAVAILABLE, "audit/idempotency write failed").into_response();
+        return error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "audit/idempotency write failed",
+        )
+        .into_response();
     }
     if tx.commit().await.is_err() {
         return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable").into_response();
@@ -1008,7 +1082,8 @@ async fn post_cycle_count(
         Ok(v) => v,
         Err(c) => return error(c, "database unavailable").into_response(),
     };
-    let p = match domain::authorize_in_transaction(&h, &mut tx, "inventory.cycle_counts.post").await {
+    let p = match domain::authorize_in_transaction(&h, &mut tx, "inventory.cycle_counts.post").await
+    {
         Ok(v) => v,
         Err(c) => return error(c, "authorization failed").into_response(),
     };
@@ -1017,7 +1092,11 @@ async fn post_cycle_count(
         Err(c) => return error(c, "idempotency conflict").into_response(),
     };
     if let IdempotencyResult::Replay(status, b) = claim {
-        return (StatusCode::from_u16(status).unwrap_or(StatusCode::OK), Json(b.clone())).into_response();
+        return (
+            StatusCode::from_u16(status).unwrap_or(StatusCode::OK),
+            Json(b.clone()),
+        )
+            .into_response();
     }
     let IdempotencyResult::New(iid) = claim else {
         unreachable!()
@@ -1029,11 +1108,17 @@ async fn post_cycle_count(
     let cc = match cc {
         Ok(Some(v)) => v,
         Ok(None) => return error(StatusCode::NOT_FOUND, "cycle count not found").into_response(),
-        Err(_) => return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable").into_response(),
+        Err(_) => {
+            return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable").into_response();
+        }
     };
     let status = cc.get::<String, _>("status");
     if status != "COMPLETED" {
-        return error(StatusCode::CONFLICT, "cycle count must be COMPLETED before posting").into_response();
+        return error(
+            StatusCode::CONFLICT,
+            "cycle count must be COMPLETED before posting",
+        )
+        .into_response();
     }
     let warehouse_id = cc.get::<Uuid, _>("warehouse_id");
     let lines = sqlx::query(
@@ -1042,7 +1127,9 @@ async fn post_cycle_count(
     .bind(p.tenant_id).bind(id).fetch_all(&mut *tx).await;
     let lines = match lines {
         Ok(v) => v,
-        Err(_) => return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable").into_response(),
+        Err(_) => {
+            return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable").into_response();
+        }
     };
     for line in &lines {
         let item_id = line.get::<Uuid, _>("item_id");
@@ -1051,7 +1138,11 @@ async fn post_cycle_count(
         if variance_q == 0.0 {
             continue;
         }
-        let movement_type = if variance_q > 0.0 { "ADJUSTMENT_IN" } else { "ADJUSTMENT_OUT" };
+        let movement_type = if variance_q > 0.0 {
+            "ADJUSTMENT_IN"
+        } else {
+            "ADJUSTMENT_OUT"
+        };
         let direction = if variance_q > 0.0 { "IN" } else { "OUT" };
         let qty = variance_q.abs().to_string();
         let r = sqlx::query(
@@ -1062,19 +1153,36 @@ async fn post_cycle_count(
         .bind(movement_type).bind(direction).bind(&qty).bind(id.to_string()).bind(p.user_id)
         .execute(&mut *tx).await;
         if r.is_err() {
-            return error(StatusCode::CONFLICT, "cycle count adjustment rejected: insufficient stock for outbound variance").into_response();
+            return error(
+                StatusCode::CONFLICT,
+                "cycle count adjustment rejected: insufficient stock for outbound variance",
+            )
+            .into_response();
         }
     }
     sqlx::query("UPDATE inventory_cycle_counts SET status='APPROVED', approved_by=$3, approved_at=now(), updated_at=now() WHERE tenant_id=$1 AND id=$2")
         .bind(p.tenant_id).bind(id).bind(p.user_id).execute(&mut *tx).await.ok();
     let response = json!({"id":id,"status":"APPROVED","adjusted_lines":lines.len()});
     if domain::audit(
-        &mut tx, p.tenant_id, p.user_id, "inventory.cycle_count.posted", "inventory_cycle_count",
-        id, response.clone(),
-    ).await.is_err()
-        || domain::complete_idempotency(&mut tx, iid, 200, response.clone()).await.is_err()
+        &mut tx,
+        p.tenant_id,
+        p.user_id,
+        "inventory.cycle_count.posted",
+        "inventory_cycle_count",
+        id,
+        response.clone(),
+    )
+    .await
+    .is_err()
+        || domain::complete_idempotency(&mut tx, iid, 200, response.clone())
+            .await
+            .is_err()
     {
-        return error(StatusCode::SERVICE_UNAVAILABLE, "audit/idempotency write failed").into_response();
+        return error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "audit/idempotency write failed",
+        )
+        .into_response();
     }
     if tx.commit().await.is_err() {
         return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable").into_response();
@@ -1103,7 +1211,9 @@ async fn approve_cycle_count(
         Ok(v) => v,
         Err(c) => return error(c, "database unavailable").into_response(),
     };
-    let p = match domain::authorize_in_transaction(&h, &mut tx, "inventory.cycle_counts.approve").await {
+    let p = match domain::authorize_in_transaction(&h, &mut tx, "inventory.cycle_counts.approve")
+        .await
+    {
         Ok(v) => v,
         Err(c) => return error(c, "authorization failed").into_response(),
     };
@@ -1112,7 +1222,11 @@ async fn approve_cycle_count(
         Err(c) => return error(c, "idempotency conflict").into_response(),
     };
     if let IdempotencyResult::Replay(status, b) = claim {
-        return (StatusCode::from_u16(status).unwrap_or(StatusCode::OK), Json(b.clone())).into_response();
+        return (
+            StatusCode::from_u16(status).unwrap_or(StatusCode::OK),
+            Json(b.clone()),
+        )
+            .into_response();
     }
     let IdempotencyResult::New(iid) = claim else {
         unreachable!()
@@ -1120,26 +1234,48 @@ async fn approve_cycle_count(
     let cc = sqlx::query(
         "SELECT status FROM inventory_cycle_counts WHERE tenant_id=$1 AND id=$2 FOR UPDATE",
     )
-    .bind(p.tenant_id).bind(id).fetch_optional(&mut *tx).await;
+    .bind(p.tenant_id)
+    .bind(id)
+    .fetch_optional(&mut *tx)
+    .await;
     let cc = match cc {
         Ok(Some(v)) => v,
         Ok(None) => return error(StatusCode::NOT_FOUND, "cycle count not found").into_response(),
-        Err(_) => return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable").into_response(),
+        Err(_) => {
+            return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable").into_response();
+        }
     };
     let status = cc.get::<String, _>("status");
     if status != "COMPLETED" {
-        return error(StatusCode::CONFLICT, "cycle count must be COMPLETED before approval").into_response();
+        return error(
+            StatusCode::CONFLICT,
+            "cycle count must be COMPLETED before approval",
+        )
+        .into_response();
     }
     sqlx::query("UPDATE inventory_cycle_counts SET status='APPROVED', approved_by=$3, approved_at=now(), updated_at=now() WHERE tenant_id=$1 AND id=$2")
         .bind(p.tenant_id).bind(id).bind(p.user_id).execute(&mut *tx).await.ok();
     let response = json!({"id":id,"status":"APPROVED"});
     if domain::audit(
-        &mut tx, p.tenant_id, p.user_id, "inventory.cycle_count.approved", "inventory_cycle_count",
-        id, response.clone(),
-    ).await.is_err()
-        || domain::complete_idempotency(&mut tx, iid, 200, response.clone()).await.is_err()
+        &mut tx,
+        p.tenant_id,
+        p.user_id,
+        "inventory.cycle_count.approved",
+        "inventory_cycle_count",
+        id,
+        response.clone(),
+    )
+    .await
+    .is_err()
+        || domain::complete_idempotency(&mut tx, iid, 200, response.clone())
+            .await
+            .is_err()
     {
-        return error(StatusCode::SERVICE_UNAVAILABLE, "audit/idempotency write failed").into_response();
+        return error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "audit/idempotency write failed",
+        )
+        .into_response();
     }
     if tx.commit().await.is_err() {
         return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable").into_response();
@@ -1168,7 +1304,9 @@ async fn reject_cycle_count(
         Ok(v) => v,
         Err(c) => return error(c, "database unavailable").into_response(),
     };
-    let p = match domain::authorize_in_transaction(&h, &mut tx, "inventory.cycle_counts.reject").await {
+    let p = match domain::authorize_in_transaction(&h, &mut tx, "inventory.cycle_counts.reject")
+        .await
+    {
         Ok(v) => v,
         Err(c) => return error(c, "authorization failed").into_response(),
     };
@@ -1177,7 +1315,11 @@ async fn reject_cycle_count(
         Err(c) => return error(c, "idempotency conflict").into_response(),
     };
     if let IdempotencyResult::Replay(status, b) = claim {
-        return (StatusCode::from_u16(status).unwrap_or(StatusCode::OK), Json(b.clone())).into_response();
+        return (
+            StatusCode::from_u16(status).unwrap_or(StatusCode::OK),
+            Json(b.clone()),
+        )
+            .into_response();
     }
     let IdempotencyResult::New(iid) = claim else {
         unreachable!()
@@ -1185,26 +1327,48 @@ async fn reject_cycle_count(
     let cc = sqlx::query(
         "SELECT status FROM inventory_cycle_counts WHERE tenant_id=$1 AND id=$2 FOR UPDATE",
     )
-    .bind(p.tenant_id).bind(id).fetch_optional(&mut *tx).await;
+    .bind(p.tenant_id)
+    .bind(id)
+    .fetch_optional(&mut *tx)
+    .await;
     let cc = match cc {
         Ok(Some(v)) => v,
         Ok(None) => return error(StatusCode::NOT_FOUND, "cycle count not found").into_response(),
-        Err(_) => return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable").into_response(),
+        Err(_) => {
+            return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable").into_response();
+        }
     };
     let status = cc.get::<String, _>("status");
     if status == "APPROVED" {
-        return error(StatusCode::CONFLICT, "approved cycle count cannot be rejected").into_response();
+        return error(
+            StatusCode::CONFLICT,
+            "approved cycle count cannot be rejected",
+        )
+        .into_response();
     }
     sqlx::query("UPDATE inventory_cycle_counts SET status='REJECTED', updated_at=now() WHERE tenant_id=$1 AND id=$2")
         .bind(p.tenant_id).bind(id).execute(&mut *tx).await.ok();
     let response = json!({"id":id,"status":"REJECTED"});
     if domain::audit(
-        &mut tx, p.tenant_id, p.user_id, "inventory.cycle_count.rejected", "inventory_cycle_count",
-        id, response.clone(),
-    ).await.is_err()
-        || domain::complete_idempotency(&mut tx, iid, 200, response.clone()).await.is_err()
+        &mut tx,
+        p.tenant_id,
+        p.user_id,
+        "inventory.cycle_count.rejected",
+        "inventory_cycle_count",
+        id,
+        response.clone(),
+    )
+    .await
+    .is_err()
+        || domain::complete_idempotency(&mut tx, iid, 200, response.clone())
+            .await
+            .is_err()
     {
-        return error(StatusCode::SERVICE_UNAVAILABLE, "audit/idempotency write failed").into_response();
+        return error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "audit/idempotency write failed",
+        )
+        .into_response();
     }
     if tx.commit().await.is_err() {
         return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable").into_response();

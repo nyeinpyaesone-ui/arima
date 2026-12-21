@@ -1707,6 +1707,10 @@ mod tests {
         let worklist_uri = format!("/finance/collections/worklist?as_of={today}");
         let worklist_uri = worklist_uri.as_str();
 
+        // `denied` was seeded before `foreign`, so global OIDC env currently matches
+        // `foreign`'s issuer. Re-point it at `denied`'s issuer so JWT validation reaches
+        // authorization (expect 403, not 401).
+        crate::auth::test_select_issuer(&denied.issuer).await;
         let (denied_status, _) =
             send_json(&app, Method::GET, worklist_uri, &denied.token, None, None).await;
         assert_eq!(denied_status, StatusCode::FORBIDDEN);
@@ -1720,6 +1724,10 @@ mod tests {
         )
         .await;
         assert_eq!(denied_write, StatusCode::FORBIDDEN);
+
+        // `identity` was seeded before `denied`/`foreign`, so re-point global OIDC env at
+        // `identity`'s issuer for the identity-scoped requests below.
+        crate::auth::test_select_issuer(&identity.issuer).await;
 
         // Create two levels with idempotent retries.
         let create_level_body = json!({
@@ -1823,7 +1831,9 @@ mod tests {
         )
         .await;
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
-        // Foreign tenant cannot act on this tenant's invoice.
+        // Foreign tenant cannot act on this tenant's invoice. Re-point global OIDC env at
+        // `foreign`'s issuer so its token validates.
+        crate::auth::test_select_issuer(&foreign.issuer).await;
         let (status, _) = send_json(
             &app,
             Method::POST,
@@ -1839,6 +1849,9 @@ mod tests {
         )
         .await;
         assert_eq!(status, StatusCode::NOT_FOUND);
+
+        // Back to `identity`'s issuer for the identity-scoped requests below.
+        crate::auth::test_select_issuer(&identity.issuer).await;
 
         // Promise-to-pay create and resolve flow.
         let (status, promise) = send_json(
@@ -1964,6 +1977,8 @@ mod tests {
         .await;
         assert_eq!(status, StatusCode::OK);
         assert_eq!(promises.as_array().map(Vec::len), Some(1));
+        // Re-point global OIDC env at `foreign`'s issuer for the foreign list requests.
+        crate::auth::test_select_issuer(&foreign.issuer).await;
         let (status, foreign_worklist) =
             send_json(&app, Method::GET, worklist_uri, &foreign.token, None, None).await;
         assert_eq!(status, StatusCode::OK);
@@ -2001,6 +2016,8 @@ mod tests {
         // Resolve once; replay returns the resolution, second resolution conflicts.
         let resolve_uri = format!("/finance/customer-promises/{promise_id}/resolve");
         let resolve_body = json!({"status": "KEPT", "resolution_note": "Paid"});
+        // Back to `identity`'s issuer for the remaining identity-scoped requests.
+        crate::auth::test_select_issuer(&identity.issuer).await;
         let (status, resolved) = send_json(
             &app,
             Method::POST,

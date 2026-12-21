@@ -138,6 +138,26 @@ pub(crate) async fn signed_test_oidc_token(
     (token, issuer, server)
 }
 
+#[cfg(test)]
+pub(crate) async fn test_select_issuer(issuer: &str) {
+    // Re-point the process-global OIDC env at a previously-seeded test identity's issuer and
+    // evict its (possibly empty) JWKS cache entry so the next validation fetches the live
+    // JWKS from that identity's test server.
+    //
+    // `signed_test_oidc_token` clobbers `ARIMA_OIDC_ISSUER`/`SUPABASE_JWKS_URL` per call, so
+    // after seeding several identities the env only matches the last one. Without this, a
+    // token signed for an earlier identity fails `verified_claims`' `set_issuer` check with
+    // `AuthError::InvalidToken` (HTTP 401) instead of reaching authorization (HTTP 403).
+    // The cached empty JWKS entry (inserted by `signed_test_oidc_token`) must also be
+    // removed, otherwise its 30s refresh cooldown blocks the fresh fetch and returns 401 too.
+    let jwks_url = issuer.replace("/issuer", "/jwks");
+    unsafe {
+        env::set_var("ARIMA_OIDC_ISSUER", issuer);
+        env::set_var("SUPABASE_JWKS_URL", &jwks_url);
+    }
+    cache().write().await.remove(issuer);
+}
+
 fn trusted_issuer_url(value: &str) -> bool {
     value.starts_with("https://")
         || (cfg!(test)

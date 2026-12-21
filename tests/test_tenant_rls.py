@@ -130,6 +130,9 @@ def _prepare_runtime_role(sync_engine) -> None:
         connection.execute(text("REVOKE UPDATE, DELETE ON stock_movements FROM arima_runtime"))
         connection.execute(text("REVOKE DELETE ON idempotency_keys FROM arima_runtime"))
         connection.execute(text("REVOKE UPDATE, DELETE ON integration_outbox FROM arima_runtime"))
+        connection.execute(text("REVOKE DELETE ON dunning_levels FROM arima_runtime"))
+        connection.execute(text("REVOKE UPDATE, DELETE ON dunning_actions FROM arima_runtime"))
+        connection.execute(text("REVOKE DELETE ON customer_promises FROM arima_runtime"))
         connection.execute(
             text(
                 "REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON permissions FROM arima_runtime"

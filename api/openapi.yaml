@@ -527,6 +527,223 @@ paths:
           $ref: '#/components/responses/ErrorResponse'
         '503':
           $ref: '#/components/responses/ErrorResponse'
+  /api/v1/finance/collections/worklist:
+    get:
+      operationId: getFinanceCollectionsWorklist
+      summary: List overdue posted receivables and their collection state
+      description: >-
+        Read-only collections worklist of posted sales invoices with an
+        outstanding balance after posted receipt allocations effective as of
+        the requested date and a due date on or before that date. Orders by
+        days overdue descending then invoice number. Current dunning level is
+        the highest active configured level whose days-overdue threshold is
+        met.
+      x-arima-status: implemented
+      parameters:
+        - name: as_of
+          in: query
+          required: false
+          schema:
+            type: string
+            format: date
+      responses:
+        '200':
+          description: Collections worklist.
+        '400':
+          $ref: '#/components/responses/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '503':
+          $ref: '#/components/responses/ErrorResponse'
+  /api/v1/finance/dunning-levels:
+    get:
+      operationId: listFinanceDunningLevels
+      summary: List tenant-scoped dunning levels
+      x-arima-status: implemented
+      responses:
+        '200':
+          description: Dunning levels ordered by level number.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '503':
+          $ref: '#/components/responses/ErrorResponse'
+    post:
+      operationId: createFinanceDunningLevel
+      summary: Configure a dunning level
+      x-arima-status: implemented
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DunningLevelCreateRequest'
+      responses:
+        '201':
+          description: Dunning level created.
+        '400':
+          $ref: '#/components/responses/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/ErrorResponse'
+        '422':
+          $ref: '#/components/responses/ErrorResponse'
+        '503':
+          $ref: '#/components/responses/ErrorResponse'
+  /api/v1/finance/dunning-levels/{level_id}/deactivate:
+    post:
+      operationId: deactivateFinanceDunningLevel
+      summary: Deactivate a dunning level without deleting it
+      x-arima-status: implemented
+      parameters:
+        - name: level_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: Dunning level deactivated.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/ErrorResponse'
+        '409':
+          $ref: '#/components/responses/ErrorResponse'
+        '503':
+          $ref: '#/components/responses/ErrorResponse'
+  /api/v1/finance/dunning-actions:
+    get:
+      operationId: listFinanceDunningActions
+      summary: List tenant-scoped append-only dunning actions
+      x-arima-status: implemented
+      responses:
+        '200':
+          description: Recent dunning actions newest first.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '503':
+          $ref: '#/components/responses/ErrorResponse'
+    post:
+      operationId: recordFinanceDunningAction
+      summary: Record a dunning action for an overdue posted invoice
+      x-arima-status: implemented
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DunningActionCreateRequest'
+      responses:
+        '201':
+          description: Dunning action recorded.
+        '400':
+          $ref: '#/components/responses/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/ErrorResponse'
+        '409':
+          $ref: '#/components/responses/ErrorResponse'
+        '422':
+          $ref: '#/components/responses/ErrorResponse'
+        '503':
+          $ref: '#/components/responses/ErrorResponse'
+  /api/v1/finance/customer-promises:
+    get:
+      operationId: listFinanceCustomerPromises
+      summary: List tenant-scoped customer promise-to-pay records
+      x-arima-status: implemented
+      responses:
+        '200':
+          description: Recent customer promises newest first.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '503':
+          $ref: '#/components/responses/ErrorResponse'
+    post:
+      operationId: createFinanceCustomerPromise
+      summary: Create a promise-to-pay for a posted invoice
+      x-arima-status: implemented
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CustomerPromiseCreateRequest'
+      responses:
+        '201':
+          description: Customer promise created.
+        '400':
+          $ref: '#/components/responses/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/ErrorResponse'
+        '409':
+          $ref: '#/components/responses/ErrorResponse'
+        '422':
+          $ref: '#/components/responses/ErrorResponse'
+        '503':
+          $ref: '#/components/responses/ErrorResponse'
+  /api/v1/finance/customer-promises/{promise_id}/resolve:
+    post:
+      operationId: resolveFinanceCustomerPromise
+      summary: Resolve an open customer promise as kept, broken or cancelled
+      x-arima-status: implemented
+      parameters:
+        - name: promise_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CustomerPromiseResolveRequest'
+      responses:
+        '200':
+          description: Customer promise resolved.
+        '400':
+          $ref: '#/components/responses/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/ErrorResponse'
+        '409':
+          $ref: '#/components/responses/ErrorResponse'
+        '503':
+          $ref: '#/components/responses/ErrorResponse'
   /api/v1/finance/payables:
     post:
       operationId: createPayable
@@ -3697,3 +3914,67 @@ components:
           minItems: 1
           items:
             $ref: '#/components/schemas/StatementLineCreateRequest'
+    DunningLevelCreateRequest:
+      type: object
+      additionalProperties: false
+      required: [level_number, name, days_overdue_min]
+      properties:
+        level_number:
+          type: integer
+          minimum: 1
+          maximum: 10
+        name:
+          type: string
+          minLength: 1
+          maxLength: 80
+        days_overdue_min:
+          type: integer
+          minimum: 0
+          maximum: 3650
+    DunningActionCreateRequest:
+      type: object
+      additionalProperties: false
+      required: [invoice_id, level_id, action_type, occurred_on]
+      properties:
+        invoice_id:
+          type: string
+          format: uuid
+        level_id:
+          type: string
+          format: uuid
+        action_type:
+          type: string
+          enum: [REMINDER, CALL, EMAIL, LETTER, OTHER]
+        occurred_on:
+          type: string
+          format: date
+        note:
+          type: string
+          maxLength: 1000
+    CustomerPromiseCreateRequest:
+      type: object
+      additionalProperties: false
+      required: [invoice_id, promised_amount, promised_on]
+      properties:
+        invoice_id:
+          type: string
+          format: uuid
+        promised_amount:
+          $ref: '#/components/schemas/DecimalString'
+        promised_on:
+          type: string
+          format: date
+        note:
+          type: string
+          maxLength: 1000
+    CustomerPromiseResolveRequest:
+      type: object
+      additionalProperties: false
+      required: [status]
+      properties:
+        status:
+          type: string
+          enum: [KEPT, BROKEN, CANCELLED]
+        resolution_note:
+          type: string
+          maxLength: 1000

@@ -11,6 +11,12 @@ REVOKE INSERT, UPDATE, DELETE ON TABLE stock_balances FROM :"runtime_user";
 REVOKE UPDATE, DELETE ON TABLE stock_movements FROM :"runtime_user";
 REVOKE DELETE ON TABLE idempotency_keys FROM :"runtime_user";
 REVOKE UPDATE, DELETE ON TABLE integration_outbox FROM :"runtime_user";
+-- Dunning levels may be configured and deactivated by the runtime, never deleted.
+REVOKE DELETE ON TABLE dunning_levels FROM :"runtime_user";
+-- Dunning actions are append-only collection history.
+REVOKE UPDATE, DELETE ON TABLE dunning_actions FROM :"runtime_user";
+-- Customer promises are resolved in place, never deleted.
+REVOKE DELETE ON TABLE customer_promises FROM :"runtime_user";
 -- The permissions catalog is global reference data seeded by migrations; runtime only reads it.
 REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON TABLE permissions FROM :"runtime_user";
 -- Idempotency evidence of AI runs is immutable history; runtime deletes are operator-only.

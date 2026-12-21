@@ -15,6 +15,11 @@ pub(crate) struct TestIdentity {
     pub(crate) tenant: Uuid,
     pub(crate) user: Uuid,
     pub(crate) token: String,
+    /// OIDC issuer that signed `token`. `signed_test_oidc_token` clobbers process-global
+    /// OIDC env vars per call, so callers must re-point `ARIMA_OIDC_ISSUER` (and the JWKS
+    /// URL) at this issuer before using `token`, otherwise JWT validation fails with 401
+    /// instead of reaching authorization (403).
+    pub(crate) issuer: String,
     pub(crate) server: tokio::task::JoinHandle<()>,
 }
 
@@ -131,6 +136,7 @@ pub(crate) async fn seed_identity(
         tenant,
         user,
         token,
+        issuer,
         server,
     }
 }

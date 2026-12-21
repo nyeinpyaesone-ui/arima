@@ -47,6 +47,18 @@ SELECT 1 / CASE WHEN
     AND NOT has_table_privilege(:'runtime_user','public.audit_events','DELETE')
     AND NOT has_table_privilege(:'runtime_user','public.stock_movements','UPDATE')
     AND NOT has_table_privilege(:'runtime_user','public.stock_movements','DELETE')
+    AND has_table_privilege(:'runtime_user','public.dunning_levels','SELECT')
+    AND has_table_privilege(:'runtime_user','public.dunning_levels','INSERT')
+    AND has_table_privilege(:'runtime_user','public.dunning_levels','UPDATE')
+    AND NOT has_table_privilege(:'runtime_user','public.dunning_levels','DELETE')
+    AND has_table_privilege(:'runtime_user','public.dunning_actions','SELECT')
+    AND has_table_privilege(:'runtime_user','public.dunning_actions','INSERT')
+    AND NOT has_table_privilege(:'runtime_user','public.dunning_actions','UPDATE')
+    AND NOT has_table_privilege(:'runtime_user','public.dunning_actions','DELETE')
+    AND has_table_privilege(:'runtime_user','public.customer_promises','SELECT')
+    AND has_table_privilege(:'runtime_user','public.customer_promises','INSERT')
+    AND has_table_privilege(:'runtime_user','public.customer_promises','UPDATE')
+    AND NOT has_table_privilege(:'runtime_user','public.customer_promises','DELETE')
 THEN 1 ELSE 0 END;
 
 SELECT 1 / CASE WHEN count(*) = 2 THEN 1 ELSE 0 END
@@ -377,7 +389,26 @@ AS $arima_forbidden_acl$
             ('*', 'table', 'public.permissions', 'TRIGGER'),
             ('*', 'column', 'public.permissions', 'INSERT'),
             ('*', 'column', 'public.permissions', 'UPDATE'),
-            ('*', 'column', 'public.permissions', 'REFERENCES')
+            ('*', 'column', 'public.permissions', 'REFERENCES'),
+            -- AR collections: levels may only be deactivated, dunning actions
+            -- are append-only history and promises are resolved in place.
+            ('*', 'table', 'public.dunning_levels', 'DELETE'),
+            ('*', 'table', 'public.dunning_levels', 'TRUNCATE'),
+            ('*', 'table', 'public.dunning_levels', 'REFERENCES'),
+            ('*', 'table', 'public.dunning_levels', 'TRIGGER'),
+            ('*', 'column', 'public.dunning_levels', 'REFERENCES'),
+            ('*', 'table', 'public.dunning_actions', 'UPDATE'),
+            ('*', 'table', 'public.dunning_actions', 'DELETE'),
+            ('*', 'table', 'public.dunning_actions', 'TRUNCATE'),
+            ('*', 'table', 'public.dunning_actions', 'REFERENCES'),
+            ('*', 'table', 'public.dunning_actions', 'TRIGGER'),
+            ('*', 'column', 'public.dunning_actions', 'UPDATE'),
+            ('*', 'column', 'public.dunning_actions', 'REFERENCES'),
+            ('*', 'table', 'public.customer_promises', 'DELETE'),
+            ('*', 'table', 'public.customer_promises', 'TRUNCATE'),
+            ('*', 'table', 'public.customer_promises', 'REFERENCES'),
+            ('*', 'table', 'public.customer_promises', 'TRIGGER'),
+            ('*', 'column', 'public.customer_promises', 'REFERENCES')
       ) AS v(surface, kind, object, privilege)
      WHERE (v.surface = '*' OR v.surface = probe_surface)
        AND (
@@ -590,4 +621,8 @@ SELECT 1 / CASE WHEN
     AND NOT has_any_column_privilege(:'runtime_user','public.stock_movements','UPDATE')
     AND NOT has_any_column_privilege(:'runtime_user','public.stock_balances','INSERT')
     AND NOT has_any_column_privilege(:'runtime_user','public.stock_balances','UPDATE')
+    AND NOT has_any_column_privilege(:'runtime_user','public.dunning_actions','UPDATE')
+    AND NOT has_table_privilege(:'runtime_user','public.dunning_actions','DELETE')
+    AND NOT has_table_privilege(:'runtime_user','public.dunning_levels','DELETE')
+    AND NOT has_table_privilege(:'runtime_user','public.customer_promises','DELETE')
 THEN 1 ELSE 0 END;

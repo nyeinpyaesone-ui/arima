@@ -40,7 +40,7 @@ All new tenant-owned tables use forced RLS and are included in the runtime secur
 - Branch and UOM supporting tables exist; branch-scoped authorization/accounting and conversion use in stock/order transactions are not yet wired into the APIs.
 - Stock transfers and adjustments now have posting routes, but require PostgreSQL integration tests for concurrency, duplicate lines, insufficient stock rollback, same-item multi-line behavior, idempotent replay and append-only movement evidence.
 - Sales order fulfillment/shipment, returns and purchase returns still need explicit stock reservation/consumption/reversal workflows and lifecycle state transitions.
-- Customer credit exposure/limit enforcement and exposure reporting exist for sales-order confirmation and direct sales invoices; collections/dunning, promise-to-pay and write-off approval, pricing/tax policy, approval workflow, POS sessions/tenders/cash drawer, barcode, discounts and daily closing are not complete.
+- Customer credit exposure/limit enforcement and exposure reporting exist for sales-order confirmation and direct sales invoices; AR collections Phase 1 adds overdue worklist, dunning levels/actions and promise-to-pay. Automated dunning schedules/notifications, write-off approval, credit-limit change approval/history, pricing/tax policy, approval workflow, POS sessions/tenders/cash drawer, barcode, discounts and daily closing are not complete.
 - The current generic operational-document routes are draft capture only; they must not be treated as authoritative posting records.
 - Migration 0009 and all new Rust modules must pass exact-head formatting, Clippy, compile, migration-upgrade, runtime-role RLS, API contract and PostgreSQL integration tests before use outside isolated development.
 

@@ -155,7 +155,17 @@ pub(crate) async fn test_select_issuer(issuer: &str) {
         env::set_var("ARIMA_OIDC_ISSUER", issuer);
         env::set_var("SUPABASE_JWKS_URL", &jwks_url);
     }
-    cache().write().await.remove(issuer);
+    // Evict only an empty (unrefreshed) JWKS cache entry so it is lazily replaced with a
+    // live fetch. Never evict an entry that already holds real keys: each test JWKS server
+    // handles exactly one request, and re-fetching would fail once the server has already
+    // responded and shut down. Empty entries are safe to replace because their refresh
+    // cooldown has elapsed by the time they are first used.
+    let mut guard = cache().write().await;
+    if let Some(entry) = guard.get(issuer) {
+        if entry.set.is_none() {
+            guard.remove(issuer);
+        }
+    }
 }
 
 fn trusted_issuer_url(value: &str) -> bool {

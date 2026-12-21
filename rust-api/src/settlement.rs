@@ -251,6 +251,11 @@ async fn post_settlement(
             "only an unposted draft settlement can be posted",
         );
     }
+    let party: Uuid = header.get("party_id");
+    let currency: String = header.get("currency");
+    let total: String = header.get("amount");
+    let effective_date: String = header.get("effective_date");
+
     // AP payment control: a supplier payment must be approved before posting (or be
     // auto-approvable below the configured threshold). Other settlement kinds are unaffected.
     if table == "supplier_payments" {
@@ -287,10 +292,6 @@ async fn post_settlement(
             }
         }
     }
-    let party: Uuid = header.get("party_id");
-    let currency: String = header.get("currency");
-    let total: String = header.get("amount");
-    let effective_date: String = header.get("effective_date");
 
     let allocation_amounts: Vec<String> =
         input.allocations.iter().map(|a| a.amount.clone()).collect();

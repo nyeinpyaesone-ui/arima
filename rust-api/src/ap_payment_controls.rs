@@ -543,7 +543,10 @@ async fn vote_on_payment(
         .into_response();
     }
     // Recompute the payment's aggregate approval status.
-    let new_status = recompute_approval_status(&mut tx, payment_id).await?;
+    let new_status = match recompute_approval_status(&mut tx, payment_id).await {
+        Ok(s) => s,
+        Err(status) => return error(status, "approval status recompute failed"),
+    };
     let response = json!({"id":payment_id,"decision":decision,"approval_status":new_status});
     if audit(
         &mut tx,
@@ -578,16 +581,16 @@ async fn recompute_approval_status(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     payment_id: Uuid,
 ) -> Result<String, StatusCode> {
-    let (tenant, amount, status) = sqlx::query(
+    let row = sqlx::query(
         "SELECT tenant_id, amount::text AS amount, status FROM supplier_payments WHERE id=$1 FOR UPDATE",
     )
     .bind(payment_id)
     .fetch_one(&mut **tx)
     .await
     .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
-    let tenant: Uuid = tenant;
-    let amount: String = amount;
-    let status: String = status;
+    let tenant: Uuid = row.get("tenant_id");
+    let amount: String = row.get("amount");
+    let status: String = row.get("status");
     if status != "DRAFT" {
         return Ok(status);
     }
@@ -936,8 +939,15 @@ async fn list_vendor_bank_detail_changes(State(s): State<AppState>, h: HeaderMap
                         "supplier_id": r.get::<Uuid, _>("supplier_id"),
                         "bank_account_id": r.get::<Uuid, _>("bank_account_id"),
                         "status": r.get::<String, _>("status"),
-                        "verified_by": r.get::<Option<Uuid, _>>("verified_by").map(|u| u.to_string()),
-                        "verified_at": r.get::<Option<String, _>>("verified_at"),
+                        "verified_by": r
+                            .try_get::<Option<Uuid>, _>("verified_by")
+                            .ok()
+                            .flatten()
+                            .map(|u| u.to_string()),
+                        "verified_at": r
+                            .try_get::<Option<String>, _>("verified_at")
+                            .ok()
+                            .flatten(),
                         "created_by": r.get::<Uuid, _>("created_by").to_string(),
                         "created_at": r.get::<String, _>("created_at"),
                     })

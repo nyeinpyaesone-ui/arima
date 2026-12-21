@@ -471,8 +471,15 @@ pub async fn authenticate(
     authorization: Option<&str>,
     pool: &PgPool,
 ) -> Result<Principal, AuthError> {
+    // Token verification may fetch JWKS over HTTP on a cache miss; never hold
+    // a pooled connection across that network call, so verify before begin().
+    let token = authorization
+        .and_then(|value| value.strip_prefix("Bearer "))
+        .ok_or(AuthError::InvalidToken)?;
+    let issuer = configured_issuer()?;
+    let (subject, tenant_id) = verified_claims(token).await?;
     let mut tx = pool.begin().await.map_err(|_| AuthError::Database)?;
-    let principal = authenticate_in_transaction(authorization, &mut tx).await?;
+    let principal = load_principal_in_transaction(&issuer, subject, tenant_id, &mut tx).await?;
     tx.commit().await.map_err(|_| AuthError::Database)?;
     Ok(principal)
 }
@@ -486,7 +493,18 @@ pub async fn authenticate_in_transaction(
         .ok_or(AuthError::InvalidToken)?;
     let issuer = configured_issuer()?;
     let (subject, tenant_id) = verified_claims(token).await?;
+    load_principal_in_transaction(&issuer, subject, tenant_id, tx).await
+}
 
+// The DB-side half of authentication, shared by both entry points. Kept
+// separate so authenticate() can complete token verification (and any JWKS
+// fetch) before a transaction exists.
+async fn load_principal_in_transaction(
+    issuer: &str,
+    subject: String,
+    tenant_id: Uuid,
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+) -> Result<Principal, AuthError> {
     sqlx::query("SELECT set_config('app.tenant_id', $1, true)")
         .bind(tenant_id.to_string())
         .execute(&mut **tx)
@@ -501,7 +519,7 @@ pub async fn authenticate_in_transaction(
          WHERE i.tenant_id = $1 AND i.issuer = $2 AND i.subject = $3",
     )
     .bind(tenant_id)
-    .bind(&issuer)
+    .bind(issuer)
     .bind(&subject)
     .fetch_optional(&mut **tx)
     .await

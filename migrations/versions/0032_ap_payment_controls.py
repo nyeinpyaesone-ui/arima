@@ -122,9 +122,15 @@ def upgrade():
         sa.ForeignKeyConstraint(["tenant_id", "verified_by"], ["users.tenant_id", "users.id"], ondelete="RESTRICT"),
         sa.ForeignKeyConstraint(["tenant_id", "created_by"], ["users.tenant_id", "users.id"], ondelete="RESTRICT"),
         sa.UniqueConstraint("tenant_id", "id", name="uq_ap_vendor_bank_detail_changes_tenant_id"),
-        sa.UniqueConstraint("tenant_id", "supplier_id", name="uq_ap_vendor_bank_detail_changes_tenant_supplier_pending",
-                            postgresql_where=sa.text("status = 'PENDING'")),
         sa.CheckConstraint("status IN ('PENDING','VERIFIED','REJECTED')", name="ck_ap_vendor_bank_detail_changes_status"),
+    )
+    # One pending vendor bank-detail change per supplier (partial unique index).
+    op.create_index(
+        "uq_ap_vendor_bank_detail_changes_tenant_supplier_pending",
+        "ap_vendor_bank_detail_changes",
+        ["tenant_id", "supplier_id"],
+        unique=True,
+        postgresql_where=sa.text("status = 'PENDING'"),
     )
     op.create_index(
         "ix_ap_vendor_bank_detail_changes_tenant_status",
@@ -181,6 +187,7 @@ def downgrade():
                "OR code LIKE 'finance.ap.approval_rules.configure' "
                "OR code LIKE 'finance.ap.bank_details.verify'")
 
+    op.execute("DROP INDEX IF EXISTS uq_ap_vendor_bank_detail_changes_tenant_supplier_pending")
     op.execute("DROP INDEX IF EXISTS ix_ap_vendor_bank_detail_changes_tenant_supplier")
     op.execute("DROP INDEX IF EXISTS ix_ap_vendor_bank_detail_changes_tenant_status")
     op.execute("DROP TABLE IF EXISTS public.ap_vendor_bank_detail_changes")

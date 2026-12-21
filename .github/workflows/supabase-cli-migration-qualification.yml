@@ -65,7 +65,7 @@ jobs:
           archive="${archive_dir}/${asset}"
           install="${RUNNER_TEMP}/supabase-cli"
           verify_archive() {
-            printf '%s  %s\n' "$SUPABASE_CLI_SHA256" "$1" | sha256sum --check --strict >/dev/null
+            printf '%s  %s\\n' "$SUPABASE_CLI_SHA256" "$1" | sha256sum --check --strict >/dev/null
           }
           mkdir -p "${archive_dir}" "${install}"
           if [[ -f "$archive" ]] && ! verify_archive "$archive"; then
@@ -73,7 +73,7 @@ jobs:
           fi
           if [[ ! -f "$archive" ]]; then
             partial="${archive}.partial.$$"
-            curl --fail --silent --show-error --location --retry 3 \
+            curl --fail --silent --show-error --location --retry 3 \\
               --proto '=https' --tlsv1.2 --output "$partial" "${base}/${asset}"
             if ! verify_archive "$partial"; then
               rm -f "$partial"
@@ -83,7 +83,7 @@ jobs:
             mv "$partial" "$archive"
           fi
           verify_archive "$archive"
-          tar --extract --gzip --file "$archive" \
+          tar --extract --gzip --file "$archive" \\
             --directory "${install}" --no-same-owner
           echo "${install}" >> "${GITHUB_PATH}"
 
@@ -91,7 +91,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          installed="$(supabase --version 2>&1 | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1)"
+          installed="$(supabase --version 2>&1 | grep -oE '[0-9]+\\.[0-9]+\\.[0-9]+' | head -1)"
           if [[ "${installed}" != "${SUPABASE_CLI_VERSION}" ]]; then
             echo "unexpected supabase CLI version: ${installed:-<none>}" >&2
             exit 1
@@ -107,7 +107,6 @@ jobs:
             "20261210045833_revoke_api_access_to_foreign_table.sql"
             "20261212000000_revoke_service_role_tenant_hook_execute.sql"
           )
-          # Create a temporary migration directory without platform-dependent migrations
           test_migrations_dir="${RUNNER_TEMP}/supabase-test-migrations"
           mkdir -p "$test_migrations_dir"
           for m in supabase/migrations/*.sql; do
@@ -116,13 +115,9 @@ jobs:
               cp "$m" "$test_migrations_dir/"
             fi
           done
-          # Temporarily replace the migrations directory
           mv supabase/migrations supabase/migrations.bak
           mv "$test_migrations_dir" supabase/migrations
           trap 'mv supabase/migrations supabase/migrations.test && mv supabase/migrations.bak supabase/migrations' EXIT
-
-          # Supabase db start applies migrations immediately. Keep platform-dependent
-          # migrations out until their local prerequisites (RLS helper, foreign table) are installed.
           supabase db start
           supabase db query --local --file .github/fixtures/supabase-platform-rls-auto-enable.sql
           supabase db query --local "ALTER FUNCTION public.rls_auto_enable() OWNER TO postgres"
@@ -137,8 +132,6 @@ jobs:
           END;
           $verify$;
           SQL
-
-          # Restore original migrations and apply platform-dependent ones
           trap - EXIT
           mv supabase/migrations supabase/migrations.test
           mv supabase/migrations.bak supabase/migrations
@@ -176,25 +169,31 @@ jobs:
           alembic upgrade head
           python - <<'PY'
           import os
+          from alembic.config import Config
+          from alembic.script import ScriptDirectory
           from sqlalchemy import create_engine, text
-
+          expected = ScriptDirectory.from_config(Config("alembic.ini")).get_current_head()
+          print(f"Expected Alembic graph head: {expected}")
           engine = create_engine(os.environ["MIGRATION_DATABASE_URL"])
           with engine.connect() as connection:
               revision = connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
-          if revision != "0032_inventory_cycle_counts":
-              raise SystemExit(f"unexpected Alembic head after upgrade: {revision}")
+          if revision != expected:
+              raise SystemExit(f"unexpected Alembic head after upgrade: expected {expected}, got {revision}")
           print(f"initial Alembic upgrade reached {revision}")
           PY
           alembic downgrade 0018_fin_doc_immutable
           alembic upgrade head
           python - <<'PY'
           import os
+          from alembic.config import Config
+          from alembic.script import ScriptDirectory
           from sqlalchemy import create_engine, text
-
+          expected = ScriptDirectory.from_config(Config("alembic.ini")).get_current_head()
+          print(f"Expected Alembic graph head: {expected}")
           engine = create_engine(os.environ["MIGRATION_DATABASE_URL"])
           with engine.connect() as connection:
               revision = connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
-          if revision != "0032_inventory_cycle_counts":
-              raise SystemExit(f"unexpected Alembic head after re-upgrade: {revision}")
+          if revision != expected:
+              raise SystemExit(f"unexpected Alembic head after re-upgrade: expected {expected}, got {revision}")
           print(f"downgrade/re-upgrade reached {revision}")
           PY

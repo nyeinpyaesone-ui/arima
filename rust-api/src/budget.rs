@@ -838,9 +838,9 @@ async fn add_encumbrance_line(
     }
     let budget_id = e.get::<Uuid, _>("budget_id");
     let bl = sqlx::query(
-        "SELECT id,amount,encumbered_amount FROM budget_lines WHERE tenant_id=$1 AND id=$2 AND budget_id=$3 FOR UPDATE",
+        "SELECT id,amount,encumbered_amount, encumbered_amount + $4::numeric > amount AS would_exceed FROM budget_lines WHERE tenant_id=$1 AND id=$2 AND budget_id=$3 FOR UPDATE",
     )
-    .bind(p.tenant_id).bind(input.budget_line_id).bind(budget_id).fetch_optional(&mut *tx).await;
+    .bind(p.tenant_id).bind(input.budget_line_id).bind(budget_id).bind(&input.amount).fetch_optional(&mut *tx).await;
     let bl = match bl {
         Ok(Some(v)) => v,
         Ok(None) => {
@@ -854,13 +854,11 @@ async fn add_encumbrance_line(
             return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable").into_response();
         }
     };
-    let line_amount: f64 = bl.get::<String, _>("amount").parse().unwrap_or(0.0);
-    let encumbered: f64 = bl
-        .get::<String, _>("encumbered_amount")
-        .parse()
-        .unwrap_or(0.0);
-    let line_qty: f64 = input.amount.parse().unwrap_or(0.0);
-    if encumbered + line_qty > line_amount {
+    // Authoritative availability check in NUMERIC arithmetic on the locked row
+    // (exact for NUMERIC(20,4)); the previous f64 comparison plus
+    // `unwrap_or(0.0)` defaults were a precision and fail-open hazard on a
+    // financial control decision.
+    if bl.get::<bool, _>("would_exceed") {
         return error(
             StatusCode::CONFLICT,
             "encumbrance would exceed budget line amount",

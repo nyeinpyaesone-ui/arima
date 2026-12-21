@@ -933,6 +933,24 @@ async fn create_cycle_count(
     (StatusCode::CREATED, Json(response)).into_response()
 }
 
+/// Strict non-negative decimal string shape (no floats): digits with an
+/// optional fractional part of at most 4 digits, matching NUMERIC(20, 4).
+/// Zero is a valid counted quantity; exponent notation is rejected.
+fn nonnegative_decimal(value: &str) -> bool {
+    if value.is_empty() || value.starts_with('-') || value.starts_with('+') {
+        return false;
+    }
+    let mut parts = value.split('.');
+    let whole = parts.next().unwrap_or_default();
+    let fraction = parts.next();
+    parts.next().is_none()
+        && !whole.is_empty()
+        && whole.len() <= 16
+        && whole.bytes().all(|b| b.is_ascii_digit())
+        && fraction
+            .is_none_or(|f| !f.is_empty() && f.len() <= 4 && f.bytes().all(|b| b.is_ascii_digit()))
+}
+
 async fn add_cycle_count_line(
     Path(id): Path<Uuid>,
     State(s): State<AppState>,
@@ -1008,8 +1026,7 @@ async fn add_cycle_count_line(
             return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable").into_response();
         }
     };
-    let counted_q = input.counted_quantity.parse::<f64>().unwrap_or(-1.0);
-    if counted_q < 0.0 {
+    if !nonnegative_decimal(&input.counted_quantity) {
         return error(
             StatusCode::BAD_REQUEST,
             "counted_quantity must be a non-negative decimal",
@@ -1122,7 +1139,7 @@ async fn post_cycle_count(
     }
     let warehouse_id = cc.get::<Uuid, _>("warehouse_id");
     let lines = sqlx::query(
-        "SELECT item_id,variance_quantity FROM inventory_cycle_count_lines WHERE tenant_id=$1 AND cycle_count_id=$2 AND variance_quantity <> 0",
+        "SELECT item_id,variance_quantity,SIGN(variance_quantity)::int AS variance_sign FROM inventory_cycle_count_lines WHERE tenant_id=$1 AND cycle_count_id=$2 AND variance_quantity <> 0",
     )
     .bind(p.tenant_id).bind(id).fetch_all(&mut *tx).await;
     let lines = match lines {
@@ -1134,17 +1151,26 @@ async fn post_cycle_count(
     for line in &lines {
         let item_id = line.get::<Uuid, _>("item_id");
         let variance = line.get::<String, _>("variance_quantity");
-        let variance_q: f64 = variance.parse().unwrap_or(0.0);
-        if variance_q == 0.0 {
+        // Sign and magnitude come from the authoritative NUMERIC column:
+        // SIGN() in SQL plus the rendered decimal text, which is exact for
+        // NUMERIC(20, 4). The previous f64 parse/abs round-trip was a
+        // precision hazard on stock quantities (and `unwrap_or(0.0)` could
+        // silently skip a line).
+        let variance_sign: i32 = line.get("variance_sign");
+        if variance_sign == 0 {
             continue;
         }
-        let movement_type = if variance_q > 0.0 {
+        let movement_type = if variance_sign > 0 {
             "ADJUSTMENT_IN"
         } else {
             "ADJUSTMENT_OUT"
         };
-        let direction = if variance_q > 0.0 { "IN" } else { "OUT" };
-        let qty = variance_q.abs().to_string();
+        let direction = if variance_sign > 0 { "IN" } else { "OUT" };
+        let qty = if variance_sign > 0 {
+            variance.clone()
+        } else {
+            variance.trim_start_matches('-').to_string()
+        };
         let r = sqlx::query(
             "INSERT INTO stock_movements(id,tenant_id,warehouse_id,item_id,movement_type,direction,quantity,source_type,source_id,created_by)
              VALUES($1,$2,$3,$4,$5,$6,$7::numeric,'CYCLE_COUNT',$8,$9)",
@@ -1717,6 +1743,46 @@ mod idempotency_key_tests {
         assert!(valid_idempotency_key(&"x".repeat(200)));
         assert!(!valid_idempotency_key(&"x".repeat(201)));
         assert!(!valid_idempotency_key("        "));
+    }
+}
+
+#[cfg(test)]
+mod nonnegative_decimal_tests {
+    use super::nonnegative_decimal;
+
+    #[test]
+    fn accepts_non_negative_decimals() {
+        for value in [
+            "0",
+            "1",
+            "1.5",
+            "12.3400",
+            "0.0000",
+            "9999999999999999",
+            "0.5",
+        ] {
+            assert!(nonnegative_decimal(value), "expected {value} to be accepted");
+        }
+    }
+
+    #[test]
+    fn rejects_invalid_shapes() {
+        for value in [
+            "",
+            "-1",
+            "+1",
+            "1.2.3",
+            "abc",
+            "1e5",
+            "1.12345",
+            "1.",
+            ".5",
+            "100000000000000000",
+            "-0",
+            "1 2",
+        ] {
+            assert!(!nonnegative_decimal(value), "expected {value} to be rejected");
+        }
     }
 }
 

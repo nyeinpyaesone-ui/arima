@@ -181,6 +181,7 @@ jobs:
           from sqlalchemy import create_engine, text
 
           expected = ScriptDirectory.from_config(Config("alembic.ini")).get_current_head()
+          print(f"Expected Alembic graph head: {expected}")
           engine = create_engine(os.environ["MIGRATION_DATABASE_URL"])
           with engine.connect() as connection:
               revision = connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
@@ -197,6 +198,7 @@ jobs:
           from sqlalchemy import create_engine, text
 
           expected = ScriptDirectory.from_config(Config("alembic.ini")).get_current_head()
+          print(f"Expected Alembic graph head: {expected}")
           engine = create_engine(os.environ["MIGRATION_DATABASE_URL"])
           with engine.connect() as connection:
               revision = connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one()

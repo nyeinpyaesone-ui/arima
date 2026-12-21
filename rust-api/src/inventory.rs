@@ -1761,7 +1761,10 @@ mod nonnegative_decimal_tests {
             "9999999999999999",
             "0.5",
         ] {
-            assert!(nonnegative_decimal(value), "expected {value} to be accepted");
+            assert!(
+                nonnegative_decimal(value),
+                "expected {value} to be accepted"
+            );
         }
     }
 
@@ -1781,7 +1784,10 @@ mod nonnegative_decimal_tests {
             "-0",
             "1 2",
         ] {
-            assert!(!nonnegative_decimal(value), "expected {value} to be rejected");
+            assert!(
+                !nonnegative_decimal(value),
+                "expected {value} to be rejected"
+            );
         }
     }
 }

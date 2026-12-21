@@ -668,9 +668,7 @@ SELECT 1 / CASE WHEN
     AND NOT has_table_privilege(:'runtime_user','public.dunning_levels','DELETE')
     AND NOT has_table_privilege(:'runtime_user','public.customer_promises','DELETE')
     AND NOT has_any_column_privilege(:'runtime_user','public.budgets','UPDATE')
-    AND NOT has_any_column_privilege(:'runtime_user','public.budget_lines','INSERT')
     AND NOT has_any_column_privilege(:'runtime_user','public.budget_lines','UPDATE')
     AND NOT has_any_column_privilege(:'runtime_user','public.encumbrances','UPDATE')
-    AND NOT has_any_column_privilege(:'runtime_user','public.encumbrance_lines','INSERT')
     AND NOT has_any_column_privilege(:'runtime_user','public.encumbrance_lines','UPDATE')
 THEN 1 ELSE 0 END;

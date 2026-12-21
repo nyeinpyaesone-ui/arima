@@ -23,3 +23,6 @@ REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON TABLE permissions FROM :"runtime_user
 
 -- The worker tenant registry is intentionally private; only its SECURITY DEFINER API may read it.
 REVOKE ALL ON TABLE integration_outbox_tenants FROM :"runtime_user";
+-- Cycle counts: runtime reads and creates, posting/approval mediated.
+REVOKE DELETE ON TABLE inventory_cycle_counts FROM :"runtime_user";
+REVOKE UPDATE, DELETE ON TABLE inventory_cycle_count_lines FROM :"runtime_user";

@@ -59,6 +59,15 @@ SELECT 1 / CASE WHEN
     AND has_table_privilege(:'runtime_user','public.customer_promises','INSERT')
     AND has_table_privilege(:'runtime_user','public.customer_promises','UPDATE')
     AND NOT has_table_privilege(:'runtime_user','public.customer_promises','DELETE')
+    -- Cycle counts: runtime reads and creates, posting/approval mediated.
+    AND has_table_privilege(:'runtime_user','public.inventory_cycle_counts','SELECT')
+    AND has_table_privilege(:'runtime_user','public.inventory_cycle_counts','INSERT')
+    AND NOT has_table_privilege(:'runtime_user','public.inventory_cycle_counts','UPDATE')
+    AND NOT has_table_privilege(:'runtime_user','public.inventory_cycle_counts','DELETE')
+    AND has_table_privilege(:'runtime_user','public.inventory_cycle_count_lines','SELECT')
+    AND has_table_privilege(:'runtime_user','public.inventory_cycle_count_lines','INSERT')
+    AND NOT has_table_privilege(:'runtime_user','public.inventory_cycle_count_lines','UPDATE')
+    AND NOT has_table_privilege(:'runtime_user','public.inventory_cycle_count_lines','DELETE')
 THEN 1 ELSE 0 END;
 
 SELECT 1 / CASE WHEN count(*) = 2 THEN 1 ELSE 0 END
@@ -408,7 +417,20 @@ AS $arima_forbidden_acl$
             ('*', 'table', 'public.customer_promises', 'TRUNCATE'),
             ('*', 'table', 'public.customer_promises', 'REFERENCES'),
             ('*', 'table', 'public.customer_promises', 'TRIGGER'),
-            ('*', 'column', 'public.customer_promises', 'REFERENCES')
+            ('*', 'column', 'public.customer_promises', 'REFERENCES'),
+            -- Cycle counts: runtime reads and creates, posting/approval mediated.
+            ('*', 'table', 'public.inventory_cycle_counts', 'UPDATE'),
+            ('*', 'table', 'public.inventory_cycle_counts', 'DELETE'),
+            ('*', 'table', 'public.inventory_cycle_counts', 'TRUNCATE'),
+            ('*', 'table', 'public.inventory_cycle_counts', 'REFERENCES'),
+            ('*', 'table', 'public.inventory_cycle_counts', 'TRIGGER'),
+            ('*', 'column', 'public.inventory_cycle_counts', 'UPDATE'),
+            ('*', 'table', 'public.inventory_cycle_count_lines', 'UPDATE'),
+            ('*', 'table', 'public.inventory_cycle_count_lines', 'DELETE'),
+            ('*', 'table', 'public.inventory_cycle_count_lines', 'TRUNCATE'),
+            ('*', 'table', 'public.inventory_cycle_count_lines', 'REFERENCES'),
+            ('*', 'table', 'public.inventory_cycle_count_lines', 'TRIGGER'),
+            ('*', 'column', 'public.inventory_cycle_count_lines', 'UPDATE')
       ) AS v(surface, kind, object, privilege)
      WHERE (v.surface = '*' OR v.surface = probe_surface)
        AND (
@@ -625,4 +647,6 @@ SELECT 1 / CASE WHEN
     AND NOT has_table_privilege(:'runtime_user','public.dunning_actions','DELETE')
     AND NOT has_table_privilege(:'runtime_user','public.dunning_levels','DELETE')
     AND NOT has_table_privilege(:'runtime_user','public.customer_promises','DELETE')
+    AND NOT has_any_column_privilege(:'runtime_user','public.inventory_cycle_counts','UPDATE')
+    AND NOT has_any_column_privilege(:'runtime_user','public.inventory_cycle_count_lines','UPDATE')
 THEN 1 ELSE 0 END;

@@ -76,6 +76,9 @@ SELECT 1 / CASE WHEN
     AND has_table_privilege(:'runtime_user','public.encumbrance_lines','INSERT')
     AND NOT has_table_privilege(:'runtime_user','public.encumbrance_lines','UPDATE')
     AND NOT has_table_privilege(:'runtime_user','public.encumbrance_lines','DELETE')
+    -- AI agent runs are append-only provenance evidence; runtime never mutates them.
+    AND NOT has_table_privilege(:'runtime_user','public.ai_agent_runs','UPDATE')
+    AND NOT has_table_privilege(:'runtime_user','public.ai_agent_runs','DELETE')
 THEN 1 ELSE 0 END;
 
 SELECT 1 / CASE WHEN count(*) = 2 THEN 1 ELSE 0 END
@@ -450,7 +453,14 @@ AS $arima_forbidden_acl$
             ('*', 'table', 'public.encumbrance_lines', 'TRUNCATE'),
             ('*', 'table', 'public.encumbrance_lines', 'REFERENCES'),
             ('*', 'table', 'public.encumbrance_lines', 'TRIGGER'),
-            ('*', 'column', 'public.encumbrance_lines', 'UPDATE')
+            ('*', 'column', 'public.encumbrance_lines', 'UPDATE'),
+            -- AI agent runs are append-only provenance evidence; runtime never mutates them.
+            ('*', 'table', 'public.ai_agent_runs', 'UPDATE'),
+            ('*', 'table', 'public.ai_agent_runs', 'DELETE'),
+            ('*', 'table', 'public.ai_agent_runs', 'TRUNCATE'),
+            ('*', 'table', 'public.ai_agent_runs', 'REFERENCES'),
+            ('*', 'table', 'public.ai_agent_runs', 'TRIGGER'),
+            ('*', 'column', 'public.ai_agent_runs', 'UPDATE')
       ) AS v(surface, kind, object, privilege)
      WHERE (v.surface = '*' OR v.surface = probe_surface)
        AND (
@@ -671,4 +681,5 @@ SELECT 1 / CASE WHEN
     AND NOT has_any_column_privilege(:'runtime_user','public.budget_lines','UPDATE')
     AND NOT has_any_column_privilege(:'runtime_user','public.encumbrances','UPDATE')
     AND NOT has_any_column_privilege(:'runtime_user','public.encumbrance_lines','UPDATE')
+    AND NOT has_any_column_privilege(:'runtime_user','public.ai_agent_runs','UPDATE')
 THEN 1 ELSE 0 END;

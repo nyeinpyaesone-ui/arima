@@ -51,6 +51,15 @@ MIGRATION_DATABASE_URL=... .venv/bin/alembic upgrade head
 - Direct `cargo run` binds `PORT` (default 10000). Outbox worker is an opt-in `outbox` Compose profile: needs `ARIMA_OUTBOX_DATABASE_URL`, `ARIMA_OUTBOX_WEBHOOK_URL` (HTTPS except loopback; no creds/query/fragment), `ARIMA_OUTBOX_WEBHOOK_SECRET` (>=32 chars).
 - Business routes omit `/api/v1` in `.route(...)`; `main.rs` nests them under `/api/v1`. Service routes (`/`, `/health/*`, `/app/*`, `/api/v1/me`) are top-level. Preview registers `/app/`, but the spec path is `/app`.
 
+## Execute (`arima.code-workspace` tasks)
+
+Run these from the repo root. The workspace tasks in `arima.code-workspace` are thin wrappers around the same commands; none verify that local HEAD matches `origin/<branch>`, so push first or you qualify a stale remote head (check drift with `git rev-list --count origin/main..<branch>`).
+
+- **Start dev stack:** `bash scripts/arima-rust.sh up` (setup → build → start both API instances behind Nginx on `127.0.0.1:8080`; direct `127.0.0.1:8000`). `down` stops containers but preserves the `arima-postgres-data` volume — do not delete it to reset.
+- **Run checks:** `bash scripts/arima-rust.sh check` (fmt → clippy `-D warnings` → PG-backed tests inside `app-1`; needs the stack up and `RUST_DATABASE_URL`). OpenCode shortcut: `/arima-check`.
+- **Remote qualification:** `gh workflow run arima-core-qualification.yml --ref <branch>`, then `gh run watch <run-id>`. Dispatches `arima-core-qualification.yml` (jobs `Rust compile and release build` + `Rust and PostgreSQL qualification`) on GitHub-hosted runners; no local Docker or test execution.
+- **Remote PHP qualification:** `gh workflow run php-integration.yml --ref <branch>`. Path-filtered; runs `composer update` then `composer install` inside `integrations/php-client/` (no committed lockfile), then PHPUnit on the runner.
+
 ## Environment and tests
 
 - Environment-variable contracts live in `docs/operations/environment-variables.md` and `docs/operations/outbox-worker.md`; source reads are authoritative where docs lag. The API starts without OIDC (protected requests fail closed), but the binary exits at startup unless `RUST_DATABASE_URL` or `DATABASE_URL` is set, even though `AppState.database` is optional.

@@ -26,6 +26,7 @@ jobs:
     outputs:
       version: ${{ steps.request.outputs.version }}
       tag: ${{ steps.request.outputs.tag }}
+      alembic-head: ${{ steps.resolve-alembic-head.outputs.head }}
     steps:
       - name: Validate release request before checkout
         id: request
@@ -71,6 +72,15 @@ jobs:
         shell: bash
         run: bash scripts/ci/verify-release-metadata.sh "$EXPECTED_VERSION"
 
+      - name: Resolve Alembic head from migration graph
+        id: resolve-alembic-head
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          resolved_head="$(python3 scripts/ci/resolve-alembic-head.py)"
+          echo "Resolved Alembic head: $resolved_head"
+          echo "head=$resolved_head" >> "$GITHUB_OUTPUT"
+
   qualification:
     name: Rust and PostgreSQL qualification
     needs: validate-version
@@ -114,6 +124,7 @@ jobs:
           COMMIT: ${{ github.sha }}
           API_DIGEST: ${{ needs.docker-publish.outputs.api_digest }}
           WORKER_DIGEST: ${{ needs.docker-publish.outputs.worker_digest }}
+          ALEMBIC_REVISION: ${{ needs.validate-version.outputs.alembic-head }}
           WORKFLOW_RUN_ID: ${{ github.run_id }}
           WORKFLOW_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           RUN_STARTED_AT: ${{ steps.build-timestamp.outputs.created }}
@@ -122,6 +133,7 @@ jobs:
           set -Eeuo pipefail
           [[ "$API_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]
           [[ "$WORKER_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]
+          [[ -n "$ALEMBIC_REVISION" ]]
           jq -n \
             --arg version "$VERSION" \
             --arg tag "v$VERSION" \
@@ -132,7 +144,7 @@ jobs:
             --arg run_id "$WORKFLOW_RUN_ID" \
             --arg run_url "$WORKFLOW_RUN_URL" \
             --arg created_at "$RUN_STARTED_AT" \
-            --arg alembic_revision "0031_ar_collections" \
+            --arg alembic_revision "$ALEMBIC_REVISION" \
             '{
               schema_version: 1,
               version: $version,
@@ -170,6 +182,7 @@ jobs:
           COMMIT: ${{ github.sha }}
           API_DIGEST: ${{ needs.docker-publish.outputs.api_digest }}
           WORKER_DIGEST: ${{ needs.docker-publish.outputs.worker_digest }}
+          ALEMBIC_HEAD: ${{ needs.validate-version.outputs.alembic-head }}
         shell: bash
         run: |
           set -Eeuo pipefail
@@ -195,7 +208,7 @@ jobs:
           - Commit: `@COMMIT@`
           - Rust API digest: `@API_DIGEST@`
           - Outbox worker digest: `@WORKER_DIGEST@`
-          - Alembic head: `0031_ar_collections`
+          - Alembic head: `@ALEMBIC_HEAD@`
           - SBOM/provenance: attached by Buildx (`sbom: true`, `provenance: mode=max`)
 
           ### Installation
@@ -222,7 +235,8 @@ jobs:
           EOF
           sed -i -e "s/@TAG@/$TAG/g" -e "s/@VERSION@/$VERSION/g" \
             -e "s/@COMMIT@/$COMMIT/g" -e "s/@API_DIGEST@/$API_DIGEST/g" \
-            -e "s/@WORKER_DIGEST@/$WORKER_DIGEST/g" release-notes.md
+            -e "s/@WORKER_DIGEST@/$WORKER_DIGEST/g" \
+            -e "s/@ALEMBIC_HEAD@/$ALEMBIC_HEAD/g" release-notes.md
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@c95fe1489396fe8a9eb87c0abf8aa5b2ef267fda # v2.2.1

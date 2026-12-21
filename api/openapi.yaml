@@ -352,6 +352,279 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+  /api/v1/finance/budgets:
+    get:
+      operationId: getFinanceBudgets
+      summary: GET /api/v1/finance/budgets
+      x-arima-status: implemented
+      responses:
+        '200':
+          description: Successful response.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    post:
+      operationId: postFinanceBudgets
+      summary: POST /api/v1/finance/budgets
+      x-arima-status: implemented
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - budget_number
+                - fiscal_year
+              properties:
+                budget_number:
+                  type: string
+                fiscal_year:
+                  type: integer
+      responses:
+        '201':
+          description: Resource created successfully.
+        '400':
+          $ref: '#/components/responses/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/ErrorResponse'
+        '503':
+          $ref: '#/components/responses/ErrorResponse'
+  /api/v1/finance/budgets/{id}:
+    get:
+      operationId: getFinanceBudgetsId
+      summary: GET /api/v1/finance/budgets/{id}
+      x-arima-status: implemented
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Successful response.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/ErrorResponse'
+  /api/v1/finance/budgets/{id}/approve:
+    post:
+      operationId: postFinanceBudgetsIdApprove
+      summary: POST /api/v1/finance/budgets/{id}/approve
+      x-arima-status: implemented
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: Successful response.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/ErrorResponse'
+        '409':
+          $ref: '#/components/responses/ErrorResponse'
+        '503':
+          $ref: '#/components/responses/ErrorResponse'
+  /api/v1/finance/budgets/{id}/lock:
+    post:
+      operationId: postFinanceBudgetsIdLock
+      summary: POST /api/v1/finance/budgets/{id}/lock
+      x-arima-status: implemented
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: Successful response.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/ErrorResponse'
+        '409':
+          $ref: '#/components/responses/ErrorResponse'
+        '503':
+          $ref: '#/components/responses/ErrorResponse'
+  /api/v1/finance/budgets/{id}/lines:
+    post:
+      operationId: postFinanceBudgetsIdLines
+      summary: POST /api/v1/finance/budgets/{id}/lines
+      x-arima-status: implemented
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - account_id
+                - amount
+              properties:
+                account_id:
+                  type: string
+                  format: uuid
+                amount:
+                  type: string
+      responses:
+        '201':
+          description: Resource created successfully.
+        '400':
+          $ref: '#/components/responses/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/ErrorResponse'
+        '409':
+          $ref: '#/components/responses/ErrorResponse'
+        '503':
+          $ref: '#/components/responses/ErrorResponse'
+  /api/v1/finance/encumbrances:
+    get:
+      operationId: getFinanceEncumbrances
+      summary: GET /api/v1/finance/encumbrances
+      x-arima-status: implemented
+      responses:
+        '200':
+          description: Successful response.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    post:
+      operationId: postFinanceEncumbrances
+      summary: POST /api/v1/finance/encumbrances
+      x-arima-status: implemented
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - encumbrance_number
+                - budget_id
+              properties:
+                encumbrance_number:
+                  type: string
+                budget_id:
+                  type: string
+                  format: uuid
+      responses:
+        '201':
+          description: Resource created successfully.
+        '400':
+          $ref: '#/components/responses/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/ErrorResponse'
+        '409':
+          $ref: '#/components/responses/ErrorResponse'
+        '503':
+          $ref: '#/components/responses/ErrorResponse'
+  /api/v1/finance/encumbrances/{id}:
+    get:
+      operationId: getFinanceEncumbrancesId
+      summary: GET /api/v1/finance/encumbrances/{id}
+      x-arima-status: implemented
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Successful response.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/ErrorResponse'
+  /api/v1/finance/encumbrances/{id}/lines:
+    post:
+      operationId: postFinanceEncumbrancesIdLines
+      summary: POST /api/v1/finance/encumbrances/{id}/lines
+      x-arima-status: implemented
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - budget_line_id
+                - amount
+              properties:
+                budget_line_id:
+                  type: string
+                  format: uuid
+                amount:
+                  type: string
+      responses:
+        '201':
+          description: Resource created successfully.
+        '400':
+          $ref: '#/components/responses/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/ErrorResponse'
+        '409':
+          $ref: '#/components/responses/ErrorResponse'
+        '503':
+          $ref: '#/components/responses/ErrorResponse'
   /api/v1/me:
     get:
       operationId: getApiV1Me
@@ -1265,6 +1538,200 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+  /api/v1/inventory/cycle-counts:
+    get:
+      operationId: getInventoryCycleCounts
+      summary: GET /api/v1/inventory/cycle-counts
+      x-arima-status: implemented
+      responses:
+        '200':
+          description: Successful response.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    post:
+      operationId: postInventoryCycleCounts
+      summary: POST /api/v1/inventory/cycle-counts
+      x-arima-status: implemented
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - warehouse_id
+                - count_date
+              properties:
+                warehouse_id:
+                  type: string
+                  format: uuid
+                count_date:
+                  type: string
+                  format: date
+                count_type:
+                  type: string
+                  enum: [BLIND, PHYSICAL]
+      responses:
+        '201':
+          description: Resource created successfully.
+        '400':
+          $ref: '#/components/responses/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/ErrorResponse'
+        '503':
+          $ref: '#/components/responses/ErrorResponse'
+  /api/v1/inventory/cycle-counts/{id}:
+    get:
+      operationId: getInventoryCycleCountsId
+      summary: GET /api/v1/inventory/cycle-counts/{id}
+      x-arima-status: implemented
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Successful response.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/ErrorResponse'
+  /api/v1/inventory/cycle-counts/{id}/lines:
+    post:
+      operationId: postInventoryCycleCountsIdLines
+      summary: POST /api/v1/inventory/cycle-counts/{id}/lines
+      x-arima-status: implemented
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - item_id
+                - counted_quantity
+              properties:
+                item_id:
+                  type: string
+                  format: uuid
+                counted_quantity:
+                  type: string
+                variance_reason:
+                  type: string
+      responses:
+        '201':
+          description: Resource created successfully.
+        '400':
+          $ref: '#/components/responses/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/ErrorResponse'
+        '409':
+          $ref: '#/components/responses/ErrorResponse'
+        '503':
+          $ref: '#/components/responses/ErrorResponse'
+  /api/v1/inventory/cycle-counts/{id}/post:
+    post:
+      operationId: postInventoryCycleCountsIdPost
+      summary: POST /api/v1/inventory/cycle-counts/{id}/post
+      x-arima-status: implemented
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: Successful response.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/ErrorResponse'
+        '409':
+          $ref: '#/components/responses/ErrorResponse'
+        '503':
+          $ref: '#/components/responses/ErrorResponse'
+  /api/v1/inventory/cycle-counts/{id}/approve:
+    post:
+      operationId: postInventoryCycleCountsIdApprove
+      summary: POST /api/v1/inventory/cycle-counts/{id}/approve
+      x-arima-status: implemented
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: Successful response.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/ErrorResponse'
+        '409':
+          $ref: '#/components/responses/ErrorResponse'
+        '503':
+          $ref: '#/components/responses/ErrorResponse'
+  /api/v1/inventory/cycle-counts/{id}/reject:
+    post:
+      operationId: postInventoryCycleCountsIdReject
+      summary: POST /api/v1/inventory/cycle-counts/{id}/reject
+      x-arima-status: implemented
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: Successful response.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/ErrorResponse'
+        '409':
+          $ref: '#/components/responses/ErrorResponse'
+        '503':
+          $ref: '#/components/responses/ErrorResponse'
   /api/v1/inventory/stock/receipts:
     post:
       operationId: postInventoryStockReceipts

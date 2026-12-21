@@ -59,6 +59,36 @@ SELECT 1 / CASE WHEN
     AND has_table_privilege(:'runtime_user','public.customer_promises','INSERT')
     AND has_table_privilege(:'runtime_user','public.customer_promises','UPDATE')
     AND NOT has_table_privilege(:'runtime_user','public.customer_promises','DELETE')
+    -- Budget/encumbrance: runtime reads and creates, approve/lock mediated.
+    AND has_table_privilege(:'runtime_user','public.budgets','SELECT')
+    AND has_table_privilege(:'runtime_user','public.budgets','INSERT')
+    AND NOT has_table_privilege(:'runtime_user','public.budgets','UPDATE')
+    AND NOT has_table_privilege(:'runtime_user','public.budgets','DELETE')
+    AND has_table_privilege(:'runtime_user','public.budget_lines','SELECT')
+    AND has_table_privilege(:'runtime_user','public.budget_lines','INSERT')
+    AND NOT has_table_privilege(:'runtime_user','public.budget_lines','UPDATE')
+    AND NOT has_table_privilege(:'runtime_user','public.budget_lines','DELETE')
+    AND has_table_privilege(:'runtime_user','public.encumbrances','SELECT')
+    AND has_table_privilege(:'runtime_user','public.encumbrances','INSERT')
+    AND NOT has_table_privilege(:'runtime_user','public.encumbrances','UPDATE')
+    AND NOT has_table_privilege(:'runtime_user','public.encumbrances','DELETE')
+    AND has_table_privilege(:'runtime_user','public.encumbrance_lines','SELECT')
+    AND has_table_privilege(:'runtime_user','public.encumbrance_lines','INSERT')
+    AND NOT has_table_privilege(:'runtime_user','public.encumbrance_lines','UPDATE')
+    AND NOT has_table_privilege(:'runtime_user','public.encumbrance_lines','DELETE')
+    -- AI agent runs are append-only history; runtime never deletes them.
+    -- UPDATE is mediated by finalize_run's PROCESSING->terminal transition
+    -- through the existing trg_ai_agent_run_guard trigger.
+    AND NOT has_table_privilege(:'runtime_user','public.ai_agent_runs','DELETE')
+    -- Cycle counts: runtime reads and creates, posting/approval mediated.
+    AND has_table_privilege(:'runtime_user','public.inventory_cycle_counts','SELECT')
+    AND has_table_privilege(:'runtime_user','public.inventory_cycle_counts','INSERT')
+    AND NOT has_table_privilege(:'runtime_user','public.inventory_cycle_counts','UPDATE')
+    AND NOT has_table_privilege(:'runtime_user','public.inventory_cycle_counts','DELETE')
+    AND has_table_privilege(:'runtime_user','public.inventory_cycle_count_lines','SELECT')
+    AND has_table_privilege(:'runtime_user','public.inventory_cycle_count_lines','INSERT')
+    AND NOT has_table_privilege(:'runtime_user','public.inventory_cycle_count_lines','UPDATE')
+    AND NOT has_table_privilege(:'runtime_user','public.inventory_cycle_count_lines','DELETE')
 THEN 1 ELSE 0 END;
 
 SELECT 1 / CASE WHEN count(*) = 2 THEN 1 ELSE 0 END
@@ -408,7 +438,49 @@ AS $arima_forbidden_acl$
             ('*', 'table', 'public.customer_promises', 'TRUNCATE'),
             ('*', 'table', 'public.customer_promises', 'REFERENCES'),
             ('*', 'table', 'public.customer_promises', 'TRIGGER'),
-            ('*', 'column', 'public.customer_promises', 'REFERENCES')
+            ('*', 'column', 'public.customer_promises', 'REFERENCES'),
+            -- Budget/encumbrance: runtime reads and creates, approve/lock mediated.
+            ('*', 'table', 'public.budgets', 'UPDATE'),
+            ('*', 'table', 'public.budgets', 'DELETE'),
+            ('*', 'table', 'public.budgets', 'TRUNCATE'),
+            ('*', 'table', 'public.budgets', 'REFERENCES'),
+            ('*', 'table', 'public.budgets', 'TRIGGER'),
+            ('*', 'column', 'public.budgets', 'UPDATE'),
+            ('*', 'table', 'public.budget_lines', 'UPDATE'),
+            ('*', 'table', 'public.budget_lines', 'DELETE'),
+            ('*', 'table', 'public.budget_lines', 'TRUNCATE'),
+            ('*', 'table', 'public.budget_lines', 'REFERENCES'),
+            ('*', 'table', 'public.budget_lines', 'TRIGGER'),
+            ('*', 'column', 'public.budget_lines', 'UPDATE'),
+            ('*', 'table', 'public.encumbrances', 'UPDATE'),
+            ('*', 'table', 'public.encumbrances', 'DELETE'),
+            ('*', 'table', 'public.encumbrances', 'TRUNCATE'),
+            ('*', 'table', 'public.encumbrances', 'REFERENCES'),
+            ('*', 'table', 'public.encumbrances', 'TRIGGER'),
+            ('*', 'column', 'public.encumbrances', 'UPDATE'),
+            ('*', 'table', 'public.encumbrance_lines', 'UPDATE'),
+            ('*', 'table', 'public.encumbrance_lines', 'DELETE'),
+            ('*', 'table', 'public.encumbrance_lines', 'TRUNCATE'),
+            ('*', 'table', 'public.encumbrance_lines', 'REFERENCES'),
+            ('*', 'table', 'public.encumbrance_lines', 'TRIGGER'),
+            ('*', 'column', 'public.encumbrance_lines', 'UPDATE'),
+            -- AI agent runs are append-only history; runtime never deletes them.
+            -- UPDATE is mediated by finalize_run via the existing
+            -- trg_ai_agent_run_guard trigger (PROCESSING->terminal only).
+            ('*', 'table', 'public.ai_agent_runs', 'DELETE'),
+            -- Cycle counts: runtime reads and creates, posting/approval mediated.
+            ('*', 'table', 'public.inventory_cycle_counts', 'UPDATE'),
+            ('*', 'table', 'public.inventory_cycle_counts', 'DELETE'),
+            ('*', 'table', 'public.inventory_cycle_counts', 'TRUNCATE'),
+            ('*', 'table', 'public.inventory_cycle_counts', 'REFERENCES'),
+            ('*', 'table', 'public.inventory_cycle_counts', 'TRIGGER'),
+            ('*', 'column', 'public.inventory_cycle_counts', 'UPDATE'),
+            ('*', 'table', 'public.inventory_cycle_count_lines', 'UPDATE'),
+            ('*', 'table', 'public.inventory_cycle_count_lines', 'DELETE'),
+            ('*', 'table', 'public.inventory_cycle_count_lines', 'TRUNCATE'),
+            ('*', 'table', 'public.inventory_cycle_count_lines', 'REFERENCES'),
+            ('*', 'table', 'public.inventory_cycle_count_lines', 'TRIGGER'),
+            ('*', 'column', 'public.inventory_cycle_count_lines', 'UPDATE')
       ) AS v(surface, kind, object, privilege)
      WHERE (v.surface = '*' OR v.surface = probe_surface)
        AND (
@@ -625,4 +697,10 @@ SELECT 1 / CASE WHEN
     AND NOT has_table_privilege(:'runtime_user','public.dunning_actions','DELETE')
     AND NOT has_table_privilege(:'runtime_user','public.dunning_levels','DELETE')
     AND NOT has_table_privilege(:'runtime_user','public.customer_promises','DELETE')
+    AND NOT has_any_column_privilege(:'runtime_user','public.budgets','UPDATE')
+    AND NOT has_any_column_privilege(:'runtime_user','public.budget_lines','UPDATE')
+    AND NOT has_any_column_privilege(:'runtime_user','public.encumbrances','UPDATE')
+    AND NOT has_any_column_privilege(:'runtime_user','public.encumbrance_lines','UPDATE')
+    AND NOT has_any_column_privilege(:'runtime_user','public.inventory_cycle_counts','UPDATE')
+    AND NOT has_any_column_privilege(:'runtime_user','public.inventory_cycle_count_lines','UPDATE')
 THEN 1 ELSE 0 END;

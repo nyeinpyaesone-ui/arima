@@ -17,9 +17,21 @@ REVOKE DELETE ON TABLE dunning_levels FROM :"runtime_user";
 REVOKE UPDATE, DELETE ON TABLE dunning_actions FROM :"runtime_user";
 -- Customer promises are resolved in place, never deleted.
 REVOKE DELETE ON TABLE customer_promises FROM :"runtime_user";
+-- Budget/encumbrance: runtime reads and creates, approve/lock mediated.
+REVOKE UPDATE, DELETE ON TABLE budgets FROM :"runtime_user";
+REVOKE UPDATE, DELETE ON TABLE budget_lines FROM :"runtime_user";
+REVOKE UPDATE, DELETE ON TABLE encumbrances FROM :"runtime_user";
+REVOKE UPDATE, DELETE ON TABLE encumbrance_lines FROM :"runtime_user";
+-- AI agent runs: append-only history (trigger guards DELETE; UPDATE is
+-- mediated by finalize_run's PROCESSING->terminal transition). Runtime
+-- never deletes them.
+REVOKE DELETE ON TABLE ai_agent_runs FROM :"runtime_user";
 -- The permissions catalog is global reference data seeded by migrations; runtime only reads it.
 REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON TABLE permissions FROM :"runtime_user";
 -- Idempotency evidence of AI runs is immutable history; runtime deletes are operator-only.
 
 -- The worker tenant registry is intentionally private; only its SECURITY DEFINER API may read it.
 REVOKE ALL ON TABLE integration_outbox_tenants FROM :"runtime_user";
+-- Cycle counts: runtime reads and creates, posting/approval mediated.
+REVOKE UPDATE, DELETE ON TABLE inventory_cycle_counts FROM :"runtime_user";
+REVOKE UPDATE, DELETE ON TABLE inventory_cycle_count_lines FROM :"runtime_user";

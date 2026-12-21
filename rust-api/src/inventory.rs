@@ -1057,11 +1057,8 @@ async fn add_cycle_count_line(
         let changed: i32 = match mediated {
             Ok(v) => v,
             Err(_) => {
-                return error(
-                    StatusCode::SERVICE_UNAVAILABLE,
-                    "database unavailable",
-                )
-                .into_response();
+                return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable")
+                    .into_response();
             }
         };
         if changed != 1 {

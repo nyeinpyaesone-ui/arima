@@ -80,6 +80,15 @@ SELECT 1 / CASE WHEN
     -- UPDATE is mediated by finalize_run's PROCESSING->terminal transition
     -- through the existing trg_ai_agent_run_guard trigger.
     AND NOT has_table_privilege(:'runtime_user','public.ai_agent_runs','DELETE')
+    -- Cycle counts: runtime reads and creates, posting/approval mediated.
+    AND has_table_privilege(:'runtime_user','public.inventory_cycle_counts','SELECT')
+    AND has_table_privilege(:'runtime_user','public.inventory_cycle_counts','INSERT')
+    AND NOT has_table_privilege(:'runtime_user','public.inventory_cycle_counts','UPDATE')
+    AND NOT has_table_privilege(:'runtime_user','public.inventory_cycle_counts','DELETE')
+    AND has_table_privilege(:'runtime_user','public.inventory_cycle_count_lines','SELECT')
+    AND has_table_privilege(:'runtime_user','public.inventory_cycle_count_lines','INSERT')
+    AND NOT has_table_privilege(:'runtime_user','public.inventory_cycle_count_lines','UPDATE')
+    AND NOT has_table_privilege(:'runtime_user','public.inventory_cycle_count_lines','DELETE')
 THEN 1 ELSE 0 END;
 
 SELECT 1 / CASE WHEN count(*) = 2 THEN 1 ELSE 0 END
@@ -458,7 +467,20 @@ AS $arima_forbidden_acl$
             -- AI agent runs are append-only history; runtime never deletes them.
             -- UPDATE is mediated by finalize_run via the existing
             -- trg_ai_agent_run_guard trigger (PROCESSING->terminal only).
-            ('*', 'table', 'public.ai_agent_runs', 'DELETE')
+            ('*', 'table', 'public.ai_agent_runs', 'DELETE'),
+            -- Cycle counts: runtime reads and creates, posting/approval mediated.
+            ('*', 'table', 'public.inventory_cycle_counts', 'UPDATE'),
+            ('*', 'table', 'public.inventory_cycle_counts', 'DELETE'),
+            ('*', 'table', 'public.inventory_cycle_counts', 'TRUNCATE'),
+            ('*', 'table', 'public.inventory_cycle_counts', 'REFERENCES'),
+            ('*', 'table', 'public.inventory_cycle_counts', 'TRIGGER'),
+            ('*', 'column', 'public.inventory_cycle_counts', 'UPDATE'),
+            ('*', 'table', 'public.inventory_cycle_count_lines', 'UPDATE'),
+            ('*', 'table', 'public.inventory_cycle_count_lines', 'DELETE'),
+            ('*', 'table', 'public.inventory_cycle_count_lines', 'TRUNCATE'),
+            ('*', 'table', 'public.inventory_cycle_count_lines', 'REFERENCES'),
+            ('*', 'table', 'public.inventory_cycle_count_lines', 'TRIGGER'),
+            ('*', 'column', 'public.inventory_cycle_count_lines', 'UPDATE')
       ) AS v(surface, kind, object, privilege)
      WHERE (v.surface = '*' OR v.surface = probe_surface)
        AND (
@@ -679,4 +701,6 @@ SELECT 1 / CASE WHEN
     AND NOT has_any_column_privilege(:'runtime_user','public.budget_lines','UPDATE')
     AND NOT has_any_column_privilege(:'runtime_user','public.encumbrances','UPDATE')
     AND NOT has_any_column_privilege(:'runtime_user','public.encumbrance_lines','UPDATE')
+    AND NOT has_any_column_privilege(:'runtime_user','public.inventory_cycle_counts','UPDATE')
+    AND NOT has_any_column_privilege(:'runtime_user','public.inventory_cycle_count_lines','UPDATE')
 THEN 1 ELSE 0 END;

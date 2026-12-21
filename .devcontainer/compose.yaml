@@ -93,7 +93,7 @@ services:
         condition: service_healthy
 
   nginx:
-    image: public.ecr.aws/docker/library/nginx:1.30.8-alpine@sha256:8eb04fe3b385090e9aa02961f77398ad09b6bf33ab07f6669a5bb7acce22c0d3
+    image: docker.io/library/nginx:1.30.8-alpine@sha256:8eb04fe3b385090e9aa02961f77398ad09b6bf33ab07f6669a5bb7acce22c0d3
     pull_policy: always
     restart: unless-stopped
     ports:
@@ -136,7 +136,7 @@ services:
         condition: service_healthy
 
   db:
-    image: public.ecr.aws/docker/library/postgres:17-alpine@sha256:af0fdbc877fc571fd90e131fc083cd84b6ab35e2123a34192592c016cffb8428
+    image: docker.io/library/postgres:17-alpine@sha256:af0fdbc877fc571fd90e131fc083cd84b6ab35e2123a34192592c016cffb8428
     pull_policy: always
     restart: unless-stopped
     ports:

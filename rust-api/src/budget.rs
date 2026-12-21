@@ -51,7 +51,19 @@ fn key(h: &HeaderMap) -> Result<&str, StatusCode> {
 }
 
 fn positive_decimal(v: &str) -> bool {
-    v.parse::<f64>().is_ok_and(|n| n > 0.0)
+    if v.is_empty() || v.starts_with('-') || v.starts_with('+') {
+        return false;
+    }
+    let mut parts = v.split('.');
+    let whole = parts.next().unwrap_or_default();
+    let fraction = parts.next();
+    parts.next().is_none()
+        && !whole.is_empty()
+        && whole.len() <= 16
+        && whole.bytes().all(|b| b.is_ascii_digit())
+        && fraction
+            .is_none_or(|f| !f.is_empty() && f.len() <= 4 && f.bytes().all(|b| b.is_ascii_digit()))
+        && v.bytes().any(|b| b.is_ascii_digit() && b != b'0')
 }
 
 async fn begin_tenant(
@@ -451,13 +463,21 @@ async fn approve_budget(
         return error(StatusCode::CONFLICT, "only DRAFT budgets can be approved").into_response();
     }
     // Mediated transition (ACL contract: runtime has no direct UPDATE on budgets).
-    sqlx::query("SELECT public.arima_budget_approve($1, $2, $3)")
+    let mediated = sqlx::query_scalar("SELECT public.arima_budget_approve($1, $2, $3)")
         .bind(p.tenant_id)
         .bind(id)
         .bind(p.user_id)
-        .execute(&mut *tx)
-        .await
-        .ok();
+        .fetch_one(&mut *tx)
+        .await;
+    let changed: i32 = match mediated {
+        Ok(v) => v,
+        Err(_) => {
+            return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable").into_response();
+        }
+    };
+    if changed != 1 {
+        return error(StatusCode::CONFLICT, "budget transition failed").into_response();
+    }
     let response = json!({"id":id,"status":"APPROVED"});
     if domain::audit(
         &mut tx,
@@ -542,13 +562,21 @@ async fn lock_budget(
         return error(StatusCode::CONFLICT, "only APPROVED budgets can be locked").into_response();
     }
     // Mediated transition (ACL contract: runtime has no direct UPDATE on budgets).
-    sqlx::query("SELECT public.arima_budget_lock($1, $2, $3)")
+    let mediated = sqlx::query_scalar("SELECT public.arima_budget_lock($1, $2, $3)")
         .bind(p.tenant_id)
         .bind(id)
         .bind(p.user_id)
-        .execute(&mut *tx)
-        .await
-        .ok();
+        .fetch_one(&mut *tx)
+        .await;
+    let changed: i32 = match mediated {
+        Ok(v) => v,
+        Err(_) => {
+            return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable").into_response();
+        }
+    };
+    if changed != 1 {
+        return error(StatusCode::CONFLICT, "budget transition failed").into_response();
+    }
     let response = json!({"id":id,"status":"LOCKED"});
     if domain::audit(
         &mut tx,
@@ -902,13 +930,21 @@ async fn add_encumbrance_line(
         .into_response();
     }
     // Mediated transition (ACL contract: runtime has no direct UPDATE on budget_lines).
-    sqlx::query("SELECT public.arima_budget_line_encumber($1, $2, $3)")
+    let mediated = sqlx::query_scalar("SELECT public.arima_budget_line_encumber($1, $2, $3)")
         .bind(p.tenant_id)
         .bind(input.budget_line_id)
         .bind(&input.amount)
-        .execute(&mut *tx)
-        .await
-        .ok();
+        .fetch_one(&mut *tx)
+        .await;
+    let changed: i32 = match mediated {
+        Ok(v) => v,
+        Err(_) => {
+            return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable").into_response();
+        }
+    };
+    if changed != 1 {
+        return error(StatusCode::CONFLICT, "budget transition failed").into_response();
+    }
     let response = json!({"id":line_id,"line_number":line_number,"budget_line_id":input.budget_line_id,"amount":input.amount});
     if domain::audit(
         &mut tx,
@@ -950,5 +986,9 @@ mod tests {
         assert!(positive_decimal("10"));
         assert!(positive_decimal("10.50"));
         assert!(positive_decimal("0.01"));
+        assert!(!positive_decimal("1e5"));
+        assert!(!positive_decimal("inf"));
+        assert!(!positive_decimal("1.12345"));
+        assert!(positive_decimal("0.5"));
     }
 }

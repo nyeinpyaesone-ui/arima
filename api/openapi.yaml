@@ -2300,6 +2300,8 @@ paths:
         '409':
           description: Non-cash tender, non-draft sale or conflicting request rejected.
           $ref: '#/components/responses/ErrorResponse'
+        '503':
+          $ref: '#/components/responses/ErrorResponse'
   /api/v1/pos/sessions:
     post:
       operationId: openPosSession

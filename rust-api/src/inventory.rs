@@ -1047,7 +1047,9 @@ async fn add_cycle_count_line(
         .into_response();
     }
     if status == "SCHEDULED" {
-        sqlx::query("UPDATE inventory_cycle_counts SET status='IN_PROGRESS', updated_at=now() WHERE tenant_id=$1 AND id=$2")
+        // Mediated transition (ACL contract: runtime has no direct UPDATE on
+        // inventory_cycle_counts).
+        sqlx::query("SELECT public.arima_cycle_count_start($1, $2)")
             .bind(p.tenant_id).bind(id).execute(&mut *tx).await.ok();
     }
     let response = json!({"id":line_id,"line_number":line_number,"item_id":input.item_id,"counted_quantity":input.counted_quantity});
@@ -1186,7 +1188,9 @@ async fn post_cycle_count(
             .into_response();
         }
     }
-    sqlx::query("UPDATE inventory_cycle_counts SET status='APPROVED', approved_by=$3, approved_at=now(), updated_at=now() WHERE tenant_id=$1 AND id=$2")
+    // Mediated transition (ACL contract: runtime has no direct UPDATE on
+    // inventory_cycle_counts).
+    sqlx::query("SELECT public.arima_cycle_count_approve($1, $2, $3)")
         .bind(p.tenant_id).bind(id).bind(p.user_id).execute(&mut *tx).await.ok();
     let response = json!({"id":id,"status":"APPROVED","adjusted_lines":lines.len()});
     if domain::audit(
@@ -1279,7 +1283,9 @@ async fn approve_cycle_count(
         )
         .into_response();
     }
-    sqlx::query("UPDATE inventory_cycle_counts SET status='APPROVED', approved_by=$3, approved_at=now(), updated_at=now() WHERE tenant_id=$1 AND id=$2")
+    // Mediated transition (ACL contract: runtime has no direct UPDATE on
+    // inventory_cycle_counts).
+    sqlx::query("SELECT public.arima_cycle_count_approve($1, $2, $3)")
         .bind(p.tenant_id).bind(id).bind(p.user_id).execute(&mut *tx).await.ok();
     let response = json!({"id":id,"status":"APPROVED"});
     if domain::audit(
@@ -1372,7 +1378,9 @@ async fn reject_cycle_count(
         )
         .into_response();
     }
-    sqlx::query("UPDATE inventory_cycle_counts SET status='REJECTED', updated_at=now() WHERE tenant_id=$1 AND id=$2")
+    // Mediated transition (ACL contract: runtime has no direct UPDATE on
+    // inventory_cycle_counts).
+    sqlx::query("SELECT public.arima_cycle_count_reject($1, $2)")
         .bind(p.tenant_id).bind(id).execute(&mut *tx).await.ok();
     let response = json!({"id":id,"status":"REJECTED"});
     if domain::audit(

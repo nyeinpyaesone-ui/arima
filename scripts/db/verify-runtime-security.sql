@@ -119,6 +119,42 @@ SELECT 1 / CASE WHEN
 THEN 1 ELSE 0 END;
 
 
+-- Budget/cycle-count state transitions are mediated by narrowly granted
+-- SECURITY DEFINER functions (migration 0034_budget_cycle_count_mediators).
+-- The runtime role holds EXECUTE on the mediators and no direct UPDATE/DELETE
+-- on the underlying tables; PUBLIC holds no EXECUTE on any mediator.
+SELECT 1 / CASE WHEN count(*) = 6 THEN 1 ELSE 0 END
+FROM pg_proc
+WHERE proname IN (
+    'arima_budget_approve','arima_budget_lock','arima_budget_line_encumber',
+    'arima_cycle_count_start','arima_cycle_count_approve','arima_cycle_count_reject'
+)
+  AND prosecdef
+  AND proconfig @> ARRAY['search_path=pg_catalog, pg_temp'];
+
+SELECT 1 / CASE WHEN
+    has_function_privilege(:'runtime_user','public.arima_budget_approve(uuid, uuid, uuid)','EXECUTE')
+    AND has_function_privilege(:'runtime_user','public.arima_budget_lock(uuid, uuid, uuid)','EXECUTE')
+    AND has_function_privilege(:'runtime_user','public.arima_budget_line_encumber(uuid, uuid, numeric)','EXECUTE')
+    AND has_function_privilege(:'runtime_user','public.arima_cycle_count_start(uuid, uuid)','EXECUTE')
+    AND has_function_privilege(:'runtime_user','public.arima_cycle_count_approve(uuid, uuid, uuid)','EXECUTE')
+    AND has_function_privilege(:'runtime_user','public.arima_cycle_count_reject(uuid, uuid)','EXECUTE')
+    AND NOT EXISTS (
+        SELECT 1
+        FROM pg_proc AS p
+        CROSS JOIN LATERAL aclexplode(
+            COALESCE(p.proacl, acldefault('f', p.proowner))
+        ) AS acl
+        WHERE p.proname IN (
+            'arima_budget_approve','arima_budget_lock','arima_budget_line_encumber',
+            'arima_cycle_count_start','arima_cycle_count_approve','arima_cycle_count_reject'
+        )
+          AND acl.grantee = 0
+          AND acl.privilege_type = 'EXECUTE'
+    )
+THEN 1 ELSE 0 END;
+
+
 -- The outbox worker is a dedicated NOBYPASSRLS principal. It has no direct
 -- table access; its only cross-tenant surface is the narrowly granted worker API.
 -- Emit each outbox ACL predicate separately so a failed qualification identifies

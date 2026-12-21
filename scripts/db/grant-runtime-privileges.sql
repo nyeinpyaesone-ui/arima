@@ -17,6 +17,12 @@ REVOKE DELETE ON TABLE dunning_levels FROM :"runtime_user";
 REVOKE UPDATE, DELETE ON TABLE dunning_actions FROM :"runtime_user";
 -- Customer promises are resolved in place, never deleted.
 REVOKE DELETE ON TABLE customer_promises FROM :"runtime_user";
+-- AP payment approval rules: created and deactivated, never deleted.
+REVOKE DELETE ON TABLE ap_payment_approval_rules FROM :"runtime_user";
+-- AP payment approvals: append-only decision history.
+REVOKE UPDATE, DELETE ON TABLE ap_payment_approvals FROM :"runtime_user";
+-- AP vendor bank-detail changes: verified/rejected in place, never deleted.
+REVOKE DELETE ON TABLE ap_vendor_bank_detail_changes FROM :"runtime_user";
 -- The permissions catalog is global reference data seeded by migrations; runtime only reads it.
 REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON TABLE permissions FROM :"runtime_user";
 -- Idempotency evidence of AI runs is immutable history; runtime deletes are operator-only.

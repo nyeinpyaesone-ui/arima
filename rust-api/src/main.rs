@@ -1,6 +1,7 @@
 mod ai_agent;
 mod ai_provider;
 mod ai_tools;
+mod ap_payment_controls;
 mod auth;
 mod collections;
 mod commerce;
@@ -252,6 +253,7 @@ fn app(state: AppState) -> Router {
                 .merge(finance_statement_reports::routes())
                 .merge(finance_integrity::routes())
                 .merge(credit::routes())
+                .merge(ap_payment_controls::routes())
                 .merge(collections::routes())
                 .merge(org_inventory_setup::routes())
                 .merge(pos::routes())

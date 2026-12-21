@@ -105,5 +105,6 @@ jobs:
               --severity HIGH,CRITICAL \
               --exit-code 1 \
               --no-progress \
+              --ignorefile .github/trivy-exceptions.txt \
               "$image"
           done

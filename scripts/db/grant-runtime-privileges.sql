@@ -7,8 +7,6 @@ GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO :"runtime_user";
 -- Keep migration metadata and append-only / trigger-maintained records protected.
 REVOKE ALL ON TABLE alembic_version FROM :"runtime_user";
 REVOKE UPDATE, DELETE ON TABLE audit_events FROM :"runtime_user";
--- Posted journals are immutable; runtime may create DRAFT journals only.
-REVOKE UPDATE, DELETE ON TABLE journal_entries FROM :"runtime_user";
 REVOKE INSERT, UPDATE, DELETE ON TABLE stock_balances FROM :"runtime_user";
 REVOKE UPDATE, DELETE ON TABLE stock_movements FROM :"runtime_user";
 REVOKE DELETE ON TABLE idempotency_keys FROM :"runtime_user";

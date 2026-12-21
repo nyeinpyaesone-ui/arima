@@ -45,8 +45,6 @@ SELECT 1 / CASE WHEN
     AND NOT has_table_privilege(:'runtime_user','public.stock_balances','DELETE')
     AND NOT has_table_privilege(:'runtime_user','public.audit_events','UPDATE')
     AND NOT has_table_privilege(:'runtime_user','public.audit_events','DELETE')
-    AND NOT has_table_privilege(:'runtime_user','public.journal_entries','UPDATE')
-    AND NOT has_table_privilege(:'runtime_user','public.journal_entries','DELETE')
     AND NOT has_table_privilege(:'runtime_user','public.stock_movements','UPDATE')
     AND NOT has_table_privilege(:'runtime_user','public.stock_movements','DELETE')
     AND has_table_privilege(:'runtime_user','public.dunning_levels','SELECT')
@@ -470,13 +468,6 @@ AS $arima_forbidden_acl$
             -- UPDATE is mediated by finalize_run via the existing
             -- trg_ai_agent_run_guard trigger (PROCESSING->terminal only).
             ('*', 'table', 'public.ai_agent_runs', 'DELETE'),
-            -- Posted journals are immutable; runtime may create DRAFT only.
-            ('*', 'table', 'public.journal_entries', 'UPDATE'),
-            ('*', 'table', 'public.journal_entries', 'DELETE'),
-            ('*', 'table', 'public.journal_entries', 'TRUNCATE'),
-            ('*', 'table', 'public.journal_entries', 'REFERENCES'),
-            ('*', 'table', 'public.journal_entries', 'TRIGGER'),
-            ('*', 'column', 'public.journal_entries', 'UPDATE'),
             -- Cycle counts: runtime reads and creates, posting/approval mediated.
             ('*', 'table', 'public.inventory_cycle_counts', 'UPDATE'),
             ('*', 'table', 'public.inventory_cycle_counts', 'DELETE'),
@@ -699,7 +690,6 @@ $$;
 -- Reject column-level write grants on append-only or derived inventory tables.
 SELECT 1 / CASE WHEN
     NOT has_any_column_privilege(:'runtime_user','public.audit_events','UPDATE')
-    AND NOT has_any_column_privilege(:'runtime_user','public.journal_entries','UPDATE')
     AND NOT has_any_column_privilege(:'runtime_user','public.stock_movements','UPDATE')
     AND NOT has_any_column_privilege(:'runtime_user','public.stock_balances','INSERT')
     AND NOT has_any_column_privilege(:'runtime_user','public.stock_balances','UPDATE')

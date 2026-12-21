@@ -118,7 +118,8 @@ def _seed(sync_engine, tenant_id, user_id):
                 "name": "Test warehouse",
             },
         )
-        for key in ("count_id", "reject_id"):
+        # warehouse+count_date is unique per tenant; the reject row needs its own date.
+        for key, count_date in (("count_id", "2026-12-21"), ("reject_id", "2026-12-22")):
             admin.execute(
                 text(
                     "INSERT INTO inventory_cycle_counts "
@@ -129,7 +130,7 @@ def _seed(sync_engine, tenant_id, user_id):
                     "id": ids[key],
                     "tenant_id": tenant_id,
                     "warehouse_id": warehouse_id,
-                    "date": "2026-12-21",
+                    "date": count_date,
                     "created_by": user_id,
                 },
             )

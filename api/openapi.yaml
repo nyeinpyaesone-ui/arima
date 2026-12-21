@@ -3158,38 +3158,6 @@ paths:
           $ref: '#/components/responses/ErrorResponse'
         '503':
           $ref: '#/components/responses/ErrorResponse'
-  /api/v1/pos/sales/{sale_id}/tenders:
-    post:
-      operationId: createPosSaleTender
-      summary: Create a POS sale tender; only CASH is enabled in v0.1.0
-      x-arima-status: implemented
-      parameters:
-        - $ref: '#/components/parameters/IdempotencyKey'
-        - name: sale_id
-          in: path
-          required: true
-          schema:
-            type: string
-            format: uuid
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/PosTenderCreateRequest'
-      responses:
-        '201':
-          description: Resource created successfully.
-        '400':
-          $ref: '#/components/responses/ErrorResponse'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '409':
-          $ref: '#/components/responses/ErrorResponse'
-        '503':
-          $ref: '#/components/responses/ErrorResponse'
   /api/v1/sales/orders/{id}/confirm:
     post:
       operationId: confirmSalesOrder

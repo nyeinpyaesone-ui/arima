@@ -1,15 +1,15 @@
 """Add AP payment controls: approval rules, payment approvals, holds and vendor bank-detail verification.
 
-Revision ID: 0032_ap_payment_controls
-Revises: 0031_ar_collections
+Revision ID: 0034_ap_payment_controls
+Revises: 0033_inventory_cycle_counts
 """
 
 import sqlalchemy as sa
 from alembic import op
 from sqlalchemy.dialects import postgresql
 
-revision = "0032_ap_payment_controls"
-down_revision = "0031_ar_collections"
+revision = "0034_ap_payment_controls"
+down_revision = "0033_inventory_cycle_counts"
 branch_labels = None
 depends_on = None
 

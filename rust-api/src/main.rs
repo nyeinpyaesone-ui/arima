@@ -2,6 +2,7 @@ mod ai_agent;
 mod ai_provider;
 mod ai_tools;
 mod auth;
+mod budget;
 mod collections;
 mod commerce;
 mod contract;
@@ -237,6 +238,7 @@ fn app(state: AppState) -> Router {
             "/api/v1",
             Router::new()
                 .merge(ai_agent::routes())
+                .merge(budget::routes())
                 .merge(finance::routes())
                 .merge(invoice_posting::routes())
                 .merge(settlement::routes())

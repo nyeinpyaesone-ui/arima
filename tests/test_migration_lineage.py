@@ -48,9 +48,10 @@ def test_alembic_lineage_has_one_head_at_expected_revision() -> None:
             referenced.add(parent)
 
     heads = sorted(set(by_revision) - referenced)
-    assert heads == ["0031_ar_collections"], f"unexpected Alembic heads: {heads}"
+    assert heads == ["0032_budget_encumbrance"], f"unexpected Alembic heads: {heads}"
     assert by_revision["0027_idempotency_retention"][1] == ("0026_supplier_advances_force_rls",)
     assert by_revision["0028_ai_provenance"][1] == ("0027_idempotency_retention",)
     assert by_revision["0029_stock_reconciliation_repair"][1] == ("0028_ai_provenance",)
     assert by_revision["0030_audit_chain"][1] == ("0029_stock_reconciliation_repair",)
     assert by_revision["0031_ar_collections"][1] == ("0030_audit_chain",)
+    assert by_revision["0032_budget_encumbrance"][1] == ("0031_ar_collections",)

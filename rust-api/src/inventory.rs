@@ -1050,7 +1050,11 @@ async fn add_cycle_count_line(
         // Mediated transition (ACL contract: runtime has no direct UPDATE on
         // inventory_cycle_counts).
         sqlx::query("SELECT public.arima_cycle_count_start($1, $2)")
-            .bind(p.tenant_id).bind(id).execute(&mut *tx).await.ok();
+            .bind(p.tenant_id)
+            .bind(id)
+            .execute(&mut *tx)
+            .await
+            .ok();
     }
     let response = json!({"id":line_id,"line_number":line_number,"item_id":input.item_id,"counted_quantity":input.counted_quantity});
     if domain::audit(
@@ -1191,7 +1195,12 @@ async fn post_cycle_count(
     // Mediated transition (ACL contract: runtime has no direct UPDATE on
     // inventory_cycle_counts).
     sqlx::query("SELECT public.arima_cycle_count_approve($1, $2, $3)")
-        .bind(p.tenant_id).bind(id).bind(p.user_id).execute(&mut *tx).await.ok();
+        .bind(p.tenant_id)
+        .bind(id)
+        .bind(p.user_id)
+        .execute(&mut *tx)
+        .await
+        .ok();
     let response = json!({"id":id,"status":"APPROVED","adjusted_lines":lines.len()});
     if domain::audit(
         &mut tx,
@@ -1286,7 +1295,12 @@ async fn approve_cycle_count(
     // Mediated transition (ACL contract: runtime has no direct UPDATE on
     // inventory_cycle_counts).
     sqlx::query("SELECT public.arima_cycle_count_approve($1, $2, $3)")
-        .bind(p.tenant_id).bind(id).bind(p.user_id).execute(&mut *tx).await.ok();
+        .bind(p.tenant_id)
+        .bind(id)
+        .bind(p.user_id)
+        .execute(&mut *tx)
+        .await
+        .ok();
     let response = json!({"id":id,"status":"APPROVED"});
     if domain::audit(
         &mut tx,
@@ -1381,7 +1395,11 @@ async fn reject_cycle_count(
     // Mediated transition (ACL contract: runtime has no direct UPDATE on
     // inventory_cycle_counts).
     sqlx::query("SELECT public.arima_cycle_count_reject($1, $2)")
-        .bind(p.tenant_id).bind(id).execute(&mut *tx).await.ok();
+        .bind(p.tenant_id)
+        .bind(id)
+        .execute(&mut *tx)
+        .await
+        .ok();
     let response = json!({"id":id,"status":"REJECTED"});
     if domain::audit(
         &mut tx,

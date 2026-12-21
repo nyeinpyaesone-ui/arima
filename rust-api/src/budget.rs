@@ -452,7 +452,12 @@ async fn approve_budget(
     }
     // Mediated transition (ACL contract: runtime has no direct UPDATE on budgets).
     sqlx::query("SELECT public.arima_budget_approve($1, $2, $3)")
-        .bind(p.tenant_id).bind(id).bind(p.user_id).execute(&mut *tx).await.ok();
+        .bind(p.tenant_id)
+        .bind(id)
+        .bind(p.user_id)
+        .execute(&mut *tx)
+        .await
+        .ok();
     let response = json!({"id":id,"status":"APPROVED"});
     if domain::audit(
         &mut tx,
@@ -538,7 +543,12 @@ async fn lock_budget(
     }
     // Mediated transition (ACL contract: runtime has no direct UPDATE on budgets).
     sqlx::query("SELECT public.arima_budget_lock($1, $2, $3)")
-        .bind(p.tenant_id).bind(id).bind(p.user_id).execute(&mut *tx).await.ok();
+        .bind(p.tenant_id)
+        .bind(id)
+        .bind(p.user_id)
+        .execute(&mut *tx)
+        .await
+        .ok();
     let response = json!({"id":id,"status":"LOCKED"});
     if domain::audit(
         &mut tx,

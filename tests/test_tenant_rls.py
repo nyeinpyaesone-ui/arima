@@ -32,6 +32,7 @@ def _run_runtime_security_verifier() -> subprocess.CompletedProcess[str]:
         pytest.skip("ARIMA_DB_ADMIN_URL or DATABASE_URL is required to run the runtime verifier")
     runtime_user = os.environ.get("ARIMA_DB_RUNTIME_USER", "arima_runtime")
     migrator_user = os.environ.get("ARIMA_DB_MIGRATOR_USER", "arima_migrator")
+    ai_read_user = os.environ.get("ARIMA_DB_AI_READ_USER", "arima_ai_read")
     assert runtime_user == "arima_runtime", (
         "the tenant RLS fixture provisions arima_runtime; verifier identity must match it"
     )
@@ -60,6 +61,10 @@ def _run_runtime_security_verifier() -> subprocess.CompletedProcess[str]:
             f"ai_user={ai_user}",
             "-v",
             f"migrator_user={migrator_user}",
+            "-v",
+            f"ai_read_user={ai_read_user}",
+            "-c",
+            f"SET arima.ai_user = '{ai_user}'; SET arima.ai_read_user = '{ai_read_user}'; SET arima.runtime_user = '{runtime_user}'; SET arima.migrator_user = '{migrator_user}';",
             "--file",
             str(verifier),
         ],

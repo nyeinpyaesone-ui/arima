@@ -534,6 +534,7 @@ jobs:
           DATABASE_URL: postgresql+psycopg://postgres:${{ github.run_id }}-${{ github.run_attempt }}-core-ci@127.0.0.1:5432/arima_ci
           PGPASSWORD: ${{ github.run_id }}-${{ github.run_attempt }}-core-ci
           ARIMA_REQUIRE_DB_TESTS: "1"
+          ARIMA_DB_AI_READ_USER: arima_ai_read
         shell: bash
         run: |
           set -Eeuo pipefail

@@ -333,6 +333,7 @@ jobs:
   summarize:
     name: Verify digests and record summary
     needs: push
+    if: ${{ needs.push.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:

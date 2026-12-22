@@ -47,12 +47,19 @@ def _run_runtime_security_verifier() -> subprocess.CompletedProcess[str]:
     verifier_env = os.environ.copy()
     verifier_env["ARIMA_DB_RUNTIME_USER"] = runtime_user
     verifier_env["ARIMA_DB_MIGRATOR_USER"] = migrator_user
+    ai_user = os.environ.get("ARIMA_DB_AI_USER", "arima_ai")
     return subprocess.run(
         [
             "psql",
             _libpq_database_url(admin_url),
             "--set",
             "ON_ERROR_STOP=1",
+            "-v",
+            f"runtime_user={runtime_user}",
+            "-v",
+            f"ai_user={ai_user}",
+            "-v",
+            f"migrator_user={migrator_user}",
             "--file",
             str(verifier),
         ],

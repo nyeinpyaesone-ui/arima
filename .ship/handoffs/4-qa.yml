@@ -1,0 +1,15 @@
+# synthetic migration handoff — reconstructed from state; REVIEW before trusting.
+schema_version: 1
+phase: 4
+phase_name: qa
+status: completed
+commit_sha: ef7f48d4f6a5ca74ca6347d683cf8d9ed8e9cc84
+decisions:
+- (synthetic migration handoff reconstructed from state — review before trusting)
+verification:
+- command: (legacy — predates the pipeline)
+  status: unknown
+  evidence: .ship/logs/
+risks:
+- 'synthetic handoff: this phase ran before the Phase-Isolated pipeline existed'
+migration: true

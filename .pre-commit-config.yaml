@@ -1,0 +1,14 @@
+# ship — git-native secret scan (PRIMARY protection). Copy to .pre-commit-config.yaml.
+# Runs at REAL commit time (after staging), so it catches `git add . && git commit`, `commit -a`, and
+# human-terminal commits. (It IS skippable with `--no-verify` — the CI job below is the enforced backstop.) Install:
+#   pipx install pre-commit        # or: pip install pre-commit
+#   pre-commit install             # gate every commit — gitleaks scans the STAGED diff
+# Push / history protection: gitleaks' pre-commit hook scans the *staged* diff, so wiring it as a
+# pre-push hook would scan an already-clean index (useless). Use the CI gitleaks job instead
+# (templates/ci-workflow.yml) — it scans commits/history and is the server-side backstop; make it
+# effectively non-bypassable with **required branch protection** ("require status checks before merging").
+repos:
+  - repo: https://github.com/gitleaks/gitleaks
+    rev: v8.30.1
+    hooks:
+      - id: gitleaks

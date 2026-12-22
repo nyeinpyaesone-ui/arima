@@ -1,0 +1,18 @@
+# ship context policy — knobs for the Phase-Isolated Context Pipeline.
+# Scaffolded to .ship/context-policy.yml. context_builder.py reads it when building packs.
+# (Spend MODES — lean/standard/deep — live in the plugin's spec/pipeline.yml, the single source.)
+
+schema_version: 1
+
+# Hard ceiling on a context pack's estimated size. The builder trims NON-protected sections to fit;
+# if protected context (critical rules + owner permissions) alone exceeds this, it ERRORS rather
+# than dropping a rule — raise this number instead of weakening the rules.
+maximum_tokens: 2500
+
+# Extra paths to exclude from packs, ON TOP OF the built-in defaults (node_modules, dist, .astro,
+# coverage, build, .next, vendor, target, .git, .ship/baseline, .ship/logs, .ship/context,
+# research/raw, __pycache__, lock files, binaries). Add project-specific generated dirs here.
+excluded_paths:
+  - .cache
+  - .turbo
+  - storybook-static

@@ -21,18 +21,27 @@ def _ai_identifier():
     return ai_role, op.get_bind().dialect.identifier_preparer.quote(ai_role)
 
 
+def _ai_literal(ai_role_raw: str) -> str:
+    """Return ai_role_raw safely escaped as a SQL single-quoted string literal.
+
+    Single quotes are doubled per SQL standard so a role name containing '
+    cannot break the rolname comparison inside the DO block.
+    """
+    return "'" + ai_role_raw.replace("'", "''") + "'"
+
+
 def _conditional_sql(ai_role_raw: str, ai_role: str, statements: list[str]) -> str:
     """Wrap statements in a DO block that only runs if the AI role exists.
 
     DDL inside PL/pgSQL must be executed via EXECUTE (dynamic SQL).
     """
     execute_lines = "\n".join(
-        f"            EXECUTE '{stmt}';" for stmt in statements
+        f"            EXECUTE $exec${stmt}$exec$;" for stmt in statements
     )
     return f"""
     DO $$
     BEGIN
-        IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = '{ai_role_raw}') THEN
+        IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = {_ai_literal(ai_role_raw)}) THEN
 {execute_lines}
         END IF;
     END

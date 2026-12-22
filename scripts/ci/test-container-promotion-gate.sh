@@ -14,7 +14,7 @@ if grep -Fq 'Promote the scanned digest to release tags' <<< "$push_job"; then
   exit 1
 fi
 grep -Fq 'needs: push' <<< "$summary_job"
-grep -Fq "if: ${{ needs.push.result == 'success' }}" <<< "$summary_job"
+grep -Fq "if: \${{ needs.push.result == 'success' }}" <<< "$summary_job"
 grep -Fq 'Validate both digests and promote both image tag sets' <<< "$summary_job"
 grep -Fq 'digest-api.txt' <<< "$summary_job"
 grep -Fq 'digest-worker.txt' <<< "$summary_job"

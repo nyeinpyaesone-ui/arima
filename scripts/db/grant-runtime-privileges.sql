@@ -1,5 +1,6 @@
 -- Run after every schema migration as the database bootstrap administrator.
 \getenv runtime_user ARIMA_DB_RUNTIME_USER
+\getenv ai_user ARIMA_DB_AI_USER
 
 GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO :"runtime_user";
 GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO :"runtime_user";

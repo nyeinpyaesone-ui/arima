@@ -301,20 +301,8 @@ async fn aging_report(
             })
         })
         .collect();
-    let as_of =
-        match sqlx::query_scalar::<_, String>("SELECT COALESCE($1::date,CURRENT_DATE)::text")
-            .bind(query.as_of.as_deref())
-            .fetch_one(&mut *tx)
-            .await
-        {
-            Ok(value) => value,
-            Err(_) => {
-                return domain::error_response(
-                    StatusCode::BAD_REQUEST,
-                    "as_of must be a valid YYYY-MM-DD date",
-                );
-            }
-        };
+    // Use as_of from request (already validated in detail query) — no DB round-trip needed
+    let as_of = query.as_of.as_deref().unwrap_or("CURRENT_DATE");
     Json(json!({
         "as_of": as_of,
         "basis": if receivables { "ACCOUNTS_RECEIVABLE" } else { "ACCOUNTS_PAYABLE" },
@@ -440,20 +428,8 @@ async fn trial_balance(
             "balanced": balanced
         }));
     }
-    let as_of =
-        match sqlx::query_scalar::<_, String>("SELECT COALESCE($1::date,CURRENT_DATE)::text")
-            .bind(query.as_of.as_deref())
-            .fetch_one(&mut *tx)
-            .await
-        {
-            Ok(value) => value,
-            Err(_) => {
-                return domain::error_response(
-                    StatusCode::BAD_REQUEST,
-                    "as_of must be a valid YYYY-MM-DD date",
-                );
-            }
-        };
+    // Use as_of from request (already validated in detail query) — no DB round-trip needed
+    let as_of = query.as_of.as_deref().unwrap_or("CURRENT_DATE");
     Json(json!({
         "as_of": as_of,
         "accounts": accounts,

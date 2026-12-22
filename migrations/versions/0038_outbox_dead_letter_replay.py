@@ -123,8 +123,7 @@ BEGIN
         WHERE o.tenant_id = p_tenant_id
           AND o.id = p_event_id
           AND o.dead_lettered_at IS NOT NULL
-          AND o.published_at IS NULL
-        FOR SHARE;
+          AND o.published_at IS NULL;
     ELSE
         -- Actual replay: reset dead-letter state for redelivery
         UPDATE public.integration_outbox AS o
@@ -139,8 +138,6 @@ BEGIN
           AND o.dead_lettered_at IS NOT NULL
           AND o.published_at IS NULL
         RETURNING o.id INTO v_changed;
-
-        GET DIAGNOSTICS v_changed = ROW_COUNT;
     END IF;
 
     -- Audit log (always recorded)

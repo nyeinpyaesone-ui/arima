@@ -46,11 +46,24 @@ def upgrade():
 
     # Create the AI read role if it doesn't exist (idempotent)
     op.execute(
+        f"""
+        CREATE ROLE {ai_read_role} WITH
+            LOGIN
+            NOSUPERUSER
+            NOCREATEDB
+            NOCREATEROLE
+            NOINHERIT
+            NOBYPASSRLS
+            PASSWORD NULL;
+        """
+    )
+
+    # Grant least-privilege access
+    op.execute(
         _conditional_sql(
             ai_read_role_raw,
             ai_read_role,
             [
-                # Role creation happens in bootstrap; this is conditional on existence
                 f"GRANT USAGE ON SCHEMA public TO {ai_read_role}",
                 # Column-limited SELECT on suppliers (exact columns needed by procurement.search_suppliers)
                 f"GRANT SELECT (id, code, name, is_active) ON TABLE public.suppliers TO {ai_read_role}",
@@ -64,13 +77,16 @@ def upgrade():
     op.execute("ALTER TABLE public.suppliers FORCE ROW LEVEL SECURITY")
 
     # The AI read role must have NOBYPASSRLS and cannot be a superuser
-    # This is enforced by the bootstrap role creation; here we just ensure grants are minimal
+    # This is enforced by the role creation above; here we just ensure grants are minimal
 
 
 def downgrade():
     ai_read_role_raw, ai_read_role = _ai_read_identifier()
 
-    # Revoke all schema-level privileges from the AI read role
+    # Revoke all schema-level privileges from the AI read role, then restore
+    # the pre-0039 state (USAGE on schema + column-SELECT on suppliers), so a
+    # rollback leaves the role in its prior least-privilege state rather than
+    # with zero access (which would break procurement.search_suppliers).
     op.execute(
         _conditional_sql(
             ai_read_role_raw,
@@ -81,6 +97,8 @@ def downgrade():
                 f"REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM {ai_read_role}",
                 f"REVOKE ALL ON ALL FUNCTIONS IN SCHEMA public FROM {ai_read_role}",
                 f"REVOKE ALL ON ALL ROUTINES IN SCHEMA public FROM {ai_read_role}",
+                f"GRANT USAGE ON SCHEMA public TO {ai_read_role}",
+                f"GRANT SELECT (id, code, name, is_active) ON TABLE public.suppliers TO {ai_read_role}",
             ],
         )
     )

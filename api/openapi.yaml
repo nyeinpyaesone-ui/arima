@@ -80,6 +80,7 @@ paths:
     get:
       operationId: listAccounts
       summary: List chart-of-accounts entries
+      description: Contract-only placeholder; not implemented or routed by the Rust API. Use GET /api/v1/accounting/accounts for the implemented chart-of-accounts resource.
       x-arima-status: contract-only
       parameters:
         - $ref: '#/components/parameters/Cursor'
@@ -98,6 +99,7 @@ paths:
     post:
       operationId: createAccount
       summary: Create a chart-of-accounts entry
+      description: Contract-only placeholder; not implemented or routed by the Rust API. Use POST /api/v1/accounting/accounts for the implemented chart-of-accounts resource.
       x-arima-status: contract-only
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'

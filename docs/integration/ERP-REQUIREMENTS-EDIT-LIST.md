@@ -206,7 +206,7 @@ Effort: **S** ≤ 1 day, **M** 2–5 days, **L** > 1 week.
 - **Location:** §2 new cross-domain bullet; §3 new row.
 - **Issue:** No logging, metrics, tracing, alerting or log-hygiene requirements.
 - **Edit:** Add: *"Structured logs, metrics and traces carry request ID, route, status and latency; tenant identifiers are pseudonymized where broadly accessible; secrets and PII are prohibited in logs. Dashboards cover RED/USE metrics, per-tenant latency/error views, outbox lag, queue depth and database saturation; SLO burn alerts and paging runbooks exist. Operational telemetry is separated from the business audit trail with defined retention and access."*
-- **Note:** `trace_id` is currently never populated and `/metrics` does not exist (per AGENTS.md known gaps).
+- **Note:** `trace_id` is populated from the normalized `x-request-id` in error envelopes; `/metrics` exposes build identity, DB readiness/pool and HTTP series. Structured JSON logging is the default (`ARIMA_LOG_FORMAT=text` for local text). No W3C `traceparent` propagation or OpenTelemetry export yet — see AGENTS.md known traps.
 - **Effort:** M
 
 ### P1-12 — Add API versioning, pagination, rate limiting and error standards

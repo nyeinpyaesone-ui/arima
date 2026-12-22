@@ -18,7 +18,7 @@ root Python `Dockerfile`) still requires explicit owner approval per
 - Merge order matters when two branches touch the same files. Land dependency/CI PRs first,
   then feature PRs, rebasing each one onto the new `main`.
 - Record the Alembic head the merge introduces (`migrations/versions/`, currently
-  `0036_ai_least_privilege`).
+  `0038_outbox_dead_letter_replay`).
 
 ## 2. Schema rollout (hosted database)
 
@@ -69,8 +69,10 @@ privilege regression.
 | `0034_budget_cycle_mediators` | Adds least-privilege `SECURITY DEFINER` functions (`arima_budget_approve`, `arima_budget_lock`, `arima_budget_line_encumber`, `arima_cycle_count_start/approve/reject`) with pinned `search_path` and runtime `EXECUTE`; no table privilege changes | Runtime state transitions succeed only through the mediators; direct UPDATE/DELETE remains impossible |
 | `0035_ap_payment_controls` | Adds `ap_payment_approval_rules`, `ap_payment_approvals`, `ap_vendor_bank_detail_changes` with forced RLS, supplier-payment approval/hold columns and `finance.supplier_payments.*` / `finance.ap.*` permissions | Runtime reads/inserts approvals and bank-detail changes, updates rules and bank-detail rows, never deletes; supplier-payment approval columns are updated through the approved payment path |
 | `0036_ai_least_privilege` | Defense-in-depth for the optional `arima_ai` role (conditional on the role existing): revokes all schema/table/sequence/function privileges, then grants only `USAGE` on `public` and column-limited `SELECT (id, code, name, is_active)` on `public.suppliers` | No runtime-role change; the single allowlisted AI read (`procurement.search_suppliers`) stays app-layer and audited, with no direct table access for other data |
+| `0037_idempotency_retention_audit` | Adds dry-run function `arima_prune_idempotency_keys_dry_run(uuid, interval, integer)` and audit table `idempotency_prune_audit` with forced RLS; operator invocations (dry-run + actual) recorded; runtime/outbox-worker/AI roles revoked | Runtime only inserts/updates idempotency evidence; prune is operator-only via SECURITY DEFINER function |
+| `0038_outbox_dead_letter_replay` | Adds bounded dead-letter replay: dry-run `arima_outbox_dead_letter_dry_run`, single `arima_outbox_dead_letter_replay`, batch `arima_outbox_dead_letter_batch_replay` with `replay_token` idempotency; audit table `outbox_replay_audit` with forced RLS; runtime/outbox-worker/AI roles revoked | Operator-only replay; runtime never directly accesses outbox; worker API only via claim/ack/fail |
 
-All ten revisions are reversible (`alembic downgrade 0026_supplier_advances_force_rls`
+All twelve revisions are reversible (`alembic downgrade 0026_supplier_advances_force_rls`
 restores the prior grants). Prefer rolling forward; a downgrade drops the collections,
 budget, cycle-count and AP-payment tables/functions/permissions, repair and pruning
 functions, revocations and the audit chain columns/trigger. Downgrades must drop a table's

@@ -71,8 +71,9 @@ privilege regression.
 | `0036_ai_least_privilege` | Defense-in-depth for the optional `arima_ai` role (conditional on the role existing): revokes all schema/table/sequence/function privileges, then grants only `USAGE` on `public` and column-limited `SELECT (id, code, name, is_active)` on `public.suppliers` | No runtime-role change; the single allowlisted AI read (`procurement.search_suppliers`) stays app-layer and audited, with no direct table access for other data |
 | `0037_idempotency_retention_audit` | Adds dry-run function `arima_prune_idempotency_keys_dry_run(uuid, interval, integer)` and audit table `idempotency_prune_audit` with forced RLS; operator invocations (dry-run + actual) recorded; runtime/outbox-worker/AI roles revoked | Runtime only inserts/updates idempotency evidence; prune is operator-only via SECURITY DEFINER function |
 | `0038_outbox_dead_letter_replay` | Adds bounded dead-letter replay: dry-run `arima_outbox_dead_letter_dry_run`, single `arima_outbox_dead_letter_replay`, batch `arima_outbox_dead_letter_batch_replay` with `replay_token` idempotency; audit table `outbox_replay_audit` with forced RLS; runtime/outbox-worker/AI roles revoked | Operator-only replay; runtime never directly accesses outbox; worker API only via claim/ack/fail |
+| `0039_ai_read_role_least_privilege` | Creates `arima_ai_read` role with column-limited SELECT (id, code, name, is_active) on `public.suppliers`; forced RLS; no other table/function/sequence grants; negative PG tests verify boundary | AI tool calls use separate read-only pool; runtime unaffected; app-layer authorization still required |
 
-All twelve revisions are reversible (`alembic downgrade 0026_supplier_advances_force_rls`
+All thirteen revisions are reversible (`alembic downgrade 0026_supplier_advances_force_rls`
 restores the prior grants). Prefer rolling forward; a downgrade drops the collections,
 budget, cycle-count and AP-payment tables/functions/permissions, repair and pruning
 functions, revocations and the audit chain columns/trigger. Downgrades must drop a table's

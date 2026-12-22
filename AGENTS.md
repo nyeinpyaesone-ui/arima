@@ -48,12 +48,11 @@ Compact engineering instructions for agents working in this repo. `README.md` is
 | Priority | Issue | Title | Why | Effort |
 |----------|-------|-------|-----|--------|
 | **1** | **#53** | infra(ci): restore Actions job admission & enforce main release gates | CI is gate for all changes. Main ruleset `enforcement=disabled`, `main` unprotected. Rust Core fails on PG17 image pull (`toomanyrequests`). | M (admin) |
-| **2** | **#112** | security(db): enforce AI boundary with least-privilege grants | AI path has blanket DML on finance tables. Needs Alembic migration + negative PG tests. Owner comments define boundary. | L |
 | **6** | **#111** | feat(observability): populate trace_id + structured logs | Required for production debugging. No request-id middleware exists. | M |
 | **7** | **#54** | test: qualify inventory/procurement/fulfillment lifecycles | Disposable PG tests with `NOBYPASSRLS` runtime role. Branch `work/issue-54` 218 behind. | L |
 | **8** | **#55** | test: qualify treasury/settlement invariants | Same pattern as #54. Policy decision needed on unmatched bank items. Branch `work/issue-55` 218 behind. | L |
 
-**Dependencies:** #53 → #112 → #111 → (#54, #55 in parallel)
+**Dependencies:** #53 → #111 → (#54, #55 in parallel)
 
 ### ✅ Completed (this branch)
 | Issue | Title | Commit |
@@ -62,6 +61,7 @@ Compact engineering instructions for agents working in this repo. `README.md` is
 | **#113** | chore(db): add bounded idempotency-key retention & pruning | `0037_idempotency_retention_audit` |
 | **#52** | perf(postgres): optimize finance aging report queries | REPEATABLE READ + pagination |
 | **#142** | docs(supabase): reconcile live tenant-hook ACL & migration history | Updated pre-deployment/production runbooks |
+| **#112** | security(db): enforce AI boundary with least-privilege grants | `0039_ai_read_role_least_privilege` + negative PG tests |
 
 **Start with #53** — only a repository administrator can fix runner admission and ruleset enforcement.
 

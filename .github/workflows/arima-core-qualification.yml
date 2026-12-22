@@ -173,6 +173,7 @@ jobs:
       ARIMA_DB_RUNTIME_USER: arima_runtime
       ARIMA_DB_MIGRATOR_USER: arima_migrator
       ARIMA_DB_AI_USER: arima_ai
+      ARIMA_DB_AI_READ_USER: arima_ai_read
       ARIMA_OUTBOX_DATABASE_URL: postgres://arima_outbox_worker:${{ github.run_id }}-${{ github.run_attempt }}-outbox-ci@127.0.0.1:5432/arima_ci
       ARIMA_REQUIRE_OUTBOX_TEST: "1"
 
@@ -205,10 +206,11 @@ jobs:
           OUTBOX_PASSWORD: ${{ github.run_id }}-${{ github.run_attempt }}-outbox-ci
           MIGRATOR_PASSWORD: ${{ github.run_id }}-${{ github.run_attempt }}-migrator-ci
           AI_PASSWORD: ${{ github.run_id }}-${{ github.run_attempt }}-ai-ci
+          AI_READ_PASSWORD: ${{ github.run_id }}-${{ github.run_attempt }}-ai-read-ci
         shell: bash
         run: |
           set -Eeuo pipefail
-          psql --host 127.0.0.1 --username postgres --dbname postgres --set ON_ERROR_STOP=1 --set runtime_password="$RUNTIME_PASSWORD" --set outbox_password="$OUTBOX_PASSWORD" --set migrator_password="$MIGRATOR_PASSWORD" --set ai_password="$AI_PASSWORD" <<'SQL'
+          psql --host 127.0.0.1 --username postgres --dbname postgres --set ON_ERROR_STOP=1 --set runtime_password="$RUNTIME_PASSWORD" --set outbox_password="$OUTBOX_PASSWORD" --set migrator_password="$MIGRATOR_PASSWORD" --set ai_password="$AI_PASSWORD" --set ai_read_password="$AI_READ_PASSWORD" <<'SQL'
           SELECT format(
             'CREATE ROLE arima_runtime LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS PASSWORD %L',
             :'runtime_password'
@@ -225,11 +227,15 @@ jobs:
             'CREATE ROLE arima_ai LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS PASSWORD %L',
             :'ai_password'
           ) \gexec
+          SELECT format(
+            'CREATE ROLE arima_ai_read LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS PASSWORD %L',
+            :'ai_read_password'
+          ) \gexec
           CREATE DATABASE arima_ci OWNER arima_migrator;
-          GRANT CONNECT ON DATABASE arima_ci TO arima_runtime, arima_outbox_worker, arima_ai;
+          GRANT CONNECT ON DATABASE arima_ci TO arima_runtime, arima_outbox_worker, arima_ai, arima_ai_read;
           \connect arima_ci
           GRANT USAGE, CREATE ON SCHEMA public TO arima_migrator;
-          GRANT USAGE ON SCHEMA public TO arima_runtime, arima_outbox_worker, arima_ai;
+          GRANT USAGE ON SCHEMA public TO arima_runtime, arima_outbox_worker, arima_ai, arima_ai_read;
           SQL
           PGPASSWORD="$RUNTIME_PASSWORD" psql "$RUST_DATABASE_URL" --set ON_ERROR_STOP=1 --command 'SELECT 1'
 
@@ -415,6 +421,7 @@ jobs:
           bash scripts/qualification/test-outbox-dead-letter-requeue.sh
           PGPASSWORD="$OUTBOX_PGPASSWORD" psql "$ARIMA_OUTBOX_DATABASE_URL" --set ON_ERROR_STOP=1 --command 'SELECT public.arima_outbox_tenant_ids() LIMIT 0' >/dev/null
           bash scripts/qualification/test-idempotency-retention.sh
+          bash scripts/qualification/test-ai-read-role-boundary.sh
 
       - name: Resolve build timestamp
         id: build-timestamp

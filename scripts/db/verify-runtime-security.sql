@@ -2,6 +2,7 @@
 \getenv runtime_user ARIMA_DB_RUNTIME_USER
 \getenv migrator_user ARIMA_DB_MIGRATOR_USER
 \getenv ai_user ARIMA_DB_AI_USER
+\getenv ai_read_user ARIMA_DB_AI_READ_USER
 
 SELECT 1 / CASE WHEN rolsuper = false AND rolbypassrls = false AND rolcanlogin = true AND rolcreatedb = false AND rolcreaterole = false AND rolinherit = false THEN 1 ELSE 0 END
 FROM pg_roles WHERE rolname = :'runtime_user';
@@ -767,7 +768,7 @@ BEGIN
     END IF;
 
     SELECT r.rolname,
-           pg_temp.arima_forbidden_acl(r.rolname, 'ai')
+           pg_temp.arima_forbidden_acl(r.rolname, 'ai_read')
       INTO ai_privileged_role, ai_privileged_acl
       FROM pg_catalog.pg_roles r
      WHERE r.oid <> ai_oid
@@ -786,7 +787,7 @@ BEGIN
            )
            OR r.rolname = current_setting('arima.runtime_user')
            OR r.rolname = 'arima_outbox_worker'
-           OR pg_temp.arima_forbidden_acl(r.rolname, 'ai') IS NOT NULL
+           OR pg_temp.arima_forbidden_acl(r.rolname, 'ai_read') IS NOT NULL
            OR EXISTS (
                SELECT 1 FROM pg_catalog.pg_class c
                WHERE c.relowner = r.oid
@@ -818,6 +819,70 @@ BEGIN
         RAISE EXCEPTION
             'AI role % has effective membership in privileged role % (forbidden ACL: %)',
             current_setting('arima.ai_user'), ai_privileged_role,
+            COALESCE(ai_privileged_acl, 'n/a (matched a privileged role attribute)');
+    END IF;
+
+    -- AI read role membership scan (mirrors AI role scan)
+    SELECT oid INTO ai_oid
+      FROM pg_catalog.pg_roles
+     WHERE rolname = current_setting('arima.ai_read_user');
+
+    IF ai_oid IS NULL THEN
+        RAISE EXCEPTION 'AI read role % does not exist', current_setting('arima.ai_read_user');
+    END IF;
+
+    SELECT r.rolname,
+           pg_temp.arima_forbidden_acl(r.rolname, 'ai_read')
+      INTO ai_privileged_role, ai_privileged_acl
+      FROM pg_catalog.pg_roles r
+     WHERE r.oid <> ai_oid
+       AND (
+           r.rolsuper
+           OR r.rolbypassrls
+           OR r.rolcreaterole
+           OR r.rolcreatedb
+           OR r.rolname IN (
+               'pg_read_all_data',
+               'pg_write_all_data',
+               'pg_read_server_files',
+               'pg_write_server_files',
+               'pg_execute_server_program',
+               'pg_signal_backend'
+           )
+           OR r.rolname = current_setting('arima.runtime_user')
+           OR r.rolname = 'arima_outbox_worker'
+           OR pg_temp.arima_forbidden_acl(r.rolname, 'ai_read') IS NOT NULL
+           OR EXISTS (
+               SELECT 1 FROM pg_catalog.pg_class c
+               WHERE c.relowner = r.oid
+                 AND c.relnamespace IN (
+                     SELECT n.oid FROM pg_catalog.pg_namespace n
+                     WHERE n.nspname NOT IN ('pg_catalog', 'information_schema')
+                 )
+           )
+           OR EXISTS (
+               SELECT 1 FROM pg_catalog.pg_namespace n
+               WHERE n.nspowner = r.oid
+                 AND n.nspname NOT IN ('pg_catalog', 'information_schema')
+           )
+           OR EXISTS (
+               SELECT 1 FROM pg_catalog.pg_proc p
+               JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace
+               WHERE p.proowner = r.oid
+                 AND n.nspname NOT IN ('pg_catalog', 'information_schema')
+           )
+       )
+       AND (
+           pg_catalog.pg_has_role(ai_oid, r.oid, 'MEMBER')
+           OR pg_catalog.pg_has_role(ai_oid, r.oid, 'SET')
+       )
+     ORDER BY r.rolname
+     LIMIT 1;
+
+    IF ai_privileged_role IS NOT NULL THEN
+        RAISE EXCEPTION
+            'AI read role % has effective membership in privileged role % (forbidden ACL: %)',
+            current_setting('arima.ai_read_user'), ai_privileged_role,
             COALESCE(ai_privileged_acl, 'n/a (matched a privileged role attribute)');
     END IF;
 
@@ -941,6 +1006,59 @@ SELECT 1 / CASE WHEN
     AND NOT has_function_privilege(:'ai_user','public.arima_outbox_tenant_ids()','EXECUTE')
 THEN 1 ELSE 0 END;
 
+-- AI read role (arima_ai_read) must be read-only and restricted: least privilege on
+-- suppliers only (column-limited), no write access to any financial, inventory, audit, or
+-- outbox table, no schema ownership, no role attributes that permit escalation.
+SELECT 1 / CASE WHEN
+    EXISTS (
+        SELECT 1 FROM pg_roles
+        WHERE rolname = :'ai_read_user'
+          AND rolsuper = false
+          AND rolbypassrls = false
+          AND rolcanlogin = true
+          AND rolcreatedb = false
+          AND rolcreaterole = false
+          AND rolinherit = false
+    )
+    AND has_any_column_privilege(:'ai_read_user','public.suppliers','SELECT')
+    AND NOT has_any_column_privilege(:'ai_read_user','public.suppliers','INSERT')
+    AND NOT has_any_column_privilege(:'ai_read_user','public.suppliers','UPDATE')
+    AND NOT has_table_privilege(:'ai_read_user','public.journal_entries','SELECT')
+    AND NOT has_table_privilege(:'ai_read_user','public.journal_entries','INSERT')
+    AND NOT has_table_privilege(:'ai_read_user','public.journal_entries','UPDATE')
+    AND NOT has_table_privilege(:'ai_read_user','public.journal_entries','DELETE')
+    AND NOT has_table_privilege(:'ai_read_user','public.stock_movements','SELECT')
+    AND NOT has_table_privilege(:'ai_read_user','public.stock_movements','INSERT')
+    AND NOT has_table_privilege(:'ai_read_user','public.stock_movements','UPDATE')
+    AND NOT has_table_privilege(:'ai_read_user','public.stock_movements','DELETE')
+    AND NOT has_table_privilege(:'ai_read_user','public.stock_balances','SELECT')
+    AND NOT has_table_privilege(:'ai_read_user','public.stock_balances','INSERT')
+    AND NOT has_table_privilege(:'ai_read_user','public.stock_balances','UPDATE')
+    AND NOT has_table_privilege(:'ai_read_user','public.stock_balances','DELETE')
+    AND NOT has_table_privilege(:'ai_read_user','public.audit_events','SELECT')
+    AND NOT has_table_privilege(:'ai_read_user','public.audit_events','INSERT')
+    AND NOT has_table_privilege(:'ai_read_user','public.audit_events','UPDATE')
+    AND NOT has_table_privilege(:'ai_read_user','public.audit_events','DELETE')
+    AND NOT has_table_privilege(:'ai_read_user','public.integration_outbox','SELECT')
+    AND NOT has_table_privilege(:'ai_read_user','public.integration_outbox','INSERT')
+    AND NOT has_table_privilege(:'ai_read_user','public.integration_outbox','UPDATE')
+    AND NOT has_table_privilege(:'ai_read_user','public.integration_outbox','DELETE')
+    AND NOT has_table_privilege(:'ai_read_user','public.ai_agent_runs','SELECT')
+    AND NOT has_table_privilege(:'ai_read_user','public.ai_agent_runs','INSERT')
+    AND NOT has_table_privilege(:'ai_read_user','public.ai_agent_runs','UPDATE')
+    AND NOT has_table_privilege(:'ai_read_user','public.ai_agent_runs','DELETE')
+    AND NOT has_function_privilege(:'ai_read_user','public.arima_prune_idempotency_keys(uuid,interval,integer)','EXECUTE')
+    AND NOT has_function_privilege(:'ai_read_user','public.arima_prune_idempotency_keys_dry_run(uuid,interval,integer)','EXECUTE')
+    AND NOT has_function_privilege(:'ai_read_user','public.arima_outbox_dead_letter_dry_run(uuid,integer,boolean)','EXECUTE')
+    AND NOT has_function_privilege(:'ai_read_user','public.arima_outbox_dead_letter_replay(uuid,uuid,uuid,text,boolean)','EXECUTE')
+    AND NOT has_function_privilege(:'ai_read_user','public.arima_outbox_dead_letter_batch_replay(uuid,integer,uuid,text,boolean)','EXECUTE')
+    AND NOT has_function_privilege(:'ai_read_user','public.arima_outbox_claim(uuid,integer,integer,integer)','EXECUTE')
+    AND NOT has_function_privilege(:'ai_read_user','public.arima_outbox_ack(uuid,uuid,uuid)','EXECUTE')
+    AND NOT has_function_privilege(:'ai_read_user','public.arima_outbox_fail(uuid,uuid,uuid,text,integer,integer,integer)','EXECUTE')
+    AND NOT has_function_privilege(:'ai_read_user','public.arima_outbox_metrics()','EXECUTE')
+    AND NOT has_function_privilege(:'ai_read_user','public.arima_outbox_tenant_ids()','EXECUTE')
+THEN 1 ELSE 0 END;
+
 -- Catch-all: arima_ai must hold no table-level privileges on any table
 -- except public.suppliers (column-SELECT on four named columns only). This
 -- prevents a future table added without a corresponding REVOKE ALL from
@@ -970,6 +1088,39 @@ BEGIN
 
     IF leaked_table IS NOT NULL THEN
         RAISE EXCEPTION 'AI role % has unexpected table privilege on %', current_setting('arima.ai_user'), leaked_table;
+    END IF;
+END;
+$$;
+
+-- Catch-all: arima_ai_read must hold no table-level privileges on any table
+-- except public.suppliers (column-SELECT on four named columns only). This
+-- prevents a future table added without a corresponding REVOKE ALL from
+-- silently leaking access to the AI read role.
+DO $$
+DECLARE
+    leaked_table text;
+BEGIN
+    SELECT c.relname
+      INTO leaked_table
+      FROM pg_class c
+      JOIN pg_namespace n ON n.oid = c.relnamespace
+     WHERE n.nspname = 'public'
+       AND c.relkind IN ('r', 'p')
+       AND c.relname <> 'suppliers'
+       AND (
+           has_table_privilege(current_setting('arima.ai_read_user'), c.oid, 'SELECT')
+           OR has_table_privilege(current_setting('arima.ai_read_user'), c.oid, 'INSERT')
+           OR has_table_privilege(current_setting('arima.ai_read_user'), c.oid, 'UPDATE')
+           OR has_table_privilege(current_setting('arima.ai_read_user'), c.oid, 'DELETE')
+           OR has_table_privilege(current_setting('arima.ai_read_user'), c.oid, 'TRUNCATE')
+           OR has_table_privilege(current_setting('arima.ai_read_user'), c.oid, 'REFERENCES')
+           OR has_table_privilege(current_setting('arima.ai_read_user'), c.oid, 'TRIGGER')
+       )
+     ORDER BY c.relname
+     LIMIT 1;
+
+    IF leaked_table IS NOT NULL THEN
+        RAISE EXCEPTION 'AI read role % has unexpected table privilege on %', current_setting('arima.ai_read_user'), leaked_table;
     END IF;
 END;
 $$;

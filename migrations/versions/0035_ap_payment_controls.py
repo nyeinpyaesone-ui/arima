@@ -205,7 +205,8 @@ def downgrade():
     op.execute("DROP TABLE IF EXISTS public.ap_payment_approvals")
 
     op.execute("DROP INDEX IF EXISTS ix_ap_payment_approval_rules_tenant_active")
+    # Policies and RLS settings belong to their tables: the DROP TABLE calls
+    # above remove them atomically. A trailing DROP POLICY ... ON <table>
+    # would fail with UndefinedTable because IF EXISTS covers the policy,
+    # not the table.
     op.execute("DROP TABLE IF EXISTS public.ap_payment_approval_rules")
-
-    for table in reversed(TABLES):
-        op.execute(f"DROP POLICY IF EXISTS tenant_scope_{table} ON public.{table}")

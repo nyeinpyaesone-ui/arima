@@ -917,13 +917,13 @@ BEGIN
        AND c.relkind IN ('r', 'p')
        AND c.relname <> 'suppliers'
        AND (
-           has_table_privilege(:'ai_user', c.oid, 'SELECT')
-           OR has_table_privilege(:'ai_user', c.oid, 'INSERT')
-           OR has_table_privilege(:'ai_user', c.oid, 'UPDATE')
-           OR has_table_privilege(:'ai_user', c.oid, 'DELETE')
-           OR has_table_privilege(:'ai_user', c.oid, 'TRUNCATE')
-           OR has_table_privilege(:'ai_user', c.oid, 'REFERENCES')
-           OR has_table_privilege(:'ai_user', c.oid, 'TRIGGER')
+           has_table_privilege(current_setting('arima.ai_user'), c.oid, 'SELECT')
+           OR has_table_privilege(current_setting('arima.ai_user'), c.oid, 'INSERT')
+           OR has_table_privilege(current_setting('arima.ai_user'), c.oid, 'UPDATE')
+           OR has_table_privilege(current_setting('arima.ai_user'), c.oid, 'DELETE')
+           OR has_table_privilege(current_setting('arima.ai_user'), c.oid, 'TRUNCATE')
+           OR has_table_privilege(current_setting('arima.ai_user'), c.oid, 'REFERENCES')
+           OR has_table_privilege(current_setting('arima.ai_user'), c.oid, 'TRIGGER')
        )
      ORDER BY c.relname
      LIMIT 1;

@@ -138,6 +138,7 @@ jobs:
         with:
           path: ~/.cache/arima-ci/trivy
           key: trivy-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/ci/install-trivy.sh') }}
+          lookup-only: true
 
       - name: Install pinned Trivy
         shell: bash
@@ -288,6 +289,7 @@ jobs:
         with:
           path: ~/.cache/arima-ci/trivy
           key: trivy-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/ci/install-trivy.sh') }}
+          lookup-only: true
 
       - name: Install pinned Trivy
         shell: bash

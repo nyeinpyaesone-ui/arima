@@ -80,7 +80,7 @@ $$
 
 REVOKE_DRY_RUN_SQL = """
 REVOKE ALL ON FUNCTION public.arima_prune_idempotency_keys_dry_run(uuid, interval, integer) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION public.arima_prune_idempotency_keys_dry_run(uuid, interval, integer) TO arima_outbox_worker;
+-- arima_outbox_worker must NOT have EXECUTE on idempotency prune dry-run (operator-only)
 """
 
 

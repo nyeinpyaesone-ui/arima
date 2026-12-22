@@ -261,13 +261,13 @@ $$
 
 REVOKE_SQL = """
 REVOKE ALL ON FUNCTION public.arima_outbox_dead_letter_dry_run(uuid, integer, boolean) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION public.arima_outbox_dead_letter_dry_run(uuid, integer, boolean) TO arima_outbox_worker;
+-- arima_outbox_worker must NOT have EXECUTE on dead-letter replay functions (operator-only)
 
 REVOKE ALL ON FUNCTION public.arima_outbox_dead_letter_replay(uuid, uuid, uuid, text, boolean) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION public.arima_outbox_dead_letter_replay(uuid, uuid, uuid, text, boolean) TO arima_outbox_worker;
+-- arima_outbox_worker must NOT have EXECUTE on dead-letter replay functions (operator-only)
 
 REVOKE ALL ON FUNCTION public.arima_outbox_dead_letter_batch_replay(uuid, integer, uuid, text, boolean) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION public.arima_outbox_dead_letter_batch_replay(uuid, integer, uuid, text, boolean) TO arima_outbox_worker;
+-- arima_outbox_worker must NOT have EXECUTE on dead-letter replay functions (operator-only)
 """
 
 

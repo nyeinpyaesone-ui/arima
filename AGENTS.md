@@ -60,7 +60,7 @@ OpenCode shortcuts: `/arima-check`, `/arima-qualify`, `/arima-review` (defined i
 - `arima.code-workspace` tasks wrap the same commands; none verify local HEAD matches origin, so push first or you qualify a stale head (check drift: `git rev-list --count origin/main..<branch>`).
 - `opencode.json` permissions: `git push *`, `gh workflow run *`, `gh pr merge *`, `docker compose down *`, `rm -rf *` all require **ask**; `cargo publish *` is **deny**. Ask before committing, force pushes, merges, or deployments.
 - Git identity is already set (`nyeinpyaesone-ui` / `nyeinpyaesone-ui@users.noreply.github.com`); do not change it. Stage explicit paths and check `git diff --cached --stat`.
-- There is no `.pre-commit-config.yaml` and no `.git/hooks/pre-commit`; commits proceed without a pre-commit hook.
+- `.pre-commit-config.yaml` is present (gitleaks v8.30.1, client-side secret scan); no `.git/hooks/pre-commit` is installed, so commits proceed without a local hook unless `pre-commit install` is run.
 - Work in a clean worktree/branch off `origin/main`. PR refs for closed/merged PRs: `gh pr list --state all`. GitHub API calls can TLS-timeout — retry; git refs are the source of truth.
 - Pushing `refs/tags/v0.1.0` fails server-side (GH013, phantom rules-engine state; GitHub Support ticket pending). Do not re-run probe experiments. All other tag names push fine.
 

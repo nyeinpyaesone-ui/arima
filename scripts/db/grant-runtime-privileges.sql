@@ -49,5 +49,6 @@ REVOKE UPDATE, DELETE ON TABLE inventory_cycle_count_lines FROM :"runtime_user";
 REVOKE ALL ON ALL TABLES IN SCHEMA public FROM :"ai_user";
 REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM :"ai_user";
 REVOKE ALL ON ALL FUNCTIONS IN SCHEMA public FROM :"ai_user";
+REVOKE EXECUTE ON ALL FUNCTIONS IN SCHEMA public FROM PUBLIC;
 GRANT USAGE ON SCHEMA public TO :"ai_user";
 GRANT SELECT (id, code, name, is_active) ON TABLE public.suppliers TO :"ai_user";

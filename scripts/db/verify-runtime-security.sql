@@ -396,6 +396,7 @@ SELECT 1 / CASE WHEN EXISTS (
 
 -- Effective role membership and ownership checks close privilege-escalation
 SELECT set_config('arima.runtime_user', :'runtime_user', false);
+SELECT set_config('arima.ai_user', :'ai_user', false);
 
 -- paths that rol* attribute checks alone cannot detect. MEMBER catches direct
 -- and indirect membership; SET explicitly checks whether SET ROLE is possible.
@@ -714,6 +715,73 @@ BEGIN
             COALESCE(worker_privileged_acl, 'n/a (matched a privileged role attribute)');
     END IF;
 
+    -- AI execution role must not be able to activate membership in any
+    -- privileged role (e.g. arima_runtime) via SET ROLE, which would bypass
+    -- its table-level revokes and grant blanket DML on financial/inventory/
+    -- audit/outbox tables.
+    SELECT oid INTO ai_oid
+      FROM pg_catalog.pg_roles
+     WHERE rolname = current_setting('arima.ai_user');
+
+    IF ai_oid IS NULL THEN
+        RAISE EXCEPTION 'AI role % does not exist', current_setting('arima.ai_user');
+    END IF;
+
+    SELECT r.rolname,
+           pg_temp.arima_forbidden_acl(r.rolname, 'ai')
+      INTO ai_privileged_role, ai_privileged_acl
+      FROM pg_catalog.pg_roles r
+     WHERE r.oid <> ai_oid
+       AND (
+           r.rolsuper
+           OR r.rolbypassrls
+           OR r.rolcreaterole
+           OR r.rolcreatedb
+           OR r.rolname IN (
+               'pg_read_all_data',
+               'pg_write_all_data',
+               'pg_read_server_files',
+               'pg_write_server_files',
+               'pg_execute_server_program',
+               'pg_signal_backend'
+           )
+           OR r.rolname = current_setting('arima.runtime_user')
+           OR r.rolname = 'arima_outbox_worker'
+           OR pg_temp.arima_forbidden_acl(r.rolname, 'ai') IS NOT NULL
+           OR EXISTS (
+               SELECT 1 FROM pg_catalog.pg_class c
+               WHERE c.relowner = r.oid
+                 AND c.relnamespace IN (
+                     SELECT n.oid FROM pg_catalog.pg_namespace n
+                     WHERE n.nspname NOT IN ('pg_catalog', 'information_schema')
+                 )
+           )
+           OR EXISTS (
+               SELECT 1 FROM pg_catalog.pg_namespace n
+               WHERE n.nspowner = r.oid
+                 AND n.nspname NOT IN ('pg_catalog', 'information_schema')
+           )
+           OR EXISTS (
+               SELECT 1 FROM pg_catalog.pg_proc p
+               JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace
+               WHERE p.proowner = r.oid
+                 AND n.nspname NOT IN ('pg_catalog', 'information_schema')
+           )
+       )
+       AND (
+           pg_catalog.pg_has_role(ai_oid, r.oid, 'MEMBER')
+           OR pg_catalog.pg_has_role(ai_oid, r.oid, 'SET')
+       )
+     ORDER BY r.rolname
+     LIMIT 1;
+
+    IF ai_privileged_role IS NOT NULL THEN
+        RAISE EXCEPTION
+            'AI role % has effective membership in privileged role % (forbidden ACL: %)',
+            current_setting('arima.ai_user'), ai_privileged_role,
+            COALESCE(ai_privileged_acl, 'n/a (matched a privileged role attribute)');
+    END IF;
+
     SELECT format('%I.%I', n.nspname, c.relname)
       INTO owned_object
       FROM pg_catalog.pg_class c
@@ -829,3 +897,36 @@ SELECT 1 / CASE WHEN
     AND NOT has_function_privilege(:'ai_user','public.arima_outbox_metrics()','EXECUTE')
     AND NOT has_function_privilege(:'ai_user','public.arima_outbox_tenant_ids()','EXECUTE')
 THEN 1 ELSE 0 END;
+
+-- Catch-all: arima_ai must hold no table-level privileges on any table
+-- except public.suppliers (column-SELECT on four named columns only). This
+-- prevents a future table added without a corresponding REVOKE ALL from
+-- silently leaking access to the AI role.
+DO $$
+DECLARE
+    leaked_table text;
+BEGIN
+    SELECT c.relname
+      INTO leaked_table
+      FROM pg_class c
+      JOIN pg_namespace n ON n.oid = c.relnamespace
+     WHERE n.nspname = 'public'
+       AND c.relkind IN ('r', 'p')
+       AND c.relname <> 'suppliers'
+       AND (
+           has_table_privilege(:'ai_user', c.oid, 'SELECT')
+           OR has_table_privilege(:'ai_user', c.oid, 'INSERT')
+           OR has_table_privilege(:'ai_user', c.oid, 'UPDATE')
+           OR has_table_privilege(:'ai_user', c.oid, 'DELETE')
+           OR has_table_privilege(:'ai_user', c.oid, 'TRUNCATE')
+           OR has_table_privilege(:'ai_user', c.oid, 'REFERENCES')
+           OR has_table_privilege(:'ai_user', c.oid, 'TRIGGER')
+       )
+     ORDER BY c.relname
+     LIMIT 1;
+
+    IF leaked_table IS NOT NULL THEN
+        RAISE EXCEPTION 'AI role % has unexpected table privilege on %', current_setting('arima.ai_user'), leaked_table;
+    END IF;
+END;
+$$;

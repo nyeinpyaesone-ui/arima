@@ -208,7 +208,7 @@ jobs:
         shell: bash
         run: |
           set -Eeuo pipefail
-          psql --host 127.0.0.1 --username postgres --dbname postgres --set ON_ERROR_STOP=1 --set runtime_password="$RUNTIME_PASSWORD" --set outbox_password="$OUTBOX_PASSWORD" --set migrator_password="$MIGRATOR_PASSWORD" <<'SQL'
+          psql --host 127.0.0.1 --username postgres --dbname postgres --set ON_ERROR_STOP=1 --set runtime_password="$RUNTIME_PASSWORD" --set outbox_password="$OUTBOX_PASSWORD" --set migrator_password="$MIGRATOR_PASSWORD" --set ai_password="$AI_PASSWORD" <<'SQL'
           SELECT format(
             'CREATE ROLE arima_runtime LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS PASSWORD %L',
             :'runtime_password'

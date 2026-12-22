@@ -1054,6 +1054,229 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+  /api/v1/finance/ap/approval-rules:
+    get:
+      operationId: listApApprovalRules
+      summary: List AP payment approval rules
+      x-arima-status: implemented
+      responses:
+        '200':
+          description: Approval rules ordered by amount range.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '503':
+          $ref: '#/components/responses/ErrorResponse'
+    post:
+      operationId: createApApprovalRule
+      summary: Configure an AP payment approval rule
+      x-arima-status: implemented
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ApprovalRuleCreateRequest'
+      responses:
+        '201':
+          description: Approval rule created.
+        '400':
+          $ref: '#/components/responses/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/ErrorResponse'
+        '503':
+          $ref: '#/components/responses/ErrorResponse'
+  /api/v1/finance/supplier-payments/{payment_id}/approve:
+    post:
+      operationId: approveFinanceSupplierPayment
+      summary: Approve a draft supplier payment
+      x-arima-status: implemented
+      parameters:
+        - name: payment_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ApprovalVoteRequest'
+      responses:
+        '200':
+          description: Payment approval recorded.
+        '400':
+          $ref: '#/components/responses/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/ErrorResponse'
+        '409':
+          $ref: '#/components/responses/ErrorResponse'
+        '503':
+          $ref: '#/components/responses/ErrorResponse'
+  /api/v1/finance/supplier-payments/{payment_id}/reject:
+    post:
+      operationId: rejectFinanceSupplierPayment
+      summary: Reject a draft supplier payment
+      x-arima-status: implemented
+      parameters:
+        - name: payment_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ApprovalVoteRequest'
+      responses:
+        '200':
+          description: Payment rejection recorded.
+        '400':
+          $ref: '#/components/responses/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/ErrorResponse'
+        '409':
+          $ref: '#/components/responses/ErrorResponse'
+        '503':
+          $ref: '#/components/responses/ErrorResponse'
+  /api/v1/finance/supplier-payments/{payment_id}/hold:
+    post:
+      operationId: holdFinanceSupplierPayment
+      summary: Place a hold on a draft supplier payment
+      x-arima-status: implemented
+      parameters:
+        - name: payment_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ApprovalVoteRequest'
+      responses:
+        '200':
+          description: Payment hold applied.
+        '400':
+          $ref: '#/components/responses/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/ErrorResponse'
+        '409':
+          $ref: '#/components/responses/ErrorResponse'
+        '503':
+          $ref: '#/components/responses/ErrorResponse'
+  /api/v1/finance/supplier-payments/{payment_id}/release-hold:
+    post:
+      operationId: releaseFinanceSupplierPaymentHold
+      summary: Release a hold on a draft supplier payment
+      x-arima-status: implemented
+      parameters:
+        - name: payment_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ApprovalVoteRequest'
+      responses:
+        '200':
+          description: Payment hold released.
+        '400':
+          $ref: '#/components/responses/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/ErrorResponse'
+        '409':
+          $ref: '#/components/responses/ErrorResponse'
+        '503':
+          $ref: '#/components/responses/ErrorResponse'
+  /api/v1/finance/ap/vendor-bank-detail-changes:
+    get:
+      operationId: listApVendorBankDetailChanges
+      summary: List vendor bank-detail change requests
+      x-arima-status: implemented
+      responses:
+        '200':
+          description: Bank-detail change requests ordered by created date.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '503':
+          $ref: '#/components/responses/ErrorResponse'
+  /api/v1/finance/ap/vendor-bank-detail-changes/{change_id}/verify:
+    post:
+      operationId: verifyApVendorBankDetailChange
+      summary: Verify or reject a vendor bank-detail change
+      x-arima-status: implemented
+      parameters:
+        - name: change_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VendorBankDetailChangeVerifyRequest'
+      responses:
+        '200':
+          description: Bank-detail change decision recorded.
+        '400':
+          $ref: '#/components/responses/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/ErrorResponse'
+        '409':
+          $ref: '#/components/responses/ErrorResponse'
+        '503':
+          $ref: '#/components/responses/ErrorResponse'
   /api/v1/finance/receivables:
     post:
       operationId: createReceivable
@@ -3533,6 +3756,37 @@ components:
         paid_on:
           type: string
           format: date
+    ApprovalRuleCreateRequest:
+      type: object
+      additionalProperties: false
+      required: [min_amount, max_amount]
+      properties:
+        min_amount:
+          $ref: '#/components/schemas/DecimalString'
+        max_amount:
+          $ref: '#/components/schemas/DecimalString'
+        requires_dual_approval:
+          type: boolean
+        auto_approve:
+          type: boolean
+    ApprovalVoteRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        comment:
+          type: string
+          maxLength: 1000
+    VendorBankDetailChangeVerifyRequest:
+      type: object
+      additionalProperties: false
+      required: [decision]
+      properties:
+        decision:
+          type: string
+          enum: [VERIFIED, REJECTED]
+        comment:
+          type: string
+          maxLength: 1000
     SupplierAdvanceDraftRequest:
       type: object
       additionalProperties: false

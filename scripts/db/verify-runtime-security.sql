@@ -89,6 +89,20 @@ SELECT 1 / CASE WHEN
     AND has_table_privilege(:'runtime_user','public.inventory_cycle_count_lines','INSERT')
     AND NOT has_table_privilege(:'runtime_user','public.inventory_cycle_count_lines','UPDATE')
     AND NOT has_table_privilege(:'runtime_user','public.inventory_cycle_count_lines','DELETE')
+    -- AP payment controls: approval rules configurable and deactivatable,
+    -- approvals append-only history, bank-detail changes decided in place.
+    AND has_table_privilege(:'runtime_user','public.ap_payment_approval_rules','SELECT')
+    AND has_table_privilege(:'runtime_user','public.ap_payment_approval_rules','INSERT')
+    AND has_table_privilege(:'runtime_user','public.ap_payment_approval_rules','UPDATE')
+    AND NOT has_table_privilege(:'runtime_user','public.ap_payment_approval_rules','DELETE')
+    AND has_table_privilege(:'runtime_user','public.ap_payment_approvals','SELECT')
+    AND has_table_privilege(:'runtime_user','public.ap_payment_approvals','INSERT')
+    AND NOT has_table_privilege(:'runtime_user','public.ap_payment_approvals','UPDATE')
+    AND NOT has_table_privilege(:'runtime_user','public.ap_payment_approvals','DELETE')
+    AND has_table_privilege(:'runtime_user','public.ap_vendor_bank_detail_changes','SELECT')
+    AND has_table_privilege(:'runtime_user','public.ap_vendor_bank_detail_changes','INSERT')
+    AND has_table_privilege(:'runtime_user','public.ap_vendor_bank_detail_changes','UPDATE')
+    AND NOT has_table_privilege(:'runtime_user','public.ap_vendor_bank_detail_changes','DELETE')
 THEN 1 ELSE 0 END;
 
 SELECT 1 / CASE WHEN count(*) = 2 THEN 1 ELSE 0 END
@@ -516,7 +530,26 @@ AS $arima_forbidden_acl$
             ('*', 'table', 'public.inventory_cycle_count_lines', 'TRUNCATE'),
             ('*', 'table', 'public.inventory_cycle_count_lines', 'REFERENCES'),
             ('*', 'table', 'public.inventory_cycle_count_lines', 'TRIGGER'),
-            ('*', 'column', 'public.inventory_cycle_count_lines', 'UPDATE')
+            ('*', 'column', 'public.inventory_cycle_count_lines', 'UPDATE'),
+            -- AP payment controls: rules never deleted, approvals append-only,
+            -- bank-detail changes never deleted.
+            ('*', 'table', 'public.ap_payment_approval_rules', 'DELETE'),
+            ('*', 'table', 'public.ap_payment_approval_rules', 'TRUNCATE'),
+            ('*', 'table', 'public.ap_payment_approval_rules', 'REFERENCES'),
+            ('*', 'table', 'public.ap_payment_approval_rules', 'TRIGGER'),
+            ('*', 'column', 'public.ap_payment_approval_rules', 'REFERENCES'),
+            ('*', 'table', 'public.ap_payment_approvals', 'UPDATE'),
+            ('*', 'table', 'public.ap_payment_approvals', 'DELETE'),
+            ('*', 'table', 'public.ap_payment_approvals', 'TRUNCATE'),
+            ('*', 'table', 'public.ap_payment_approvals', 'REFERENCES'),
+            ('*', 'table', 'public.ap_payment_approvals', 'TRIGGER'),
+            ('*', 'column', 'public.ap_payment_approvals', 'UPDATE'),
+            ('*', 'column', 'public.ap_payment_approvals', 'REFERENCES'),
+            ('*', 'table', 'public.ap_vendor_bank_detail_changes', 'DELETE'),
+            ('*', 'table', 'public.ap_vendor_bank_detail_changes', 'TRUNCATE'),
+            ('*', 'table', 'public.ap_vendor_bank_detail_changes', 'REFERENCES'),
+            ('*', 'table', 'public.ap_vendor_bank_detail_changes', 'TRIGGER'),
+            ('*', 'column', 'public.ap_vendor_bank_detail_changes', 'REFERENCES')
       ) AS v(surface, kind, object, privilege)
      WHERE (v.surface = '*' OR v.surface = probe_surface)
        AND (
@@ -739,4 +772,10 @@ SELECT 1 / CASE WHEN
     AND NOT has_any_column_privilege(:'runtime_user','public.encumbrance_lines','UPDATE')
     AND NOT has_any_column_privilege(:'runtime_user','public.inventory_cycle_counts','UPDATE')
     AND NOT has_any_column_privilege(:'runtime_user','public.inventory_cycle_count_lines','UPDATE')
+    -- AP payment controls: rules and bank-detail changes never deleted;
+    -- approvals append-only (no column UPDATE, no table DELETE).
+    AND NOT has_table_privilege(:'runtime_user','public.ap_payment_approval_rules','DELETE')
+    AND NOT has_any_column_privilege(:'runtime_user','public.ap_payment_approvals','UPDATE')
+    AND NOT has_table_privilege(:'runtime_user','public.ap_payment_approvals','DELETE')
+    AND NOT has_table_privilege(:'runtime_user','public.ap_vendor_bank_detail_changes','DELETE')
 THEN 1 ELSE 0 END;

@@ -8,7 +8,7 @@ Compact engineering instructions. `README.md` is orientation only; `docs/develop
 - `web/` is vanilla HTML/CSS/JS embedded with `include_str!` and served at `/app/`. **Rebuild Rust after any `web/` edit**; a unit test asserts asset linkage. Browser sign-in (Authorization Code + PKCE in a popup) reads only the public `{issuer, client_id}` from same-origin `GET /app/config.json` (`ARIMA_OIDC_CLIENT_ID`; issuer derived as for token validation); when either is null the paste-token flow is the fallback. Access token, PKCE verifier and state stay in page memory only. The popup exchanges the code directly with the provider's discovered token endpoint, so the provider must allow browser CORS and the exact `{origin}/app/` redirect URI.
 - `app/` is the Python/FastAPI parity runtime; root `Dockerfile` still builds it, while `rust-api/Dockerfile` builds the Rust API image. Cutover is gated by the roadmap, not source presence.
 - `integrations/php-client/` is an independent PHP 8.5 Composer package, tested by path-filtered `php-integration.yml`; no lockfile is committed, so CI runs `composer update` then `composer install` inside that directory.
-- PostgreSQL is authoritative. `migrations/` (Alembic) is the single app-schema lineage (head `0034_ap_payment_controls`); never rename, reorder, or edit applied revisions. `supabase/migrations/` is a separate auth/RLS tooling lineage — do not mix them. Downgrade SQL must use `ALTER TABLE ... DROP CONSTRAINT IF EXISTS` and `ALTER TABLE ... DROP COLUMN IF EXISTS` — PostgreSQL rejects bare `DROP CONSTRAINT ... ON table` and `DROP COLUMN ... ON table`.
+- PostgreSQL is authoritative. `migrations/` (Alembic) is the single app-schema lineage (head `0035_ap_payment_controls`); never rename, reorder, or edit applied revisions. `supabase/migrations/` is a separate auth/RLS tooling lineage — do not mix them. Downgrade SQL must use `ALTER TABLE ... DROP CONSTRAINT IF EXISTS` and `ALTER TABLE ... DROP COLUMN IF EXISTS` — PostgreSQL rejects bare `DROP CONSTRAINT ... ON table` and `DROP COLUMN ... ON table`.
 - Modular monolith only: no new service, broker, frontend build tree, or second migration system without an accepted ADR. ADR-009/010 are accepted; ADR-011 accepts `k8s/staging/` and the gated staging workflow for staging only — production cutover remains explicitly out of scope.
 - SQLx 0.9 is Postgres-only (`default-features=false`, no `query!`). `sqlx::query` needs `SqlSafeStr`; dynamic SQL uses audited `AssertSqlSafe` with branch-selected identifiers and bound values.
 - jsonwebtoken 12 has exactly one crypto backend (`rust_crypto`); key constructors return `Result` — propagate, do not unwrap on production paths.
@@ -50,6 +50,15 @@ MIGRATION_DATABASE_URL=... .venv/bin/alembic upgrade head
 - Two Rust API instances sit behind Nginx (least-conn, passive failover): direct `127.0.0.1:8000`, Nginx `127.0.0.1:8080`. Keep the `arima-postgres-data` volume; do not delete it to reset.
 - Direct `cargo run` binds `PORT` (default 10000). Outbox worker is an opt-in `outbox` Compose profile: needs `ARIMA_OUTBOX_DATABASE_URL`, `ARIMA_OUTBOX_WEBHOOK_URL` (HTTPS except loopback; no creds/query/fragment), `ARIMA_OUTBOX_WEBHOOK_SECRET` (>=32 chars).
 - Business routes omit `/api/v1` in `.route(...)`; `main.rs` nests them under `/api/v1`. Service routes (`/`, `/health/*`, `/app/*`, `/api/v1/me`) are top-level. Preview registers `/app/`, but the spec path is `/app`.
+
+## Execute (`arima.code-workspace` tasks)
+
+Run these from the repo root. The workspace tasks in `arima.code-workspace` are thin wrappers around the same commands; none verify that local HEAD matches `origin/<branch>`, so push first or you qualify a stale remote head (check drift with `git rev-list --count origin/main..<branch>`).
+
+- **Start dev stack:** `bash scripts/arima-rust.sh up` (setup → build → start both API instances behind Nginx on `127.0.0.1:8080`; direct `127.0.0.1:8000`). `down` stops containers but preserves the `arima-postgres-data` volume — do not delete it to reset.
+- **Run checks:** `bash scripts/arima-rust.sh check` (fmt → clippy `-D warnings` → PG-backed tests inside `app-1`; needs the stack up and `RUST_DATABASE_URL`). OpenCode shortcut: `/arima-check`.
+- **Remote qualification:** `gh workflow run arima-core-qualification.yml --ref <branch>`, then `gh run watch <run-id>`. Dispatches `arima-core-qualification.yml` (jobs `Rust compile and release build` + `Rust and PostgreSQL qualification`) on GitHub-hosted runners; no local Docker or test execution.
+- **Remote PHP qualification:** `gh workflow run php-integration.yml --ref <branch>`. Path-filtered; runs `composer update` then `composer install` inside `integrations/php-client/` (no committed lockfile), then PHPUnit on the runner.
 
 ## Environment and tests
 

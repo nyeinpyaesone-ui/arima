@@ -133,6 +133,13 @@ def _prepare_runtime_role(sync_engine) -> None:
         connection.execute(text("REVOKE DELETE ON dunning_levels FROM arima_runtime"))
         connection.execute(text("REVOKE UPDATE, DELETE ON dunning_actions FROM arima_runtime"))
         connection.execute(text("REVOKE DELETE ON customer_promises FROM arima_runtime"))
+        connection.execute(text("REVOKE UPDATE, DELETE ON budgets FROM arima_runtime"))
+        connection.execute(text("REVOKE UPDATE, DELETE ON budget_lines FROM arima_runtime"))
+        connection.execute(text("REVOKE UPDATE, DELETE ON encumbrances FROM arima_runtime"))
+        connection.execute(text("REVOKE UPDATE, DELETE ON encumbrance_lines FROM arima_runtime"))
+        connection.execute(text("REVOKE DELETE ON ai_agent_runs FROM arima_runtime"))
+        connection.execute(text("REVOKE UPDATE, DELETE ON inventory_cycle_counts FROM arima_runtime"))
+        connection.execute(text("REVOKE UPDATE, DELETE ON inventory_cycle_count_lines FROM arima_runtime"))
         # AP payment controls: rules never deleted, approvals append-only,
         # bank-detail changes never deleted.
         connection.execute(text("REVOKE DELETE ON ap_payment_approval_rules FROM arima_runtime"))

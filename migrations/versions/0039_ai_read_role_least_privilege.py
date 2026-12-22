@@ -44,19 +44,23 @@ def _conditional_sql(ai_read_role_raw: str, ai_read_role: str, statements: list[
 def upgrade():
     ai_read_role_raw, ai_read_role = _ai_read_identifier()
 
-    # Create the AI read role if it doesn't exist (idempotent)
-    op.execute(
-        f"""
-        CREATE ROLE IF NOT EXISTS {ai_read_role} WITH
-            LOGIN
-            NOSUPERUSER
-            NOCREATEDB
-            NOCREATEROLE
-            NOINHERIT
-            NOBYPASSRLS
-            PASSWORD NULL;
-        """
-    )
+    # Create the AI read role if it doesn't exist (idempotent using DO block for compatibility)
+    op.execute(f"""
+        DO $$
+        BEGIN
+            IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = {_ai_read_literal(ai_read_role_raw)}) THEN
+                CREATE ROLE {ai_read_role} WITH
+                    LOGIN
+                    NOSUPERUSER
+                    NOCREATEDB
+                    NOCREATEROLE
+                    NOINHERIT
+                    NOBYPASSRLS
+                    PASSWORD NULL;
+            END IF;
+        END
+        $$;
+    """)
 
     # Grant least-privilege access (conditional on role existence for idempotency)
     op.execute(

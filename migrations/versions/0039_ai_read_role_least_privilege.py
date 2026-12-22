@@ -47,7 +47,7 @@ def upgrade():
     # Create the AI read role if it doesn't exist (idempotent)
     op.execute(
         f"""
-        CREATE ROLE {ai_read_role} WITH
+        CREATE ROLE IF NOT EXISTS {ai_read_role} WITH
             LOGIN
             NOSUPERUSER
             NOCREATEDB
@@ -58,7 +58,7 @@ def upgrade():
         """
     )
 
-    # Grant least-privilege access
+    # Grant least-privilege access (conditional on role existence for idempotency)
     op.execute(
         _conditional_sql(
             ai_read_role_raw,

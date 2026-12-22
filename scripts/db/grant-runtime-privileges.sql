@@ -44,7 +44,7 @@ REVOKE UPDATE, DELETE ON TABLE inventory_cycle_counts FROM :"runtime_user";
 REVOKE UPDATE, DELETE ON TABLE inventory_cycle_count_lines FROM :"runtime_user";
 
 -- AI execution role: read-only, limited to supplier columns used by the
-# allowlisted supplier search tool. Tenant scoping is enforced by forced RLS
+-- allowlisted supplier search tool. Tenant scoping is enforced by forced RLS
 -- on suppliers; the AI role may not write to any financial or inventory table.
 REVOKE ALL ON ALL TABLES IN SCHEMA public TO :"ai_user";
 REVOKE ALL ON ALL SEQUENCES IN SCHEMA public TO :"ai_user";

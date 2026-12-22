@@ -1,13 +1,13 @@
 """Create separate AI read role with least-privilege grants for tool execution.
 
-Revision ID: 0039_ai_read_role_least_privilege
+Revision ID: 0039_ai_read_role
 Revises: 0038_outbox_dead_letter_replay
 """
 import os
 
 from alembic import op
 
-revision = "0039_ai_read_role_least_privilege"
+revision = "0039_ai_read_role"
 down_revision = "0038_outbox_dead_letter_replay"
 branch_labels = None
 depends_on = None

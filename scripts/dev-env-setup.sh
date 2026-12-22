@@ -186,6 +186,7 @@ if [[ "${ARIMA_DEVCONTAINER:-0}" == "1" ]]; then
     PGPASSWORD="$ARIMA_DB_ADMIN_PASSWORD" psql "$ARIMA_DB_ADMIN_URL" -v ON_ERROR_STOP=1 \
       --set ai_user="$ARIMA_DB_AI_USER" --set ai_password="$ARIMA_DB_AI_PASSWORD" \
       --set ai_read_user="$ARIMA_DB_AI_READ_USER" --set ai_read_password="$ARIMA_DB_AI_READ_PASSWORD" \
+      -c "SET arima.ai_user = '$ARIMA_DB_AI_USER'; SET arima.ai_read_user = '$ARIMA_DB_AI_READ_USER'; SET arima.runtime_user = '$ARIMA_DB_RUNTIME_USER'; SET arima.migrator_user = '$ARIMA_DB_MIGRATOR_USER';" \
       -f "$1"
   }
 else
@@ -198,7 +199,7 @@ else
   done
   run_admin_sql() {
     docker compose --env-file "$ENV_FILE" --file .devcontainer/compose.yaml exec -T db sh -lc \
-      'PGPASSWORD="$POSTGRES_PASSWORD" psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1 --set ai_user="$ARIMA_DB_AI_USER" --set ai_password="$ARIMA_DB_AI_PASSWORD" --set ai_read_user="$ARIMA_DB_AI_READ_USER" --set ai_read_password="$ARIMA_DB_AI_READ_PASSWORD" -f -' < "$1"
+      'PGPASSWORD="$POSTGRES_PASSWORD" psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1 --set ai_user="$ARIMA_DB_AI_USER" --set ai_password="$ARIMA_DB_AI_PASSWORD" --set ai_read_user="$ARIMA_DB_AI_READ_USER" --set ai_read_password="$ARIMA_DB_AI_READ_PASSWORD" -c "SET arima.ai_user = '\''$ARIMA_DB_AI_USER'\''; SET arima.ai_read_user = '\''$ARIMA_DB_AI_READ_USER'\''; SET arima.runtime_user = '\''$ARIMA_DB_RUNTIME_USER'\''; SET arima.migrator_user = '\''$ARIMA_DB_MIGRATOR_USER'\'';" -f -' < "$1"
   }
 fi
 

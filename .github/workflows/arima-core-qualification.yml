@@ -419,7 +419,9 @@ jobs:
         run: |
           set -Eeuo pipefail
           psql "$ARIMA_DB_ADMIN_URL" --set ON_ERROR_STOP=1 --file scripts/db/grant-runtime-privileges.sql
-          psql "$ARIMA_DB_ADMIN_URL" --set ON_ERROR_STOP=1 --file scripts/db/verify-runtime-security.sql
+          psql "$ARIMA_DB_ADMIN_URL" --set ON_ERROR_STOP=1 \
+            -c "SET arima.ai_user = 'arima_ai'; SET arima.ai_read_user = 'arima_ai_read'; SET arima.runtime_user = 'arima_runtime'; SET arima.migrator_user = 'arima_migrator';" \
+            -f scripts/db/verify-runtime-security.sql
           psql "$ARIMA_DB_ADMIN_URL" --set ON_ERROR_STOP=1 --file scripts/qualification/rls-audit.sql
           bash scripts/qualification/test-outbox-worker.sh
           bash scripts/qualification/test-outbox-dead-letter-requeue.sh

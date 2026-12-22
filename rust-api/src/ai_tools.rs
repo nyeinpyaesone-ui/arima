@@ -113,7 +113,7 @@ pub fn validate_tool_call(call: &ToolCall) -> bool {
 
 pub async fn execute_read_tool(
     pool: &PgPool,
-    ai_pool: Option<&PgPool>,
+    use_ai_role: bool,
     tenant: Uuid,
     actor: Uuid,
     headers: &HeaderMap,
@@ -166,13 +166,13 @@ pub async fn execute_read_tool(
     // The suppliers SELECT runs through the least-privilege AI database role
     // when a separate AI pool is configured; otherwise it falls back to the
     // main application pool. Tenant context is transaction-local on either
-    // connection.
-    let rows = if let Some(ai_pool) = ai_pool {
-        let mut ai_tx = ai_pool
-            .begin()
-            .await
-            .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
-        domain::set_tenant(&mut ai_tx, tenant)
+    // connection. When ai_pool is configured, we use SET ROLE to execute the
+    // query with the AI read role's column-limited permissions, keeping the
+    // query and audit in a single transaction on the main pool.
+    let rows = if use_ai_role {
+        // Switch to AI read role for the query to enforce column-limited grants
+        sqlx::query("SET ROLE arima_ai_read")
+            .execute(&mut *tx)
             .await
             .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
         let fetched = sqlx::query(
@@ -184,11 +184,12 @@ pub async fn execute_read_tool(
         )
         .bind(tenant)
         .bind(pattern)
-        .fetch_all(&mut *ai_tx)
+        .fetch_all(&mut *tx)
         .await
         .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
-        ai_tx
-            .commit()
+        // Reset role back to runtime role for audit write
+        sqlx::query("RESET ROLE")
+            .execute(&mut *tx)
             .await
             .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
         fetched

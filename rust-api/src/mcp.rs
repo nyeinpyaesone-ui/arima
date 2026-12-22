@@ -103,13 +103,13 @@ pub async fn endpoint(
         return StatusCode::ACCEPTED.into_response();
     };
 
-    let ai_pool = state.ai_database.clone();
+    let use_ai_role = state.ai_database.is_some();
     dispatch_request(
         id,
         &method,
         &params,
         &pool,
-        ai_pool.as_ref(),
+        use_ai_role,
         &principal,
         &headers,
     )
@@ -121,7 +121,7 @@ async fn dispatch_request(
     method: &str,
     params: &Value,
     pool: &PgPool,
-    ai_pool: Option<&PgPool>,
+    use_ai_role: bool,
     principal: &Principal,
     headers: &HeaderMap,
 ) -> Response {
@@ -132,7 +132,7 @@ async fn dispatch_request(
         "tools/call" => match parse_tool_call(params) {
             Ok(call) => match ai_tools::execute_read_tool(
                 pool,
-                ai_pool,
+                use_ai_role,
                 principal.tenant_id,
                 principal.user_id,
                 headers,

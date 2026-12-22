@@ -315,7 +315,7 @@ async fn create_run(
     let Some(pool) = state.database.clone() else {
         return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
     };
-    let ai_pool = state.ai_database.clone();
+    let use_ai_role = state.ai_database.is_some();
     let principal = match domain::authorize(&headers, &pool, "ai.agent.use").await {
         Ok(value) => value,
         Err(status) => return domain::error_response(status, "authorization failed"),
@@ -536,7 +536,7 @@ async fn create_run(
     let (output, tools_used) = if let Some(call) = first_output.tool_call.as_ref() {
         let execution = match ai_tools::execute_read_tool(
             &pool,
-            ai_pool.as_ref(),
+            use_ai_role,
             actor.tenant_id,
             actor.user_id,
             &headers,

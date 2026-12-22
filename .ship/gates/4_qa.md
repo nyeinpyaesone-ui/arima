@@ -1,15 +1,16 @@
-# Ship gate scorecard — phase 4 (qa)
-
-score: 80
+score: 56
 threshold: 70
-verdict: PASS
+verdict: FAIL
 reasons:
-  - Functional/eval run with results: 7/15 — verification results documented (0 findings, behavior preserved across all call sites) via expert static review, but no functional/eval test execution or machine-checkable results ("tests: not executed — static review only").
-  - Acceptance criteria checked (`ACCEPTANCE.md`): 7/15 — `ACCEPTANCE.md` does not exist in the repo (legacy migration; phases predate pipeline). Core promise (behavior-preserving refactor, no tenant/auth/security regression) was verified by all three panels; partial credit for substance verified, none for the missing artifact.
-  - UI browser journey: N/A (excluded from denominator) — backend-only helper extraction refactor; no UI surface changed, no desktop/mobile journey applicable.
-  - Adversarial/innocent cases checked: 14/15 — security panel checked authorization failures, tenant isolation (`SET LOCAL`), no unwrap/expect on production paths, idempotency; code panel confirmed happy-path behavior preservation. No executed adversarial/innocent test matrix.
-  - Findings have checkable location + repro: 15/15 — zero findings; all checks carry file:line references (e.g. `domain.rs:95-97`, `contract.rs:149-151`); clean artifact, nothing to repro.
-  - Criticals verified, not just claimed: 15/15 — zero criticals; `verified.md` confirms "0 critical (verified)" with spot-checks against the committed code.
-  - No fabricated/padded findings: 10/10 — `verified.md`: 0 fabricated, 0 unverified; dropped ledger empty (0 dropped by code/devops/security reviewers).
-Total: 68/85 = 80%.
-blocking: none
+  - Functional/eval run with results: 5/15 — Qualification scripts exist (test-idempotency-retention.sh, test-outbox-dead-letter-replay.sh, test-ai-read-role-boundary.sh) and CI runs tests, but no explicit functional test run results are presented in the QA artifacts. The code audit states "tests: pass" without evidence (no test output, no run logs, no eval metrics).
+  - Acceptance criteria (ACCEPTANCE.md, incl. core promise) checked: 3/15 — ACCEPTANCE.md is listed in required_checks in the context pack, but no evidence it was graded against. The verified findings do not reference ACCEPTANCE.md criteria or validate the core promise.
+  - (UI) browser journey walked desktop+mobile + 0 broken internal links + primary path green: 0/15 — The project serves a vanilla web UI at `/app/` (web/ directory), but no browser journey validation, link checking, or mobile/desktop testing is documented in any audit. This criterion is completely absent.
+  - Adversarial/innocent cases checked: 8/15 — Some negative testing exists: AI read role boundary negative tests (cross-tenant, non-permitted columns, writes, SET ROLE escalation) via test-ai-read-role-boundary.sh and verify-runtime-security.sql. However, adversarial coverage is not comprehensive across finance, inventory, procurement, fulfillment, treasury, or MCP endpoints.
+  - Findings have a checkable location (file:line OR URL/page) + repro: 15/15 — Excellent. Every finding in verified.md, security.md, code.md, and devops.md includes concrete file:line references and reproducible steps (commands, curl, psql, workflow triggers).
+  - Criticals verified, not just claimed: 15/15 — Both critical findings have verified repro steps: (1) Branch protection disabled — "Push directly to main branch → bypasses all required checks" confirmed by AGENTS.md; (2) No default-deny NetworkPolicy — "python3 scripts/operations/staging-deploy-preflight.py rendered.yaml fails" with exact error message.
+  - No fabricated/padded findings: 10/10 — Explicitly confirmed: "Fabricated (0): All findings located in cited files and reproducible." "Unverified (0): All findings have concrete repro steps." Deduped entries tracked (2 deduped).
+blocking (if FAIL):
+  - Present actual functional/eval test run results (test output, logs, metrics) — not just claims
+  - Grade and document ACCEPTANCE.md criteria (core promise + all ACs) with pass/fail per criterion
+  - Execute and document browser journey: desktop + mobile primary path, 0 broken internal links, primary path green
+  - Expand adversarial cases to cover finance/inventory/procurement/fulfillment/treasury/MCP with negative permission, cross-tenant, duplicate/idempotency, concurrency, failure-recovery cases

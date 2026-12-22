@@ -8,9 +8,9 @@ updated: '2026-12-22'
 judge:
   phase: 4
   phase_name: qa
-  score: 80
+  score: 56
   threshold: 70
-  verdict: PASS
+  verdict: FAIL
   recorded: '2026-12-22'
 template_provenance:
   plugin_version: 0.10.5

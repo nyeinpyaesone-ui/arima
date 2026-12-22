@@ -225,7 +225,11 @@ SELECT
     NOT has_function_privilege(:'runtime_user','public.arima_outbox_ack(uuid,uuid,uuid)','EXECUTE') AS runtime_cannot_ack,
     NOT has_function_privilege(:'runtime_user','public.arima_outbox_fail(uuid,uuid,uuid,text,integer,integer,integer)','EXECUTE') AS runtime_cannot_fail,
     NOT has_function_privilege(:'runtime_user','public.arima_outbox_metrics()','EXECUTE') AS runtime_cannot_read_metrics,
-    NOT has_function_privilege(:'runtime_user','public.arima_prune_idempotency_keys(uuid,interval,integer)','EXECUTE') AS runtime_cannot_prune_idempotency_keys;
+    NOT has_function_privilege(:'runtime_user','public.arima_prune_idempotency_keys(uuid,interval,integer)','EXECUTE') AS runtime_cannot_prune_idempotency_keys,
+    NOT has_function_privilege(:'runtime_user','public.arima_prune_idempotency_keys_dry_run(uuid,interval,integer)','EXECUTE') AS runtime_cannot_prune_idempotency_keys_dry_run,
+    NOT has_function_privilege(:'runtime_user','public.arima_outbox_dead_letter_dry_run(uuid,integer,boolean)','EXECUTE') AS runtime_cannot_outbox_dead_letter_dry_run,
+    NOT has_function_privilege(:'runtime_user','public.arima_outbox_dead_letter_replay(uuid,uuid,uuid,text,boolean)','EXECUTE') AS runtime_cannot_outbox_dead_letter_replay,
+    NOT has_function_privilege(:'runtime_user','public.arima_outbox_dead_letter_batch_replay(uuid,integer,uuid,text,boolean)','EXECUTE') AS runtime_cannot_outbox_dead_letter_batch_replay;
 
 SELECT 1 / CASE WHEN
     (SELECT rolsuper = false AND rolbypassrls = false AND rolcanlogin = true
@@ -279,6 +283,10 @@ SELECT 1 / CASE WHEN
     AND NOT has_function_privilege(:'runtime_user','public.arima_outbox_fail(uuid,uuid,uuid,text,integer,integer,integer)','EXECUTE')
     AND NOT has_function_privilege(:'runtime_user','public.arima_outbox_metrics()','EXECUTE')
     AND NOT has_function_privilege(:'runtime_user','public.arima_prune_idempotency_keys(uuid,interval,integer)','EXECUTE')
+    AND NOT has_function_privilege(:'runtime_user','public.arima_prune_idempotency_keys_dry_run(uuid,interval,integer)','EXECUTE')
+    AND NOT has_function_privilege(:'runtime_user','public.arima_outbox_dead_letter_dry_run(uuid,integer,boolean)','EXECUTE')
+    AND NOT has_function_privilege(:'runtime_user','public.arima_outbox_dead_letter_replay(uuid,uuid,uuid,text,boolean)','EXECUTE')
+    AND NOT has_function_privilege(:'runtime_user','public.arima_outbox_dead_letter_batch_replay(uuid,integer,uuid,text,boolean)','EXECUTE')
 THEN 1 ELSE 0 END;
 
 -- Idempotency replay evidence is append/update-only for the runtime role; bounded
@@ -327,6 +335,30 @@ BEGIN
     END IF;
     IF has_function_privilege('arima_outbox_worker', 'public.arima_prune_idempotency_keys(uuid,interval,integer)', 'EXECUTE') THEN
         RAISE EXCEPTION 'outbox worker must not EXECUTE arima_prune_idempotency_keys';
+    END IF;
+    IF has_function_privilege(runtime_role, 'public.arima_prune_idempotency_keys_dry_run(uuid,interval,integer)', 'EXECUTE') THEN
+        RAISE EXCEPTION 'runtime role % must not EXECUTE arima_prune_idempotency_keys_dry_run', runtime_role;
+    END IF;
+    IF has_function_privilege(runtime_role, 'public.arima_outbox_dead_letter_dry_run(uuid,integer,boolean)', 'EXECUTE') THEN
+        RAISE EXCEPTION 'runtime role % must not EXECUTE arima_outbox_dead_letter_dry_run', runtime_role;
+    END IF;
+    IF has_function_privilege(runtime_role, 'public.arima_outbox_dead_letter_replay(uuid,uuid,uuid,text,boolean)', 'EXECUTE') THEN
+        RAISE EXCEPTION 'runtime role % must not EXECUTE arima_outbox_dead_letter_replay', runtime_role;
+    END IF;
+    IF has_function_privilege(runtime_role, 'public.arima_outbox_dead_letter_batch_replay(uuid,integer,uuid,text,boolean)', 'EXECUTE') THEN
+        RAISE EXCEPTION 'runtime role % must not EXECUTE arima_outbox_dead_letter_batch_replay', runtime_role;
+    END IF;
+    IF has_function_privilege('arima_outbox_worker', 'public.arima_prune_idempotency_keys_dry_run(uuid,interval,integer)', 'EXECUTE') THEN
+        RAISE EXCEPTION 'outbox worker must not EXECUTE arima_prune_idempotency_keys_dry_run';
+    END IF;
+    IF has_function_privilege('arima_outbox_worker', 'public.arima_outbox_dead_letter_dry_run(uuid,integer,boolean)', 'EXECUTE') THEN
+        RAISE EXCEPTION 'outbox worker must not EXECUTE arima_outbox_dead_letter_dry_run';
+    END IF;
+    IF has_function_privilege('arima_outbox_worker', 'public.arima_outbox_dead_letter_replay(uuid,uuid,uuid,text,boolean)', 'EXECUTE') THEN
+        RAISE EXCEPTION 'outbox worker must not EXECUTE arima_outbox_dead_letter_replay';
+    END IF;
+    IF has_function_privilege('arima_outbox_worker', 'public.arima_outbox_dead_letter_batch_replay(uuid,integer,uuid,text,boolean)', 'EXECUTE') THEN
+        RAISE EXCEPTION 'outbox worker must not EXECUTE arima_outbox_dead_letter_batch_replay';
     END IF;
 
     IF EXISTS (
@@ -454,6 +486,10 @@ AS $arima_forbidden_acl$
             ('*', 'column', 'public.integration_outbox', 'REFERENCES'),
             -- Operator-only maintenance entry points.
             ('*', 'function', 'public.arima_prune_idempotency_keys(uuid,interval,integer)', 'EXECUTE'),
+            ('*', 'function', 'public.arima_prune_idempotency_keys_dry_run(uuid,interval,integer)', 'EXECUTE'),
+            ('*', 'function', 'public.arima_outbox_dead_letter_dry_run(uuid,integer,boolean)', 'EXECUTE'),
+            ('*', 'function', 'public.arima_outbox_dead_letter_replay(uuid,uuid,uuid,text,boolean)', 'EXECUTE'),
+            ('*', 'function', 'public.arima_outbox_dead_letter_batch_replay(uuid,integer,uuid,text,boolean)', 'EXECUTE'),
             ('worker', 'function', 'public.arima_repair_stock_balances(uuid)', 'EXECUTE'),
             -- Idempotency evidence is append/update-only; retention deletion
             -- is exposed only through the operator prune function.
@@ -894,6 +930,10 @@ SELECT 1 / CASE WHEN
     AND NOT has_table_privilege(:'ai_user','public.ai_agent_runs','UPDATE')
     AND NOT has_table_privilege(:'ai_user','public.ai_agent_runs','DELETE')
     AND NOT has_function_privilege(:'ai_user','public.arima_prune_idempotency_keys(uuid,interval,integer)','EXECUTE')
+    AND NOT has_function_privilege(:'ai_user','public.arima_prune_idempotency_keys_dry_run(uuid,interval,integer)','EXECUTE')
+    AND NOT has_function_privilege(:'ai_user','public.arima_outbox_dead_letter_dry_run(uuid,integer,boolean)','EXECUTE')
+    AND NOT has_function_privilege(:'ai_user','public.arima_outbox_dead_letter_replay(uuid,uuid,uuid,text,boolean)','EXECUTE')
+    AND NOT has_function_privilege(:'ai_user','public.arima_outbox_dead_letter_batch_replay(uuid,integer,uuid,text,boolean)','EXECUTE')
     AND NOT has_function_privilege(:'ai_user','public.arima_outbox_claim(uuid,integer,integer,integer)','EXECUTE')
     AND NOT has_function_privilege(:'ai_user','public.arima_outbox_ack(uuid,uuid,uuid)','EXECUTE')
     AND NOT has_function_privilege(:'ai_user','public.arima_outbox_fail(uuid,uuid,uuid,text,integer,integer,integer)','EXECUTE')

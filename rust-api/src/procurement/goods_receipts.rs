@@ -15,7 +15,7 @@ use crate::{
     domain::{self, IdempotencyResult},
 };
 
-use super::{GoodsReceiptInput, authorized, begin_tenant, error, idempotency_key};
+use super::{GoodsReceiptInput, idempotency_key};
 
 pub(super) async fn post_goods_receipt(
     State(state): State<AppState>,
@@ -23,23 +23,28 @@ pub(super) async fn post_goods_receipt(
     Json(input): Json<GoodsReceiptInput>,
 ) -> impl IntoResponse {
     let Some(pool) = state.database else {
-        return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable").into_response();
+        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable")
+            .into_response();
     };
     let principal =
         match domain::authorize(&headers, &pool, "procurement.goods_receipts.post").await {
             Ok(value) => value,
-            Err(status) => return error(status, "authorization failed").into_response(),
+            Err(status) => {
+                return domain::error_response(status, "authorization failed").into_response();
+            }
         };
     let key = match idempotency_key(&headers) {
         Ok(value) => value,
-        Err(status) => return error(status, "Idempotency-Key required").into_response(),
+        Err(status) => {
+            return domain::error_response(status, "Idempotency-Key required").into_response();
+        }
     };
     if input.receipt_number.trim().is_empty()
         || input.receipt_number.trim().chars().count() > 48
         || input.lines.is_empty()
         || input.lines.len() > 500
     {
-        return error(
+        return domain::error_response(
             StatusCode::BAD_REQUEST,
             "receipt number and 1..=500 lines are required",
         )
@@ -51,7 +56,7 @@ pub(super) async fn post_goods_receipt(
         .iter()
         .any(|line| !unique_lines.insert(line.purchase_order_line_id))
     {
-        return error(
+        return domain::error_response(
             StatusCode::BAD_REQUEST,
             "a purchase order line may appear only once per receipt",
         )
@@ -59,19 +64,34 @@ pub(super) async fn post_goods_receipt(
     }
     let request = match serde_json::to_value(&input) {
         Ok(value) => value,
-        Err(_) => return error(StatusCode::BAD_REQUEST, "invalid request").into_response(),
+        Err(_) => {
+            return domain::error_response(StatusCode::BAD_REQUEST, "invalid request")
+                .into_response();
+        }
     };
-    let mut tx = match begin_tenant(&pool, principal.tenant_id).await {
+    let mut tx = match domain::begin_tenant(&pool, principal.tenant_id).await {
         Ok(value) => value,
-        Err(status) => return error(status, "database unavailable").into_response(),
+        Err(status) => {
+            return domain::error_response(status, "database unavailable").into_response();
+        }
     };
-    let principal = match authorized(&headers, &mut tx, "procurement.goods_receipts.post").await {
+    let principal = match domain::authorize_in_transaction(
+        &headers,
+        &mut tx,
+        "procurement.goods_receipts.post",
+    )
+    .await
+    {
         Ok(value) => value,
-        Err(status) => return error(status, "authorization failed").into_response(),
+        Err(status) => {
+            return domain::error_response(status, "authorization failed").into_response();
+        }
     };
     let claim = match domain::claim_idempotency(&mut tx, principal.tenant_id, key, &request).await {
         Ok(value) => value,
-        Err(status) => return error(status, "idempotency conflict").into_response(),
+        Err(status) => {
+            return domain::error_response(status, "idempotency conflict").into_response();
+        }
     };
     if let IdempotencyResult::Replay(status, body) = claim {
         return (
@@ -92,14 +112,16 @@ pub(super) async fn post_goods_receipt(
     let order_status = match order {
         Ok(Some(row)) => row.get::<String, _>("status"),
         Ok(None) => {
-            return error(StatusCode::NOT_FOUND, "purchase order not found").into_response();
+            return domain::error_response(StatusCode::NOT_FOUND, "purchase order not found")
+                .into_response();
         }
         Err(_) => {
-            return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable").into_response();
+            return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable")
+                .into_response();
         }
     };
     if order_status != "APPROVED" && order_status != "PARTIALLY_RECEIVED" {
-        return error(
+        return domain::error_response(
             StatusCode::CONFLICT,
             "only approved purchase orders can receive goods",
         )
@@ -109,7 +131,7 @@ pub(super) async fn post_goods_receipt(
     if sqlx::query("INSERT INTO goods_receipts(id,tenant_id,purchase_order_id,receipt_number,received_by) VALUES($1,$2,$3,$4,$5)")
         .bind(receipt_id).bind(principal.tenant_id).bind(input.purchase_order_id)
         .bind(input.receipt_number.trim()).bind(principal.user_id).execute(&mut *tx).await.is_err() {
-        return error(StatusCode::CONFLICT, "receipt number already exists or receipt is invalid").into_response();
+        return domain::error_response(StatusCode::CONFLICT, "receipt number already exists or receipt is invalid").into_response();
     }
     for line in &input.lines {
         let po_line = sqlx::query("SELECT item_id,quantity_ordered::text,quantity_received::text FROM purchase_order_lines WHERE tenant_id=$1 AND purchase_order_id=$2 AND id=$3 FOR UPDATE")
@@ -118,12 +140,18 @@ pub(super) async fn post_goods_receipt(
         let po_line = match po_line {
             Ok(Some(row)) => row,
             Ok(None) => {
-                return error(StatusCode::NOT_FOUND, "purchase order line not found")
-                    .into_response();
+                return domain::error_response(
+                    StatusCode::NOT_FOUND,
+                    "purchase order line not found",
+                )
+                .into_response();
             }
             Err(_) => {
-                return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable")
-                    .into_response();
+                return domain::error_response(
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    "database unavailable",
+                )
+                .into_response();
             }
         };
         let item_id: Uuid = po_line.get("item_id");
@@ -137,25 +165,25 @@ pub(super) async fn post_goods_receipt(
         .fetch_one(&mut *tx)
         .await;
         if !matches!(remaining, Ok(true)) {
-            return error(StatusCode::CONFLICT, "receipt quantity must be positive and cannot exceed the remaining ordered quantity").into_response();
+            return domain::error_response(StatusCode::CONFLICT, "receipt quantity must be positive and cannot exceed the remaining ordered quantity").into_response();
         }
         let movement_id = Uuid::new_v4();
         if sqlx::query("INSERT INTO stock_movements(id,tenant_id,warehouse_id,item_id,movement_type,direction,quantity,source_type,source_id,created_by) SELECT $1,$2,$3,$4,'RECEIPT','IN',$5::numeric,'PROCUREMENT_RECEIPT',$6,$7 WHERE EXISTS (SELECT 1 FROM warehouses WHERE tenant_id=$2 AND id=$3 AND is_active) AND EXISTS (SELECT 1 FROM inventory_items WHERE tenant_id=$2 AND id=$4 AND is_active)")
             .bind(movement_id).bind(principal.tenant_id).bind(line.warehouse_id).bind(item_id)
             .bind(&line.quantity).bind(receipt_id.to_string()).bind(principal.user_id)
             .execute(&mut *tx).await.is_err() {
-            return error(StatusCode::CONFLICT, "stock receipt rejected; verify active warehouse, item and quantity").into_response();
+            return domain::error_response(StatusCode::CONFLICT, "stock receipt rejected; verify active warehouse, item and quantity").into_response();
         }
         if sqlx::query("UPDATE purchase_order_lines SET quantity_received=quantity_received+$4::numeric WHERE tenant_id=$1 AND purchase_order_id=$2 AND id=$3")
             .bind(principal.tenant_id).bind(input.purchase_order_id).bind(line.purchase_order_line_id)
             .bind(&line.quantity).execute(&mut *tx).await.is_err() {
-            return error(StatusCode::CONFLICT, "purchase order receipt quantity update failed").into_response();
+            return domain::error_response(StatusCode::CONFLICT, "purchase order receipt quantity update failed").into_response();
         }
         if sqlx::query("INSERT INTO goods_receipt_lines(id,tenant_id,goods_receipt_id,purchase_order_line_id,warehouse_id,item_id,quantity,stock_movement_id) VALUES($1,$2,$3,$4,$5,$6,$7::numeric,$8)")
             .bind(Uuid::new_v4()).bind(principal.tenant_id).bind(receipt_id).bind(line.purchase_order_line_id)
             .bind(line.warehouse_id).bind(item_id).bind(&line.quantity).bind(movement_id)
             .execute(&mut *tx).await.is_err() {
-            return error(StatusCode::CONFLICT, "goods receipt line rejected").into_response();
+            return domain::error_response(StatusCode::CONFLICT, "goods receipt line rejected").into_response();
         }
     }
     let updated = sqlx::query("UPDATE purchase_orders po SET status=CASE WHEN EXISTS (SELECT 1 FROM purchase_order_lines pol WHERE pol.tenant_id=po.tenant_id AND pol.purchase_order_id=po.id AND pol.quantity_received < pol.quantity_ordered) THEN 'PARTIALLY_RECEIVED' ELSE 'RECEIVED' END WHERE po.tenant_id=$1 AND po.id=$2 RETURNING status")
@@ -163,7 +191,7 @@ pub(super) async fn post_goods_receipt(
     let status: String = match updated {
         Ok(row) => row.get("status"),
         Err(_) => {
-            return error(
+            return domain::error_response(
                 StatusCode::SERVICE_UNAVAILABLE,
                 "purchase order status update failed",
             )
@@ -186,14 +214,15 @@ pub(super) async fn post_goods_receipt(
             .await
             .is_err()
     {
-        return error(
+        return domain::error_response(
             StatusCode::SERVICE_UNAVAILABLE,
             "audit/idempotency write failed",
         )
         .into_response();
     }
     if tx.commit().await.is_err() {
-        return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable").into_response();
+        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable")
+            .into_response();
     }
     (StatusCode::CREATED, Json(response)).into_response()
 }
@@ -203,20 +232,33 @@ pub(super) async fn list_goods_receipts(
     headers: HeaderMap,
 ) -> impl IntoResponse {
     let Some(pool) = state.database else {
-        return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable").into_response();
+        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable")
+            .into_response();
     };
     let principal =
         match domain::authorize(&headers, &pool, "procurement.goods_receipts.read").await {
             Ok(value) => value,
-            Err(status) => return error(status, "authorization failed").into_response(),
+            Err(status) => {
+                return domain::error_response(status, "authorization failed").into_response();
+            }
         };
-    let mut tx = match begin_tenant(&pool, principal.tenant_id).await {
+    let mut tx = match domain::begin_tenant(&pool, principal.tenant_id).await {
         Ok(value) => value,
-        Err(status) => return error(status, "database unavailable").into_response(),
+        Err(status) => {
+            return domain::error_response(status, "database unavailable").into_response();
+        }
     };
-    let principal = match authorized(&headers, &mut tx, "procurement.goods_receipts.read").await {
+    let principal = match domain::authorize_in_transaction(
+        &headers,
+        &mut tx,
+        "procurement.goods_receipts.read",
+    )
+    .await
+    {
         Ok(value) => value,
-        Err(status) => return error(status, "authorization failed").into_response(),
+        Err(status) => {
+            return domain::error_response(status, "authorization failed").into_response();
+        }
     };
     let rows = sqlx::query("SELECT gr.id,gr.receipt_number,gr.purchase_order_id,gr.status,gr.received_at::text,COALESCE((SELECT jsonb_agg(jsonb_build_object('id',gl.id,'item_id',gl.item_id,'quantity',gl.quantity::text,'warehouse_id',gl.warehouse_id) ORDER BY gl.id) FROM goods_receipt_lines gl WHERE gl.tenant_id=gr.tenant_id AND gl.goods_receipt_id=gr.id),'[]'::jsonb) AS lines FROM goods_receipts gr WHERE gr.tenant_id=$1 ORDER BY gr.received_at DESC LIMIT 500")
         .bind(principal.tenant_id).fetch_all(&mut *tx).await;
@@ -226,6 +268,6 @@ pub(super) async fn list_goods_receipts(
             "purchase_order_id":row.get::<Uuid,_>("purchase_order_id"), "status":row.get::<String,_>("status"),
             "received_at":row.get::<String,_>("received_at"), "lines":row.get::<Value,_>("lines")
         })).collect())).into_response(),
-        Err(_) => error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable").into_response(),
+        Err(_) => domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable").into_response(),
     }
 }

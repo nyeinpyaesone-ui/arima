@@ -11,7 +11,7 @@ use axum::{
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use sqlx::{PgPool, Row};
+use sqlx::Row;
 use uuid::Uuid;
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -33,9 +33,6 @@ struct ConversionInput {
     to_uom_id: Uuid,
     factor: String,
 }
-fn error(s: StatusCode, d: &'static str) -> Response {
-    crate::contract::error_response(s, d)
-}
 fn key(h: &HeaderMap) -> Result<&str, StatusCode> {
     h.get("idempotency-key")
         .and_then(|v| v.to_str().ok())
@@ -53,19 +50,7 @@ fn positive(v: &str) -> bool {
         && f.is_none_or(|x| !x.is_empty() && x.len() <= 8 && x.bytes().all(|b| b.is_ascii_digit()))
         && (w.bytes().any(|b| b != b'0') || f.is_some_and(|x| x.bytes().any(|b| b != b'0')))
 }
-async fn begin(
-    pool: &PgPool,
-    tenant: Uuid,
-) -> Result<sqlx::Transaction<'_, sqlx::Postgres>, StatusCode> {
-    let mut tx = pool
-        .begin()
-        .await
-        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
-    domain::set_tenant(&mut tx, tenant)
-        .await
-        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
-    Ok(tx)
-}
+
 pub(crate) fn routes() -> Router<AppState> {
     Router::new()
         .route(
@@ -84,23 +69,23 @@ pub(crate) fn routes() -> Router<AppState> {
 }
 async fn list_branches(State(s): State<AppState>, h: HeaderMap) -> Response {
     let Some(pool) = s.database else {
-        return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
     };
     let p = match domain::authorize(&h, &pool, "organization.branches.read").await {
         Ok(v) => v,
-        Err(c) => return error(c, "authorization failed"),
+        Err(c) => return domain::error_response(c, "authorization failed"),
     };
-    let mut tx = match begin(&pool, p.tenant_id).await {
+    let mut tx = match domain::begin_tenant(&pool, p.tenant_id).await {
         Ok(v) => v,
-        Err(c) => return error(c, "database unavailable"),
+        Err(c) => return domain::error_response(c, "database unavailable"),
     };
     let p = match domain::authorize_in_transaction(&h, &mut tx, "organization.branches.read").await
     {
         Ok(v) => v,
-        Err(c) => return error(c, "authorization failed"),
+        Err(c) => return domain::error_response(c, "authorization failed"),
     };
     let rows=sqlx::query("SELECT b.id,b.code,b.name,b.address,b.is_active,COALESCE((SELECT jsonb_agg(bw.warehouse_id) FROM branch_warehouses bw WHERE bw.tenant_id=b.tenant_id AND bw.branch_id=b.id),'[]'::jsonb) warehouse_ids FROM branches b WHERE b.tenant_id=$1 ORDER BY b.code LIMIT 500").bind(p.tenant_id).fetch_all(&mut *tx).await;
-    match rows{Ok(rows)=>Json(Value::Array(rows.iter().map(|r|json!({"id":r.get::<Uuid,_>("id"),"code":r.get::<String,_>("code"),"name":r.get::<String,_>("name"),"address":r.get::<String,_>("address"),"is_active":r.get::<bool,_>("is_active"),"warehouse_ids":r.get::<Value,_>("warehouse_ids")})).collect())).into_response(),Err(_)=>error(StatusCode::SERVICE_UNAVAILABLE,"database unavailable")}
+    match rows{Ok(rows)=>Json(Value::Array(rows.iter().map(|r|json!({"id":r.get::<Uuid,_>("id"),"code":r.get::<String,_>("code"),"name":r.get::<String,_>("name"),"address":r.get::<String,_>("address"),"is_active":r.get::<bool,_>("is_active"),"warehouse_ids":r.get::<Value,_>("warehouse_ids")})).collect())).into_response(),Err(_)=>domain::error_response(StatusCode::SERVICE_UNAVAILABLE,"database unavailable")}
 }
 async fn create_branch(
     State(s): State<AppState>,
@@ -108,39 +93,42 @@ async fn create_branch(
     Json(i): Json<BranchInput>,
 ) -> Response {
     let Some(pool) = s.database else {
-        return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
     };
     let p = match domain::authorize(&h, &pool, "organization.branches.create").await {
         Ok(v) => v,
-        Err(c) => return error(c, "authorization failed"),
+        Err(c) => return domain::error_response(c, "authorization failed"),
     };
     let idem = match key(&h) {
         Ok(v) => v,
-        Err(c) => return error(c, "Idempotency-Key required"),
+        Err(c) => return domain::error_response(c, "Idempotency-Key required"),
     };
     if i.code.trim().is_empty()
         || i.code.len() > 40
         || i.name.trim().is_empty()
         || i.name.len() > 160
     {
-        return error(StatusCode::BAD_REQUEST, "branch code and name are required");
+        return domain::error_response(
+            StatusCode::BAD_REQUEST,
+            "branch code and name are required",
+        );
     }
     let req = match serde_json::to_value(&i) {
         Ok(v) => v,
-        Err(_) => return error(StatusCode::BAD_REQUEST, "invalid request"),
+        Err(_) => return domain::error_response(StatusCode::BAD_REQUEST, "invalid request"),
     };
-    let mut tx = match begin(&pool, p.tenant_id).await {
+    let mut tx = match domain::begin_tenant(&pool, p.tenant_id).await {
         Ok(v) => v,
-        Err(c) => return error(c, "database unavailable"),
+        Err(c) => return domain::error_response(c, "database unavailable"),
     };
     let p =
         match domain::authorize_in_transaction(&h, &mut tx, "organization.branches.create").await {
             Ok(v) => v,
-            Err(c) => return error(c, "authorization failed"),
+            Err(c) => return domain::error_response(c, "authorization failed"),
         };
     let claim = match domain::claim_idempotency(&mut tx, p.tenant_id, idem, &req).await {
         Ok(v) => v,
-        Err(c) => return error(c, "idempotency conflict"),
+        Err(c) => return domain::error_response(c, "idempotency conflict"),
     };
     if let IdempotencyResult::Replay(st, b) = claim {
         return (StatusCode::from_u16(st).unwrap_or(StatusCode::OK), Json(b)).into_response();
@@ -159,7 +147,7 @@ async fn create_branch(
         .await
         .is_err()
     {
-        return error(
+        return domain::error_response(
             StatusCode::CONFLICT,
             "branch code already exists or fields are invalid",
         );
@@ -180,13 +168,13 @@ async fn create_branch(
             .await
             .is_err()
     {
-        return error(
+        return domain::error_response(
             StatusCode::SERVICE_UNAVAILABLE,
             "audit/idempotency write failed",
         );
     }
     if tx.commit().await.is_err() {
-        return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
     }
     (StatusCode::CREATED, Json(b)).into_response()
 }
@@ -196,29 +184,29 @@ async fn assign_warehouse(
     Path((branch_id, warehouse_id)): Path<(Uuid, Uuid)>,
 ) -> Response {
     let Some(pool) = s.database else {
-        return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
     };
     let p = match domain::authorize(&h, &pool, "organization.branches.create").await {
         Ok(v) => v,
-        Err(c) => return error(c, "authorization failed"),
+        Err(c) => return domain::error_response(c, "authorization failed"),
     };
     let idem = match key(&h) {
         Ok(v) => v,
-        Err(c) => return error(c, "Idempotency-Key required"),
+        Err(c) => return domain::error_response(c, "Idempotency-Key required"),
     };
-    let mut tx = match begin(&pool, p.tenant_id).await {
+    let mut tx = match domain::begin_tenant(&pool, p.tenant_id).await {
         Ok(v) => v,
-        Err(c) => return error(c, "database unavailable"),
+        Err(c) => return domain::error_response(c, "database unavailable"),
     };
     let p =
         match domain::authorize_in_transaction(&h, &mut tx, "organization.branches.create").await {
             Ok(v) => v,
-            Err(c) => return error(c, "authorization failed"),
+            Err(c) => return domain::error_response(c, "authorization failed"),
         };
     let req = json!({"branch_id":branch_id,"warehouse_id":warehouse_id});
     let claim = match domain::claim_idempotency(&mut tx, p.tenant_id, idem, &req).await {
         Ok(v) => v,
-        Err(c) => return error(c, "idempotency conflict"),
+        Err(c) => return domain::error_response(c, "idempotency conflict"),
     };
     if let IdempotencyResult::Replay(st, b) = claim {
         return (StatusCode::from_u16(st).unwrap_or(StatusCode::OK), Json(b)).into_response();
@@ -228,7 +216,7 @@ async fn assign_warehouse(
     };
     let ok=sqlx::query("SELECT (SELECT is_active FROM branches WHERE tenant_id=$1 AND id=$2) AND (SELECT is_active FROM warehouses WHERE tenant_id=$1 AND id=$3)").bind(p.tenant_id).bind(branch_id).bind(warehouse_id).fetch_one(&mut *tx).await;
     if ok.map_or(true, |r| !r.get::<Option<bool>, _>(0).unwrap_or(false)) {
-        return error(
+        return domain::error_response(
             StatusCode::CONFLICT,
             "active branch and warehouse are required",
         );
@@ -244,7 +232,7 @@ async fn assign_warehouse(
     .await
     .is_err()
     {
-        return error(
+        return domain::error_response(
             StatusCode::CONFLICT,
             "warehouse is already assigned or reference is invalid",
         );
@@ -265,46 +253,46 @@ async fn assign_warehouse(
             .await
             .is_err()
     {
-        return error(
+        return domain::error_response(
             StatusCode::SERVICE_UNAVAILABLE,
             "audit/idempotency write failed",
         );
     }
     if tx.commit().await.is_err() {
-        return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
     }
     (StatusCode::CREATED, Json(b)).into_response()
 }
 async fn list_uom(State(s): State<AppState>, h: HeaderMap) -> Response {
     let Some(pool) = s.database else {
-        return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
     };
     let p = match domain::authorize(&h, &pool, "inventory.uom.read").await {
         Ok(v) => v,
-        Err(c) => return error(c, "authorization failed"),
+        Err(c) => return domain::error_response(c, "authorization failed"),
     };
-    let mut tx = match begin(&pool, p.tenant_id).await {
+    let mut tx = match domain::begin_tenant(&pool, p.tenant_id).await {
         Ok(v) => v,
-        Err(c) => return error(c, "database unavailable"),
+        Err(c) => return domain::error_response(c, "database unavailable"),
     };
     let p = match domain::authorize_in_transaction(&h, &mut tx, "inventory.uom.read").await {
         Ok(v) => v,
-        Err(c) => return error(c, "authorization failed"),
+        Err(c) => return domain::error_response(c, "authorization failed"),
     };
     let rows=sqlx::query("SELECT id,code,name,dimension,is_active FROM units_of_measure WHERE tenant_id=$1 ORDER BY code").bind(p.tenant_id).fetch_all(&mut *tx).await;
-    match rows{Ok(rows)=>Json(Value::Array(rows.iter().map(|r|json!({"id":r.get::<Uuid,_>("id"),"code":r.get::<String,_>("code"),"name":r.get::<String,_>("name"),"dimension":r.get::<String,_>("dimension"),"is_active":r.get::<bool,_>("is_active")})).collect())).into_response(),Err(_)=>error(StatusCode::SERVICE_UNAVAILABLE,"database unavailable")}
+    match rows{Ok(rows)=>Json(Value::Array(rows.iter().map(|r|json!({"id":r.get::<Uuid,_>("id"),"code":r.get::<String,_>("code"),"name":r.get::<String,_>("name"),"dimension":r.get::<String,_>("dimension"),"is_active":r.get::<bool,_>("is_active")})).collect())).into_response(),Err(_)=>domain::error_response(StatusCode::SERVICE_UNAVAILABLE,"database unavailable")}
 }
 async fn create_uom(State(s): State<AppState>, h: HeaderMap, Json(i): Json<UomInput>) -> Response {
     let Some(pool) = s.database else {
-        return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
     };
     let p = match domain::authorize(&h, &pool, "inventory.uom.create").await {
         Ok(v) => v,
-        Err(c) => return error(c, "authorization failed"),
+        Err(c) => return domain::error_response(c, "authorization failed"),
     };
     let idem = match key(&h) {
         Ok(v) => v,
-        Err(c) => return error(c, "Idempotency-Key required"),
+        Err(c) => return domain::error_response(c, "Idempotency-Key required"),
     };
     let dims = ["COUNT", "MASS", "VOLUME", "LENGTH", "AREA", "TIME"];
     if i.code.trim().is_empty()
@@ -312,26 +300,26 @@ async fn create_uom(State(s): State<AppState>, h: HeaderMap, Json(i): Json<UomIn
         || i.name.trim().is_empty()
         || !dims.contains(&i.dimension.as_str())
     {
-        return error(
+        return domain::error_response(
             StatusCode::BAD_REQUEST,
             "valid UOM code, name and dimension are required",
         );
     }
     let req = match serde_json::to_value(&i) {
         Ok(v) => v,
-        Err(_) => return error(StatusCode::BAD_REQUEST, "invalid request"),
+        Err(_) => return domain::error_response(StatusCode::BAD_REQUEST, "invalid request"),
     };
-    let mut tx = match begin(&pool, p.tenant_id).await {
+    let mut tx = match domain::begin_tenant(&pool, p.tenant_id).await {
         Ok(v) => v,
-        Err(c) => return error(c, "database unavailable"),
+        Err(c) => return domain::error_response(c, "database unavailable"),
     };
     let p = match domain::authorize_in_transaction(&h, &mut tx, "inventory.uom.create").await {
         Ok(v) => v,
-        Err(c) => return error(c, "authorization failed"),
+        Err(c) => return domain::error_response(c, "authorization failed"),
     };
     let claim = match domain::claim_idempotency(&mut tx, p.tenant_id, idem, &req).await {
         Ok(v) => v,
-        Err(c) => return error(c, "idempotency conflict"),
+        Err(c) => return domain::error_response(c, "idempotency conflict"),
     };
     if let IdempotencyResult::Replay(st, b) = claim {
         return (StatusCode::from_u16(st).unwrap_or(StatusCode::OK), Json(b)).into_response();
@@ -352,7 +340,7 @@ async fn create_uom(State(s): State<AppState>, h: HeaderMap, Json(i): Json<UomIn
     .await
     .is_err()
     {
-        return error(
+        return domain::error_response(
             StatusCode::CONFLICT,
             "UOM code already exists or data is invalid",
         );
@@ -373,34 +361,34 @@ async fn create_uom(State(s): State<AppState>, h: HeaderMap, Json(i): Json<UomIn
             .await
             .is_err()
     {
-        return error(
+        return domain::error_response(
             StatusCode::SERVICE_UNAVAILABLE,
             "audit/idempotency write failed",
         );
     }
     if tx.commit().await.is_err() {
-        return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
     }
     (StatusCode::CREATED, Json(b)).into_response()
 }
 async fn list_conversions(State(s): State<AppState>, h: HeaderMap) -> Response {
     let Some(pool) = s.database else {
-        return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
     };
     let p = match domain::authorize(&h, &pool, "inventory.uom.read").await {
         Ok(v) => v,
-        Err(c) => return error(c, "authorization failed"),
+        Err(c) => return domain::error_response(c, "authorization failed"),
     };
-    let mut tx = match begin(&pool, p.tenant_id).await {
+    let mut tx = match domain::begin_tenant(&pool, p.tenant_id).await {
         Ok(v) => v,
-        Err(c) => return error(c, "database unavailable"),
+        Err(c) => return domain::error_response(c, "database unavailable"),
     };
     let p = match domain::authorize_in_transaction(&h, &mut tx, "inventory.uom.read").await {
         Ok(v) => v,
-        Err(c) => return error(c, "authorization failed"),
+        Err(c) => return domain::error_response(c, "authorization failed"),
     };
     let rows=sqlx::query("SELECT c.id,c.item_id,c.from_uom_id,c.to_uom_id,c.factor::text FROM item_uom_conversions c WHERE c.tenant_id=$1 ORDER BY c.item_id").bind(p.tenant_id).fetch_all(&mut *tx).await;
-    match rows{Ok(rows)=>Json(Value::Array(rows.iter().map(|r|json!({"id":r.get::<Uuid,_>("id"),"item_id":r.get::<Uuid,_>("item_id"),"from_uom_id":r.get::<Uuid,_>("from_uom_id"),"to_uom_id":r.get::<Uuid,_>("to_uom_id"),"factor":r.get::<String,_>("factor")})).collect())).into_response(),Err(_)=>error(StatusCode::SERVICE_UNAVAILABLE,"database unavailable")}
+    match rows{Ok(rows)=>Json(Value::Array(rows.iter().map(|r|json!({"id":r.get::<Uuid,_>("id"),"item_id":r.get::<Uuid,_>("item_id"),"from_uom_id":r.get::<Uuid,_>("from_uom_id"),"to_uom_id":r.get::<Uuid,_>("to_uom_id"),"factor":r.get::<String,_>("factor")})).collect())).into_response(),Err(_)=>domain::error_response(StatusCode::SERVICE_UNAVAILABLE,"database unavailable")}
 }
 async fn create_conversion(
     State(s): State<AppState>,
@@ -408,37 +396,37 @@ async fn create_conversion(
     Json(i): Json<ConversionInput>,
 ) -> Response {
     let Some(pool) = s.database else {
-        return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
     };
     let p = match domain::authorize(&h, &pool, "inventory.uom.create").await {
         Ok(v) => v,
-        Err(c) => return error(c, "authorization failed"),
+        Err(c) => return domain::error_response(c, "authorization failed"),
     };
     let idem = match key(&h) {
         Ok(v) => v,
-        Err(c) => return error(c, "Idempotency-Key required"),
+        Err(c) => return domain::error_response(c, "Idempotency-Key required"),
     };
     if i.from_uom_id == i.to_uom_id || !positive(&i.factor) {
-        return error(
+        return domain::error_response(
             StatusCode::BAD_REQUEST,
             "conversion requires distinct units and a positive factor",
         );
     }
     let req = match serde_json::to_value(&i) {
         Ok(v) => v,
-        Err(_) => return error(StatusCode::BAD_REQUEST, "invalid request"),
+        Err(_) => return domain::error_response(StatusCode::BAD_REQUEST, "invalid request"),
     };
-    let mut tx = match begin(&pool, p.tenant_id).await {
+    let mut tx = match domain::begin_tenant(&pool, p.tenant_id).await {
         Ok(v) => v,
-        Err(c) => return error(c, "database unavailable"),
+        Err(c) => return domain::error_response(c, "database unavailable"),
     };
     let p = match domain::authorize_in_transaction(&h, &mut tx, "inventory.uom.create").await {
         Ok(v) => v,
-        Err(c) => return error(c, "authorization failed"),
+        Err(c) => return domain::error_response(c, "authorization failed"),
     };
     let claim = match domain::claim_idempotency(&mut tx, p.tenant_id, idem, &req).await {
         Ok(v) => v,
-        Err(c) => return error(c, "idempotency conflict"),
+        Err(c) => return domain::error_response(c, "idempotency conflict"),
     };
     if let IdempotencyResult::Replay(st, b) = claim {
         return (StatusCode::from_u16(st).unwrap_or(StatusCode::OK), Json(b)).into_response();
@@ -448,13 +436,13 @@ async fn create_conversion(
     };
     let dims=sqlx::query("SELECT f.dimension=t.dimension AND f.is_active AND t.is_active FROM units_of_measure f JOIN units_of_measure t ON t.tenant_id=f.tenant_id WHERE f.tenant_id=$1 AND f.id=$2 AND t.id=$3").bind(p.tenant_id).bind(i.from_uom_id).bind(i.to_uom_id).fetch_optional(&mut *tx).await;
     if !matches!(dims,Ok(Some(row)) if row.get::<bool,_>(0)) {
-        return error(
+        return domain::error_response(
             StatusCode::CONFLICT,
             "units must exist, be active and share a dimension",
         );
     }
     let id = Uuid::new_v4();
-    if sqlx::query("INSERT INTO item_uom_conversions(id,tenant_id,item_id,from_uom_id,to_uom_id,factor) VALUES($1,$2,$3,$4,$5,$6::numeric)").bind(id).bind(p.tenant_id).bind(i.item_id).bind(i.from_uom_id).bind(i.to_uom_id).bind(&i.factor).execute(&mut *tx).await.is_err(){return error(StatusCode::CONFLICT,"item or unit conversion already exists or is invalid");}
+    if sqlx::query("INSERT INTO item_uom_conversions(id,tenant_id,item_id,from_uom_id,to_uom_id,factor) VALUES($1,$2,$3,$4,$5,$6::numeric)").bind(id).bind(p.tenant_id).bind(i.item_id).bind(i.from_uom_id).bind(i.to_uom_id).bind(&i.factor).execute(&mut *tx).await.is_err(){return domain::error_response(StatusCode::CONFLICT,"item or unit conversion already exists or is invalid");}
     let b = json!({"id":id,"item_id":i.item_id,"from_uom_id":i.from_uom_id,"to_uom_id":i.to_uom_id,"factor":i.factor});
     if domain::audit(
         &mut tx,
@@ -471,13 +459,13 @@ async fn create_conversion(
             .await
             .is_err()
     {
-        return error(
+        return domain::error_response(
             StatusCode::SERVICE_UNAVAILABLE,
             "audit/idempotency write failed",
         );
     }
     if tx.commit().await.is_err() {
-        return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
     }
     (StatusCode::CREATED, Json(b)).into_response()
 }

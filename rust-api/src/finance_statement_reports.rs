@@ -18,10 +18,6 @@ struct StatementQuery {
     as_of: Option<String>,
 }
 
-fn error(status: StatusCode, detail: &'static str) -> Response {
-    crate::contract::error_response(status, detail)
-}
-
 async fn authorized<'a>(
     pool: &'a PgPool,
     headers: &HeaderMap,
@@ -58,18 +54,18 @@ async fn income_statement(
     Query(query): Query<StatementQuery>,
 ) -> Response {
     let Some(pool) = state.database else {
-        return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
     };
     let (tenant_id, _, mut tx) = match authorized(&pool, &headers).await {
         Ok(value) => value,
-        Err(status) => return error(status, "authorization or database failure"),
+        Err(status) => return domain::error_response(status, "authorization or database failure"),
     };
     let range_valid = sqlx::query_scalar::<_, bool>(
         "SELECT COALESCE($1::date,date_trunc('year',CURRENT_DATE)::date) <= COALESCE($2::date,CURRENT_DATE)"
     ).bind(query.from_date.as_deref()).bind(query.as_of.as_deref())
     .fetch_one(&pool).await;
     if !matches!(range_valid, Ok(true)) {
-        return error(
+        return domain::error_response(
             StatusCode::BAD_REQUEST,
             "date range is invalid or from_date is after as_of",
         );
@@ -91,10 +87,13 @@ async fn income_statement(
     let rows = match rows {
         Ok(value) => value,
         Err(sqlx::Error::Database(db)) if db.code().as_deref() == Some("22007") => {
-            return error(StatusCode::BAD_REQUEST, "date filters must use YYYY-MM-DD");
+            return domain::error_response(
+                StatusCode::BAD_REQUEST,
+                "date filters must use YYYY-MM-DD",
+            );
         }
         Err(_) => {
-            return error(
+            return domain::error_response(
                 StatusCode::SERVICE_UNAVAILABLE,
                 "income statement query failed",
             );
@@ -136,9 +135,9 @@ async fn income_statement(
             "net_income": row.get::<String,_>("net_income")
         })).collect::<Vec<Value>>(),
         Err(sqlx::Error::Database(db)) if db.code().as_deref() == Some("22007") => {
-            return error(StatusCode::BAD_REQUEST, "date filters must use YYYY-MM-DD");
+            return domain::error_response(StatusCode::BAD_REQUEST, "date filters must use YYYY-MM-DD");
         }
-        Err(_) => return error(StatusCode::SERVICE_UNAVAILABLE, "income statement totals failed"),
+        Err(_) => return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "income statement totals failed"),
     };
     let from_date = match sqlx::query_scalar::<_, String>(
         "SELECT COALESCE($1::date,date_trunc('year',CURRENT_DATE)::date)::text",
@@ -148,7 +147,12 @@ async fn income_statement(
     .await
     {
         Ok(value) => value,
-        Err(_) => return error(StatusCode::BAD_REQUEST, "from_date must use YYYY-MM-DD"),
+        Err(_) => {
+            return domain::error_response(
+                StatusCode::BAD_REQUEST,
+                "from_date must use YYYY-MM-DD",
+            );
+        }
     };
     let as_of =
         match sqlx::query_scalar::<_, String>("SELECT COALESCE($1::date,CURRENT_DATE)::text")
@@ -157,7 +161,12 @@ async fn income_statement(
             .await
         {
             Ok(value) => value,
-            Err(_) => return error(StatusCode::BAD_REQUEST, "as_of must use YYYY-MM-DD"),
+            Err(_) => {
+                return domain::error_response(
+                    StatusCode::BAD_REQUEST,
+                    "as_of must use YYYY-MM-DD",
+                );
+            }
         };
     Json(json!({
         "from_date": from_date,
@@ -175,11 +184,11 @@ async fn balance_sheet(
     Query(query): Query<StatementQuery>,
 ) -> Response {
     let Some(pool) = state.database else {
-        return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
     };
     let (tenant_id, _, mut tx) = match authorized(&pool, &headers).await {
         Ok(value) => value,
-        Err(status) => return error(status, "authorization or database failure"),
+        Err(status) => return domain::error_response(status, "authorization or database failure"),
     };
     let rows = sqlx::query(
         "SELECT a.account_type,a.code,a.name,a.normal_balance,j.currency, \
@@ -194,10 +203,10 @@ async fn balance_sheet(
     let rows = match rows {
         Ok(value) => value,
         Err(sqlx::Error::Database(db)) if db.code().as_deref() == Some("22007") => {
-            return error(StatusCode::BAD_REQUEST, "as_of must use YYYY-MM-DD");
+            return domain::error_response(StatusCode::BAD_REQUEST, "as_of must use YYYY-MM-DD");
         }
         Err(_) => {
-            return error(
+            return domain::error_response(
                 StatusCode::SERVICE_UNAVAILABLE,
                 "balance sheet query failed",
             );
@@ -229,7 +238,7 @@ async fn balance_sheet(
     let totals = match totals {
         Ok(value) => value,
         Err(_) => {
-            return error(
+            return domain::error_response(
                 StatusCode::SERVICE_UNAVAILABLE,
                 "balance sheet totals failed",
             );
@@ -253,7 +262,12 @@ async fn balance_sheet(
             .await
         {
             Ok(value) => value,
-            Err(_) => return error(StatusCode::BAD_REQUEST, "as_of must use YYYY-MM-DD"),
+            Err(_) => {
+                return domain::error_response(
+                    StatusCode::BAD_REQUEST,
+                    "as_of must use YYYY-MM-DD",
+                );
+            }
         };
     Json(json!({
         "as_of": as_of,
@@ -272,19 +286,24 @@ async fn account_activity(
     Query(query): Query<StatementQuery>,
 ) -> Response {
     let Some(pool) = state.database else {
-        return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
     };
     let (tenant_id, _, mut tx) = match authorized(&pool, &headers).await {
         Ok(value) => value,
-        Err(status) => return error(status, "authorization or database failure"),
+        Err(status) => return domain::error_response(status, "authorization or database failure"),
     };
     let account = sqlx::query(
         "SELECT id,code,name,account_type,normal_balance FROM accounts WHERE tenant_id=$1 AND id=$2"
     ).bind(tenant_id).bind(account_id).fetch_optional(&mut *tx).await;
     let account = match account {
         Ok(Some(value)) => value,
-        Ok(None) => return error(StatusCode::NOT_FOUND, "account not found"),
-        Err(_) => return error(StatusCode::SERVICE_UNAVAILABLE, "account lookup failed"),
+        Ok(None) => return domain::error_response(StatusCode::NOT_FOUND, "account not found"),
+        Err(_) => {
+            return domain::error_response(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "account lookup failed",
+            );
+        }
     };
     let rows = sqlx::query(
         "SELECT j.id AS journal_id,j.journal_number,j.effective_date::text AS effective_date,j.currency, \
@@ -298,10 +317,13 @@ async fn account_activity(
     let rows = match rows {
         Ok(value) => value,
         Err(sqlx::Error::Database(db)) if db.code().as_deref() == Some("22007") => {
-            return error(StatusCode::BAD_REQUEST, "date filters must use YYYY-MM-DD");
+            return domain::error_response(
+                StatusCode::BAD_REQUEST,
+                "date filters must use YYYY-MM-DD",
+            );
         }
         Err(_) => {
-            return error(
+            return domain::error_response(
                 StatusCode::SERVICE_UNAVAILABLE,
                 "account activity query failed",
             );

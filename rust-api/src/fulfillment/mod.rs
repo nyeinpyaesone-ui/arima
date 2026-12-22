@@ -39,9 +39,10 @@ struct ReturnInput {
     reason: String,
     lines: Vec<ReturnLine>,
 }
-fn error(s: StatusCode, d: &'static str) -> Response {
-    crate::contract::error_response(s, d)
+fn error(status: StatusCode, detail: &'static str) -> Response {
+    domain::error_response(status, detail)
 }
+
 fn key(h: &HeaderMap) -> Result<&str, StatusCode> {
     h.get("idempotency-key")
         .and_then(|v| v.to_str().ok())
@@ -62,18 +63,12 @@ fn qty(v: &str) -> bool {
         && f.is_none_or(|x| !x.is_empty() && x.len() <= 4 && x.bytes().all(|b| b.is_ascii_digit()))
         && (w.bytes().any(|b| b != b'0') || f.is_some_and(|x| x.bytes().any(|b| b != b'0')))
 }
+
 async fn begin(
     pool: &PgPool,
     t: Uuid,
 ) -> Result<sqlx::Transaction<'_, sqlx::Postgres>, StatusCode> {
-    let mut tx = pool
-        .begin()
-        .await
-        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
-    domain::set_tenant(&mut tx, t)
-        .await
-        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
-    Ok(tx)
+    domain::begin_tenant(pool, t).await
 }
 
 pub(crate) fn routes() -> Router<AppState> {

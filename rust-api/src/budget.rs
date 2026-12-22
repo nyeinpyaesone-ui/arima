@@ -2,12 +2,12 @@ use axum::{
     Json, Router,
     extract::{Path, State},
     http::{HeaderMap, StatusCode},
-    response::{IntoResponse, Response},
+    response::IntoResponse,
     routing::{get, post},
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
-use sqlx::{PgPool, Row};
+use sqlx::Row;
 use uuid::Uuid;
 
 use crate::{
@@ -39,10 +39,6 @@ struct EncumbranceLineInput {
     amount: String,
 }
 
-fn error(status: StatusCode, detail: &'static str) -> Response {
-    crate::contract::error_response(status, detail)
-}
-
 fn key(h: &HeaderMap) -> Result<&str, StatusCode> {
     h.get("idempotency-key")
         .and_then(|v| v.to_str().ok())
@@ -66,20 +62,6 @@ fn positive_decimal(v: &str) -> bool {
         && v.bytes().any(|b| b.is_ascii_digit() && b != b'0')
 }
 
-async fn begin_tenant(
-    pool: &PgPool,
-    tenant: Uuid,
-) -> Result<sqlx::Transaction<'_, sqlx::Postgres>, StatusCode> {
-    let mut tx = pool
-        .begin()
-        .await
-        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
-    domain::set_tenant(&mut tx, tenant)
-        .await
-        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
-    Ok(tx)
-}
-
 pub(crate) fn routes() -> Router<AppState> {
     Router::new()
         .route("/finance/budgets", get(list_budgets).post(create_budget))
@@ -100,19 +82,20 @@ pub(crate) fn routes() -> Router<AppState> {
 
 async fn list_budgets(State(s): State<AppState>, h: HeaderMap) -> impl IntoResponse {
     let Some(pool) = s.database else {
-        return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable").into_response();
+        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable")
+            .into_response();
     };
     let p = match domain::authorize(&h, &pool, "finance.budget.read").await {
         Ok(v) => v,
-        Err(c) => return error(c, "authorization failed").into_response(),
+        Err(c) => return domain::error_response(c, "authorization failed").into_response(),
     };
-    let mut tx = match begin_tenant(&pool, p.tenant_id).await {
+    let mut tx = match domain::begin_tenant(&pool, p.tenant_id).await {
         Ok(v) => v,
-        Err(c) => return error(c, "database unavailable").into_response(),
+        Err(c) => return domain::error_response(c, "database unavailable").into_response(),
     };
     let p = match domain::authorize_in_transaction(&h, &mut tx, "finance.budget.read").await {
         Ok(v) => v,
-        Err(c) => return error(c, "authorization failed").into_response(),
+        Err(c) => return domain::error_response(c, "authorization failed").into_response(),
     };
     let rows = sqlx::query(
         "SELECT id,budget_number,fiscal_year,status,approved_by,approved_at,locked_by,locked_at,created_at::text AS created_at FROM budgets WHERE tenant_id=$1 ORDER BY created_at DESC LIMIT 500",
@@ -139,7 +122,8 @@ async fn list_budgets(State(s): State<AppState>, h: HeaderMap) -> impl IntoRespo
                 .collect(),
         ))
         .into_response(),
-        Err(_) => error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable").into_response(),
+        Err(_) => domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable")
+            .into_response(),
     }
 }
 
@@ -149,19 +133,20 @@ async fn get_budget(
     h: HeaderMap,
 ) -> impl IntoResponse {
     let Some(pool) = s.database else {
-        return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable").into_response();
+        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable")
+            .into_response();
     };
     let p = match domain::authorize(&h, &pool, "finance.budget.read").await {
         Ok(v) => v,
-        Err(c) => return error(c, "authorization failed").into_response(),
+        Err(c) => return domain::error_response(c, "authorization failed").into_response(),
     };
-    let mut tx = match begin_tenant(&pool, p.tenant_id).await {
+    let mut tx = match domain::begin_tenant(&pool, p.tenant_id).await {
         Ok(v) => v,
-        Err(c) => return error(c, "database unavailable").into_response(),
+        Err(c) => return domain::error_response(c, "database unavailable").into_response(),
     };
     let p = match domain::authorize_in_transaction(&h, &mut tx, "finance.budget.read").await {
         Ok(v) => v,
-        Err(c) => return error(c, "authorization failed").into_response(),
+        Err(c) => return domain::error_response(c, "authorization failed").into_response(),
     };
     let header = sqlx::query(
         "SELECT id,budget_number,fiscal_year,status,approved_by,approved_at,locked_by,locked_at,created_at::text AS created_at FROM budgets WHERE tenant_id=$1 AND id=$2",
@@ -169,9 +154,13 @@ async fn get_budget(
     .bind(p.tenant_id).bind(id).fetch_optional(&mut *tx).await;
     let header = match header {
         Ok(Some(v)) => v,
-        Ok(None) => return error(StatusCode::NOT_FOUND, "budget not found").into_response(),
+        Ok(None) => {
+            return domain::error_response(StatusCode::NOT_FOUND, "budget not found")
+                .into_response();
+        }
         Err(_) => {
-            return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable").into_response();
+            return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable")
+                .into_response();
         }
     };
     let lines = sqlx::query(
@@ -198,7 +187,8 @@ async fn get_budget(
             })).collect::<Vec<_>>(),
         }))
         .into_response(),
-        Err(_) => error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable").into_response(),
+        Err(_) => domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable")
+            .into_response(),
     }
 }
 
@@ -208,42 +198,43 @@ async fn create_budget(
     Json(input): Json<BudgetInput>,
 ) -> impl IntoResponse {
     let Some(pool) = s.database else {
-        return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable").into_response();
+        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable")
+            .into_response();
     };
     let p = match domain::authorize(&h, &pool, "finance.budget.create").await {
         Ok(v) => v,
-        Err(c) => return error(c, "authorization failed").into_response(),
+        Err(c) => return domain::error_response(c, "authorization failed").into_response(),
     };
     let idem = match key(&h) {
         Ok(v) => v,
-        Err(c) => return error(c, "Idempotency-Key required").into_response(),
+        Err(c) => return domain::error_response(c, "Idempotency-Key required").into_response(),
     };
     if input.budget_number.trim().is_empty() || input.budget_number.len() > 48 {
-        return error(
+        return domain::error_response(
             StatusCode::BAD_REQUEST,
             "budget_number required, max 48 chars",
         )
         .into_response();
     }
     if input.fiscal_year < 1900 || input.fiscal_year > 2100 {
-        return error(
+        return domain::error_response(
             StatusCode::BAD_REQUEST,
             "fiscal_year must be between 1900 and 2100",
         )
         .into_response();
     }
     let body = json!({"budget_number":input.budget_number,"fiscal_year":input.fiscal_year});
-    let mut tx = match begin_tenant(&pool, p.tenant_id).await {
+    let mut tx = match domain::begin_tenant(&pool, p.tenant_id).await {
         Ok(v) => v,
-        Err(c) => return error(c, "database unavailable").into_response(),
+        Err(c) => return domain::error_response(c, "database unavailable").into_response(),
     };
     let p = match domain::authorize_in_transaction(&h, &mut tx, "finance.budget.create").await {
         Ok(v) => v,
-        Err(c) => return error(c, "authorization failed").into_response(),
+        Err(c) => return domain::error_response(c, "authorization failed").into_response(),
     };
     let claim = match domain::claim_idempotency(&mut tx, p.tenant_id, idem, &body).await {
         Ok(v) => v,
-        Err(c) => return error(c, "idempotency conflict").into_response(),
+        Err(c) => return domain::error_response(c, "idempotency conflict").into_response(),
     };
     if let IdempotencyResult::Replay(status, b) = claim {
         return (
@@ -262,7 +253,7 @@ async fn create_budget(
     .bind(id).bind(p.tenant_id).bind(input.budget_number.trim()).bind(input.fiscal_year).bind(p.user_id)
     .execute(&mut *tx).await;
     if r.is_err() {
-        return error(
+        return domain::error_response(
             StatusCode::CONFLICT,
             "budget violates tenant or uniqueness constraints",
         )
@@ -284,14 +275,15 @@ async fn create_budget(
             .await
             .is_err()
     {
-        return error(
+        return domain::error_response(
             StatusCode::SERVICE_UNAVAILABLE,
             "audit/idempotency write failed",
         )
         .into_response();
     }
     if tx.commit().await.is_err() {
-        return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable").into_response();
+        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable")
+            .into_response();
     }
     (StatusCode::CREATED, Json(response)).into_response()
 }
@@ -303,31 +295,36 @@ async fn add_budget_line(
     Json(input): Json<BudgetLineInput>,
 ) -> impl IntoResponse {
     let Some(pool) = s.database else {
-        return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable").into_response();
+        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable")
+            .into_response();
     };
     let p = match domain::authorize(&h, &pool, "finance.budget.create").await {
         Ok(v) => v,
-        Err(c) => return error(c, "authorization failed").into_response(),
+        Err(c) => return domain::error_response(c, "authorization failed").into_response(),
     };
     let idem = match key(&h) {
         Ok(v) => v,
-        Err(c) => return error(c, "Idempotency-Key required").into_response(),
+        Err(c) => return domain::error_response(c, "Idempotency-Key required").into_response(),
     };
     if !positive_decimal(&input.amount) {
-        return error(StatusCode::BAD_REQUEST, "amount must be a positive decimal").into_response();
+        return domain::error_response(
+            StatusCode::BAD_REQUEST,
+            "amount must be a positive decimal",
+        )
+        .into_response();
     }
     let body = json!({"budget_id":id,"account_id":input.account_id,"amount":input.amount});
-    let mut tx = match begin_tenant(&pool, p.tenant_id).await {
+    let mut tx = match domain::begin_tenant(&pool, p.tenant_id).await {
         Ok(v) => v,
-        Err(c) => return error(c, "database unavailable").into_response(),
+        Err(c) => return domain::error_response(c, "database unavailable").into_response(),
     };
     let p = match domain::authorize_in_transaction(&h, &mut tx, "finance.budget.create").await {
         Ok(v) => v,
-        Err(c) => return error(c, "authorization failed").into_response(),
+        Err(c) => return domain::error_response(c, "authorization failed").into_response(),
     };
     let claim = match domain::claim_idempotency(&mut tx, p.tenant_id, idem, &body).await {
         Ok(v) => v,
-        Err(c) => return error(c, "idempotency conflict").into_response(),
+        Err(c) => return domain::error_response(c, "idempotency conflict").into_response(),
     };
     if let IdempotencyResult::Replay(status, b) = claim {
         return (
@@ -346,14 +343,18 @@ async fn add_budget_line(
         .await;
     let b = match b {
         Ok(Some(v)) => v,
-        Ok(None) => return error(StatusCode::NOT_FOUND, "budget not found").into_response(),
+        Ok(None) => {
+            return domain::error_response(StatusCode::NOT_FOUND, "budget not found")
+                .into_response();
+        }
         Err(_) => {
-            return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable").into_response();
+            return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable")
+                .into_response();
         }
     };
     let status = b.get::<String, _>("status");
     if status != "DRAFT" {
-        return error(
+        return domain::error_response(
             StatusCode::CONFLICT,
             "budget lines can only be added to DRAFT budgets",
         )
@@ -367,7 +368,8 @@ async fn add_budget_line(
     let line_number = match line_number {
         Ok(v) => v,
         Err(_) => {
-            return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable").into_response();
+            return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable")
+                .into_response();
         }
     };
     let r = sqlx::query(
@@ -377,7 +379,8 @@ async fn add_budget_line(
     .bind(line_id).bind(p.tenant_id).bind(id).bind(line_number).bind(input.account_id).bind(&input.amount)
     .execute(&mut *tx).await;
     if r.is_err() {
-        return error(StatusCode::CONFLICT, "budget line violates constraints").into_response();
+        return domain::error_response(StatusCode::CONFLICT, "budget line violates constraints")
+            .into_response();
     }
     let response = json!({"id":line_id,"line_number":line_number,"account_id":input.account_id,"amount":input.amount});
     if domain::audit(
@@ -395,14 +398,15 @@ async fn add_budget_line(
             .await
             .is_err()
     {
-        return error(
+        return domain::error_response(
             StatusCode::SERVICE_UNAVAILABLE,
             "audit/idempotency write failed",
         )
         .into_response();
     }
     if tx.commit().await.is_err() {
-        return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable").into_response();
+        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable")
+            .into_response();
     }
     (StatusCode::CREATED, Json(response)).into_response()
 }
@@ -413,28 +417,29 @@ async fn approve_budget(
     h: HeaderMap,
 ) -> impl IntoResponse {
     let Some(pool) = s.database else {
-        return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable").into_response();
+        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable")
+            .into_response();
     };
     let p = match domain::authorize(&h, &pool, "finance.budget.approve").await {
         Ok(v) => v,
-        Err(c) => return error(c, "authorization failed").into_response(),
+        Err(c) => return domain::error_response(c, "authorization failed").into_response(),
     };
     let idem = match key(&h) {
         Ok(v) => v,
-        Err(c) => return error(c, "Idempotency-Key required").into_response(),
+        Err(c) => return domain::error_response(c, "Idempotency-Key required").into_response(),
     };
     let body = json!({"action":"approve_budget","id":id});
-    let mut tx = match begin_tenant(&pool, p.tenant_id).await {
+    let mut tx = match domain::begin_tenant(&pool, p.tenant_id).await {
         Ok(v) => v,
-        Err(c) => return error(c, "database unavailable").into_response(),
+        Err(c) => return domain::error_response(c, "database unavailable").into_response(),
     };
     let p = match domain::authorize_in_transaction(&h, &mut tx, "finance.budget.approve").await {
         Ok(v) => v,
-        Err(c) => return error(c, "authorization failed").into_response(),
+        Err(c) => return domain::error_response(c, "authorization failed").into_response(),
     };
     let claim = match domain::claim_idempotency(&mut tx, p.tenant_id, idem, &body).await {
         Ok(v) => v,
-        Err(c) => return error(c, "idempotency conflict").into_response(),
+        Err(c) => return domain::error_response(c, "idempotency conflict").into_response(),
     };
     if let IdempotencyResult::Replay(status, b) = claim {
         return (
@@ -453,14 +458,19 @@ async fn approve_budget(
         .await;
     let b = match b {
         Ok(Some(v)) => v,
-        Ok(None) => return error(StatusCode::NOT_FOUND, "budget not found").into_response(),
+        Ok(None) => {
+            return domain::error_response(StatusCode::NOT_FOUND, "budget not found")
+                .into_response();
+        }
         Err(_) => {
-            return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable").into_response();
+            return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable")
+                .into_response();
         }
     };
     let status = b.get::<String, _>("status");
     if status != "DRAFT" {
-        return error(StatusCode::CONFLICT, "only DRAFT budgets can be approved").into_response();
+        return domain::error_response(StatusCode::CONFLICT, "only DRAFT budgets can be approved")
+            .into_response();
     }
     // Mediated transition (ACL contract: runtime has no direct UPDATE on budgets).
     let mediated = sqlx::query_scalar("SELECT public.arima_budget_approve($1, $2, $3)")
@@ -472,11 +482,13 @@ async fn approve_budget(
     let changed: i32 = match mediated {
         Ok(v) => v,
         Err(_) => {
-            return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable").into_response();
+            return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable")
+                .into_response();
         }
     };
     if changed != 1 {
-        return error(StatusCode::CONFLICT, "budget transition failed").into_response();
+        return domain::error_response(StatusCode::CONFLICT, "budget transition failed")
+            .into_response();
     }
     let response = json!({"id":id,"status":"APPROVED"});
     if domain::audit(
@@ -494,14 +506,15 @@ async fn approve_budget(
             .await
             .is_err()
     {
-        return error(
+        return domain::error_response(
             StatusCode::SERVICE_UNAVAILABLE,
             "audit/idempotency write failed",
         )
         .into_response();
     }
     if tx.commit().await.is_err() {
-        return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable").into_response();
+        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable")
+            .into_response();
     }
     (StatusCode::OK, Json(response)).into_response()
 }
@@ -512,28 +525,29 @@ async fn lock_budget(
     h: HeaderMap,
 ) -> impl IntoResponse {
     let Some(pool) = s.database else {
-        return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable").into_response();
+        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable")
+            .into_response();
     };
     let p = match domain::authorize(&h, &pool, "finance.budget.lock").await {
         Ok(v) => v,
-        Err(c) => return error(c, "authorization failed").into_response(),
+        Err(c) => return domain::error_response(c, "authorization failed").into_response(),
     };
     let idem = match key(&h) {
         Ok(v) => v,
-        Err(c) => return error(c, "Idempotency-Key required").into_response(),
+        Err(c) => return domain::error_response(c, "Idempotency-Key required").into_response(),
     };
     let body = json!({"action":"lock_budget","id":id});
-    let mut tx = match begin_tenant(&pool, p.tenant_id).await {
+    let mut tx = match domain::begin_tenant(&pool, p.tenant_id).await {
         Ok(v) => v,
-        Err(c) => return error(c, "database unavailable").into_response(),
+        Err(c) => return domain::error_response(c, "database unavailable").into_response(),
     };
     let p = match domain::authorize_in_transaction(&h, &mut tx, "finance.budget.lock").await {
         Ok(v) => v,
-        Err(c) => return error(c, "authorization failed").into_response(),
+        Err(c) => return domain::error_response(c, "authorization failed").into_response(),
     };
     let claim = match domain::claim_idempotency(&mut tx, p.tenant_id, idem, &body).await {
         Ok(v) => v,
-        Err(c) => return error(c, "idempotency conflict").into_response(),
+        Err(c) => return domain::error_response(c, "idempotency conflict").into_response(),
     };
     if let IdempotencyResult::Replay(status, b) = claim {
         return (
@@ -552,14 +566,19 @@ async fn lock_budget(
         .await;
     let b = match b {
         Ok(Some(v)) => v,
-        Ok(None) => return error(StatusCode::NOT_FOUND, "budget not found").into_response(),
+        Ok(None) => {
+            return domain::error_response(StatusCode::NOT_FOUND, "budget not found")
+                .into_response();
+        }
         Err(_) => {
-            return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable").into_response();
+            return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable")
+                .into_response();
         }
     };
     let status = b.get::<String, _>("status");
     if status != "APPROVED" {
-        return error(StatusCode::CONFLICT, "only APPROVED budgets can be locked").into_response();
+        return domain::error_response(StatusCode::CONFLICT, "only APPROVED budgets can be locked")
+            .into_response();
     }
     // Mediated transition (ACL contract: runtime has no direct UPDATE on budgets).
     let mediated = sqlx::query_scalar("SELECT public.arima_budget_lock($1, $2, $3)")
@@ -571,11 +590,13 @@ async fn lock_budget(
     let changed: i32 = match mediated {
         Ok(v) => v,
         Err(_) => {
-            return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable").into_response();
+            return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable")
+                .into_response();
         }
     };
     if changed != 1 {
-        return error(StatusCode::CONFLICT, "budget transition failed").into_response();
+        return domain::error_response(StatusCode::CONFLICT, "budget transition failed")
+            .into_response();
     }
     let response = json!({"id":id,"status":"LOCKED"});
     if domain::audit(
@@ -593,33 +614,35 @@ async fn lock_budget(
             .await
             .is_err()
     {
-        return error(
+        return domain::error_response(
             StatusCode::SERVICE_UNAVAILABLE,
             "audit/idempotency write failed",
         )
         .into_response();
     }
     if tx.commit().await.is_err() {
-        return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable").into_response();
+        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable")
+            .into_response();
     }
     (StatusCode::OK, Json(response)).into_response()
 }
 
 async fn list_encumbrances(State(s): State<AppState>, h: HeaderMap) -> impl IntoResponse {
     let Some(pool) = s.database else {
-        return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable").into_response();
+        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable")
+            .into_response();
     };
     let p = match domain::authorize(&h, &pool, "finance.encumbrance.read").await {
         Ok(v) => v,
-        Err(c) => return error(c, "authorization failed").into_response(),
+        Err(c) => return domain::error_response(c, "authorization failed").into_response(),
     };
-    let mut tx = match begin_tenant(&pool, p.tenant_id).await {
+    let mut tx = match domain::begin_tenant(&pool, p.tenant_id).await {
         Ok(v) => v,
-        Err(c) => return error(c, "database unavailable").into_response(),
+        Err(c) => return domain::error_response(c, "database unavailable").into_response(),
     };
     let p = match domain::authorize_in_transaction(&h, &mut tx, "finance.encumbrance.read").await {
         Ok(v) => v,
-        Err(c) => return error(c, "authorization failed").into_response(),
+        Err(c) => return domain::error_response(c, "authorization failed").into_response(),
     };
     let rows = sqlx::query(
         "SELECT id,encumbrance_number,budget_id,status,created_at::text AS created_at FROM encumbrances WHERE tenant_id=$1 ORDER BY created_at DESC LIMIT 500",
@@ -642,7 +665,8 @@ async fn list_encumbrances(State(s): State<AppState>, h: HeaderMap) -> impl Into
                 .collect(),
         ))
         .into_response(),
-        Err(_) => error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable").into_response(),
+        Err(_) => domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable")
+            .into_response(),
     }
 }
 
@@ -652,19 +676,20 @@ async fn get_encumbrance(
     h: HeaderMap,
 ) -> impl IntoResponse {
     let Some(pool) = s.database else {
-        return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable").into_response();
+        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable")
+            .into_response();
     };
     let p = match domain::authorize(&h, &pool, "finance.encumbrance.read").await {
         Ok(v) => v,
-        Err(c) => return error(c, "authorization failed").into_response(),
+        Err(c) => return domain::error_response(c, "authorization failed").into_response(),
     };
-    let mut tx = match begin_tenant(&pool, p.tenant_id).await {
+    let mut tx = match domain::begin_tenant(&pool, p.tenant_id).await {
         Ok(v) => v,
-        Err(c) => return error(c, "database unavailable").into_response(),
+        Err(c) => return domain::error_response(c, "database unavailable").into_response(),
     };
     let p = match domain::authorize_in_transaction(&h, &mut tx, "finance.encumbrance.read").await {
         Ok(v) => v,
-        Err(c) => return error(c, "authorization failed").into_response(),
+        Err(c) => return domain::error_response(c, "authorization failed").into_response(),
     };
     let header = sqlx::query(
         "SELECT id,encumbrance_number,budget_id,status,created_at::text AS created_at FROM encumbrances WHERE tenant_id=$1 AND id=$2",
@@ -672,9 +697,13 @@ async fn get_encumbrance(
     .bind(p.tenant_id).bind(id).fetch_optional(&mut *tx).await;
     let header = match header {
         Ok(Some(v)) => v,
-        Ok(None) => return error(StatusCode::NOT_FOUND, "encumbrance not found").into_response(),
+        Ok(None) => {
+            return domain::error_response(StatusCode::NOT_FOUND, "encumbrance not found")
+                .into_response();
+        }
         Err(_) => {
-            return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable").into_response();
+            return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable")
+                .into_response();
         }
     };
     let lines = sqlx::query(
@@ -697,7 +726,8 @@ async fn get_encumbrance(
             })).collect::<Vec<_>>(),
         }))
         .into_response(),
-        Err(_) => error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable").into_response(),
+        Err(_) => domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable")
+            .into_response(),
     }
 }
 
@@ -707,36 +737,37 @@ async fn create_encumbrance(
     Json(input): Json<EncumbranceInput>,
 ) -> impl IntoResponse {
     let Some(pool) = s.database else {
-        return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable").into_response();
+        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable")
+            .into_response();
     };
     let p = match domain::authorize(&h, &pool, "finance.encumbrance.create").await {
         Ok(v) => v,
-        Err(c) => return error(c, "authorization failed").into_response(),
+        Err(c) => return domain::error_response(c, "authorization failed").into_response(),
     };
     let idem = match key(&h) {
         Ok(v) => v,
-        Err(c) => return error(c, "Idempotency-Key required").into_response(),
+        Err(c) => return domain::error_response(c, "Idempotency-Key required").into_response(),
     };
     if input.encumbrance_number.trim().is_empty() || input.encumbrance_number.len() > 48 {
-        return error(
+        return domain::error_response(
             StatusCode::BAD_REQUEST,
             "encumbrance_number required, max 48 chars",
         )
         .into_response();
     }
     let body = json!({"encumbrance_number":input.encumbrance_number,"budget_id":input.budget_id});
-    let mut tx = match begin_tenant(&pool, p.tenant_id).await {
+    let mut tx = match domain::begin_tenant(&pool, p.tenant_id).await {
         Ok(v) => v,
-        Err(c) => return error(c, "database unavailable").into_response(),
+        Err(c) => return domain::error_response(c, "database unavailable").into_response(),
     };
     let p = match domain::authorize_in_transaction(&h, &mut tx, "finance.encumbrance.create").await
     {
         Ok(v) => v,
-        Err(c) => return error(c, "authorization failed").into_response(),
+        Err(c) => return domain::error_response(c, "authorization failed").into_response(),
     };
     let claim = match domain::claim_idempotency(&mut tx, p.tenant_id, idem, &body).await {
         Ok(v) => v,
-        Err(c) => return error(c, "idempotency conflict").into_response(),
+        Err(c) => return domain::error_response(c, "idempotency conflict").into_response(),
     };
     if let IdempotencyResult::Replay(status, b) = claim {
         return (
@@ -755,14 +786,18 @@ async fn create_encumbrance(
         .await;
     let b = match b {
         Ok(Some(v)) => v,
-        Ok(None) => return error(StatusCode::NOT_FOUND, "budget not found").into_response(),
+        Ok(None) => {
+            return domain::error_response(StatusCode::NOT_FOUND, "budget not found")
+                .into_response();
+        }
         Err(_) => {
-            return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable").into_response();
+            return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable")
+                .into_response();
         }
     };
     let status = b.get::<String, _>("status");
     if status != "APPROVED" && status != "LOCKED" {
-        return error(
+        return domain::error_response(
             StatusCode::CONFLICT,
             "encumbrance requires APPROVED or LOCKED budget",
         )
@@ -775,7 +810,7 @@ async fn create_encumbrance(
     .bind(id).bind(p.tenant_id).bind(input.encumbrance_number.trim()).bind(input.budget_id).bind(p.user_id)
     .execute(&mut *tx).await;
     if r.is_err() {
-        return error(
+        return domain::error_response(
             StatusCode::CONFLICT,
             "encumbrance violates tenant or uniqueness constraints",
         )
@@ -797,14 +832,15 @@ async fn create_encumbrance(
             .await
             .is_err()
     {
-        return error(
+        return domain::error_response(
             StatusCode::SERVICE_UNAVAILABLE,
             "audit/idempotency write failed",
         )
         .into_response();
     }
     if tx.commit().await.is_err() {
-        return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable").into_response();
+        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable")
+            .into_response();
     }
     (StatusCode::CREATED, Json(response)).into_response()
 }
@@ -816,33 +852,38 @@ async fn add_encumbrance_line(
     Json(input): Json<EncumbranceLineInput>,
 ) -> impl IntoResponse {
     let Some(pool) = s.database else {
-        return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable").into_response();
+        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable")
+            .into_response();
     };
     let p = match domain::authorize(&h, &pool, "finance.encumbrance.create").await {
         Ok(v) => v,
-        Err(c) => return error(c, "authorization failed").into_response(),
+        Err(c) => return domain::error_response(c, "authorization failed").into_response(),
     };
     let idem = match key(&h) {
         Ok(v) => v,
-        Err(c) => return error(c, "Idempotency-Key required").into_response(),
+        Err(c) => return domain::error_response(c, "Idempotency-Key required").into_response(),
     };
     if !positive_decimal(&input.amount) {
-        return error(StatusCode::BAD_REQUEST, "amount must be a positive decimal").into_response();
+        return domain::error_response(
+            StatusCode::BAD_REQUEST,
+            "amount must be a positive decimal",
+        )
+        .into_response();
     }
     let body =
         json!({"encumbrance_id":id,"budget_line_id":input.budget_line_id,"amount":input.amount});
-    let mut tx = match begin_tenant(&pool, p.tenant_id).await {
+    let mut tx = match domain::begin_tenant(&pool, p.tenant_id).await {
         Ok(v) => v,
-        Err(c) => return error(c, "database unavailable").into_response(),
+        Err(c) => return domain::error_response(c, "database unavailable").into_response(),
     };
     let p = match domain::authorize_in_transaction(&h, &mut tx, "finance.encumbrance.create").await
     {
         Ok(v) => v,
-        Err(c) => return error(c, "authorization failed").into_response(),
+        Err(c) => return domain::error_response(c, "authorization failed").into_response(),
     };
     let claim = match domain::claim_idempotency(&mut tx, p.tenant_id, idem, &body).await {
         Ok(v) => v,
-        Err(c) => return error(c, "idempotency conflict").into_response(),
+        Err(c) => return domain::error_response(c, "idempotency conflict").into_response(),
     };
     if let IdempotencyResult::Replay(status, b) = claim {
         return (
@@ -863,14 +904,18 @@ async fn add_encumbrance_line(
     .await;
     let e = match e {
         Ok(Some(v)) => v,
-        Ok(None) => return error(StatusCode::NOT_FOUND, "encumbrance not found").into_response(),
+        Ok(None) => {
+            return domain::error_response(StatusCode::NOT_FOUND, "encumbrance not found")
+                .into_response();
+        }
         Err(_) => {
-            return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable").into_response();
+            return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable")
+                .into_response();
         }
     };
     let status = e.get::<String, _>("status");
     if status != "ACTIVE" {
-        return error(
+        return domain::error_response(
             StatusCode::CONFLICT,
             "encumbrance lines can only be added to ACTIVE encumbrances",
         )
@@ -884,14 +929,15 @@ async fn add_encumbrance_line(
     let bl = match bl {
         Ok(Some(v)) => v,
         Ok(None) => {
-            return error(
+            return domain::error_response(
                 StatusCode::NOT_FOUND,
                 "budget line not found in this budget",
             )
             .into_response();
         }
         Err(_) => {
-            return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable").into_response();
+            return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable")
+                .into_response();
         }
     };
     // Authoritative availability check in NUMERIC arithmetic on the locked row
@@ -899,7 +945,7 @@ async fn add_encumbrance_line(
     // `unwrap_or(0.0)` defaults were a precision and fail-open hazard on a
     // financial control decision.
     if bl.get::<bool, _>("would_exceed") {
-        return error(
+        return domain::error_response(
             StatusCode::CONFLICT,
             "encumbrance would exceed budget line amount",
         )
@@ -913,7 +959,8 @@ async fn add_encumbrance_line(
     let line_number = match line_number {
         Ok(v) => v,
         Err(_) => {
-            return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable").into_response();
+            return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable")
+                .into_response();
         }
     };
     let r = sqlx::query(
@@ -923,7 +970,7 @@ async fn add_encumbrance_line(
     .bind(line_id).bind(p.tenant_id).bind(id).bind(line_number).bind(input.budget_line_id).bind(&input.amount)
     .execute(&mut *tx).await;
     if r.is_err() {
-        return error(
+        return domain::error_response(
             StatusCode::CONFLICT,
             "encumbrance line violates constraints",
         )
@@ -939,11 +986,13 @@ async fn add_encumbrance_line(
     let changed: i32 = match mediated {
         Ok(v) => v,
         Err(_) => {
-            return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable").into_response();
+            return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable")
+                .into_response();
         }
     };
     if changed != 1 {
-        return error(StatusCode::CONFLICT, "budget transition failed").into_response();
+        return domain::error_response(StatusCode::CONFLICT, "budget transition failed")
+            .into_response();
     }
     let response = json!({"id":line_id,"line_number":line_number,"budget_line_id":input.budget_line_id,"amount":input.amount});
     if domain::audit(
@@ -961,14 +1010,15 @@ async fn add_encumbrance_line(
             .await
             .is_err()
     {
-        return error(
+        return domain::error_response(
             StatusCode::SERVICE_UNAVAILABLE,
             "audit/idempotency write failed",
         )
         .into_response();
     }
     if tx.commit().await.is_err() {
-        return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable").into_response();
+        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable")
+            .into_response();
     }
     (StatusCode::CREATED, Json(response)).into_response()
 }

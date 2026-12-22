@@ -33,10 +33,6 @@ pub(crate) struct CreditPosition {
     pub(crate) foreign_currency_documents: i64,
 }
 
-fn error(status: StatusCode, detail: &'static str) -> Response {
-    crate::contract::error_response(status, detail)
-}
-
 pub(crate) fn routes() -> Router<AppState> {
     Router::new().route(
         "/finance/customers/{customer_id}/credit-exposure",
@@ -212,32 +208,39 @@ async fn credit_exposure(
     Path(customer_id): Path<Uuid>,
 ) -> Response {
     let Some(pool) = state.database else {
-        return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
     };
     let principal = match domain::authorize(&headers, &pool, "finance.receivables.read").await {
         Ok(value) => value,
-        Err(status) => return error(status, "authorization failed"),
+        Err(status) => return domain::error_response(status, "authorization failed"),
     };
     let mut tx = match pool.begin().await {
         Ok(value) => value,
-        Err(_) => return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable"),
+        Err(_) => {
+            return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+        }
     };
     if domain::set_tenant(&mut tx, principal.tenant_id)
         .await
         .is_err()
     {
-        return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
     }
     let p = match domain::authorize_in_transaction(&headers, &mut tx, "finance.receivables.read")
         .await
     {
         Ok(value) => value,
-        Err(status) => return error(status, "authorization failed"),
+        Err(status) => return domain::error_response(status, "authorization failed"),
     };
     let position = match position_read_only(&mut tx, p.tenant_id, customer_id).await {
         Ok(Some(value)) => value,
-        Ok(None) => return error(StatusCode::NOT_FOUND, "customer not found in this tenant"),
-        Err(status) => return error(status, "database unavailable"),
+        Ok(None) => {
+            return domain::error_response(
+                StatusCode::NOT_FOUND,
+                "customer not found in this tenant",
+            );
+        }
+        Err(status) => return domain::error_response(status, "database unavailable"),
     };
     let body = json!({
         "customer_id": customer_id,
@@ -254,7 +257,7 @@ async fn credit_exposure(
         "foreign_currency_documents": position.foreign_currency_documents,
     });
     if tx.rollback().await.is_err() {
-        return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
     }
     (StatusCode::OK, Json(body)).into_response()
 }

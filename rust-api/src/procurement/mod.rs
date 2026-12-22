@@ -1,14 +1,12 @@
 use axum::{
     Router,
     http::{HeaderMap, StatusCode},
-    response::Response,
     routing::{get, post},
 };
 use serde::{Deserialize, Serialize};
-use sqlx::PgPool;
 use uuid::Uuid;
 
-use crate::{AppState, domain};
+use crate::AppState;
 
 mod goods_receipts;
 mod purchase_orders;
@@ -52,10 +50,6 @@ struct GoodsReceiptInput {
     lines: Vec<GoodsReceiptLineInput>,
 }
 
-fn error(status: StatusCode, detail: &'static str) -> Response {
-    crate::contract::error_response(status, detail)
-}
-
 fn valid_idempotency_key(value: &str) -> bool {
     (8..=200).contains(&value.trim().len())
 }
@@ -66,28 +60,6 @@ fn idempotency_key(headers: &HeaderMap) -> Result<&str, StatusCode> {
         .and_then(|value| value.to_str().ok())
         .filter(|value| valid_idempotency_key(value))
         .ok_or(StatusCode::BAD_REQUEST)
-}
-
-async fn begin_tenant(
-    pool: &PgPool,
-    tenant: Uuid,
-) -> Result<sqlx::Transaction<'_, sqlx::Postgres>, StatusCode> {
-    let mut tx = pool
-        .begin()
-        .await
-        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
-    domain::set_tenant(&mut tx, tenant)
-        .await
-        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
-    Ok(tx)
-}
-
-async fn authorized(
-    headers: &HeaderMap,
-    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
-    permission: &str,
-) -> Result<crate::auth::Principal, StatusCode> {
-    domain::authorize_in_transaction(headers, tx, permission).await
 }
 
 pub(crate) fn routes() -> Router<AppState> {

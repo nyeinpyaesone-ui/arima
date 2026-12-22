@@ -17,10 +17,6 @@ struct AsOfQuery {
     as_of: Option<String>,
 }
 
-fn error(status: StatusCode, detail: &'static str) -> Response {
-    crate::contract::error_response(status, detail)
-}
-
 async fn begin_report<'a>(
     pool: &'a PgPool,
     headers: &HeaderMap,
@@ -60,7 +56,7 @@ async fn aging_report(
     receivables: bool,
 ) -> Response {
     let Some(pool) = state.database else {
-        return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
     };
     let permission = if receivables {
         "sales.invoices.read"
@@ -69,11 +65,11 @@ async fn aging_report(
     };
     let principal = match domain::authorize(&headers, &pool, permission).await {
         Ok(value) => value,
-        Err(status) => return error(status, "authorization failed"),
+        Err(status) => return domain::error_response(status, "authorization failed"),
     };
     let mut tx = match begin_report(&pool, &headers, principal.tenant_id, permission).await {
         Ok(value) => value,
-        Err(status) => return error(status, "authorization or database failure"),
+        Err(status) => return domain::error_response(status, "authorization or database failure"),
     };
 
     let (
@@ -130,12 +126,17 @@ async fn aging_report(
     {
         Ok(rows) => rows,
         Err(sqlx::Error::Database(db)) if db.code().as_deref() == Some("22007") => {
-            return error(
+            return domain::error_response(
                 StatusCode::BAD_REQUEST,
                 "as_of must be a valid YYYY-MM-DD date",
             );
         }
-        Err(_) => return error(StatusCode::SERVICE_UNAVAILABLE, "aging report query failed"),
+        Err(_) => {
+            return domain::error_response(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "aging report query failed",
+            );
+        }
     };
 
     let summary_sql = format!(
@@ -165,7 +166,7 @@ async fn aging_report(
     {
         Ok(rows) => rows,
         Err(_) => {
-            return error(
+            return domain::error_response(
                 StatusCode::SERVICE_UNAVAILABLE,
                 "aging summary query failed",
             );
@@ -210,7 +211,7 @@ async fn aging_report(
         {
             Ok(value) => value,
             Err(_) => {
-                return error(
+                return domain::error_response(
                     StatusCode::BAD_REQUEST,
                     "as_of must be a valid YYYY-MM-DD date",
                 );
@@ -248,16 +249,16 @@ async fn trial_balance(
     Query(query): Query<AsOfQuery>,
 ) -> Response {
     let Some(pool) = state.database else {
-        return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
     };
     let permission = "accounting.journals.read";
     let principal = match domain::authorize(&headers, &pool, permission).await {
         Ok(value) => value,
-        Err(status) => return error(status, "authorization failed"),
+        Err(status) => return domain::error_response(status, "authorization failed"),
     };
     let mut tx = match begin_report(&pool, &headers, principal.tenant_id, permission).await {
         Ok(value) => value,
-        Err(status) => return error(status, "authorization or database failure"),
+        Err(status) => return domain::error_response(status, "authorization or database failure"),
     };
     let rows = match sqlx::query(
         "SELECT a.id,a.code,a.name,a.account_type,a.normal_balance,activity.currency, \
@@ -280,9 +281,9 @@ async fn trial_balance(
     {
         Ok(rows) => rows,
         Err(sqlx::Error::Database(db)) if db.code().as_deref() == Some("22007") => {
-            return error(StatusCode::BAD_REQUEST, "as_of must be a valid YYYY-MM-DD date");
+            return domain::error_response(StatusCode::BAD_REQUEST, "as_of must be a valid YYYY-MM-DD date");
         }
-        Err(_) => return error(StatusCode::SERVICE_UNAVAILABLE, "trial balance query failed"),
+        Err(_) => return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "trial balance query failed"),
     };
     let accounts: Vec<Value> = rows
         .iter()
@@ -312,7 +313,7 @@ async fn trial_balance(
     .fetch_all(&mut *tx)
     .await {
         Ok(value) => value,
-        Err(_) => return error(StatusCode::SERVICE_UNAVAILABLE, "trial balance totals unavailable"),
+        Err(_) => return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "trial balance totals unavailable"),
     };
     let mut currency_totals = Vec::with_capacity(totals.len());
     for row in totals {
@@ -326,7 +327,7 @@ async fn trial_balance(
         {
             Ok(value) => value,
             Err(_) => {
-                return error(
+                return domain::error_response(
                     StatusCode::SERVICE_UNAVAILABLE,
                     "trial balance validation failed",
                 );
@@ -347,7 +348,7 @@ async fn trial_balance(
         {
             Ok(value) => value,
             Err(_) => {
-                return error(
+                return domain::error_response(
                     StatusCode::BAD_REQUEST,
                     "as_of must be a valid YYYY-MM-DD date",
                 );

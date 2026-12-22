@@ -84,24 +84,6 @@ struct AgentOutput {
     tool_call: Option<ToolCall>,
 }
 
-fn error(status: StatusCode, detail: &'static str) -> Response {
-    crate::contract::error_response(status, detail)
-}
-
-async fn begin(
-    pool: &PgPool,
-    tenant: Uuid,
-) -> Result<sqlx::Transaction<'_, sqlx::Postgres>, StatusCode> {
-    let mut tx = pool
-        .begin()
-        .await
-        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
-    domain::set_tenant(&mut tx, tenant)
-        .await
-        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
-    Ok(tx)
-}
-
 // Provider calls are bounded to 30 seconds each. Five minutes leaves ample
 // scheduling/DB headroom while ensuring interrupted runs become replayable.
 async fn recover_stale_runs(
@@ -243,7 +225,7 @@ async fn finalize_run(
     http_status: u16,
     response_body: Value,
 ) -> Result<(), StatusCode> {
-    let mut tx = begin(pool, tenant).await?;
+    let mut tx = domain::begin_tenant(pool, tenant).await?;
     let updated = sqlx::query(
         "UPDATE ai_agent_runs
          SET status=$3,result_text=$4,proposals=$5,tools_used=$6,error_code=$7,completed_at=now()
@@ -331,12 +313,12 @@ async fn create_run(
     Json(input): Json<CreateRun>,
 ) -> Response {
     let Some(pool) = state.database.clone() else {
-        return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
     };
     let ai_pool = state.ai_database.clone();
     let principal = match domain::authorize(&headers, &pool, "ai.agent.use").await {
         Ok(value) => value,
-        Err(status) => return error(status, "authorization failed"),
+        Err(status) => return domain::error_response(status, "authorization failed"),
     };
     let key = match headers
         .get("idempotency-key")
@@ -345,26 +327,31 @@ async fn create_run(
         .filter(|value| (8..=200).contains(&value.len()))
     {
         Some(value) => value,
-        None => return error(StatusCode::BAD_REQUEST, "valid Idempotency-Key required"),
+        None => {
+            return domain::error_response(
+                StatusCode::BAD_REQUEST,
+                "valid Idempotency-Key required",
+            );
+        }
     };
     let prompt = input.prompt.trim();
     if prompt.is_empty() || prompt.len() > MAX_PROMPT_BYTES {
-        return error(
+        return domain::error_response(
             StatusCode::BAD_REQUEST,
             "prompt must contain 1 to 8192 bytes",
         );
     }
     let request = json!({"prompt":prompt});
-    let mut tx = match begin(&pool, principal.tenant_id).await {
+    let mut tx = match domain::begin_tenant(&pool, principal.tenant_id).await {
         Ok(value) => value,
-        Err(status) => return error(status, "database unavailable"),
+        Err(status) => return domain::error_response(status, "database unavailable"),
     };
     let actor = match domain::authorize_in_transaction(&headers, &mut tx, "ai.agent.use").await {
         Ok(value) => value,
-        Err(status) => return error(status, "authorization failed"),
+        Err(status) => return domain::error_response(status, "authorization failed"),
     };
     if recover_stale_runs(&mut tx, actor.tenant_id).await.is_err() {
-        return error(
+        return domain::error_response(
             StatusCode::SERVICE_UNAVAILABLE,
             "could not recover interrupted AI runs",
         );
@@ -373,9 +360,12 @@ async fn create_run(
         Ok(value) => value,
         Err(_) => {
             if tx.commit().await.is_err() {
-                return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+                return domain::error_response(
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    "database unavailable",
+                );
             }
-            return error(
+            return domain::error_response(
                 StatusCode::SERVICE_UNAVAILABLE,
                 "AI provider is not configured",
             );
@@ -384,7 +374,7 @@ async fn create_run(
     let idempotency = match domain::claim_idempotency(&mut tx, actor.tenant_id, key, &request).await
     {
         Ok(value) => value,
-        Err(status) => return error(status, "idempotency conflict"),
+        Err(status) => return domain::error_response(status, "idempotency conflict"),
     };
     let idempotency_id = match idempotency {
         IdempotencyResult::Replay(status, body) => {
@@ -413,7 +403,7 @@ async fn create_run(
     .await
     .is_err()
     {
-        return error(StatusCode::SERVICE_UNAVAILABLE, "could not create AI run");
+        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "could not create AI run");
     }
     if domain::audit(
         &mut tx,
@@ -427,10 +417,10 @@ async fn create_run(
     .await
     .is_err()
     {
-        return error(StatusCode::SERVICE_UNAVAILABLE, "could not audit AI run");
+        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "could not audit AI run");
     }
     if tx.commit().await.is_err() {
-        return error(StatusCode::SERVICE_UNAVAILABLE, "could not start AI run");
+        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "could not start AI run");
     }
 
     let raw = match provider.complete(SYSTEM_PROMPT, prompt).await {
@@ -454,7 +444,7 @@ async fn create_run(
             .await
             .is_err()
             {
-                return error(
+                return domain::error_response(
                     StatusCode::SERVICE_UNAVAILABLE,
                     "AI run could not be finalized",
                 );
@@ -480,7 +470,7 @@ async fn create_run(
             .await
             .is_err()
             {
-                return error(
+                return domain::error_response(
                     StatusCode::SERVICE_UNAVAILABLE,
                     "AI run could not be finalized",
                 );
@@ -506,7 +496,7 @@ async fn create_run(
             .await
             .is_err()
             {
-                return error(
+                return domain::error_response(
                     StatusCode::SERVICE_UNAVAILABLE,
                     "AI run could not be finalized",
                 );
@@ -535,7 +525,7 @@ async fn create_run(
             .await
             .is_err()
             {
-                return error(
+                return domain::error_response(
                     StatusCode::SERVICE_UNAVAILABLE,
                     "AI run could not be finalized",
                 );
@@ -575,7 +565,7 @@ async fn create_run(
                 .await
                 .is_err()
                 {
-                    return error(
+                    return domain::error_response(
                         StatusCode::SERVICE_UNAVAILABLE,
                         "AI run could not be finalized",
                     );
@@ -608,7 +598,7 @@ async fn create_run(
                 .await
                 .is_err()
                 {
-                    return error(
+                    return domain::error_response(
                         StatusCode::SERVICE_UNAVAILABLE,
                         "AI run could not be finalized",
                     );
@@ -637,7 +627,7 @@ async fn create_run(
                 .await
                 .is_err()
                 {
-                    return error(
+                    return domain::error_response(
                         StatusCode::SERVICE_UNAVAILABLE,
                         "AI run could not be finalized",
                     );
@@ -682,7 +672,7 @@ async fn create_run(
     .await
     .is_err()
     {
-        return error(
+        return domain::error_response(
             StatusCode::SERVICE_UNAVAILABLE,
             "AI run could not be finalized",
         );
@@ -692,27 +682,27 @@ async fn create_run(
 
 async fn list_runs(State(state): State<AppState>, headers: HeaderMap) -> Response {
     let Some(pool) = state.database.clone() else {
-        return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
     };
     let principal = match domain::authorize(&headers, &pool, "ai.agent.read").await {
         Ok(value) => value,
-        Err(status) => return error(status, "authorization failed"),
+        Err(status) => return domain::error_response(status, "authorization failed"),
     };
-    let mut tx = match begin(&pool, principal.tenant_id).await {
+    let mut tx = match domain::begin_tenant(&pool, principal.tenant_id).await {
         Ok(value) => value,
-        Err(status) => return error(status, "database unavailable"),
+        Err(status) => return domain::error_response(status, "database unavailable"),
     };
     if domain::authorize_in_transaction(&headers, &mut tx, "ai.agent.read")
         .await
         .is_err()
     {
-        return error(StatusCode::FORBIDDEN, "authorization failed");
+        return domain::error_response(StatusCode::FORBIDDEN, "authorization failed");
     }
     if recover_stale_runs(&mut tx, principal.tenant_id)
         .await
         .is_err()
     {
-        return error(
+        return domain::error_response(
             StatusCode::SERVICE_UNAVAILABLE,
             "could not recover interrupted AI runs",
         );
@@ -728,7 +718,7 @@ async fn list_runs(State(state): State<AppState>, headers: HeaderMap) -> Respons
     {
         Ok(value) => value,
         Err(_) => {
-            return error(
+            return domain::error_response(
                 StatusCode::SERVICE_UNAVAILABLE,
                 "AI run history unavailable",
             );
@@ -736,7 +726,7 @@ async fn list_runs(State(state): State<AppState>, headers: HeaderMap) -> Respons
     };
     let values = rows.iter().map(run_json).collect::<Vec<_>>();
     if tx.commit().await.is_err() {
-        return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
     }
     Json(values).into_response()
 }
@@ -747,27 +737,27 @@ async fn get_run(
     Path(run_id): Path<Uuid>,
 ) -> Response {
     let Some(pool) = state.database.clone() else {
-        return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
     };
     let principal = match domain::authorize(&headers, &pool, "ai.agent.read").await {
         Ok(value) => value,
-        Err(status) => return error(status, "authorization failed"),
+        Err(status) => return domain::error_response(status, "authorization failed"),
     };
-    let mut tx = match begin(&pool, principal.tenant_id).await {
+    let mut tx = match domain::begin_tenant(&pool, principal.tenant_id).await {
         Ok(value) => value,
-        Err(status) => return error(status, "database unavailable"),
+        Err(status) => return domain::error_response(status, "database unavailable"),
     };
     if domain::authorize_in_transaction(&headers, &mut tx, "ai.agent.read")
         .await
         .is_err()
     {
-        return error(StatusCode::FORBIDDEN, "authorization failed");
+        return domain::error_response(StatusCode::FORBIDDEN, "authorization failed");
     }
     if recover_stale_runs(&mut tx, principal.tenant_id)
         .await
         .is_err()
     {
-        return error(
+        return domain::error_response(
             StatusCode::SERVICE_UNAVAILABLE,
             "could not recover interrupted AI runs",
         );
@@ -783,12 +773,14 @@ async fn get_run(
     .await
     {
         Ok(Some(value)) => value,
-        Ok(None) => return error(StatusCode::NOT_FOUND, "AI run not found"),
-        Err(_) => return error(StatusCode::SERVICE_UNAVAILABLE, "AI run unavailable"),
+        Ok(None) => return domain::error_response(StatusCode::NOT_FOUND, "AI run not found"),
+        Err(_) => {
+            return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "AI run unavailable");
+        }
     };
     let value = run_json(&row);
     if tx.commit().await.is_err() {
-        return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
     }
     Json(value).into_response()
 }
@@ -915,7 +907,7 @@ mod tests {
         .await
         .unwrap();
 
-        let mut tx = begin(&pool, tenant).await.unwrap();
+        let mut tx = domain::begin_tenant(&pool, tenant).await.unwrap();
         assert_eq!(recover_stale_runs(&mut tx, tenant).await.unwrap(), 1);
         match domain::claim_idempotency(&mut tx, tenant, &key, &request)
             .await

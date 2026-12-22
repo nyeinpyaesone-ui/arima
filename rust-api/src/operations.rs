@@ -6,31 +6,13 @@ use axum::{
     routing::get,
 };
 use serde_json::{Value, json};
-use sqlx::{PgPool, Row};
+use sqlx::Row;
 use uuid::Uuid;
 
 use crate::{
     AppState,
     domain::{self, IdempotencyResult},
 };
-
-fn error(status: StatusCode, detail: &'static str) -> Response {
-    crate::contract::error_response(status, detail)
-}
-
-async fn begin_tenant(
-    pool: &PgPool,
-    tenant: Uuid,
-) -> Result<sqlx::Transaction<'_, sqlx::Postgres>, StatusCode> {
-    let mut tx = pool
-        .begin()
-        .await
-        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
-    domain::set_tenant(&mut tx, tenant)
-        .await
-        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
-    Ok(tx)
-}
 
 fn idempotency_key(headers: &HeaderMap) -> Result<&str, StatusCode> {
     headers
@@ -64,19 +46,19 @@ async fn list_documents(
     permission: &'static str,
 ) -> Response {
     let Some(pool) = state.database else {
-        return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
     };
     let principal = match domain::authorize(&headers, &pool, permission).await {
         Ok(p) => p,
-        Err(status) => return error(status, "authorization failed"),
+        Err(status) => return domain::error_response(status, "authorization failed"),
     };
-    let mut tx = match begin_tenant(&pool, principal.tenant_id).await {
+    let mut tx = match domain::begin_tenant(&pool, principal.tenant_id).await {
         Ok(tx) => tx,
-        Err(status) => return error(status, "database unavailable"),
+        Err(status) => return domain::error_response(status, "database unavailable"),
     };
     let principal = match domain::authorize_in_transaction(&headers, &mut tx, permission).await {
         Ok(p) => p,
-        Err(status) => return error(status, "authorization failed"),
+        Err(status) => return domain::error_response(status, "authorization failed"),
     };
     let rows = sqlx::query("SELECT id,document_number,party_id,source_warehouse_id,target_warehouse_id,amount::text,currency,status,payload,created_at::text FROM operational_documents WHERE tenant_id=$1 AND document_type=$2 ORDER BY created_at DESC LIMIT 500")
         .bind(principal.tenant_id).bind(kind).fetch_all(&mut *tx).await;
@@ -100,7 +82,7 @@ async fn list_documents(
                 .collect(),
         ))
         .into_response(),
-        Err(_) => error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable"),
+        Err(_) => domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable"),
     }
 }
 
@@ -112,22 +94,22 @@ async fn create_document(
     permission: &'static str,
 ) -> Response {
     let Some(pool) = state.database else {
-        return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
     };
     let principal = match domain::authorize(&headers, &pool, permission).await {
         Ok(p) => p,
-        Err(status) => return error(status, "authorization failed"),
+        Err(status) => return domain::error_response(status, "authorization failed"),
     };
     let key = match idempotency_key(&headers) {
         Ok(key) => key,
-        Err(status) => return error(status, "valid Idempotency-Key required"),
+        Err(status) => return domain::error_response(status, "valid Idempotency-Key required"),
     };
     let Some(number) = input
         .get("document_number")
         .and_then(Value::as_str)
         .filter(|s| !s.trim().is_empty() && s.len() <= 64)
     else {
-        return error(
+        return domain::error_response(
             StatusCode::BAD_REQUEST,
             "document_number is required (max 64 characters)",
         );
@@ -136,7 +118,7 @@ async fn create_document(
         None => "0",
         Some(Value::String(value)) if valid_amount(value) => value.as_str(),
         Some(_) => {
-            return error(
+            return domain::error_response(
                 StatusCode::BAD_REQUEST,
                 "amount must be a non-negative decimal with up to 4 fractional digits",
             );
@@ -148,7 +130,7 @@ async fn create_document(
         .unwrap_or("MMK")
         .to_uppercase();
     if currency.len() != 3 || !currency.chars().all(|c| c.is_ascii_uppercase()) {
-        return error(
+        return domain::error_response(
             StatusCode::BAD_REQUEST,
             "currency must be a three-letter ISO-style code",
         );
@@ -168,27 +150,27 @@ async fn create_document(
     if kind == "WAREHOUSE_TRANSFER"
         && (source_id.is_none() || target_id.is_none() || source_id == target_id)
     {
-        return error(
+        return domain::error_response(
             StatusCode::BAD_REQUEST,
             "transfer requires distinct source and target warehouses",
         );
     }
     let payload = input.get("payload").cloned().unwrap_or_else(|| json!({}));
     if !payload.is_object() {
-        return error(StatusCode::BAD_REQUEST, "payload must be a JSON object");
+        return domain::error_response(StatusCode::BAD_REQUEST, "payload must be a JSON object");
     }
-    let mut tx = match begin_tenant(&pool, principal.tenant_id).await {
+    let mut tx = match domain::begin_tenant(&pool, principal.tenant_id).await {
         Ok(tx) => tx,
-        Err(status) => return error(status, "database unavailable"),
+        Err(status) => return domain::error_response(status, "database unavailable"),
     };
     let principal = match domain::authorize_in_transaction(&headers, &mut tx, permission).await {
         Ok(p) => p,
-        Err(status) => return error(status, "authorization failed"),
+        Err(status) => return domain::error_response(status, "authorization failed"),
     };
     let request = json!({"type":kind,"document_number":number,"party_id":party_id,"source_warehouse_id":source_id,"target_warehouse_id":target_id,"amount":amount,"currency":currency,"payload":payload});
     let claim = match domain::claim_idempotency(&mut tx, principal.tenant_id, key, &request).await {
         Ok(v) => v,
-        Err(status) => return error(status, "idempotency conflict"),
+        Err(status) => return domain::error_response(status, "idempotency conflict"),
     };
     if let IdempotencyResult::Replay(status, body) = claim {
         return (
@@ -206,7 +188,7 @@ async fn create_document(
         .bind(source_id).bind(target_id).bind(amount).bind(&currency).bind(payload.clone()).bind(principal.user_id)
         .execute(&mut *tx).await;
     if inserted.is_err() {
-        return error(
+        return domain::error_response(
             StatusCode::CONFLICT,
             "document number, amount, party or warehouse reference is invalid",
         );
@@ -227,13 +209,13 @@ async fn create_document(
             .await
             .is_err()
     {
-        return error(
+        return domain::error_response(
             StatusCode::SERVICE_UNAVAILABLE,
             "audit/idempotency write failed",
         );
     }
     if tx.commit().await.is_err() {
-        return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
     }
     (StatusCode::CREATED, Json(response)).into_response()
 }

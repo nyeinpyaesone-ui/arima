@@ -9,7 +9,7 @@ use axum::{
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use sqlx::{PgPool, Row};
+use sqlx::Row;
 use uuid::Uuid;
 
 use crate::{
@@ -43,9 +43,6 @@ struct StatementImportInput {
     lines: Vec<StatementLineInput>,
 }
 
-fn error(status: StatusCode, detail: &'static str) -> Response {
-    crate::contract::error_response(status, detail)
-}
 fn key(h: &HeaderMap) -> Result<&str, StatusCode> {
     h.get("idempotency-key")
         .and_then(|v| v.to_str().ok())
@@ -68,19 +65,7 @@ fn money(v: &str, allow_negative: bool) -> bool {
             .is_none_or(|x| !x.is_empty() && x.len() <= 4 && x.bytes().all(|b| b.is_ascii_digit()))
         && raw.bytes().any(|b| b.is_ascii_digit() && b != b'0')
 }
-async fn begin(
-    pool: &PgPool,
-    tenant: Uuid,
-) -> Result<sqlx::Transaction<'_, sqlx::Postgres>, StatusCode> {
-    let mut tx = pool
-        .begin()
-        .await
-        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
-    domain::set_tenant(&mut tx, tenant)
-        .await
-        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
-    Ok(tx)
-}
+
 pub(crate) fn routes() -> Router<AppState> {
     Router::new()
         .route(
@@ -108,31 +93,31 @@ async fn map_ledger_account(
     Json(input): Json<LedgerMappingInput>,
 ) -> Response {
     let Some(pool) = s.database else {
-        return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
     };
     let p = match domain::authorize(&h, &pool, "treasury.bank_accounts.map_ledger").await {
         Ok(v) => v,
-        Err(c) => return error(c, "authorization failed"),
+        Err(c) => return domain::error_response(c, "authorization failed"),
     };
     let idem = match key(&h) {
         Ok(v) => v,
-        Err(c) => return error(c, "valid Idempotency-Key required"),
+        Err(c) => return domain::error_response(c, "valid Idempotency-Key required"),
     };
-    let mut tx = match begin(&pool, p.tenant_id).await {
+    let mut tx = match domain::begin_tenant(&pool, p.tenant_id).await {
         Ok(v) => v,
-        Err(c) => return error(c, "database unavailable"),
+        Err(c) => return domain::error_response(c, "database unavailable"),
     };
     let p = match domain::authorize_in_transaction(&h, &mut tx, "treasury.bank_accounts.map_ledger")
         .await
     {
         Ok(v) => v,
-        Err(c) => return error(c, "authorization failed"),
+        Err(c) => return domain::error_response(c, "authorization failed"),
     };
     let request =
         json!({"bank_account_id":bank_account_id,"ledger_account_id":input.ledger_account_id});
     let claim = match domain::claim_idempotency(&mut tx, p.tenant_id, idem, &request).await {
         Ok(v) => v,
-        Err(c) => return error(c, "idempotency conflict"),
+        Err(c) => return domain::error_response(c, "idempotency conflict"),
     };
     if let IdempotencyResult::Replay(status, body) = claim {
         return (
@@ -153,7 +138,7 @@ async fn map_ledger_account(
     .await;
     if !matches!(account, Ok(Some(ref row)) if row.get::<String,_>("account_type")=="ASSET" && row.get::<bool,_>("is_active"))
     {
-        return error(
+        return domain::error_response(
             StatusCode::UNPROCESSABLE_ENTITY,
             "mapped ledger account must be an active tenant-local ASSET account",
         );
@@ -161,7 +146,7 @@ async fn map_ledger_account(
     let updated = sqlx::query("UPDATE bank_accounts SET ledger_account_id=$3 WHERE tenant_id=$1 AND id=$2 AND is_active=true")
         .bind(p.tenant_id).bind(bank_account_id).bind(input.ledger_account_id).execute(&mut *tx).await;
     if !matches!(updated, Ok(ref result) if result.rows_affected()==1) {
-        return error(StatusCode::NOT_FOUND, "active bank account not found");
+        return domain::error_response(StatusCode::NOT_FOUND, "active bank account not found");
     }
     let body =
         json!({"bank_account_id":bank_account_id,"ledger_account_id":input.ledger_account_id});
@@ -180,36 +165,36 @@ async fn map_ledger_account(
             .await
             .is_err()
     {
-        return error(
+        return domain::error_response(
             StatusCode::SERVICE_UNAVAILABLE,
             "audit/idempotency write failed",
         );
     }
     if tx.commit().await.is_err() {
-        return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
     }
     Json(body).into_response()
 }
 
 async fn list_accounts(State(s): State<AppState>, h: HeaderMap) -> Response {
     let Some(pool) = s.database else {
-        return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
     };
     let p = match domain::authorize(&h, &pool, "treasury.bank_accounts.read").await {
         Ok(v) => v,
-        Err(c) => return error(c, "authorization failed"),
+        Err(c) => return domain::error_response(c, "authorization failed"),
     };
-    let mut tx = match begin(&pool, p.tenant_id).await {
+    let mut tx = match domain::begin_tenant(&pool, p.tenant_id).await {
         Ok(v) => v,
-        Err(c) => return error(c, "database unavailable"),
+        Err(c) => return domain::error_response(c, "database unavailable"),
     };
     let p = match domain::authorize_in_transaction(&h, &mut tx, "treasury.bank_accounts.read").await
     {
         Ok(v) => v,
-        Err(c) => return error(c, "authorization failed"),
+        Err(c) => return domain::error_response(c, "authorization failed"),
     };
     let rows=sqlx::query("SELECT id,code,name,bank_name,account_reference,currency,is_active FROM bank_accounts WHERE tenant_id=$1 ORDER BY code LIMIT 500").bind(p.tenant_id).fetch_all(&mut *tx).await;
-    match rows{Ok(rows)=>Json(Value::Array(rows.iter().map(|r|json!({"id":r.get::<Uuid,_>("id"),"code":r.get::<String,_>("code"),"name":r.get::<String,_>("name"),"bank_name":r.get::<String,_>("bank_name"),"account_reference":r.get::<String,_>("account_reference"),"currency":r.get::<String,_>("currency"),"is_active":r.get::<bool,_>("is_active")})).collect())).into_response(),Err(_)=>error(StatusCode::SERVICE_UNAVAILABLE,"database unavailable")}
+    match rows{Ok(rows)=>Json(Value::Array(rows.iter().map(|r|json!({"id":r.get::<Uuid,_>("id"),"code":r.get::<String,_>("code"),"name":r.get::<String,_>("name"),"bank_name":r.get::<String,_>("bank_name"),"account_reference":r.get::<String,_>("account_reference"),"currency":r.get::<String,_>("currency"),"is_active":r.get::<bool,_>("is_active")})).collect())).into_response(),Err(_)=>domain::error_response(StatusCode::SERVICE_UNAVAILABLE,"database unavailable")}
 }
 async fn create_account(
     State(s): State<AppState>,
@@ -217,15 +202,15 @@ async fn create_account(
     Json(input): Json<BankAccountInput>,
 ) -> Response {
     let Some(pool) = s.database else {
-        return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
     };
     let p = match domain::authorize(&h, &pool, "treasury.bank_accounts.create").await {
         Ok(v) => v,
-        Err(c) => return error(c, "authorization failed"),
+        Err(c) => return domain::error_response(c, "authorization failed"),
     };
     let idem = match key(&h) {
         Ok(v) => v,
-        Err(c) => return error(c, "valid Idempotency-Key required"),
+        Err(c) => return domain::error_response(c, "valid Idempotency-Key required"),
     };
     let currency = input.currency.as_deref().unwrap_or("MMK").to_uppercase();
     if input.code.trim().is_empty()
@@ -235,28 +220,28 @@ async fn create_account(
         || currency.len() != 3
         || !currency.bytes().all(|b| b.is_ascii_uppercase())
     {
-        return error(
+        return domain::error_response(
             StatusCode::BAD_REQUEST,
             "bank account fields and a three-letter currency are required",
         );
     }
     let request = match serde_json::to_value(&input) {
         Ok(v) => v,
-        Err(_) => return error(StatusCode::BAD_REQUEST, "invalid request"),
+        Err(_) => return domain::error_response(StatusCode::BAD_REQUEST, "invalid request"),
     };
-    let mut tx = match begin(&pool, p.tenant_id).await {
+    let mut tx = match domain::begin_tenant(&pool, p.tenant_id).await {
         Ok(v) => v,
-        Err(c) => return error(c, "database unavailable"),
+        Err(c) => return domain::error_response(c, "database unavailable"),
     };
     let p = match domain::authorize_in_transaction(&h, &mut tx, "treasury.bank_accounts.create")
         .await
     {
         Ok(v) => v,
-        Err(c) => return error(c, "authorization failed"),
+        Err(c) => return domain::error_response(c, "authorization failed"),
     };
     let claim = match domain::claim_idempotency(&mut tx, p.tenant_id, idem, &request).await {
         Ok(v) => v,
-        Err(c) => return error(c, "idempotency conflict"),
+        Err(c) => return domain::error_response(c, "idempotency conflict"),
     };
     if let IdempotencyResult::Replay(status, body) = claim {
         return (
@@ -270,7 +255,7 @@ async fn create_account(
     };
     let id = Uuid::new_v4();
     if sqlx::query("INSERT INTO bank_accounts(id,tenant_id,code,name,bank_name,account_reference,currency) VALUES($1,$2,$3,$4,$5,$6,$7)")
-        .bind(id).bind(p.tenant_id).bind(input.code.trim()).bind(input.name.trim()).bind(input.bank_name.trim()).bind(input.account_reference.trim()).bind(&currency).execute(&mut *tx).await.is_err(){return error(StatusCode::CONFLICT,"bank account code or data violates tenant constraints");}
+        .bind(id).bind(p.tenant_id).bind(input.code.trim()).bind(input.name.trim()).bind(input.bank_name.trim()).bind(input.account_reference.trim()).bind(&currency).execute(&mut *tx).await.is_err(){return domain::error_response(StatusCode::CONFLICT,"bank account code or data violates tenant constraints");}
     let body =
         json!({"id":id,"code":input.code.trim(),"name":input.name.trim(),"currency":currency});
     if domain::audit(
@@ -288,36 +273,36 @@ async fn create_account(
             .await
             .is_err()
     {
-        return error(
+        return domain::error_response(
             StatusCode::SERVICE_UNAVAILABLE,
             "audit/idempotency write failed",
         );
     }
     if tx.commit().await.is_err() {
-        return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
     }
     (StatusCode::CREATED, Json(body)).into_response()
 }
 async fn list_statement_lines(State(s): State<AppState>, h: HeaderMap) -> Response {
     let Some(pool) = s.database else {
-        return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
     };
     let p = match domain::authorize(&h, &pool, "treasury.bank_statements.read").await {
         Ok(v) => v,
-        Err(c) => return error(c, "authorization failed"),
+        Err(c) => return domain::error_response(c, "authorization failed"),
     };
-    let mut tx = match begin(&pool, p.tenant_id).await {
+    let mut tx = match domain::begin_tenant(&pool, p.tenant_id).await {
         Ok(v) => v,
-        Err(c) => return error(c, "database unavailable"),
+        Err(c) => return domain::error_response(c, "database unavailable"),
     };
     let p = match domain::authorize_in_transaction(&h, &mut tx, "treasury.bank_statements.read")
         .await
     {
         Ok(v) => v,
-        Err(c) => return error(c, "authorization failed"),
+        Err(c) => return domain::error_response(c, "authorization failed"),
     };
     let rows=sqlx::query("SELECT id,bank_account_id,external_reference,transaction_date::text,description,amount::text,currency,reconciled FROM bank_statement_lines WHERE tenant_id=$1 ORDER BY transaction_date DESC LIMIT 1000").bind(p.tenant_id).fetch_all(&mut *tx).await;
-    match rows{Ok(rows)=>Json(Value::Array(rows.iter().map(|r|json!({"id":r.get::<Uuid,_>("id"),"bank_account_id":r.get::<Uuid,_>("bank_account_id"),"external_reference":r.get::<String,_>("external_reference"),"transaction_date":r.get::<String,_>("transaction_date"),"description":r.get::<String,_>("description"),"amount":r.get::<String,_>("amount"),"currency":r.get::<String,_>("currency"),"reconciled":r.get::<bool,_>("reconciled")})).collect())).into_response(),Err(_)=>error(StatusCode::SERVICE_UNAVAILABLE,"database unavailable")}
+    match rows{Ok(rows)=>Json(Value::Array(rows.iter().map(|r|json!({"id":r.get::<Uuid,_>("id"),"bank_account_id":r.get::<Uuid,_>("bank_account_id"),"external_reference":r.get::<String,_>("external_reference"),"transaction_date":r.get::<String,_>("transaction_date"),"description":r.get::<String,_>("description"),"amount":r.get::<String,_>("amount"),"currency":r.get::<String,_>("currency"),"reconciled":r.get::<bool,_>("reconciled")})).collect())).into_response(),Err(_)=>domain::error_response(StatusCode::SERVICE_UNAVAILABLE,"database unavailable")}
 }
 async fn import_statement_lines(
     State(s): State<AppState>,
@@ -325,15 +310,15 @@ async fn import_statement_lines(
     Json(input): Json<StatementImportInput>,
 ) -> Response {
     let Some(pool) = s.database else {
-        return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
     };
     let p = match domain::authorize(&h, &pool, "treasury.bank_statements.create").await {
         Ok(v) => v,
-        Err(c) => return error(c, "authorization failed"),
+        Err(c) => return domain::error_response(c, "authorization failed"),
     };
     let idem = match key(&h) {
         Ok(v) => v,
-        Err(c) => return error(c, "valid Idempotency-Key required"),
+        Err(c) => return domain::error_response(c, "valid Idempotency-Key required"),
     };
     if input.lines.is_empty()
         || input.lines.len() > 1000
@@ -345,24 +330,24 @@ async fn import_statement_lines(
                 || !l.currency.bytes().all(|b| b.is_ascii_uppercase())
         })
     {
-        return error(
+        return domain::error_response(
             StatusCode::BAD_REQUEST,
             "statement import requires 1..=1000 valid unique-reference non-zero amount lines",
         );
     }
     let request = match serde_json::to_value(&input) {
         Ok(v) => v,
-        Err(_) => return error(StatusCode::BAD_REQUEST, "invalid request"),
+        Err(_) => return domain::error_response(StatusCode::BAD_REQUEST, "invalid request"),
     };
-    let mut tx = match begin(&pool, p.tenant_id).await {
+    let mut tx = match domain::begin_tenant(&pool, p.tenant_id).await {
         Ok(v) => v,
-        Err(c) => return error(c, "database unavailable"),
+        Err(c) => return domain::error_response(c, "database unavailable"),
     };
     let p = match domain::authorize_in_transaction(&h, &mut tx, "treasury.bank_statements.create")
         .await
     {
         Ok(v) => v,
-        Err(c) => return error(c, "authorization failed"),
+        Err(c) => return domain::error_response(c, "authorization failed"),
     };
     let active = sqlx::query_scalar::<_, bool>(
         "SELECT is_active FROM bank_accounts WHERE tenant_id=$1 AND id=$2 FOR UPDATE",
@@ -372,14 +357,14 @@ async fn import_statement_lines(
     .fetch_optional(&mut *tx)
     .await;
     if !matches!(active, Ok(Some(true))) {
-        return error(
+        return domain::error_response(
             StatusCode::CONFLICT,
             "active bank account not found in this tenant",
         );
     }
     let claim = match domain::claim_idempotency(&mut tx, p.tenant_id, idem, &request).await {
         Ok(v) => v,
-        Err(c) => return error(c, "idempotency conflict"),
+        Err(c) => return domain::error_response(c, "idempotency conflict"),
     };
     if let IdempotencyResult::Replay(status, body) = claim {
         return (
@@ -396,7 +381,7 @@ async fn import_statement_lines(
         let id = Uuid::new_v4();
         if sqlx::query("INSERT INTO bank_statement_lines(id,tenant_id,bank_account_id,external_reference,transaction_date,description,amount,currency) VALUES($1,$2,$3,$4,$5::date,$6,$7::numeric,$8)")
             .bind(id).bind(p.tenant_id).bind(input.bank_account_id).bind(line.external_reference.trim()).bind(&line.transaction_date).bind(line.description.as_deref().unwrap_or("")).bind(&line.amount).bind(&line.currency).execute(&mut *tx).await.is_err(){
-            return error(StatusCode::CONFLICT,"statement line duplicate reference or invalid date, amount or currency");
+            return domain::error_response(StatusCode::CONFLICT,"statement line duplicate reference or invalid date, amount or currency");
         }
         ids.push(id);
     }
@@ -417,13 +402,13 @@ async fn import_statement_lines(
             .await
             .is_err()
     {
-        return error(
+        return domain::error_response(
             StatusCode::SERVICE_UNAVAILABLE,
             "audit/idempotency write failed",
         );
     }
     if tx.commit().await.is_err() {
-        return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
     }
     (StatusCode::CREATED, Json(body)).into_response()
 }
@@ -467,16 +452,16 @@ async fn create_reconciliation(
     Json(mut input): Json<ReconciliationInput>,
 ) -> Response {
     let Some(pool) = state.database else {
-        return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
     };
     let principal =
         match domain::authorize(&headers, &pool, "treasury.bank_reconciliations.create").await {
             Ok(value) => value,
-            Err(status) => return error(status, "authorization failed"),
+            Err(status) => return domain::error_response(status, "authorization failed"),
         };
     let idempotency_key = match key(&headers) {
         Ok(value) => value,
-        Err(status) => return error(status, "valid Idempotency-Key required"),
+        Err(status) => return domain::error_response(status, "valid Idempotency-Key required"),
     };
 
     if input.statement_start.trim().is_empty()
@@ -486,7 +471,7 @@ async fn create_reconciliation(
         || input.matches.is_empty()
         || input.matches.len() > 1000
     {
-        return error(
+        return domain::error_response(
             StatusCode::BAD_REQUEST,
             "valid statement dates, balances and 1..=1000 matches are required",
         );
@@ -498,7 +483,7 @@ async fn create_reconciliation(
     if input.matches.iter().any(|entry| {
         !statement_ids.insert(entry.statement_line_id) || !journal_ids.insert(entry.journal_line_id)
     }) {
-        return error(
+        return domain::error_response(
             StatusCode::BAD_REQUEST,
             "duplicate statement or journal line matches are not allowed",
         );
@@ -506,12 +491,14 @@ async fn create_reconciliation(
 
     let request = match serde_json::to_value(&input) {
         Ok(value) => value,
-        Err(_) => return error(StatusCode::BAD_REQUEST, "invalid request"),
+        Err(_) => return domain::error_response(StatusCode::BAD_REQUEST, "invalid request"),
     };
 
     let mut tx = match pool.begin().await {
         Ok(value) => value,
-        Err(_) => return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable"),
+        Err(_) => {
+            return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+        }
     };
     if sqlx::query("SET TRANSACTION ISOLATION LEVEL SERIALIZABLE")
         .execute(&mut *tx)
@@ -521,7 +508,7 @@ async fn create_reconciliation(
             .await
             .is_err()
     {
-        return error(
+        return domain::error_response(
             StatusCode::SERVICE_UNAVAILABLE,
             "database transaction could not be initialized",
         );
@@ -535,14 +522,14 @@ async fn create_reconciliation(
     .await
     {
         Ok(value) => value,
-        Err(status) => return error(status, "authorization failed"),
+        Err(status) => return domain::error_response(status, "authorization failed"),
     };
     let claim =
         match domain::claim_idempotency(&mut tx, principal.tenant_id, idempotency_key, &request)
             .await
         {
             Ok(value) => value,
-            Err(status) => return error(status, "idempotency conflict"),
+            Err(status) => return domain::error_response(status, "idempotency conflict"),
         };
     if let IdempotencyResult::Replay(status, body) = claim {
         return (
@@ -567,14 +554,19 @@ async fn create_reconciliation(
     .await;
     let bank = match bank {
         Ok(Some(row)) => row,
-        Ok(None) => return error(StatusCode::NOT_FOUND, "bank account not found"),
-        Err(_) => return error(StatusCode::SERVICE_UNAVAILABLE, "bank account unavailable"),
+        Ok(None) => return domain::error_response(StatusCode::NOT_FOUND, "bank account not found"),
+        Err(_) => {
+            return domain::error_response(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "bank account unavailable",
+            );
+        }
     };
     if !bank.get::<bool, _>("is_active") {
-        return error(StatusCode::CONFLICT, "bank account is inactive");
+        return domain::error_response(StatusCode::CONFLICT, "bank account is inactive");
     }
     let Some(ledger_account_id) = bank.get::<Option<Uuid>, _>("ledger_account_id") else {
-        return error(
+        return domain::error_response(
             StatusCode::CONFLICT,
             "bank account must be mapped to a ledger account",
         );
@@ -582,7 +574,7 @@ async fn create_reconciliation(
     if bank.get::<Option<String>, _>("account_type").as_deref() != Some("ASSET")
         || bank.get::<Option<bool>, _>("ledger_is_active") != Some(true)
     {
-        return error(
+        return domain::error_response(
             StatusCode::CONFLICT,
             "bank account must map to an active tenant-local ASSET account",
         );
@@ -595,7 +587,7 @@ async fn create_reconciliation(
         .fetch_one(&mut *tx)
         .await;
     if !matches!(date_check, Ok(true)) {
-        return error(
+        return domain::error_response(
             StatusCode::BAD_REQUEST,
             "statement start must not be after statement end",
         );
@@ -617,14 +609,14 @@ async fn create_reconciliation(
     let statement_rows = match statement_rows {
         Ok(rows) => rows,
         Err(_) => {
-            return error(
+            return domain::error_response(
                 StatusCode::SERVICE_UNAVAILABLE,
                 "statement lines unavailable",
             );
         }
     };
     if statement_rows.len() != input.matches.len() {
-        return error(
+        return domain::error_response(
             StatusCode::CONFLICT,
             "every statement line in the period must be matched exactly once",
         );
@@ -634,14 +626,14 @@ async fn create_reconciliation(
     for row in statement_rows {
         let id: Uuid = row.get("id");
         if row.get::<bool, _>("reconciled") {
-            return error(
+            return domain::error_response(
                 StatusCode::CONFLICT,
                 "statement period contains an already reconciled line",
             );
         }
         let currency: String = row.get("currency");
         if currency != bank_currency {
-            return error(
+            return domain::error_response(
                 StatusCode::CONFLICT,
                 "statement line currency differs from the bank account currency",
             );
@@ -660,7 +652,7 @@ async fn create_reconciliation(
         .iter()
         .any(|entry| !statement_map.contains_key(&entry.statement_line_id))
     {
-        return error(
+        return domain::error_response(
             StatusCode::UNPROCESSABLE_ENTITY,
             "statement line does not belong to this bank account and period",
         );
@@ -684,7 +676,7 @@ async fn create_reconciliation(
     .await
     .is_err()
     {
-        return error(StatusCode::CONFLICT, "reconciliation header could not be created");
+        return domain::error_response(StatusCode::CONFLICT, "reconciliation header could not be created");
     }
 
     for entry in &input.matches {
@@ -692,7 +684,7 @@ async fn create_reconciliation(
             match statement_map.get(&entry.statement_line_id) {
                 Some(value) => value,
                 None => {
-                    return error(
+                    return domain::error_response(
                         StatusCode::UNPROCESSABLE_ENTITY,
                         "statement line is unavailable",
                     );
@@ -714,17 +706,22 @@ async fn create_reconciliation(
         let journal = match journal {
             Ok(Some(row)) => row,
             Ok(None) => {
-                return error(
+                return domain::error_response(
                     StatusCode::UNPROCESSABLE_ENTITY,
                     "journal line is not a posted entry for this bank ledger account",
                 );
             }
-            Err(_) => return error(StatusCode::SERVICE_UNAVAILABLE, "ledger entry unavailable"),
+            Err(_) => {
+                return domain::error_response(
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    "ledger entry unavailable",
+                );
+            }
         };
         if journal.get::<String, _>("currency") != *currency
             || journal.get::<String, _>("effective_date") != *statement_date
         {
-            return error(
+            return domain::error_response(
                 StatusCode::CONFLICT,
                 "ledger and statement dates or currencies do not match",
             );
@@ -737,7 +734,7 @@ async fn create_reconciliation(
                 .fetch_one(&mut *tx)
                 .await;
         if !matches!(exact_amount, Ok(true)) {
-            return error(
+            return domain::error_response(
                 StatusCode::CONFLICT,
                 "statement amount does not exactly match the signed ledger movement",
             );
@@ -750,7 +747,7 @@ async fn create_reconciliation(
         .fetch_one(&mut *tx)
         .await;
         if !matches!(already_linked, Ok(false)) {
-            return error(
+            return domain::error_response(
                 StatusCode::CONFLICT,
                 "ledger line has already been reconciled",
             );
@@ -771,7 +768,7 @@ async fn create_reconciliation(
         .await
         .is_err()
         {
-            return error(
+            return domain::error_response(
                 StatusCode::CONFLICT,
                 "statement or ledger line is already linked to another reconciliation",
             );
@@ -787,7 +784,7 @@ async fn create_reconciliation(
         .map(|result| result.rows_affected() == 1)
         .unwrap_or(false)
         {
-            return error(
+            return domain::error_response(
                 StatusCode::CONFLICT,
                 "statement line reconciliation state changed",
             );
@@ -823,7 +820,7 @@ async fn create_reconciliation(
     let (opening_ledger, closing_ledger) = match (opening_ledger, closing_ledger) {
         (Ok(opening), Ok(closing)) => (opening, closing),
         _ => {
-            return error(
+            return domain::error_response(
                 StatusCode::SERVICE_UNAVAILABLE,
                 "ledger balances unavailable",
             );
@@ -838,7 +835,7 @@ async fn create_reconciliation(
             .fetch_one(&mut *tx)
             .await;
     if !matches!(balances_match, Ok(true)) {
-        return error(
+        return domain::error_response(
             StatusCode::CONFLICT,
             "statement opening or closing balance does not reconcile to the posted general ledger",
         );
@@ -859,7 +856,7 @@ async fn create_reconciliation(
     .fetch_one(&mut *tx)
     .await;
     if !matches!(statement_roll_forward, Ok(true)) {
-        return error(
+        return domain::error_response(
             StatusCode::CONFLICT,
             "statement lines do not roll forward from opening to closing balance",
         );
@@ -875,7 +872,7 @@ async fn create_reconciliation(
     .await
     .is_err()
     {
-        return error(
+        return domain::error_response(
             StatusCode::SERVICE_UNAVAILABLE,
             "reconciliation completion failed",
         );
@@ -906,13 +903,13 @@ async fn create_reconciliation(
             .await
             .is_err()
     {
-        return error(
+        return domain::error_response(
             StatusCode::SERVICE_UNAVAILABLE,
             "audit/idempotency write failed",
         );
     }
     if tx.commit().await.is_err() {
-        return error(
+        return domain::error_response(
             StatusCode::SERVICE_UNAVAILABLE,
             "reconciliation transaction failed",
         );

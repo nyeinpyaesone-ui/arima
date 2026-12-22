@@ -1,10 +1,16 @@
-use axum::http::{HeaderMap, StatusCode};
+use axum::{
+    http::{HeaderMap, StatusCode},
+    response::Response,
+};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
-use sqlx::{Postgres, Row, Transaction};
+use sqlx::{PgPool, Postgres, Row, Transaction};
 use uuid::Uuid;
 
-use crate::auth::{self, Principal};
+use crate::{
+    auth::{self, Principal},
+    contract,
+};
 
 pub(crate) fn sha256_hex(bytes: &[u8]) -> String {
     Sha256::digest(bytes)
@@ -82,6 +88,28 @@ pub async fn set_tenant(
         .execute(&mut **tx)
         .await?;
     Ok(())
+}
+
+/// Shared wrapper over `contract::error_response` so modules do not each
+/// redeclare the same one-line helper.
+pub(crate) fn error_response(status: StatusCode, detail: &'static str) -> Response {
+    contract::error_response(status, detail)
+}
+
+/// Begin a tenant-scoped transaction. Extracted once because every module
+/// repeated `pool.begin()` + `set_tenant` + `SERVICE_UNAVAILABLE` mapping.
+pub async fn begin_tenant(
+    pool: &PgPool,
+    tenant: Uuid,
+) -> Result<Transaction<'_, Postgres>, StatusCode> {
+    let mut tx = pool
+        .begin()
+        .await
+        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+    set_tenant(&mut tx, tenant)
+        .await
+        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+    Ok(tx)
 }
 
 pub async fn audit(

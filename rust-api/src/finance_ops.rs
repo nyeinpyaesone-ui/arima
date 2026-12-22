@@ -63,9 +63,6 @@ struct SupplierPaymentInput {
     paid_on: String,
 }
 
-fn error(s: StatusCode, d: &'static str) -> Response {
-    crate::contract::error_response(s, d)
-}
 fn key(h: &HeaderMap) -> Result<&str, StatusCode> {
     h.get("idempotency-key")
         .and_then(|v| v.to_str().ok())
@@ -99,19 +96,6 @@ fn invoice_source_state_valid(table: &str, status: &str) -> bool {
         "supplier_invoices" => matches!(status, "APPROVED" | "PARTIALLY_RECEIVED" | "RECEIVED"),
         _ => false,
     }
-}
-async fn begin(
-    pool: &PgPool,
-    tenant: Uuid,
-) -> Result<sqlx::Transaction<'_, sqlx::Postgres>, StatusCode> {
-    let mut tx = pool
-        .begin()
-        .await
-        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
-    domain::set_tenant(&mut tx, tenant)
-        .await
-        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
-    Ok(tx)
 }
 pub(crate) fn routes() -> Router<AppState> {
     Router::new()
@@ -171,7 +155,7 @@ async fn create_invoice(input: InvoiceCreate<'_>) -> Result<(u16, Value), Status
         due,
         lines,
     } = input;
-    let mut tx = begin(pool, tenant).await?;
+    let mut tx = domain::begin_tenant(pool, tenant).await?;
     let p = domain::authorize_in_transaction(h, &mut tx, permission).await?;
     let req = json!({"table":table,"party":party,"source":source,"number":number,"currency":curr,"subtotal":subtotal,"tax":tax,"due":due,"lines":lines});
     let claim = domain::claim_idempotency(&mut tx, tenant, idem, &req).await?;
@@ -423,19 +407,19 @@ async fn create_sales_invoice(
     Json(i): Json<SalesInvoiceInput>,
 ) -> Response {
     let Some(pool) = s.database else {
-        return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
     };
     let p = match domain::authorize(&h, &pool, "sales.invoices.create").await {
         Ok(v) => v,
-        Err(c) => return error(c, "authorization failed"),
+        Err(c) => return domain::error_response(c, "authorization failed"),
     };
     let idem = match key(&h) {
         Ok(v) => v,
-        Err(c) => return error(c, "Idempotency-Key required"),
+        Err(c) => return domain::error_response(c, "Idempotency-Key required"),
     };
     let curr = match currency(i.currency.as_deref()) {
         Some(v) => v,
-        None => return error(StatusCode::BAD_REQUEST, "invalid currency"),
+        None => return domain::error_response(StatusCode::BAD_REQUEST, "invalid currency"),
     };
     let tax = i.tax_amount.as_deref().unwrap_or("0");
     if i.invoice_number.trim().is_empty()
@@ -453,7 +437,7 @@ async fn create_sales_invoice(
                     .is_some_and(|value| value.chars().count() > 255)
         })
     {
-        return error(
+        return domain::error_response(
             StatusCode::BAD_REQUEST,
             "invalid invoice number, totals or lines",
         );
@@ -483,7 +467,7 @@ async fn create_sales_invoice(
             Json(b),
         )
             .into_response(),
-        Err(c) => error(
+        Err(c) => domain::error_response(
             c,
             "invoice creation rejected; verify customer, source order, lines and totals",
         ),
@@ -496,19 +480,19 @@ async fn create_supplier_invoice(
     Json(i): Json<SupplierInvoiceInput>,
 ) -> Response {
     let Some(pool) = s.database else {
-        return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
     };
     let p = match domain::authorize(&h, &pool, "finance.supplier_invoices.create").await {
         Ok(v) => v,
-        Err(c) => return error(c, "authorization failed"),
+        Err(c) => return domain::error_response(c, "authorization failed"),
     };
     let idem = match key(&h) {
         Ok(v) => v,
-        Err(c) => return error(c, "Idempotency-Key required"),
+        Err(c) => return domain::error_response(c, "Idempotency-Key required"),
     };
     let curr = match currency(i.currency.as_deref()) {
         Some(v) => v,
-        None => return error(StatusCode::BAD_REQUEST, "invalid currency"),
+        None => return domain::error_response(StatusCode::BAD_REQUEST, "invalid currency"),
     };
     let tax = i.tax_amount.as_deref().unwrap_or("0");
     if i.invoice_number.trim().is_empty()
@@ -526,7 +510,7 @@ async fn create_supplier_invoice(
                     .is_some_and(|value| value.chars().count() > 255)
         })
     {
-        return error(
+        return domain::error_response(
             StatusCode::BAD_REQUEST,
             "invalid supplier invoice number, totals or lines",
         );
@@ -556,7 +540,7 @@ async fn create_supplier_invoice(
             Json(b),
         )
             .into_response(),
-        Err(c) => error(
+        Err(c) => domain::error_response(
             c,
             "supplier invoice creation rejected; verify supplier, purchase order, lines and totals",
         ),
@@ -636,38 +620,38 @@ async fn create_payment(s: AppState, h: HeaderMap, input: PaymentCreate<'_>) -> 
         permission,
     } = input;
     let Some(pool) = s.database else {
-        return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
     };
     let p = match domain::authorize(&h, &pool, permission).await {
         Ok(v) => v,
-        Err(c) => return error(c, "authorization failed"),
+        Err(c) => return domain::error_response(c, "authorization failed"),
     };
     let idem = match key(&h) {
         Ok(v) => v,
-        Err(c) => return error(c, "Idempotency-Key required"),
+        Err(c) => return domain::error_response(c, "Idempotency-Key required"),
     };
     let curr = match currency(curr) {
         Some(v) => v,
-        None => return error(StatusCode::BAD_REQUEST, "invalid currency"),
+        None => return domain::error_response(StatusCode::BAD_REQUEST, "invalid currency"),
     };
     if number.trim().is_empty() || number.trim().chars().count() > 48 || !decimal(amount, true) {
-        return error(
+        return domain::error_response(
             StatusCode::BAD_REQUEST,
             "payment number and positive amount are required",
         );
     }
-    let mut tx = match begin(&pool, p.tenant_id).await {
+    let mut tx = match domain::begin_tenant(&pool, p.tenant_id).await {
         Ok(v) => v,
-        Err(c) => return error(c, "database unavailable"),
+        Err(c) => return domain::error_response(c, "database unavailable"),
     };
     let principal = match domain::authorize_in_transaction(&h, &mut tx, permission).await {
         Ok(v) => v,
-        Err(c) => return error(c, "authorization failed"),
+        Err(c) => return domain::error_response(c, "authorization failed"),
     };
     let req = json!({"party":party,"number":number,"currency":curr,"amount":amount,"date":date,"table":table});
     let claim = match domain::claim_idempotency(&mut tx, p.tenant_id, idem, &req).await {
         Ok(v) => v,
-        Err(c) => return error(c, "idempotency conflict"),
+        Err(c) => return domain::error_response(c, "idempotency conflict"),
     };
     if let IdempotencyResult::Replay(st, b) = claim {
         return (StatusCode::from_u16(st).unwrap_or(StatusCode::OK), Json(b)).into_response();
@@ -692,7 +676,7 @@ async fn create_payment(s: AppState, h: HeaderMap, input: PaymentCreate<'_>) -> 
         .await
         .is_err()
     {
-        return error(
+        return domain::error_response(
             StatusCode::CONFLICT,
             "payment violates party, date, amount or unique-number constraints",
         );
@@ -714,13 +698,13 @@ async fn create_payment(s: AppState, h: HeaderMap, input: PaymentCreate<'_>) -> 
             .await
             .is_err()
     {
-        return error(
+        return domain::error_response(
             StatusCode::SERVICE_UNAVAILABLE,
             "audit/idempotency write failed",
         );
     }
     if tx.commit().await.is_err() {
-        return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
     }
     (StatusCode::CREATED, Json(body)).into_response()
 }
@@ -732,19 +716,19 @@ async fn list_table(
     sql: &'static str,
 ) -> Response {
     let Some(pool) = s.database else {
-        return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
     };
     let p = match domain::authorize(&h, &pool, permission).await {
         Ok(v) => v,
-        Err(c) => return error(c, "authorization failed"),
+        Err(c) => return domain::error_response(c, "authorization failed"),
     };
-    let mut tx = match begin(&pool, p.tenant_id).await {
+    let mut tx = match domain::begin_tenant(&pool, p.tenant_id).await {
         Ok(v) => v,
-        Err(c) => return error(c, "database unavailable"),
+        Err(c) => return domain::error_response(c, "database unavailable"),
     };
     let p = match domain::authorize_in_transaction(&h, &mut tx, permission).await {
         Ok(v) => v,
-        Err(c) => return error(c, "authorization failed"),
+        Err(c) => return domain::error_response(c, "authorization failed"),
     };
     match sqlx::query(sql).bind(p.tenant_id).fetch_all(&mut *tx).await {
         Ok(rows) => Json(Value::Array(
@@ -765,7 +749,7 @@ async fn list_table(
                 .collect(),
         ))
         .into_response(),
-        Err(_) => error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable"),
+        Err(_) => domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable"),
     }
 }
 async fn list_sales_invoices(State(s): State<AppState>, h: HeaderMap) -> Response {

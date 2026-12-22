@@ -11,31 +11,29 @@ use uuid::Uuid;
 
 use crate::{AppState, domain};
 
-fn error(status: StatusCode, detail: &'static str) -> Response {
-    crate::contract::error_response(status, detail)
-}
-
 pub(crate) fn routes() -> Router<AppState> {
     Router::new().route("/finance/reports/posting-integrity", get(posting_integrity))
 }
 
 async fn posting_integrity(State(state): State<AppState>, headers: HeaderMap) -> Response {
     let Some(pool) = state.database else {
-        return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
     };
     let principal = match domain::authorize(&headers, &pool, "accounting.journals.read").await {
         Ok(value) => value,
-        Err(status) => return error(status, "authorization failed"),
+        Err(status) => return domain::error_response(status, "authorization failed"),
     };
     let mut tx = match pool.begin().await {
         Ok(value) => value,
-        Err(_) => return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable"),
+        Err(_) => {
+            return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+        }
     };
     if domain::set_tenant(&mut tx, principal.tenant_id)
         .await
         .is_err()
     {
-        return error(
+        return domain::error_response(
             StatusCode::SERVICE_UNAVAILABLE,
             "tenant context unavailable",
         );
@@ -43,7 +41,7 @@ async fn posting_integrity(State(state): State<AppState>, headers: HeaderMap) ->
     if let Err(status) =
         domain::authorize_in_transaction(&headers, &mut tx, "accounting.journals.read").await
     {
-        return error(status, "authorization failed");
+        return domain::error_response(status, "authorization failed");
     }
 
     let checks = [
@@ -106,7 +104,7 @@ async fn posting_integrity(State(state): State<AppState>, headers: HeaderMap) ->
         {
             Ok(value) => value,
             Err(_) => {
-                return error(
+                return domain::error_response(
                     StatusCode::SERVICE_UNAVAILABLE,
                     "posting integrity query failed",
                 );

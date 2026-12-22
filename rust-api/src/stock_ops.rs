@@ -7,7 +7,7 @@ use axum::{
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use sqlx::{PgPool, Row};
+use sqlx::Row;
 use uuid::Uuid;
 
 use crate::{
@@ -45,10 +45,6 @@ struct AdjustmentInput {
     lines: Vec<AdjustmentLine>,
 }
 
-fn error(status: StatusCode, detail: &'static str) -> Response {
-    crate::contract::error_response(status, detail)
-}
-
 fn key(headers: &HeaderMap) -> Result<&str, StatusCode> {
     headers
         .get("idempotency-key")
@@ -81,20 +77,6 @@ fn decimal(value: &str, positive: bool) -> bool {
         || fraction.is_some_and(|v| v.bytes().any(|b| b != b'0'))
 }
 
-async fn begin(
-    pool: &PgPool,
-    tenant: Uuid,
-) -> Result<sqlx::Transaction<'_, sqlx::Postgres>, StatusCode> {
-    let mut tx = pool
-        .begin()
-        .await
-        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
-    domain::set_tenant(&mut tx, tenant)
-        .await
-        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
-    Ok(tx)
-}
-
 pub(crate) fn routes() -> Router<AppState> {
     Router::new()
         .route(
@@ -114,25 +96,25 @@ pub(crate) fn routes() -> Router<AppState> {
 
 async fn list_transfers(State(state): State<AppState>, headers: HeaderMap) -> Response {
     let Some(pool) = state.database else {
-        return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
     };
     let principal = match domain::authorize(&headers, &pool, "inventory.transfers.read").await {
         Ok(v) => v,
-        Err(s) => return error(s, "authorization failed"),
+        Err(s) => return domain::error_response(s, "authorization failed"),
     };
-    let mut tx = match begin(&pool, principal.tenant_id).await {
+    let mut tx = match domain::begin_tenant(&pool, principal.tenant_id).await {
         Ok(v) => v,
-        Err(s) => return error(s, "database unavailable"),
+        Err(s) => return domain::error_response(s, "database unavailable"),
     };
     let p = match domain::authorize_in_transaction(&headers, &mut tx, "inventory.transfers.read")
         .await
     {
         Ok(v) => v,
-        Err(s) => return error(s, "authorization failed"),
+        Err(s) => return domain::error_response(s, "authorization failed"),
     };
     let rows=sqlx::query("SELECT t.id,t.transfer_number,t.source_warehouse_id,t.target_warehouse_id,t.status,t.created_at::text,COALESCE((SELECT jsonb_agg(jsonb_build_object('item_id',l.item_id,'quantity',l.quantity::text) ORDER BY l.line_number) FROM stock_transfer_lines l WHERE l.tenant_id=t.tenant_id AND l.transfer_id=t.id),'[]'::jsonb) lines FROM stock_transfers t WHERE t.tenant_id=$1 ORDER BY t.created_at DESC LIMIT 500")
         .bind(p.tenant_id).fetch_all(&mut *tx).await;
-    match rows{Ok(rows)=>Json(Value::Array(rows.iter().map(|r|json!({"id":r.get::<Uuid,_>("id"),"transfer_number":r.get::<String,_>("transfer_number"),"source_warehouse_id":r.get::<Uuid,_>("source_warehouse_id"),"target_warehouse_id":r.get::<Uuid,_>("target_warehouse_id"),"status":r.get::<String,_>("status"),"created_at":r.get::<String,_>("created_at"),"lines":r.get::<Value,_>("lines")})).collect())).into_response(),Err(_)=>error(StatusCode::SERVICE_UNAVAILABLE,"database unavailable")}
+    match rows{Ok(rows)=>Json(Value::Array(rows.iter().map(|r|json!({"id":r.get::<Uuid,_>("id"),"transfer_number":r.get::<String,_>("transfer_number"),"source_warehouse_id":r.get::<Uuid,_>("source_warehouse_id"),"target_warehouse_id":r.get::<Uuid,_>("target_warehouse_id"),"status":r.get::<String,_>("status"),"created_at":r.get::<String,_>("created_at"),"lines":r.get::<Value,_>("lines")})).collect())).into_response(),Err(_)=>domain::error_response(StatusCode::SERVICE_UNAVAILABLE,"database unavailable")}
 }
 
 async fn create_transfer(
@@ -141,15 +123,15 @@ async fn create_transfer(
     Json(input): Json<TransferInput>,
 ) -> Response {
     let Some(pool) = state.database else {
-        return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
     };
     let principal = match domain::authorize(&headers, &pool, "inventory.transfers.create").await {
         Ok(v) => v,
-        Err(s) => return error(s, "authorization failed"),
+        Err(s) => return domain::error_response(s, "authorization failed"),
     };
     let idem = match key(&headers) {
         Ok(v) => v,
-        Err(s) => return error(s, "valid Idempotency-Key required"),
+        Err(s) => return domain::error_response(s, "valid Idempotency-Key required"),
     };
     if input.transfer_number.trim().is_empty()
         || input.transfer_number.len() > 48
@@ -158,28 +140,28 @@ async fn create_transfer(
         || input.lines.len() > 500
         || input.lines.iter().any(|l| !decimal(&l.quantity, true))
     {
-        return error(
+        return domain::error_response(
             StatusCode::BAD_REQUEST,
             "transfer requires a number, distinct warehouses and 1..=500 positive quantity lines",
         );
     }
     let request = match serde_json::to_value(&input) {
         Ok(v) => v,
-        Err(_) => return error(StatusCode::BAD_REQUEST, "invalid request"),
+        Err(_) => return domain::error_response(StatusCode::BAD_REQUEST, "invalid request"),
     };
-    let mut tx = match begin(&pool, principal.tenant_id).await {
+    let mut tx = match domain::begin_tenant(&pool, principal.tenant_id).await {
         Ok(v) => v,
-        Err(s) => return error(s, "database unavailable"),
+        Err(s) => return domain::error_response(s, "database unavailable"),
     };
     let p = match domain::authorize_in_transaction(&headers, &mut tx, "inventory.transfers.create")
         .await
     {
         Ok(v) => v,
-        Err(s) => return error(s, "authorization failed"),
+        Err(s) => return domain::error_response(s, "authorization failed"),
     };
     let claim = match domain::claim_idempotency(&mut tx, p.tenant_id, idem, &request).await {
         Ok(v) => v,
-        Err(s) => return error(s, "idempotency conflict"),
+        Err(s) => return domain::error_response(s, "idempotency conflict"),
     };
     if let IdempotencyResult::Replay(status, body) = claim {
         return (
@@ -199,7 +181,7 @@ async fn create_transfer(
     .fetch_all(&mut *tx)
     .await;
     if warehouses.map_or(true, |v| v.len() != 2) {
-        return error(
+        return domain::error_response(
             StatusCode::CONFLICT,
             "both transfer warehouses must be active in this tenant",
         );
@@ -207,7 +189,7 @@ async fn create_transfer(
     let id = Uuid::new_v4();
     if sqlx::query("INSERT INTO stock_transfers(id,tenant_id,transfer_number,source_warehouse_id,target_warehouse_id,created_by) VALUES($1,$2,$3,$4,$5,$6)")
         .bind(id).bind(p.tenant_id).bind(input.transfer_number.trim()).bind(input.source_warehouse_id).bind(input.target_warehouse_id).bind(p.user_id).execute(&mut *tx).await.is_err(){
-        return error(StatusCode::CONFLICT,"transfer number or header violates tenant constraints");
+        return domain::error_response(StatusCode::CONFLICT,"transfer number or header violates tenant constraints");
     }
     for (i, line) in input.lines.iter().enumerate() {
         let active = sqlx::query_scalar::<_, bool>(
@@ -218,14 +200,14 @@ async fn create_transfer(
         .fetch_optional(&mut *tx)
         .await;
         if !matches!(active, Ok(Some(true))) {
-            return error(
+            return domain::error_response(
                 StatusCode::CONFLICT,
                 "transfer line references an inactive or unknown item",
             );
         }
         if sqlx::query("INSERT INTO stock_transfer_lines(id,tenant_id,transfer_id,line_number,item_id,quantity) VALUES($1,$2,$3,$4,$5,$6::numeric)")
             .bind(Uuid::new_v4()).bind(p.tenant_id).bind(id).bind((i+1) as i32).bind(line.item_id).bind(&line.quantity).execute(&mut *tx).await.is_err(){
-            return error(StatusCode::BAD_REQUEST,"invalid transfer line");
+            return domain::error_response(StatusCode::BAD_REQUEST,"invalid transfer line");
         }
     }
     let body = json!({"id":id,"transfer_number":input.transfer_number.trim(),"status":"DRAFT","line_count":input.lines.len()});
@@ -244,13 +226,13 @@ async fn create_transfer(
             .await
             .is_err()
     {
-        return error(
+        return domain::error_response(
             StatusCode::SERVICE_UNAVAILABLE,
             "audit/idempotency write failed",
         );
     }
     if tx.commit().await.is_err() {
-        return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
     }
     (StatusCode::CREATED, Json(body)).into_response()
 }
@@ -261,30 +243,30 @@ async fn post_transfer(
     Path(id): Path<Uuid>,
 ) -> Response {
     let Some(pool) = state.database else {
-        return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
     };
     let principal = match domain::authorize(&headers, &pool, "inventory.transfers.create").await {
         Ok(v) => v,
-        Err(s) => return error(s, "authorization failed"),
+        Err(s) => return domain::error_response(s, "authorization failed"),
     };
     let idem = match key(&headers) {
         Ok(v) => v,
-        Err(s) => return error(s, "valid Idempotency-Key required"),
+        Err(s) => return domain::error_response(s, "valid Idempotency-Key required"),
     };
     let request = json!({"action":"post_stock_transfer","id":id});
-    let mut tx = match begin(&pool, principal.tenant_id).await {
+    let mut tx = match domain::begin_tenant(&pool, principal.tenant_id).await {
         Ok(v) => v,
-        Err(s) => return error(s, "database unavailable"),
+        Err(s) => return domain::error_response(s, "database unavailable"),
     };
     let p = match domain::authorize_in_transaction(&headers, &mut tx, "inventory.transfers.create")
         .await
     {
         Ok(v) => v,
-        Err(s) => return error(s, "authorization failed"),
+        Err(s) => return domain::error_response(s, "authorization failed"),
     };
     let claim = match domain::claim_idempotency(&mut tx, p.tenant_id, idem, &request).await {
         Ok(v) => v,
-        Err(s) => return error(s, "idempotency conflict"),
+        Err(s) => return domain::error_response(s, "idempotency conflict"),
     };
     if let IdempotencyResult::Replay(status, body) = claim {
         return (
@@ -299,21 +281,21 @@ async fn post_transfer(
     let header=sqlx::query("SELECT transfer_number,source_warehouse_id,target_warehouse_id,status FROM stock_transfers WHERE tenant_id=$1 AND id=$2 FOR UPDATE")
         .bind(p.tenant_id).bind(id).fetch_optional(&mut *tx).await;
     let Ok(Some(h)) = header else {
-        return error(StatusCode::NOT_FOUND, "transfer not found");
+        return domain::error_response(StatusCode::NOT_FOUND, "transfer not found");
     };
     if h.get::<String, _>("status") != "DRAFT" {
-        return error(StatusCode::CONFLICT, "only draft transfers can be posted");
+        return domain::error_response(StatusCode::CONFLICT, "only draft transfers can be posted");
     }
     let lines=sqlx::query("SELECT item_id,quantity::text FROM stock_transfer_lines WHERE tenant_id=$1 AND transfer_id=$2 ORDER BY line_number")
         .bind(p.tenant_id).bind(id).fetch_all(&mut *tx).await;
     let Ok(lines) = lines else {
-        return error(
+        return domain::error_response(
             StatusCode::SERVICE_UNAVAILABLE,
             "transfer lines unavailable",
         );
     };
     if lines.is_empty() {
-        return error(StatusCode::CONFLICT, "transfer has no lines");
+        return domain::error_response(StatusCode::CONFLICT, "transfer has no lines");
     }
     let source: Uuid = h.get("source_warehouse_id");
     let target: Uuid = h.get("target_warehouse_id");
@@ -323,14 +305,14 @@ async fn post_transfer(
         let movement=sqlx::query("INSERT INTO stock_movements(id,tenant_id,warehouse_id,item_id,movement_type,direction,quantity,source_type,source_id,created_by) VALUES($1,$2,$3,$4,'ISSUE','OUT',$5::numeric,'STOCK_TRANSFER',$6,$7)")
             .bind(Uuid::new_v4()).bind(p.tenant_id).bind(source).bind(item).bind(&qty).bind(id.to_string()).bind(p.user_id).execute(&mut *tx).await;
         if movement.is_err() {
-            return error(
+            return domain::error_response(
                 StatusCode::CONFLICT,
                 "insufficient source stock or invalid outbound movement",
             );
         }
         if sqlx::query("INSERT INTO stock_movements(id,tenant_id,warehouse_id,item_id,movement_type,direction,quantity,source_type,source_id,created_by) VALUES($1,$2,$3,$4,'RECEIPT','IN',$5::numeric,'STOCK_TRANSFER',$6,$7)")
             .bind(Uuid::new_v4()).bind(p.tenant_id).bind(target).bind(item).bind(&qty).bind(id.to_string()).bind(p.user_id).execute(&mut *tx).await.is_err(){
-            return error(StatusCode::SERVICE_UNAVAILABLE,"inbound transfer movement failed");
+            return domain::error_response(StatusCode::SERVICE_UNAVAILABLE,"inbound transfer movement failed");
         }
     }
     if sqlx::query("UPDATE stock_transfers SET status='POSTED' WHERE tenant_id=$1 AND id=$2")
@@ -340,7 +322,7 @@ async fn post_transfer(
         .await
         .is_err()
     {
-        return error(
+        return domain::error_response(
             StatusCode::SERVICE_UNAVAILABLE,
             "transfer state update failed",
         );
@@ -361,38 +343,38 @@ async fn post_transfer(
             .await
             .is_err()
     {
-        return error(
+        return domain::error_response(
             StatusCode::SERVICE_UNAVAILABLE,
             "audit/idempotency write failed",
         );
     }
     if tx.commit().await.is_err() {
-        return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
     }
     (StatusCode::OK, Json(body)).into_response()
 }
 
 async fn list_adjustments(State(state): State<AppState>, headers: HeaderMap) -> Response {
     let Some(pool) = state.database else {
-        return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
     };
     let principal = match domain::authorize(&headers, &pool, "inventory.adjustments.read").await {
         Ok(v) => v,
-        Err(s) => return error(s, "authorization failed"),
+        Err(s) => return domain::error_response(s, "authorization failed"),
     };
-    let mut tx = match begin(&pool, principal.tenant_id).await {
+    let mut tx = match domain::begin_tenant(&pool, principal.tenant_id).await {
         Ok(v) => v,
-        Err(s) => return error(s, "database unavailable"),
+        Err(s) => return domain::error_response(s, "database unavailable"),
     };
     let p = match domain::authorize_in_transaction(&headers, &mut tx, "inventory.adjustments.read")
         .await
     {
         Ok(v) => v,
-        Err(s) => return error(s, "authorization failed"),
+        Err(s) => return domain::error_response(s, "authorization failed"),
     };
     let rows=sqlx::query("SELECT a.id,a.adjustment_number,a.warehouse_id,a.reason,a.status,a.created_at::text,COALESCE((SELECT jsonb_agg(jsonb_build_object('item_id',l.item_id,'direction',l.direction,'quantity',l.quantity::text,'unit_cost',l.unit_cost::text) ORDER BY l.line_number) FROM stock_adjustment_lines l WHERE l.tenant_id=a.tenant_id AND l.adjustment_id=a.id),'[]'::jsonb) lines FROM stock_adjustments a WHERE a.tenant_id=$1 ORDER BY a.created_at DESC LIMIT 500")
         .bind(p.tenant_id).fetch_all(&mut *tx).await;
-    match rows{Ok(rows)=>Json(Value::Array(rows.iter().map(|r|json!({"id":r.get::<Uuid,_>("id"),"adjustment_number":r.get::<String,_>("adjustment_number"),"warehouse_id":r.get::<Uuid,_>("warehouse_id"),"reason":r.get::<String,_>("reason"),"status":r.get::<String,_>("status"),"created_at":r.get::<String,_>("created_at"),"lines":r.get::<Value,_>("lines")})).collect())).into_response(),Err(_)=>error(StatusCode::SERVICE_UNAVAILABLE,"database unavailable")}
+    match rows{Ok(rows)=>Json(Value::Array(rows.iter().map(|r|json!({"id":r.get::<Uuid,_>("id"),"adjustment_number":r.get::<String,_>("adjustment_number"),"warehouse_id":r.get::<Uuid,_>("warehouse_id"),"reason":r.get::<String,_>("reason"),"status":r.get::<String,_>("status"),"created_at":r.get::<String,_>("created_at"),"lines":r.get::<Value,_>("lines")})).collect())).into_response(),Err(_)=>domain::error_response(StatusCode::SERVICE_UNAVAILABLE,"database unavailable")}
 }
 
 async fn create_adjustment(
@@ -401,15 +383,15 @@ async fn create_adjustment(
     Json(input): Json<AdjustmentInput>,
 ) -> Response {
     let Some(pool) = state.database else {
-        return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
     };
     let principal = match domain::authorize(&headers, &pool, "inventory.adjustments.create").await {
         Ok(v) => v,
-        Err(s) => return error(s, "authorization failed"),
+        Err(s) => return domain::error_response(s, "authorization failed"),
     };
     let idem = match key(&headers) {
         Ok(v) => v,
-        Err(s) => return error(s, "valid Idempotency-Key required"),
+        Err(s) => return domain::error_response(s, "valid Idempotency-Key required"),
     };
     if input.adjustment_number.trim().is_empty()
         || input.adjustment_number.len() > 48
@@ -422,29 +404,29 @@ async fn create_adjustment(
                 || l.unit_cost.as_deref().is_some_and(|v| !decimal(v, false))
         })
     {
-        return error(
+        return domain::error_response(
             StatusCode::BAD_REQUEST,
             "adjustment requires a number, reason and valid positive quantity lines",
         );
     }
     let request = match serde_json::to_value(&input) {
         Ok(v) => v,
-        Err(_) => return error(StatusCode::BAD_REQUEST, "invalid request"),
+        Err(_) => return domain::error_response(StatusCode::BAD_REQUEST, "invalid request"),
     };
-    let mut tx = match begin(&pool, principal.tenant_id).await {
+    let mut tx = match domain::begin_tenant(&pool, principal.tenant_id).await {
         Ok(v) => v,
-        Err(s) => return error(s, "database unavailable"),
+        Err(s) => return domain::error_response(s, "database unavailable"),
     };
     let p =
         match domain::authorize_in_transaction(&headers, &mut tx, "inventory.adjustments.create")
             .await
         {
             Ok(v) => v,
-            Err(s) => return error(s, "authorization failed"),
+            Err(s) => return domain::error_response(s, "authorization failed"),
         };
     let claim = match domain::claim_idempotency(&mut tx, p.tenant_id, idem, &request).await {
         Ok(v) => v,
-        Err(s) => return error(s, "idempotency conflict"),
+        Err(s) => return domain::error_response(s, "idempotency conflict"),
     };
     if let IdempotencyResult::Replay(status, body) = claim {
         return (
@@ -464,14 +446,14 @@ async fn create_adjustment(
     .fetch_optional(&mut *tx)
     .await;
     if !matches!(warehouse, Ok(Some(true))) {
-        return error(
+        return domain::error_response(
             StatusCode::CONFLICT,
             "active warehouse not found in this tenant",
         );
     }
     let id = Uuid::new_v4();
     if sqlx::query("INSERT INTO stock_adjustments(id,tenant_id,adjustment_number,warehouse_id,reason,created_by) VALUES($1,$2,$3,$4,$5,$6)")
-        .bind(id).bind(p.tenant_id).bind(input.adjustment_number.trim()).bind(input.warehouse_id).bind(input.reason.trim()).bind(p.user_id).execute(&mut *tx).await.is_err(){return error(StatusCode::CONFLICT,"adjustment number or header violates tenant constraints");}
+        .bind(id).bind(p.tenant_id).bind(input.adjustment_number.trim()).bind(input.warehouse_id).bind(input.reason.trim()).bind(p.user_id).execute(&mut *tx).await.is_err(){return domain::error_response(StatusCode::CONFLICT,"adjustment number or header violates tenant constraints");}
     for (i, line) in input.lines.iter().enumerate() {
         let active = sqlx::query_scalar::<_, bool>(
             "SELECT is_active FROM inventory_items WHERE tenant_id=$1 AND id=$2",
@@ -481,14 +463,14 @@ async fn create_adjustment(
         .fetch_optional(&mut *tx)
         .await;
         if !matches!(active, Ok(Some(true))) {
-            return error(
+            return domain::error_response(
                 StatusCode::CONFLICT,
                 "adjustment line references an inactive or unknown item",
             );
         }
         if sqlx::query("INSERT INTO stock_adjustment_lines(id,tenant_id,adjustment_id,line_number,item_id,direction,quantity,unit_cost) VALUES($1,$2,$3,$4,$5,$6,$7::numeric,$8::numeric)")
             .bind(Uuid::new_v4()).bind(p.tenant_id).bind(id).bind((i+1) as i32).bind(line.item_id).bind(&line.direction).bind(&line.quantity).bind(line.unit_cost.as_deref()).execute(&mut *tx).await.is_err(){
-            return error(StatusCode::BAD_REQUEST,"invalid stock adjustment line");
+            return domain::error_response(StatusCode::BAD_REQUEST,"invalid stock adjustment line");
         }
     }
     let body = json!({"id":id,"adjustment_number":input.adjustment_number.trim(),"status":"DRAFT","line_count":input.lines.len()});
@@ -507,13 +489,13 @@ async fn create_adjustment(
             .await
             .is_err()
     {
-        return error(
+        return domain::error_response(
             StatusCode::SERVICE_UNAVAILABLE,
             "audit/idempotency write failed",
         );
     }
     if tx.commit().await.is_err() {
-        return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
     }
     (StatusCode::CREATED, Json(body)).into_response()
 }
@@ -524,31 +506,31 @@ async fn post_adjustment(
     Path(id): Path<Uuid>,
 ) -> Response {
     let Some(pool) = state.database else {
-        return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
     };
     let principal = match domain::authorize(&headers, &pool, "inventory.adjustments.create").await {
         Ok(v) => v,
-        Err(s) => return error(s, "authorization failed"),
+        Err(s) => return domain::error_response(s, "authorization failed"),
     };
     let idem = match key(&headers) {
         Ok(v) => v,
-        Err(s) => return error(s, "valid Idempotency-Key required"),
+        Err(s) => return domain::error_response(s, "valid Idempotency-Key required"),
     };
     let request = json!({"action":"post_stock_adjustment","id":id});
-    let mut tx = match begin(&pool, principal.tenant_id).await {
+    let mut tx = match domain::begin_tenant(&pool, principal.tenant_id).await {
         Ok(v) => v,
-        Err(s) => return error(s, "database unavailable"),
+        Err(s) => return domain::error_response(s, "database unavailable"),
     };
     let p =
         match domain::authorize_in_transaction(&headers, &mut tx, "inventory.adjustments.create")
             .await
         {
             Ok(v) => v,
-            Err(s) => return error(s, "authorization failed"),
+            Err(s) => return domain::error_response(s, "authorization failed"),
         };
     let claim = match domain::claim_idempotency(&mut tx, p.tenant_id, idem, &request).await {
         Ok(v) => v,
-        Err(s) => return error(s, "idempotency conflict"),
+        Err(s) => return domain::error_response(s, "idempotency conflict"),
     };
     if let IdempotencyResult::Replay(status, body) = claim {
         return (
@@ -568,22 +550,25 @@ async fn post_adjustment(
     .fetch_optional(&mut *tx)
     .await;
     let Ok(Some(h)) = header else {
-        return error(StatusCode::NOT_FOUND, "adjustment not found");
+        return domain::error_response(StatusCode::NOT_FOUND, "adjustment not found");
     };
     if h.get::<String, _>("status") != "DRAFT" {
-        return error(StatusCode::CONFLICT, "only draft adjustments can be posted");
+        return domain::error_response(
+            StatusCode::CONFLICT,
+            "only draft adjustments can be posted",
+        );
     }
     let warehouse: Uuid = h.get("warehouse_id");
     let lines=sqlx::query("SELECT item_id,direction,quantity::text,unit_cost::text FROM stock_adjustment_lines WHERE tenant_id=$1 AND adjustment_id=$2 ORDER BY line_number")
         .bind(p.tenant_id).bind(id).fetch_all(&mut *tx).await;
     let Ok(lines) = lines else {
-        return error(
+        return domain::error_response(
             StatusCode::SERVICE_UNAVAILABLE,
             "adjustment lines unavailable",
         );
     };
     if lines.is_empty() {
-        return error(StatusCode::CONFLICT, "adjustment has no lines");
+        return domain::error_response(StatusCode::CONFLICT, "adjustment has no lines");
     }
     for line in &lines {
         let item: Uuid = line.get("item_id");
@@ -597,7 +582,7 @@ async fn post_adjustment(
         };
         if sqlx::query("INSERT INTO stock_movements(id,tenant_id,warehouse_id,item_id,movement_type,direction,quantity,unit_cost,source_type,source_id,created_by) VALUES($1,$2,$3,$4,$5,$6,$7::numeric,$8::numeric,'STOCK_ADJUSTMENT',$9,$10)")
             .bind(Uuid::new_v4()).bind(p.tenant_id).bind(warehouse).bind(item).bind(kind).bind(dir).bind(&qty).bind(cost.as_deref()).bind(id.to_string()).bind(p.user_id).execute(&mut *tx).await.is_err(){
-            return error(StatusCode::CONFLICT,"stock adjustment movement rejected by balance or ledger constraints");
+            return domain::error_response(StatusCode::CONFLICT,"stock adjustment movement rejected by balance or ledger constraints");
         }
     }
     if sqlx::query("UPDATE stock_adjustments SET status='POSTED' WHERE tenant_id=$1 AND id=$2")
@@ -607,7 +592,7 @@ async fn post_adjustment(
         .await
         .is_err()
     {
-        return error(
+        return domain::error_response(
             StatusCode::SERVICE_UNAVAILABLE,
             "adjustment state update failed",
         );
@@ -628,13 +613,13 @@ async fn post_adjustment(
             .await
             .is_err()
     {
-        return error(
+        return domain::error_response(
             StatusCode::SERVICE_UNAVAILABLE,
             "audit/idempotency write failed",
         );
     }
     if tx.commit().await.is_err() {
-        return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
     }
     (StatusCode::OK, Json(body)).into_response()
 }

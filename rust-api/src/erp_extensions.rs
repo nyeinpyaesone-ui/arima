@@ -15,10 +15,6 @@ use crate::{
     domain::{self, IdempotencyResult},
 };
 
-fn error(status: StatusCode, detail: &'static str) -> Response {
-    crate::contract::error_response(status, detail)
-}
-
 fn idempotency_key(headers: &HeaderMap) -> Result<&str, StatusCode> {
     headers
         .get("idempotency-key")
@@ -29,22 +25,20 @@ fn idempotency_key(headers: &HeaderMap) -> Result<&str, StatusCode> {
 }
 
 async fn pool(state: &AppState) -> Result<PgPool, Response> {
-    state
-        .database
-        .clone()
-        .ok_or_else(|| error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable"))
+    state.database.clone().ok_or_else(|| {
+        domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable")
+    })
 }
 
 async fn begin<'a>(
     pool: &'a PgPool,
     tenant: Uuid,
 ) -> Result<sqlx::Transaction<'a, sqlx::Postgres>, Response> {
-    let mut tx = pool
-        .begin()
-        .await
-        .map_err(|_| error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable"))?;
+    let mut tx = pool.begin().await.map_err(|_| {
+        domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable")
+    })?;
     domain::set_tenant(&mut tx, tenant).await.map_err(|_| {
-        error(
+        domain::error_response(
             StatusCode::SERVICE_UNAVAILABLE,
             "tenant context unavailable",
         )
@@ -59,7 +53,7 @@ async fn actor(
 ) -> Result<crate::auth::Principal, Response> {
     domain::authorize(headers, pool, permission)
         .await
-        .map_err(|status| error(status, "authorization failed"))
+        .map_err(|status| domain::error_response(status, "authorization failed"))
 }
 
 async fn actor_in_tx(
@@ -69,7 +63,7 @@ async fn actor_in_tx(
 ) -> Result<crate::auth::Principal, Response> {
     domain::authorize_in_transaction(headers, tx, permission)
         .await
-        .map_err(|status| error(status, "authorization failed"))
+        .map_err(|status| domain::error_response(status, "authorization failed"))
 }
 
 async fn enqueue_outbox(
@@ -219,7 +213,7 @@ async fn list_employees(State(state): State<AppState>, headers: HeaderMap) -> Re
             "department":r.get::<Option<String>,_>("department"),"job_title":r.get::<Option<String>,_>("job_title"),
             "employment_status":r.get::<String,_>("employment_status"),"hire_date":r.get::<String,_>("hire_date")
         })).collect())).into_response(),
-        Err(_) => error(StatusCode::SERVICE_UNAVAILABLE, "employee query failed"),
+        Err(_) => domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "employee query failed"),
     }
 }
 
@@ -238,7 +232,12 @@ async fn create_employee(
     };
     let key = match idempotency_key(&headers) {
         Ok(v) => v,
-        Err(_) => return error(StatusCode::BAD_REQUEST, "valid Idempotency-Key required"),
+        Err(_) => {
+            return domain::error_response(
+                StatusCode::BAD_REQUEST,
+                "valid Idempotency-Key required",
+            );
+        }
     };
     if !valid_text(&input.employee_number, 40)
         || !valid_text(&input.first_name, 100)
@@ -249,11 +248,11 @@ async fn create_employee(
         || input.phone.as_deref().is_some_and(|v| v.len() > 40)
         || chrono_date_invalid(&input.hire_date)
     {
-        return error(StatusCode::BAD_REQUEST, "employee fields are invalid");
+        return domain::error_response(StatusCode::BAD_REQUEST, "employee fields are invalid");
     }
     let request = match serde_json::to_value(&input) {
         Ok(v) => v,
-        Err(_) => return error(StatusCode::BAD_REQUEST, "invalid request"),
+        Err(_) => return domain::error_response(StatusCode::BAD_REQUEST, "invalid request"),
     };
     let mut tx = match begin(&pool, principal.tenant_id).await {
         Ok(v) => v,
@@ -265,7 +264,7 @@ async fn create_employee(
     };
     let claim = match domain::claim_idempotency(&mut tx, p.tenant_id, key, &request).await {
         Ok(v) => v,
-        Err(s) => return error(s, "idempotency conflict"),
+        Err(s) => return domain::error_response(s, "idempotency conflict"),
     };
     let idem = match replay(claim) {
         Ok(v) => v,
@@ -277,7 +276,7 @@ async fn create_employee(
         .bind(input.email.as_deref()).bind(input.phone.as_deref()).bind(input.department.as_deref()).bind(input.job_title.as_deref())
         .bind(&input.hire_date).bind(p.user_id).execute(&mut *tx).await;
     if result.is_err() {
-        return error(
+        return domain::error_response(
             StatusCode::CONFLICT,
             "employee number or employee data violates tenant constraints",
         );
@@ -308,13 +307,13 @@ async fn create_employee(
             .await
             .is_err()
     {
-        return error(
+        return domain::error_response(
             StatusCode::SERVICE_UNAVAILABLE,
             "audit/idempotency write failed",
         );
     }
     if tx.commit().await.is_err() {
-        return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
     }
     (StatusCode::CREATED, Json(body)).into_response()
 }
@@ -345,7 +344,7 @@ async fn list_attendance(State(state): State<AppState>, headers: HeaderMap) -> R
             "clock_in_at":r.get::<String,_>("clock_in_at"),"clock_out_at":r.get::<Option<String>,_>("clock_out_at"),
             "note":r.get::<String,_>("note")
         })).collect())).into_response(),
-        Err(_) => error(StatusCode::SERVICE_UNAVAILABLE, "attendance query failed"),
+        Err(_) => domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "attendance query failed"),
     }
 }
 
@@ -364,7 +363,12 @@ async fn record_attendance(
     };
     let key = match idempotency_key(&headers) {
         Ok(v) => v,
-        Err(_) => return error(StatusCode::BAD_REQUEST, "valid Idempotency-Key required"),
+        Err(_) => {
+            return domain::error_response(
+                StatusCode::BAD_REQUEST,
+                "valid Idempotency-Key required",
+            );
+        }
     };
     if chrono_date_invalid(&input.work_date)
         || chrono_timestamp_invalid(&input.clock_in_at)
@@ -374,14 +378,14 @@ async fn record_attendance(
             .is_some_and(chrono_timestamp_invalid)
         || input.note.as_deref().is_some_and(|v| v.len() > 500)
     {
-        return error(
+        return domain::error_response(
             StatusCode::BAD_REQUEST,
             "attendance date/time or note is invalid",
         );
     }
     let request = match serde_json::to_value(&input) {
         Ok(v) => v,
-        Err(_) => return error(StatusCode::BAD_REQUEST, "invalid request"),
+        Err(_) => return domain::error_response(StatusCode::BAD_REQUEST, "invalid request"),
     };
     let mut tx = match begin(&pool, principal.tenant_id).await {
         Ok(v) => v,
@@ -393,7 +397,7 @@ async fn record_attendance(
     };
     let claim = match domain::claim_idempotency(&mut tx, p.tenant_id, key, &request).await {
         Ok(v) => v,
-        Err(s) => return error(s, "idempotency conflict"),
+        Err(s) => return domain::error_response(s, "idempotency conflict"),
     };
     let idem = match replay(claim) {
         Ok(v) => v,
@@ -404,7 +408,7 @@ async fn record_attendance(
         .bind(id).bind(p.tenant_id).bind(input.employee_id).bind(&input.work_date).bind(&input.clock_in_at)
         .bind(input.clock_out_at.as_deref()).bind(input.note.as_deref().unwrap_or("")).bind(p.user_id).execute(&mut *tx).await;
     if inserted.is_err() || inserted.as_ref().is_ok_and(|r| r.rows_affected() != 1) {
-        return error(
+        return domain::error_response(
             StatusCode::CONFLICT,
             "attendance already exists or employee is not active in this tenant",
         );
@@ -435,13 +439,13 @@ async fn record_attendance(
             .await
             .is_err()
     {
-        return error(
+        return domain::error_response(
             StatusCode::SERVICE_UNAVAILABLE,
             "audit/idempotency write failed",
         );
     }
     if tx.commit().await.is_err() {
-        return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
     }
     (StatusCode::CREATED, Json(body)).into_response()
 }
@@ -467,7 +471,7 @@ async fn list_boms(State(state): State<AppState>, headers: HeaderMap) -> Respons
         .bind(p.tenant_id).fetch_all(&mut *tx).await;
     match rows{
         Ok(rows)=>Json(Value::Array(rows.iter().map(|r|json!({"id":r.get::<Uuid,_>("id"),"code":r.get::<String,_>("code"),"name":r.get::<String,_>("name"),"output_item_id":r.get::<Uuid,_>("output_item_id"),"output_quantity":r.get::<String,_>("output_quantity"),"status":r.get::<String,_>("status"),"lines":r.get::<Value,_>("lines")})).collect())).into_response(),
-        Err(_)=>error(StatusCode::SERVICE_UNAVAILABLE,"bill of material query failed")
+        Err(_)=>domain::error_response(StatusCode::SERVICE_UNAVAILABLE,"bill of material query failed")
     }
 }
 
@@ -486,7 +490,12 @@ async fn create_bom(
     };
     let key = match idempotency_key(&headers) {
         Ok(v) => v,
-        Err(_) => return error(StatusCode::BAD_REQUEST, "valid Idempotency-Key required"),
+        Err(_) => {
+            return domain::error_response(
+                StatusCode::BAD_REQUEST,
+                "valid Idempotency-Key required",
+            );
+        }
     };
     if !valid_text(&input.code, 48)
         || !valid_text(&input.name, 180)
@@ -498,7 +507,7 @@ async fn create_bom(
                 || (!l.scrap_percent.is_empty() && !valid_nonnegative_percent(&l.scrap_percent))
         })
     {
-        return error(
+        return domain::error_response(
             StatusCode::BAD_REQUEST,
             "BOM header and component lines are invalid",
         );
@@ -508,14 +517,14 @@ async fn create_bom(
         .iter()
         .any(|l| l.component_item_id == input.output_item_id)
     {
-        return error(
+        return domain::error_response(
             StatusCode::BAD_REQUEST,
             "BOM cannot directly consume its own output item",
         );
     }
     let request = match serde_json::to_value(&input) {
         Ok(v) => v,
-        Err(_) => return error(StatusCode::BAD_REQUEST, "invalid request"),
+        Err(_) => return domain::error_response(StatusCode::BAD_REQUEST, "invalid request"),
     };
     let mut tx = match begin(&pool, principal.tenant_id).await {
         Ok(v) => v,
@@ -527,7 +536,7 @@ async fn create_bom(
     };
     let claim = match domain::claim_idempotency(&mut tx, p.tenant_id, key, &request).await {
         Ok(v) => v,
-        Err(s) => return error(s, "idempotency conflict"),
+        Err(s) => return domain::error_response(s, "idempotency conflict"),
     };
     let idem = match replay(claim) {
         Ok(v) => v,
@@ -538,7 +547,7 @@ async fn create_bom(
     let output_exists=sqlx::query_scalar::<_,bool>("SELECT EXISTS(SELECT 1 FROM inventory_items WHERE tenant_id=$1 AND id=$2 AND is_active=true)")
         .bind(p.tenant_id).bind(input.output_item_id).fetch_one(&mut *tx).await;
     if !matches!(output_exists, Ok(true)) {
-        return error(
+        return domain::error_response(
             StatusCode::CONFLICT,
             "BOM output item is not active in this tenant",
         );
@@ -546,7 +555,7 @@ async fn create_bom(
     let inserted=sqlx::query("INSERT INTO bills_of_material(id,tenant_id,code,name,output_item_id,output_quantity,created_by) VALUES($1,$2,$3,$4,$5,$6::numeric,$7)")
         .bind(id).bind(p.tenant_id).bind(input.code.trim()).bind(input.name.trim()).bind(input.output_item_id).bind(&input.output_quantity).bind(p.user_id).execute(&mut *tx).await;
     if inserted.is_err() {
-        return error(
+        return domain::error_response(
             StatusCode::CONFLICT,
             "BOM code or output item violates tenant constraints",
         );
@@ -555,7 +564,7 @@ async fn create_bom(
         let exists=sqlx::query_scalar::<_,bool>("SELECT EXISTS(SELECT 1 FROM inventory_items WHERE tenant_id=$1 AND id=$2 AND is_active=true)")
             .bind(p.tenant_id).bind(line.component_item_id).fetch_one(&mut *tx).await;
         if !matches!(exists, Ok(true)) {
-            return error(
+            return domain::error_response(
                 StatusCode::CONFLICT,
                 "BOM component item is not active in this tenant",
             );
@@ -567,7 +576,7 @@ async fn create_bom(
         };
         if sqlx::query("INSERT INTO bill_of_material_lines(id,tenant_id,bom_id,line_number,component_item_id,quantity,scrap_percent) VALUES($1,$2,$3,$4,$5,$6::numeric,$7::numeric)")
             .bind(Uuid::new_v4()).bind(p.tenant_id).bind(id).bind((index+1) as i32).bind(line.component_item_id).bind(&line.quantity).bind(scrap).execute(&mut *tx).await.is_err(){
-            return error(StatusCode::CONFLICT,"BOM component line violates constraints");
+            return domain::error_response(StatusCode::CONFLICT,"BOM component line violates constraints");
         }
     }
     let body =
@@ -597,13 +606,13 @@ async fn create_bom(
             .await
             .is_err()
     {
-        return error(
+        return domain::error_response(
             StatusCode::SERVICE_UNAVAILABLE,
             "audit/outbox/idempotency write failed",
         );
     }
     if tx.commit().await.is_err() {
-        return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
     }
     (StatusCode::CREATED, Json(body)).into_response()
 }
@@ -623,7 +632,12 @@ async fn activate_bom(
     };
     let key = match idempotency_key(&headers) {
         Ok(v) => v,
-        Err(_) => return error(StatusCode::BAD_REQUEST, "valid Idempotency-Key required"),
+        Err(_) => {
+            return domain::error_response(
+                StatusCode::BAD_REQUEST,
+                "valid Idempotency-Key required",
+            );
+        }
     };
     let request = json!({"action":"activate_bom","id":id});
     let mut tx = match begin(&pool, principal.tenant_id).await {
@@ -636,7 +650,7 @@ async fn activate_bom(
     };
     let claim = match domain::claim_idempotency(&mut tx, p.tenant_id, key, &request).await {
         Ok(v) => v,
-        Err(s) => return error(s, "idempotency conflict"),
+        Err(s) => return domain::error_response(s, "idempotency conflict"),
     };
     let idem = match replay(claim) {
         Ok(v) => v,
@@ -649,7 +663,7 @@ async fn activate_bom(
         .await
         .is_err()
     {
-        return error(
+        return domain::error_response(
             StatusCode::SERVICE_UNAVAILABLE,
             "BOM activation lock unavailable",
         );
@@ -657,10 +671,10 @@ async fn activate_bom(
     let bom=sqlx::query("SELECT status,output_item_id FROM bills_of_material WHERE tenant_id=$1 AND id=$2 FOR UPDATE")
         .bind(p.tenant_id).bind(id).fetch_optional(&mut *tx).await;
     let Ok(Some(bom)) = bom else {
-        return error(StatusCode::NOT_FOUND, "BOM not found");
+        return domain::error_response(StatusCode::NOT_FOUND, "BOM not found");
     };
     if bom.get::<String, _>("status") != "DRAFT" {
-        return error(StatusCode::CONFLICT, "only draft BOMs can be activated");
+        return domain::error_response(StatusCode::CONFLICT, "only draft BOMs can be activated");
     }
     let output_item_id: Uuid = bom.get("output_item_id");
     let count = sqlx::query_scalar::<_, i64>(
@@ -671,7 +685,7 @@ async fn activate_bom(
     .fetch_one(&mut *tx)
     .await;
     if !matches!(count,Ok(n) if n>0) {
-        return error(
+        return domain::error_response(
             StatusCode::CONFLICT,
             "BOM must contain at least one component",
         );
@@ -679,7 +693,7 @@ async fn activate_bom(
     let inactive=sqlx::query_scalar::<_,bool>("SELECT NOT EXISTS(SELECT 1 FROM inventory_items WHERE tenant_id=$1 AND id=$2 AND is_active=true) OR EXISTS(SELECT 1 FROM bill_of_material_lines l JOIN inventory_items i ON i.tenant_id=l.tenant_id AND i.id=l.component_item_id WHERE l.tenant_id=$1 AND l.bom_id=$3 AND i.is_active=false)")
         .bind(p.tenant_id).bind(output_item_id).bind(id).fetch_one(&mut *tx).await;
     if !matches!(inactive, Ok(false)) {
-        return error(
+        return domain::error_response(
             StatusCode::CONFLICT,
             "BOM output or component item is inactive in this tenant",
         );
@@ -700,7 +714,7 @@ async fn activate_bom(
         SELECT EXISTS(SELECT 1 FROM descendants WHERE item_id=$3)"
     ).bind(p.tenant_id).bind(id).bind(output_item_id).fetch_one(&mut *tx).await;
     if !matches!(has_cycle, Ok(false)) {
-        return error(
+        return domain::error_response(
             StatusCode::CONFLICT,
             "BOM would create a circular manufacturing dependency",
         );
@@ -712,7 +726,7 @@ async fn activate_bom(
         .await
         .is_err()
     {
-        return error(StatusCode::SERVICE_UNAVAILABLE, "BOM activation failed");
+        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "BOM activation failed");
     }
     let body = json!({"id":id,"status":"ACTIVE"});
     if domain::audit(
@@ -740,13 +754,13 @@ async fn activate_bom(
             .await
             .is_err()
     {
-        return error(
+        return domain::error_response(
             StatusCode::SERVICE_UNAVAILABLE,
             "audit/outbox/idempotency write failed",
         );
     }
     if tx.commit().await.is_err() {
-        return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
     }
     (StatusCode::OK, Json(body)).into_response()
 }
@@ -772,7 +786,7 @@ async fn list_work_orders(State(state): State<AppState>, headers: HeaderMap) -> 
         .bind(p.tenant_id).fetch_all(&mut *tx).await;
     match rows{
         Ok(rows)=>Json(Value::Array(rows.iter().map(|r|json!({"id":r.get::<Uuid,_>("id"),"order_number":r.get::<String,_>("order_number"),"bom_id":r.get::<Uuid,_>("bom_id"),"output_item_id":r.get::<Uuid,_>("output_item_id"),"planned_quantity":r.get::<String,_>("planned_quantity"),"completed_quantity":r.get::<String,_>("completed_quantity"),"status":r.get::<String,_>("status"),"planned_start":r.get::<Option<String>,_>("planned_start"),"planned_end":r.get::<Option<String>,_>("planned_end")})).collect())).into_response(),
-        Err(_)=>error(StatusCode::SERVICE_UNAVAILABLE,"work order query failed")
+        Err(_)=>domain::error_response(StatusCode::SERVICE_UNAVAILABLE,"work order query failed")
     }
 }
 
@@ -791,7 +805,12 @@ async fn create_work_order(
     };
     let key = match idempotency_key(&headers) {
         Ok(v) => v,
-        Err(_) => return error(StatusCode::BAD_REQUEST, "valid Idempotency-Key required"),
+        Err(_) => {
+            return domain::error_response(
+                StatusCode::BAD_REQUEST,
+                "valid Idempotency-Key required",
+            );
+        }
     };
     if !valid_text(&input.order_number, 48)
         || !valid_quantity(&input.planned_quantity)
@@ -804,11 +823,11 @@ async fn create_work_order(
             .as_deref()
             .is_some_and(chrono_date_invalid)
     {
-        return error(StatusCode::BAD_REQUEST, "work order fields are invalid");
+        return domain::error_response(StatusCode::BAD_REQUEST, "work order fields are invalid");
     }
     let request = match serde_json::to_value(&input) {
         Ok(v) => v,
-        Err(_) => return error(StatusCode::BAD_REQUEST, "invalid request"),
+        Err(_) => return domain::error_response(StatusCode::BAD_REQUEST, "invalid request"),
     };
     let mut tx = match begin(&pool, principal.tenant_id).await {
         Ok(v) => v,
@@ -820,7 +839,7 @@ async fn create_work_order(
     };
     let claim = match domain::claim_idempotency(&mut tx, p.tenant_id, key, &request).await {
         Ok(v) => v,
-        Err(s) => return error(s, "idempotency conflict"),
+        Err(s) => return domain::error_response(s, "idempotency conflict"),
     };
     let idem = match replay(claim) {
         Ok(v) => v,
@@ -829,12 +848,12 @@ async fn create_work_order(
     let bom=sqlx::query("SELECT output_item_id,status FROM bills_of_material WHERE tenant_id=$1 AND id=$2 FOR UPDATE")
         .bind(p.tenant_id).bind(input.bom_id).fetch_optional(&mut *tx).await;
     let Ok(Some(bom)) = bom else {
-        return error(StatusCode::CONFLICT, "BOM not found in this tenant");
+        return domain::error_response(StatusCode::CONFLICT, "BOM not found in this tenant");
     };
     if bom.get::<Uuid, _>("output_item_id") != input.output_item_id
         || bom.get::<String, _>("status") != "ACTIVE"
     {
-        return error(
+        return domain::error_response(
             StatusCode::CONFLICT,
             "work order requires an active matching BOM",
         );
@@ -844,7 +863,7 @@ async fn create_work_order(
         .bind(id).bind(p.tenant_id).bind(input.order_number.trim()).bind(input.bom_id).bind(input.output_item_id).bind(&input.planned_quantity)
         .bind(input.planned_start.as_deref()).bind(input.planned_end.as_deref()).bind(p.user_id).execute(&mut *tx).await;
     if inserted.is_err() {
-        return error(
+        return domain::error_response(
             StatusCode::CONFLICT,
             "work order number or dates violate tenant constraints",
         );
@@ -875,13 +894,13 @@ async fn create_work_order(
             .await
             .is_err()
     {
-        return error(
+        return domain::error_response(
             StatusCode::SERVICE_UNAVAILABLE,
             "audit/outbox/idempotency write failed",
         );
     }
     if tx.commit().await.is_err() {
-        return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
     }
     (StatusCode::CREATED, Json(body)).into_response()
 }
@@ -901,7 +920,12 @@ async fn release_work_order(
     };
     let key = match idempotency_key(&headers) {
         Ok(v) => v,
-        Err(_) => return error(StatusCode::BAD_REQUEST, "valid Idempotency-Key required"),
+        Err(_) => {
+            return domain::error_response(
+                StatusCode::BAD_REQUEST,
+                "valid Idempotency-Key required",
+            );
+        }
     };
     let request = json!({"action":"release_work_order","id":id});
     let mut tx = match begin(&pool, principal.tenant_id).await {
@@ -914,7 +938,7 @@ async fn release_work_order(
     };
     let claim = match domain::claim_idempotency(&mut tx, p.tenant_id, key, &request).await {
         Ok(v) => v,
-        Err(s) => return error(s, "idempotency conflict"),
+        Err(s) => return domain::error_response(s, "idempotency conflict"),
     };
     let idem = match replay(claim) {
         Ok(v) => v,
@@ -926,10 +950,10 @@ async fn release_work_order(
         .fetch_optional(&mut *tx)
         .await;
     let Ok(Some(row)) = row else {
-        return error(StatusCode::NOT_FOUND, "work order not found");
+        return domain::error_response(StatusCode::NOT_FOUND, "work order not found");
     };
     if row.get::<String, _>("status") != "PLANNED" {
-        return error(
+        return domain::error_response(
             StatusCode::CONFLICT,
             "only planned work orders can be released",
         );
@@ -941,7 +965,10 @@ async fn release_work_order(
         .await
         .is_err()
     {
-        return error(StatusCode::SERVICE_UNAVAILABLE, "work order release failed");
+        return domain::error_response(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "work order release failed",
+        );
     }
     let body = json!({"id":id,"status":"RELEASED"});
     if domain::audit(
@@ -969,13 +996,13 @@ async fn release_work_order(
             .await
             .is_err()
     {
-        return error(
+        return domain::error_response(
             StatusCode::SERVICE_UNAVAILABLE,
             "audit/outbox/idempotency write failed",
         );
     }
     if tx.commit().await.is_err() {
-        return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
     }
     (StatusCode::OK, Json(body)).into_response()
 }
@@ -1001,7 +1028,7 @@ async fn list_outbox(State(state): State<AppState>, headers: HeaderMap) -> Respo
         .bind(p.tenant_id).fetch_all(&mut *tx).await;
     match rows{
         Ok(rows)=>Json(Value::Array(rows.iter().map(|r|json!({"id":r.get::<Uuid,_>("id"),"event_type":r.get::<String,_>("event_type"),"aggregate_type":r.get::<String,_>("aggregate_type"),"aggregate_id":r.get::<Uuid,_>("aggregate_id"),"payload":r.get::<Value,_>("payload"),"occurred_at":r.get::<String,_>("occurred_at"),"attempts":r.get::<i32,_>("attempts"),"last_error":r.get::<Option<String>,_>("last_error")})).collect())).into_response(),
-        Err(_)=>error(StatusCode::SERVICE_UNAVAILABLE,"outbox query failed")
+        Err(_)=>domain::error_response(StatusCode::SERVICE_UNAVAILABLE,"outbox query failed")
     }
 }
 

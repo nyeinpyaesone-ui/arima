@@ -165,7 +165,9 @@ if [[ "${ARIMA_DEVCONTAINER:-0}" == "1" ]]; then
     sleep 2
   done
   run_admin_sql() {
-    PGPASSWORD="$ARIMA_DB_ADMIN_PASSWORD" psql "$ARIMA_DB_ADMIN_URL" -v ON_ERROR_STOP=1 -f "$1"
+    PGPASSWORD="$ARIMA_DB_ADMIN_PASSWORD" psql "$ARIMA_DB_ADMIN_URL" -v ON_ERROR_STOP=1 \
+      --set ai_user="$ARIMA_DB_AI_USER" --set ai_password="$ARIMA_DB_AI_PASSWORD" \
+      -f "$1"
   }
 else
   for attempt in $(seq 1 40); do
@@ -177,7 +179,7 @@ else
   done
   run_admin_sql() {
     docker compose --env-file "$ENV_FILE" --file .devcontainer/compose.yaml exec -T db sh -lc \
-      'PGPASSWORD="$POSTGRES_PASSWORD" psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1 -f -' < "$1"
+      'PGPASSWORD="$POSTGRES_PASSWORD" psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1 --set ai_user="$ARIMA_DB_AI_USER" --set ai_password="$ARIMA_DB_AI_PASSWORD" -f -' < "$1"
   }
 fi
 

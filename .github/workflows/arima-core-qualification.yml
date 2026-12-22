@@ -112,6 +112,10 @@ jobs:
           actionlint -version
           actionlint .github/workflows/*.yml
 
+      - name: Test pair-wide container promotion failure gate
+        shell: bash
+        run: bash scripts/ci/test-container-promotion-gate.sh
+
       - name: Validate locked Cargo metadata
         run: cargo metadata --manifest-path rust-api/Cargo.toml --locked --no-deps --format-version 1
 

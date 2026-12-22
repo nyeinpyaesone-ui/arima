@@ -58,7 +58,6 @@ ALTER ROLE :"ai_user"
 GRANT CONNECT ON DATABASE :"database_name" TO :"runtime_user", :"migrator_user", arima_outbox_worker, :"ai_user";
 GRANT USAGE ON SCHEMA public TO :"runtime_user", arima_outbox_worker, :"ai_user";
 GRANT USAGE, CREATE ON SCHEMA public TO :"migrator_user";
-GRANT SELECT (id, code, name, is_active) ON TABLE public.suppliers TO :"ai_user";
 
 -- Default grants apply only to objects created by the migration owner.
 ALTER DEFAULT PRIVILEGES FOR ROLE :"migrator_user" IN SCHEMA public

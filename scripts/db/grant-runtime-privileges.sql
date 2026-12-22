@@ -1,6 +1,7 @@
 -- Run after every schema migration as the database bootstrap administrator.
 \getenv runtime_user ARIMA_DB_RUNTIME_USER
 \getenv ai_user ARIMA_DB_AI_USER
+\getenv ai_read_user ARIMA_DB_AI_READ_USER
 
 GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO :"runtime_user";
 GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO :"runtime_user";
@@ -60,7 +61,6 @@ GRANT SELECT (id, code, name, is_active) ON TABLE public.suppliers TO :"ai_user"
 -- AI read role (arima_ai_read): separate read-only role for tool execution
 -- with column-limited SELECT on suppliers only. This role is used by the
 -- MCP endpoint and AI tool calls for database-level least privilege.
-\getenv ai_read_user ARIMA_DB_AI_READ_USER
 REVOKE ALL ON ALL TABLES IN SCHEMA public FROM :"ai_read_user";
 REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM :"ai_read_user";
 REVOKE ALL ON ALL FUNCTIONS IN SCHEMA public FROM :"ai_read_user";

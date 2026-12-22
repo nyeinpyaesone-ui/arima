@@ -44,6 +44,7 @@ admin = secrets.token_hex(24)
 runtime = secrets.token_hex(24)
 migrator = secrets.token_hex(24)
 outbox = secrets.token_hex(24)
+ai_password = secrets.token_hex(24)
 host_port = __import__("os").environ.get("ARIMA_DB_HOST_PORT", "5432")
 if not host_port.isascii() or not host_port.isdigit() or not 1 <= int(host_port) <= 65535:
     raise SystemExit("ARIMA_DB_HOST_PORT must be an integer between 1 and 65535.")
@@ -61,6 +62,9 @@ DATABASE_URL=postgresql+asyncpg://arima_runtime:{runtime}@127.0.0.1:{host_port}/
 RUST_DATABASE_URL=postgres://arima_runtime:{runtime}@127.0.0.1:{host_port}/arima_dev
 MIGRATION_DATABASE_URL=postgresql+psycopg://arima_migrator:{migrator}@127.0.0.1:{host_port}/arima_dev
 ARIMA_OUTBOX_DATABASE_URL=postgres://arima_outbox_worker:{outbox}@127.0.0.1:{host_port}/arima_dev
+ARIMA_DB_AI_USER=arima_ai
+ARIMA_DB_AI_PASSWORD={ai_password}
+ARIMA_DB_AI_URL=postgres://arima_ai:{ai_password}@127.0.0.1:{host_port}/arima_dev
 ARIMA_OIDC_ISSUER=
 ARIMA_OIDC_AUDIENCE=
 ARIMA_OIDC_TENANT_CLAIM=tenant_id
@@ -107,6 +111,8 @@ fi
 : "${ARIMA_DB_MIGRATOR_USER:?ARIMA_DB_MIGRATOR_USER is required}"
 : "${ARIMA_DB_MIGRATOR_PASSWORD:?ARIMA_DB_MIGRATOR_PASSWORD is required}"
 : "${ARIMA_DB_OUTBOX_PASSWORD:?ARIMA_DB_OUTBOX_PASSWORD is required}"
+: "${ARIMA_DB_AI_USER:=arima_ai}"
+: "${ARIMA_DB_AI_PASSWORD:=}"
 : "${ARIMA_DB_HOST_PORT:=5432}"
 if [[ ! "$ARIMA_DB_HOST_PORT" =~ ^[0-9]+$ ]] || (( ARIMA_DB_HOST_PORT < 1 || ARIMA_DB_HOST_PORT > 65535 )); then
   echo "ARIMA_DB_HOST_PORT must be an integer between 1 and 65535." >&2
@@ -119,9 +125,17 @@ if [[ "${ARIMA_DEVCONTAINER:-0}" != "1" ]]; then
   RUST_DATABASE_URL="postgres://${ARIMA_DB_RUNTIME_USER}:${ARIMA_DB_RUNTIME_PASSWORD}@127.0.0.1:${ARIMA_DB_HOST_PORT}/${ARIMA_DB_NAME}"
   MIGRATION_DATABASE_URL="postgresql+psycopg://${ARIMA_DB_MIGRATOR_USER}:${ARIMA_DB_MIGRATOR_PASSWORD}@127.0.0.1:${ARIMA_DB_HOST_PORT}/${ARIMA_DB_NAME}"
   ARIMA_OUTBOX_DATABASE_URL="postgres://${ARIMA_DB_OUTBOX_USER:-arima_outbox_worker}:${ARIMA_DB_OUTBOX_PASSWORD}@127.0.0.1:${ARIMA_DB_HOST_PORT}/${ARIMA_DB_NAME}"
-  export ARIMA_DB_HOST_PORT ARIMA_DB_ADMIN_URL DATABASE_URL RUST_DATABASE_URL MIGRATION_DATABASE_URL ARIMA_OUTBOX_DATABASE_URL
+  if [[ -n "${ARIMA_DB_AI_PASSWORD:-}" ]]; then
+    ARIMA_DB_AI_URL="postgres://${ARIMA_DB_AI_USER}:${ARIMA_DB_AI_PASSWORD}@127.0.0.1:${ARIMA_DB_HOST_PORT}/${ARIMA_DB_NAME}"
+    export ARIMA_DB_HOST_PORT ARIMA_DB_ADMIN_URL DATABASE_URL RUST_DATABASE_URL MIGRATION_DATABASE_URL ARIMA_OUTBOX_DATABASE_URL ARIMA_DB_AI_URL
+  else
+    export ARIMA_DB_HOST_PORT ARIMA_DB_ADMIN_URL DATABASE_URL RUST_DATABASE_URL MIGRATION_DATABASE_URL ARIMA_OUTBOX_DATABASE_URL
+  fi
+  : "${ARIMA_OUTBOX_DATABASE_URL:?ARIMA_OUTBOX_DATABASE_URL is required}"
+  if [[ -n "${ARIMA_DB_AI_PASSWORD:-}" ]]; then
+    : "${ARIMA_DB_AI_URL:?ARIMA_DB_AI_URL is required}"
+  fi
 fi
-: "${ARIMA_OUTBOX_DATABASE_URL:?ARIMA_OUTBOX_DATABASE_URL is required}"
 
 for credential in ARIMA_DB_ADMIN_PASSWORD ARIMA_DB_RUNTIME_PASSWORD ARIMA_DB_MIGRATOR_PASSWORD ARIMA_DB_OUTBOX_PASSWORD; do
   value="${!credential:-}"
@@ -130,6 +144,14 @@ for credential in ARIMA_DB_ADMIN_PASSWORD ARIMA_DB_RUNTIME_PASSWORD ARIMA_DB_MIG
     exit 1
   fi
 done
+
+if [[ -n "${ARIMA_DB_AI_PASSWORD:-}" ]]; then
+  value="${ARIMA_DB_AI_PASSWORD}"
+  if [[ "${#value}" -lt 32 || ! "$value" =~ ^[A-Za-z0-9._~-]+$ ]]; then
+    echo "ARIMA_DB_AI_PASSWORD must be at least 32 URI-safe characters." >&2
+    exit 1
+  fi
+fi
 
 if [[ "$GENERATE_ENV_ONLY" -eq 1 ]]; then
   echo "Dev Container credentials prepared; no services were started."
@@ -151,7 +173,9 @@ if [[ "${ARIMA_DEVCONTAINER:-0}" == "1" ]]; then
     sleep 2
   done
   run_admin_sql() {
-    PGPASSWORD="$ARIMA_DB_ADMIN_PASSWORD" psql "$ARIMA_DB_ADMIN_URL" -v ON_ERROR_STOP=1 -f "$1"
+    PGPASSWORD="$ARIMA_DB_ADMIN_PASSWORD" psql "$ARIMA_DB_ADMIN_URL" -v ON_ERROR_STOP=1 \
+      --set ai_user="$ARIMA_DB_AI_USER" --set ai_password="$ARIMA_DB_AI_PASSWORD" \
+      -f "$1"
   }
 else
   for attempt in $(seq 1 40); do
@@ -163,7 +187,7 @@ else
   done
   run_admin_sql() {
     docker compose --env-file "$ENV_FILE" --file .devcontainer/compose.yaml exec -T db sh -lc \
-      'PGPASSWORD="$POSTGRES_PASSWORD" psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1 -f -' < "$1"
+      'PGPASSWORD="$POSTGRES_PASSWORD" psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1 --set ai_user="$ARIMA_DB_AI_USER" --set ai_password="$ARIMA_DB_AI_PASSWORD" -f -' < "$1"
   }
 fi
 

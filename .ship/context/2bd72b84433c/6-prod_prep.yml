@@ -1,0 +1,53 @@
+# ship context pack — minimal sufficient context for ONE phase (generated; do not hand-edit).
+# schema: spec/context-schema.md · rebuild: /ship:pack build <phase> · verify: /ship:pack check <file>
+schema_version: 1
+run_id: 2bd72b84433c
+phase: 6
+phase_name: prod_prep
+workflow: full
+mode: standard
+objective: Complete the production runbook checklist.
+phase_skill: /home/devuser/.config/opencode/ship-plugin/skills/ship-prod-prep/SKILL.md
+protected_context:
+  owner_permissions: []
+  critical_rules: []
+  source_files: []
+owner_signoffs: []
+phase_inputs: []
+state:
+  current_phase: 6
+  commit_sha: ef7f48d4f6a5ca74ca6347d683cf8d9ed8e9cc84
+  worktree_status: dirty
+  is_git: true
+prior_handoff:
+  phase: 4
+  path: .ship/handoffs/4-qa.yml
+  sha256: d233b9bdd9f012e5a71a28e3cccd8874d25cb14e459a5249f35593134360ad56
+changed_files: []
+file_hashes: {}
+repo_map: []
+acceptance: []
+required_checks:
+- runbook checklist
+- CI generated
+- backup plan
+context_policy:
+  estimated_tokens: 384
+  maximum_tokens: 2500
+  token_method: chars/3.5 heuristic (no tokenizer dependency; conservative — over-counts vs real BPE)
+  excluded_paths:
+  - node_modules
+  - dist
+  - .astro
+  - coverage
+  - .next
+  - build
+  - vendor
+  - target
+  - .git
+  - .ship
+  - research/raw
+  - __pycache__
+metadata:
+  generated_by: context_builder.py
+  schema: spec/context-schema.md

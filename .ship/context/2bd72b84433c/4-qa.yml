@@ -1,0 +1,166 @@
+# ship context pack — minimal sufficient context for ONE phase (generated; do not hand-edit).
+# schema: spec/context-schema.md · rebuild: /ship:pack build <phase> · verify: /ship:pack check <file>
+schema_version: 1
+run_id: 2bd72b84433c
+phase: 4
+phase_name: qa
+workflow: full
+mode: standard
+objective: Verify the built product (functional + browser + expert panel + verify).
+phase_skill: /home/devuser/.config/opencode/ship-plugin/skills/ship-expert-qa/SKILL.md
+protected_context:
+  owner_permissions: []
+  critical_rules: []
+  source_files: []
+owner_signoffs: []
+phase_inputs: []
+state:
+  current_phase: 6
+  commit_sha: 078f78a0694213a4bae3636a1838ebe5dff652d2
+  worktree_status: dirty
+  is_git: true
+prior_handoff:
+  phase: 4
+  path: .ship/handoffs/4-qa.yml
+  sha256: d233b9bdd9f012e5a71a28e3cccd8874d25cb14e459a5249f35593134360ad56
+changed_files:
+- migrations/versions/0036_ai_least_privilege.py
+- rust-api/src/ai_agent.rs
+- rust-api/src/ai_tools.rs
+- rust-api/src/main.rs
+- scripts/db/bootstrap-roles.sql
+- scripts/db/grant-runtime-privileges.sql
+- scripts/db/verify-runtime-security.sql
+- scripts/dev-env-setup.sh
+- .github/workflows/arima-core-qualification.yml
+- docs/operations/environment-variables.md
+- docs/operations/pre-deployment-runbook.md
+- docs/operations/production-runbook.md
+- tests/test_tenant_rls.py
+file_hashes:
+  migrations/versions/0036_ai_least_privilege.py: 1c237ff61090b35697630a067ab67876af0d99392eabdb3bafac6fbf5f91fa1b
+  rust-api/src/ai_agent.rs: 4dfa7cd8160c8506fe5f9988fd3409b64f14d9b834718c4d3df523a8a39e5811
+  rust-api/src/ai_tools.rs: e0cde117e8247b6375d8e131f090a7dd37e96cf7c38202a0280cd4b3246f5847
+  rust-api/src/main.rs: 87904cbdd1e2c6a3864bdf5beb07efd9149d2dde89c37768fc2ddf2657c5f4f7
+  scripts/db/bootstrap-roles.sql: e89893e4350d0528f6b80200f9e3a36dcee2159d2d4b8818cf3a0f06b155523a
+  scripts/db/grant-runtime-privileges.sql: 973ba4e1f850b2e95adedba5832ea0ca1b530d19f97021772ba11e1acfffa8c4
+  scripts/db/verify-runtime-security.sql: 933b46c8cb7d11caf5f76c37ee1c918a5f7d03fc679b062ba9d66f2df7737c39
+  scripts/dev-env-setup.sh: cd72469fd6405158c4fbfda57604759e165b8c7eeeda9f9142b4477bde75a567
+  .github/workflows/arima-core-qualification.yml: 07c9506b3921b205d5550673d1a845eea1f1e4ce4c72fa97d3ff0fea87e608fe
+  docs/operations/environment-variables.md: 03a53b832aa43a6cdc609fb1c02183fee74fc4f6b6c31c5128e17c921e677348
+  docs/operations/pre-deployment-runbook.md: 7cdc7ab5825ddaee2e529cc7fa6fea3b77415211f11a17ada74859cd9343ea9d
+  docs/operations/production-runbook.md: a0ef872d10a5a037945dacfe1541043b7e41847688fdb71e6526ad4193692c1b
+  tests/test_tenant_rls.py: 3f84dc6b2aa8c09953e959fe4898f9c607ff549c497d208e5796d9d43f843b06
+repo_map:
+- file: migrations/versions/0036_ai_least_privilege.py
+  symbols:
+  - _ai_identifier
+  - _conditional_sql
+  - upgrade
+  - downgrade
+  related_files: []
+- file: rust-api/src/ai_agent.rs
+  symbols:
+  - error
+  - validate_output
+  - proposal_values
+  - with_response_provenance
+  - run_json
+  - proposal_registry_rejects_unregistered_mutations
+  - proposals_always_carry_server_assigned_provenance
+  - model_output_requires_allowlisted_proposal_and_bounded_payload
+  - model_output_accepts_only_the_registered_read_only_tool_call
+  - model_output_rejects_unknown_fields_and_oversized_payloads
+  - CreateRun
+  - AgentProposal
+  related_files: []
+- file: rust-api/src/ai_tools.rs
+  symbols:
+  - ai_agent_run
+  - mcp_tool_call
+  - is_registered_tool
+  - can_use_tool
+  - tool_descriptors
+  - validate_tool_call
+  - registry_accepts_only_tenant_scoped_supplier_search
+  - registry_rejects_extra_or_unbounded_arguments
+  - mcp_tool_descriptors_filter_by_caller_permission_and_stay_read_only
+  - audit_contexts_pin_their_own_entity_and_action_names
+  - SupplierSearchArgs
+  - ToolCall
+  related_files: []
+- file: rust-api/src/main.rs
+  symbols:
+  - default
+  - health
+  - app
+  - browser_preview_assets_are_embedded_and_linked
+  - ServiceInfo
+  - Health
+  - AuthConfig
+  related_files: []
+- file: scripts/db/bootstrap-roles.sql
+  symbols: []
+  related_files: []
+- file: scripts/db/grant-runtime-privileges.sql
+  symbols: []
+  related_files: []
+- file: scripts/db/verify-runtime-security.sql
+  symbols: []
+  related_files: []
+- file: scripts/dev-env-setup.sh
+  symbols: []
+  related_files: []
+- file: .github/workflows/arima-core-qualification.yml
+  symbols: []
+  related_files: []
+- file: docs/operations/environment-variables.md
+  symbols: []
+  related_files: []
+- file: docs/operations/pre-deployment-runbook.md
+  symbols: []
+  related_files: []
+- file: docs/operations/production-runbook.md
+  symbols: []
+  related_files: []
+- file: tests/test_tenant_rls.py
+  symbols:
+  - _libpq_database_url
+  - test_libpq_database_url_removes_sqlalchemy_driver_suffix
+  - _run_runtime_security_verifier
+  - _prepare_runtime_role
+  - _seed_two_tenants
+  - test_runtime_role_cannot_update_or_delete_outbox
+  - test_runtime_role_cannot_escalate_outbox_acl_through_set_role
+  - test_runtime_role_rejects_direct_column_references_grant
+  - test_runtime_verifier_rejects_member_role_column_references_grant
+  - test_runtime_verifier_allows_permitted_column_grants
+  - test_runtime_role_cannot_delete_idempotency_keys
+  - test_runtime_role_can_only_read_permission_catalog
+  related_files: []
+acceptance: []
+required_checks:
+- tests
+- typecheck + lint
+- grade ACCEPTANCE.md
+- 'browser: primary journey (UI)'
+context_policy:
+  estimated_tokens: 1646
+  maximum_tokens: 2500
+  token_method: chars/3.5 heuristic (no tokenizer dependency; conservative — over-counts vs real BPE)
+  excluded_paths:
+  - node_modules
+  - dist
+  - .astro
+  - coverage
+  - .next
+  - build
+  - vendor
+  - target
+  - .git
+  - .ship
+  - research/raw
+  - __pycache__
+metadata:
+  generated_by: context_builder.py
+  schema: spec/context-schema.md

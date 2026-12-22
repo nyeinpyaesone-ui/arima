@@ -41,3 +41,12 @@ REVOKE ALL ON TABLE integration_outbox_tenants FROM :"runtime_user";
 -- Cycle counts: runtime reads and creates, posting/approval mediated.
 REVOKE UPDATE, DELETE ON TABLE inventory_cycle_counts FROM :"runtime_user";
 REVOKE UPDATE, DELETE ON TABLE inventory_cycle_count_lines FROM :"runtime_user";
+
+-- AI execution role: read-only, limited to supplier columns used by the
+# allowlisted supplier search tool. Tenant scoping is enforced by forced RLS
+-- on suppliers; the AI role may not write to any financial or inventory table.
+REVOKE ALL ON ALL TABLES IN SCHEMA public TO :"ai_user";
+REVOKE ALL ON ALL SEQUENCES IN SCHEMA public TO :"ai_user";
+REVOKE ALL ON ALL FUNCTIONS IN SCHEMA public TO :"ai_user";
+GRANT USAGE ON SCHEMA public TO :"ai_user";
+GRANT SELECT (id, code, name, is_active) ON TABLE public.suppliers TO :"ai_user";

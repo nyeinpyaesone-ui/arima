@@ -31,6 +31,7 @@ Run ./scripts/dev-env-setup.sh. It creates the ignored `.devcontainer/.env` with
 | RUST_DATABASE_URL | Rust API | PostgreSQL URL using arima_runtime; primary Rust connection setting. |
 | MIGRATION_DATABASE_URL | Alembic | Synchronous PostgreSQL URL using arima_migrator; schema changes only. |
 | ARIMA_OUTBOX_DATABASE_URL | outbox worker | PostgreSQL URL using arima_outbox_worker; not exposed to the API or migration processes. |
+| ARIMA_DB_AI_URL | Rust AI agent tool execution | PostgreSQL URL using arima_ai; separate read-only role for AI tool execution (suppliers SELECT only). Optional; when unset the AI tool path falls back to the main application pool. |
 | SUPABASE_URL | Rust API | Public Supabase project URL. Used to derive the issuer when ARIMA_OIDC_ISSUER is omitted. |
 | SUPABASE_JWKS_URL | Rust API | Public HTTPS JWKS endpoint used to verify asymmetric access-token signatures. |
 | ARIMA_OIDC_ISSUER | Rust/Python auth | Exact HTTPS issuer URL from the chosen OIDC provider. For Supabase this is SUPABASE_URL/auth/v1. |

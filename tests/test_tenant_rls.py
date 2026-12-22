@@ -1072,3 +1072,123 @@ def test_audit_events_record_request_id_and_chain_per_tenant(sync_engine) -> Non
     for event_id in (first_a, second_a, first_b):
         assert len(by_id[event_id]["event_hash"]) == 64
         int(by_id[event_id]["event_hash"], 16)
+
+
+def _role_exists(sync_engine, role_name: str) -> bool:
+    with sync_engine.connect() as connection:
+        row = connection.execute(
+            text("SELECT 1 FROM pg_roles WHERE rolname = :name"),
+            {"name": role_name},
+        ).first()
+    return row is not None
+
+
+def test_ai_role_is_read_only_suppliers_only(sync_engine) -> None:
+    """arima_ai may only SELECT supplier columns; no writes to any table."""
+    if not _role_exists(sync_engine, "arima_ai"):
+        pytest.skip("arima_ai role not present (run migration 0036 first)")
+    with sync_engine.begin() as connection:
+        # Can SELECT supplier columns (tenant-scoped by RLS when app.tenant_id is set)
+        connection.execute(text("SET LOCAL ROLE arima_ai"))
+        connection.execute(
+            text("SET LOCAL app.tenant_id = '00000000-0000-0000-0000-000000000000'")
+        )
+        # Tenant-scoped supplier read should succeed (returns zero rows for unknown tenant)
+        result = connection.execute(
+            text("SELECT id, code, name, is_active FROM suppliers LIMIT 5")
+        )
+        assert result is not None
+
+        # Cannot INSERT into suppliers
+        with pytest.raises(DBAPIError):
+            connection.execute(
+                text(
+                    "INSERT INTO suppliers (id, tenant_id, code, name, is_active) "
+                    "VALUES (:id, :tenant_id, 'TEST', 'Test Supplier', true)"
+                ),
+                {"id": uuid4(), "tenant_id": uuid4()},
+            )
+
+        # Cannot UPDATE suppliers
+        with pytest.raises(DBAPIError):
+            connection.execute(
+                text("UPDATE suppliers SET name = 'Hacked' WHERE code = 'TEST'")
+            )
+
+        # Cannot DELETE from suppliers
+        with pytest.raises(DBAPIError):
+            connection.execute(
+                text("DELETE FROM suppliers WHERE code = 'TEST'")
+            )
+
+
+def test_ai_role_cannot_access_financial_tables(sync_engine) -> None:
+    """arima_ai must not read or write financial/inventory/audit/outbox tables."""
+    if not _role_exists(sync_engine, "arima_ai"):
+        pytest.skip("arima_ai role not present (run migration 0036 first)")
+    with sync_engine.begin() as connection:
+        connection.execute(text("SET LOCAL ROLE arima_ai"))
+        connection.execute(
+            text("SET LOCAL app.tenant_id = '00000000-0000-0000-0000-000000000000'")
+        )
+
+        protected_tables = [
+            "journal_entries",
+            "stock_movements",
+            "stock_balances",
+            "audit_events",
+            "integration_outbox",
+            "ai_agent_runs",
+            "purchase_orders",
+            "goods_receipts",
+            "sales_invoices",
+            "supplier_invoices",
+            "budgets",
+        ]
+
+        for table in protected_tables:
+            for operation in ("SELECT", "INSERT", "UPDATE", "DELETE"):
+                with pytest.raises(DBAPIError):
+                    if operation == "SELECT":
+                        connection.execute(
+                            text(f"SELECT 1 FROM {table} LIMIT 1")
+                        )
+                    elif operation == "INSERT":
+                        connection.execute(
+                            text(f"INSERT INTO {table} (id) VALUES (:id)"),
+                            {"id": uuid4()},
+                        )
+                    elif operation == "UPDATE":
+                        connection.execute(
+                            text(f"UPDATE {table} SET id = id WHERE id = :id"),
+                            {"id": uuid4()},
+                        )
+                    elif operation == "DELETE":
+                        connection.execute(
+                            text(f"DELETE FROM {table} WHERE id = :id"),
+                            {"id": uuid4()},
+                        )
+
+
+def test_ai_role_enforces_tenant_isolation_via_rls(sync_engine) -> None:
+    """arima_ai supplier reads are tenant-scoped via forced RLS."""
+    if not _role_exists(sync_engine, "arima_ai"):
+        pytest.skip("arima_ai role not present (run migration 0036 first)")
+    with sync_engine.begin() as connection:
+        connection.execute(text("SET LOCAL ROLE arima_ai"))
+
+        # No tenant context: forced RLS rejects or returns zero rows
+        connection.execute(text("SET LOCAL app.tenant_id = ''"))
+        result = connection.execute(
+            text("SELECT count(*) FROM suppliers")
+        ).scalar()
+        assert result == 0
+
+        # With a tenant context, reads are limited to that tenant
+        connection.execute(
+            text("SET LOCAL app.tenant_id = '00000000-0000-0000-0000-000000000001'")
+        )
+        result = connection.execute(
+            text("SELECT count(*) FROM suppliers")
+        ).scalar()
+        assert result == 0

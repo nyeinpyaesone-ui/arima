@@ -116,6 +116,7 @@ pub fn validate_tool_call(call: &ToolCall) -> bool {
 
 pub async fn execute_read_tool(
     pool: &PgPool,
+    ai_pool: Option<&PgPool>,
     tenant: Uuid,
     actor: Uuid,
     headers: &HeaderMap,
@@ -165,18 +166,49 @@ pub async fn execute_read_tool(
         Err(status) => return Err(status),
     }
 
-    let rows = sqlx::query(
-        "SELECT id,code,name,is_active
-         FROM suppliers
-         WHERE tenant_id=$1 AND (code ILIKE $2 OR name ILIKE $2)
-         ORDER BY code
-         LIMIT 20",
-    )
-    .bind(tenant)
-    .bind(pattern)
-    .fetch_all(&mut *tx)
-    .await
-    .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+    // The suppliers SELECT runs through the least-privilege AI database role
+    // when a separate AI pool is configured; otherwise it falls back to the
+    // main application pool. Tenant context is transaction-local on either
+    // connection.
+    let rows = if let Some(ai_pool) = ai_pool {
+        let mut ai_tx = ai_pool
+            .begin()
+            .await
+            .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+        domain::set_tenant(&mut ai_tx, tenant)
+            .await
+            .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+        let fetched = sqlx::query(
+            "SELECT id,code,name,is_active
+             FROM suppliers
+             WHERE tenant_id=$1 AND (code ILIKE $2 OR name ILIKE $2)
+             ORDER BY code
+             LIMIT 20",
+        )
+        .bind(tenant)
+        .bind(pattern)
+        .fetch_all(&mut *ai_tx)
+        .await
+        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+        ai_tx
+            .commit()
+            .await
+            .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+        fetched
+    } else {
+        sqlx::query(
+            "SELECT id,code,name,is_active
+             FROM suppliers
+             WHERE tenant_id=$1 AND (code ILIKE $2 OR name ILIKE $2)
+             ORDER BY code
+             LIMIT 20",
+        )
+        .bind(tenant)
+        .bind(pattern)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?
+    };
     let suppliers = rows
         .iter()
         .map(|row| {

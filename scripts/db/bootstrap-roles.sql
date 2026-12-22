@@ -4,6 +4,8 @@
 \getenv migrator_user ARIMA_DB_MIGRATOR_USER
 \getenv migrator_password ARIMA_DB_MIGRATOR_PASSWORD
 \getenv outbox_password ARIMA_DB_OUTBOX_PASSWORD
+\getenv ai_user ARIMA_DB_AI_USER
+\getenv ai_password ARIMA_DB_AI_PASSWORD
 \getenv database_name POSTGRES_DB
 
 SELECT format(
@@ -41,9 +43,22 @@ ALTER ROLE :"migrator_user"
     WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS
     PASSWORD :'migrator_password';
 
-GRANT CONNECT ON DATABASE :"database_name" TO :"runtime_user", :"migrator_user", arima_outbox_worker;
-GRANT USAGE ON SCHEMA public TO :"runtime_user", arima_outbox_worker;
+SELECT format(
+    'CREATE ROLE %I LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS PASSWORD %L',
+    :'ai_user',
+    :'ai_password'
+)
+WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = :'ai_user')
+\gexec
+
+ALTER ROLE :"ai_user"
+    WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS
+    PASSWORD :'ai_password';
+
+GRANT CONNECT ON DATABASE :"database_name" TO :"runtime_user", :"migrator_user", arima_outbox_worker, :"ai_user";
+GRANT USAGE ON SCHEMA public TO :"runtime_user", arima_outbox_worker, :"ai_user";
 GRANT USAGE, CREATE ON SCHEMA public TO :"migrator_user";
+GRANT SELECT (id, code, name, is_active) ON TABLE public.suppliers TO :"ai_user";
 
 -- Default grants apply only to objects created by the migration owner.
 ALTER DEFAULT PRIVILEGES FOR ROLE :"migrator_user" IN SCHEMA public

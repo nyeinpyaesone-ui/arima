@@ -53,6 +53,7 @@ const DATABASE_MAX_CONNECTIONS: u32 = 10;
 #[derive(Clone)]
 pub(crate) struct AppState {
     pub(crate) database: Option<PgPool>,
+    pub(crate) ai_database: Option<PgPool>,
     pub(crate) metrics: Arc<observability::Metrics>,
 }
 
@@ -60,6 +61,7 @@ impl Default for AppState {
     fn default() -> Self {
         Self {
             database: None,
+            ai_database: None,
             metrics: Arc::new(observability::Metrics::default()),
         }
     }
@@ -294,8 +296,23 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .max_connections(DATABASE_MAX_CONNECTIONS)
         .acquire_timeout(Duration::from_secs(5))
         .connect_lazy(&database_url)?;
+
+    let ai_database_url = env::var("ARIMA_DB_AI_URL")
+        .ok()
+        .filter(|url| !url.trim().is_empty());
+    let ai_database = match ai_database_url {
+        Some(url) => Some(
+            PgPoolOptions::new()
+                .max_connections(DATABASE_MAX_CONNECTIONS)
+                .acquire_timeout(Duration::from_secs(5))
+                .connect_lazy(&url)?,
+        ),
+        None => None,
+    };
+
     let state = AppState {
         database: Some(database),
+        ai_database,
         ..AppState::default()
     };
 

@@ -1,6 +1,7 @@
 -- Run as the disposable bootstrap administrator after migrations and grants.
 \getenv runtime_user ARIMA_DB_RUNTIME_USER
 \getenv migrator_user ARIMA_DB_MIGRATOR_USER
+\getenv ai_user ARIMA_DB_AI_USER
 
 SELECT 1 / CASE WHEN rolsuper = false AND rolbypassrls = false AND rolcanlogin = true AND rolcreatedb = false AND rolcreaterole = false AND rolinherit = false THEN 1 ELSE 0 END
 FROM pg_roles WHERE rolname = :'runtime_user';
@@ -778,4 +779,53 @@ SELECT 1 / CASE WHEN
     AND NOT has_any_column_privilege(:'runtime_user','public.ap_payment_approvals','UPDATE')
     AND NOT has_table_privilege(:'runtime_user','public.ap_payment_approvals','DELETE')
     AND NOT has_table_privilege(:'runtime_user','public.ap_vendor_bank_detail_changes','DELETE')
+THEN 1 ELSE 0 END;
+
+-- AI execution role must be read-only and restricted: least privilege on
+-- suppliers only, no write access to any financial, inventory, audit, or
+-- outbox table, no schema ownership, no role attributes that permit escalation.
+SELECT 1 / CASE WHEN
+    EXISTS (
+        SELECT 1 FROM pg_roles
+        WHERE rolname = :'ai_user'
+          AND rolsuper = false
+          AND rolbypassrls = false
+          AND rolcanlogin = true
+          AND rolcreatedb = false
+          AND rolcreaterole = false
+          AND rolinherit = false
+    )
+    AND has_any_column_privilege(:'ai_user','public.suppliers','SELECT')
+    AND NOT has_any_column_privilege(:'ai_user','public.suppliers','INSERT')
+    AND NOT has_any_column_privilege(:'ai_user','public.suppliers','UPDATE')
+    AND NOT has_table_privilege(:'ai_user','public.journal_entries','SELECT')
+    AND NOT has_table_privilege(:'ai_user','public.journal_entries','INSERT')
+    AND NOT has_table_privilege(:'ai_user','public.journal_entries','UPDATE')
+    AND NOT has_table_privilege(:'ai_user','public.journal_entries','DELETE')
+    AND NOT has_table_privilege(:'ai_user','public.stock_movements','SELECT')
+    AND NOT has_table_privilege(:'ai_user','public.stock_movements','INSERT')
+    AND NOT has_table_privilege(:'ai_user','public.stock_movements','UPDATE')
+    AND NOT has_table_privilege(:'ai_user','public.stock_movements','DELETE')
+    AND NOT has_table_privilege(:'ai_user','public.stock_balances','SELECT')
+    AND NOT has_table_privilege(:'ai_user','public.stock_balances','INSERT')
+    AND NOT has_table_privilege(:'ai_user','public.stock_balances','UPDATE')
+    AND NOT has_table_privilege(:'ai_user','public.stock_balances','DELETE')
+    AND NOT has_table_privilege(:'ai_user','public.audit_events','SELECT')
+    AND NOT has_table_privilege(:'ai_user','public.audit_events','INSERT')
+    AND NOT has_table_privilege(:'ai_user','public.audit_events','UPDATE')
+    AND NOT has_table_privilege(:'ai_user','public.audit_events','DELETE')
+    AND NOT has_table_privilege(:'ai_user','public.integration_outbox','SELECT')
+    AND NOT has_table_privilege(:'ai_user','public.integration_outbox','INSERT')
+    AND NOT has_table_privilege(:'ai_user','public.integration_outbox','UPDATE')
+    AND NOT has_table_privilege(:'ai_user','public.integration_outbox','DELETE')
+    AND NOT has_table_privilege(:'ai_user','public.ai_agent_runs','SELECT')
+    AND NOT has_table_privilege(:'ai_user','public.ai_agent_runs','INSERT')
+    AND NOT has_table_privilege(:'ai_user','public.ai_agent_runs','UPDATE')
+    AND NOT has_table_privilege(:'ai_user','public.ai_agent_runs','DELETE')
+    AND NOT has_function_privilege(:'ai_user','public.arima_prune_idempotency_keys(uuid,interval,integer)','EXECUTE')
+    AND NOT has_function_privilege(:'ai_user','public.arima_outbox_claim(uuid,integer,integer,integer)','EXECUTE')
+    AND NOT has_function_privilege(:'ai_user','public.arima_outbox_ack(uuid,uuid,uuid)','EXECUTE')
+    AND NOT has_function_privilege(:'ai_user','public.arima_outbox_fail(uuid,uuid,uuid,text,integer,integer,integer)','EXECUTE')
+    AND NOT has_function_privilege(:'ai_user','public.arima_outbox_metrics()','EXECUTE')
+    AND NOT has_function_privilege(:'ai_user','public.arima_outbox_tenant_ids()','EXECUTE')
 THEN 1 ELSE 0 END;

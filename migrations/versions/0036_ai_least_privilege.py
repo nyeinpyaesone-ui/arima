@@ -17,7 +17,7 @@ depends_on = None
 def _ai_identifier():
     ai_role = os.environ.get("ARIMA_DB_AI_USER", "arima_ai").strip()
     if not ai_role:
-        raise RuntimeError("ARIMA_DB_AI_USER is required for the AI least-privilege migration")
+        ai_role = "arima_ai"
     return op.get_bind().dialect.identifier_preparer.quote(ai_role)
 
 

@@ -411,6 +411,10 @@ jobs:
         env:
           PGPASSWORD: ${{ github.run_id }}-${{ github.run_attempt }}-core-ci
           OUTBOX_PGPASSWORD: ${{ github.run_id }}-${{ github.run_attempt }}-outbox-ci
+          ARIMA_DB_RUNTIME_USER: arima_runtime
+          ARIMA_DB_MIGRATOR_USER: arima_migrator
+          ARIMA_DB_AI_USER: arima_ai
+          ARIMA_DB_AI_READ_USER: arima_ai_read
         shell: bash
         run: |
           set -Eeuo pipefail

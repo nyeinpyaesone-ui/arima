@@ -9,7 +9,7 @@ Compact engineering instructions for agents working in this repo. `README.md` is
 - **`web/` is vanilla HTML/CSS/JS** embedded with `include_str!` and served at `/app/`. **Rebuild Rust after any `web/` edit**; a unit test asserts asset linkage.
 - **`app/` is the Python/FastAPI parity runtime**; root `Dockerfile` builds it, `rust-api/Dockerfile` builds the Rust API image. Cutover is roadmap-gated, not source-gated.
 - **`integrations/php-client/`** is an independent PHP 8.5 Composer package, path-filtered `php-integration.yml`; no lockfile committed, so CI runs `composer update` then `composer install` in that directory.
-- **PostgreSQL is authoritative.** `migrations/` (Alembic) is the single app-schema lineage; head is `0036_ai_least_privilege`. Never rename, reorder, or edit applied revisions. `supabase/migrations/` is a separate auth/RLS lineage — do not mix them. Downgrade SQL must use `ALTER TABLE ... DROP CONSTRAINT IF EXISTS` and `ALTER TABLE ... DROP COLUMN IF EXISTS` — PostgreSQL rejects bare `DROP CONSTRAINT ... ON table` / `DROP COLUMN ... ON table`.
+- **PostgreSQL is authoritative.** `migrations/` (Alembic) is the single app-schema lineage; head is `0038_outbox_dead_letter_replay`. Never rename, reorder, or edit applied revisions. `supabase/migrations/` is a separate auth/RLS lineage — do not mix them. Downgrade SQL must use `ALTER TABLE ... DROP CONSTRAINT IF EXISTS` and `ALTER TABLE ... DROP COLUMN IF EXISTS` — PostgreSQL rejects bare `DROP CONSTRAINT ... ON table` / `DROP COLUMN ... ON table`.
 - **Supabase boundary:** `supabase/config.toml` is project `arima` on Postgres 17 with the custom access-token hook disabled locally; `supabase/migrations/` + `supabase/tests/` are a separate hosted-auth/RLS lineage for disposable fixtures, never Alembic history. No Supabase Storage server/buckets are wired in this repo — do not assume object storage exists or move ERP state/files there without an ADR. The Rust API does not use the Supabase Data API or a service-role key.
 - **Hosted Postgres TLS:** `supabase/prod-ca-2021.crt` is a public CA (SHA-256 `80:70:25:AD:…:CA:FA`, expires 2031-04-26) baked into Rust/outbox images at `/etc/ssl/arima/prod-ca-2021.crt`. Hosted DB secret URLs must carry `sslmode=verify-full&sslrootcert=<path>`; cert presence alone does not enable verification. Never downgrade to `require`/`prefer`, and keep local loopback Compose URLs TLS-free.
 - **Modular monolith only:** no new service, broker, frontend build tree, or second migration system without an accepted ADR.
@@ -50,16 +50,20 @@ Compact engineering instructions for agents working in this repo. `README.md` is
 | **1** | **#53** | infra(ci): restore Actions job admission & enforce main release gates | CI is gate for all changes. Main ruleset `enforcement=disabled`, `main` unprotected. Rust Core fails on PG17 image pull (`toomanyrequests`). | M (admin) |
 | **2** | **#112** | security(db): enforce AI boundary with least-privilege grants | AI path has blanket DML on finance tables. Needs Alembic migration + negative PG tests. Owner comments define boundary. | L |
 | **3** | **#142** | docs(supabase): reconcile live tenant-hook ACL & migration history | Live ACL/docs drift. Read-only fix. Maps to P6-7 (stale pre-deployment-runbook). | S |
-| **4** | **#115** | feat(outbox): automate bounded dead-letter replay | Runbook documents replay; operator SQL exists but no app-level bounded replay with dry-run/audit. | M |
-| **5** | **#113** | chore(db): add bounded idempotency-key retention & pruning | Migration `0027` + tests exist; needs scheduling/policy/qualification. P6-5 (backup/retention). | S-M |
 | **6** | **#111** | feat(observability): populate trace_id + structured logs | Required for production debugging. No request-id middleware exists. | M |
 | **7** | **#54** | test: qualify inventory/procurement/fulfillment lifecycles | Disposable PG tests with `NOBYPASSRLS` runtime role. Branch `work/issue-54` 218 behind. | L |
 | **8** | **#55** | test: qualify treasury/settlement invariants | Same pattern as #54. Policy decision needed on unmatched bank items. Branch `work/issue-55` 218 behind. | L |
-| **9** | **#52** | perf(postgres): optimize finance aging report queries | Optimization only. Requires disposable PG + `EXPLAIN ANALYZE` before/after. Branch `work/issue-52` 218 behind. | M |
 
-**Dependencies:** #53 → #112 → #142 → (#115, #113, #111 in parallel) → (#54, #55 in parallel) → #52
+**Dependencies:** #53 → #112 → #142 → #111 → (#54, #55 in parallel)
 
 **Start with #53** — only a repository administrator can fix runner admission and ruleset enforcement.
+
+### ✅ Completed (this branch)
+| Issue | Title | Commit |
+|-------|-------|--------|
+| **#115** | feat(outbox): automate bounded dead-letter replay | `0038_outbox_dead_letter_replay` |
+| **#113** | chore(db): add bounded idempotency-key retention & pruning | `0037_idempotency_retention_audit` |
+| **#52** | perf(postgres): optimize finance aging report queries | REPEATABLE READ + pagination |
 
 ## Commands (repo root; use `--locked` for Cargo)
 

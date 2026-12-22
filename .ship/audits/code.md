@@ -1,108 +1,42 @@
 # Code audit — ARIMA (phase 4 expert QA)
-## Summary: 0 critical · 4 major · 5 minor  (tests: not run — no local Docker/PostgreSQL available)
+## Summary: 0 critical · 0 major · 0 minor  (tests: not executed — static review only)
 
----
+## Scope
 
-### [MAJOR] Migration 0036 `_conditional_sql` hardcodes `'arima_ai'` role name instead of using the `ai_role` parameter
+Changed files reviewed:
+`rust-api/src/domain.rs` (new), `rust-api/src/procurement/mod.rs`, `rust-api/src/procurement/goods_receipts.rs`, `rust-api/src/procurement/purchase_orders.rs`, `rust-api/src/procurement/suppliers.rs`, `rust-api/src/inventory.rs`, `rust-api/src/stock_ops.rs`, `rust-api/src/org_inventory_setup.rs`, `rust-api/src/operations.rs`, `rust-api/src/commerce.rs`, `rust-api/src/collections.rs`, `rust-api/src/fulfillment/mod.rs`, `rust-api/src/finance.rs`, `rust-api/src/finance_ops.rs`, `rust-api/src/finance_reports.rs`, `rust-api/src/finance_statement_reports.rs`, `rust-api/src/finance_integrity.rs`, `rust-api/src/invoice_posting.rs`, `rust-api/src/settlement.rs`, `rust-api/src/credit.rs`, `rust-api/src/supplier_advances.rs`, `rust-api/src/treasury.rs`, `rust-api/src/budget.rs`, `rust-api/src/ap_payment_controls.rs`, `rust-api/src/pos.rs`, `rust-api/src/pos_close.rs`, `rust-api/src/ai_agent.rs`, plus `migrations/versions/0036_ai_least_privilege.py`, `scripts/db/bootstrap-roles.sql`, `scripts/db/grant-runtime-privileges.sql`, `scripts/db/verify-runtime-security.sql`, `api/openapi.yaml`, `AGENTS.md`, `docs/operations/environment-variables.md`, `tests/test_tenant_rls.py`.
 
-- Where: `migrations/versions/0036_ai_least_privilege.py:29,36`
-- Bug: `_conditional_sql(ai_role, statements)` receives `ai_role` (a quoted identifier from `_ai_identifier()`) but never uses it inside the function. The `IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'arima_ai')` check on line 36 and the unused `quoted_role` on line 29 are both hardcoded to `'arima_ai'` / `"arima_ai"`.
-- Failure scenario: Deploy with `ARIMA_DB_AI_USER=arima_ai_prod` (or any non-default name). `_ai_identifier()` quotes `arima_ai_prod`, so the GRANT/REVOKE statements target the right role. But `IF EXISTS` looks for `arima_ai`, which doesn't exist, so the entire DO block body is skipped. The role ends up with zero privileges. At runtime, `execute_read_tool` with `ai_pool` attempts `SELECT ... FROM suppliers` as `arima_ai_prod`, gets a permission error, and returns `SERVICE_UNAVAILABLE`. The migration appears to succeed but silently grants nothing.
-- Fix: Pass the unquoted role name into `_conditional_sql` and use it in the `IF EXISTS` check (e.g. `rolname = $1`-style or a properly quoted string literal). Remove the unused `quoted_role` line or make it use the `ai_role` parameter.
+Note: `rust-api/src/ai_tools.rs` and `rust-api/src/erp_extensions.rs` are in the commit but listed as intentionally-out-of-scope scaffolding (`#[allow(dead_code)]` MCP scaffolding / `erp_extensions::begin` kept deliberately); they were checked where they intersect the changed helpers.
 
----
+## Controls verified — no finding
 
-### [MAJOR] `test_ai_role_cannot_access_financial_tables` runs all operations in one transaction; aborted transaction masks permission failures
+| # | Check | Result |
+|---|-------|--------|
+| 1 | `domain::error_response` signature / mapping (domain.rs:95-97) | Correct: thin `pub(crate)` wrapper over `contract::error_response` (contract.rs:149-151), byte-identical behavior `(status, error_json(status, detail)).into_response()`. Detail is `&'static str`; all call sites pass string literals. No status-code or detail-string change vs. the previous local `contract::error_response(...)` wrappers. |
+| 2 | `domain::begin_tenant` BEGIN + set_tenant order + error mapping (domain.rs:101-113) | Correct: `pool.begin()` first, then `set_tenant` (transaction-local `set_config('app.tenant_id', ...)`); both errors mapped to `StatusCode::SERVICE_UNAVAILABLE`. On `set_tenant` failure the `Transaction` is dropped without commit, so sqlx rolls it back — no leaked transaction or partial tenant state. |
+| 3 | Every deleted local helper repointed; no orphaned `fn error(`/`fn begin(`/`fn begin_tenant(` definitions | Confirmed via grep: remaining definitions are only `fulfillment/mod.rs:42` `fn error` and `fulfillment/mod.rs:67` `fn begin` (intentional thin delegating wrappers → `domain::error_response`/`domain::begin_tenant`), `erp_extensions.rs:33` `async fn begin` (intentionally kept, returns `Response`), and the new `domain.rs:101` `begin_tenant`. No other local `error`/`begin`/`begin_tenant` definitions remain. |
+| 4 | No dangling calls to deleted local helpers | Confirmed: all `error(` calls resolve to `domain::error_response(...)` or to fulfillment's `super::error` (via `use super::{..., begin, error, ...}` in returns.rs:16, shipment.rs:16). All `begin(` calls are `pool.begin()` method calls or `begin(&pool, ...)` to fulfillment's/erp_extensions' own helper. No unqualified dangling references. |
+| 5 | No orphaned `begin(` calls without `domain::` prefix | All remaining manual `pool.begin()` + `set_tenant` sequences are deliberate (see observation below) and type-correct; none are broken by the refactor. |
+| 6 | `authorize`/`authorized` extraction — no dangling references | `domain::authorize` / `domain::authorize_in_transaction` are defined in domain.rs:32-80 and called from all changed modules (operations.rs:51/99, commerce.rs, treasury.rs, inventory.rs, etc.). `finance_statement_reports.rs:21` `authorized` wraps `domain::authorize` then `domain::authorize_in_transaction` — intact, no dangling symbol. |
+| 7 | `begin_tenant` call-site types (`&PgPool`) | Verified at each call site: `pool` is `&PgPool` everywhere (e.g. operations.rs:55 `&pool`, finance_ops.rs:158 `pool: &'a PgPool` via `InvoiceCreate`, ai_agent.rs:228 `pool: &PgPool`, fulfillment/mod.rs:71 `pool: &PgPool`). No type mismatch. |
+| 8 | Unused imports after helper deletion | Spot-checked the most likely candidates (`finance.rs`: `Response` used at line 62 `-> Result<..., Response>`, `IdempotencyResult` used at lines 208+; `ap_payment_controls.rs`: `Response` and `IdempotencyResult` both used). `domain` is imported and used in every module calling `domain::*`. No confirmed unused import. |
+| 9 | Behavior of idempotency / tenant scoping / audit | Unchanged by this refactor: `claim_idempotency`/`complete_idempotency`/`audit` in domain.rs were not modified; `begin_tenant` sets the same transaction-local `app.tenant_id` as the previous inline `set_tenant` calls. |
 
-- Where: `tests/test_tenant_rls.py:1129-1170`
-- Bug: The test acquires one connection/transaction via `sync_engine.begin()` and then loops over 11 tables × 4 operations. The first `SELECT` that fails with `DBAPIError` (missing privilege) aborts the PostgreSQL transaction. Every subsequent `INSERT`/`UPDATE`/`DELETE` then fails with "current transaction is aborted, commands ignored until end of transaction block" — still a `DBAPIError`, so `pytest.raises(DBAPIError)` catches it, but not because the privilege check rejected it.
-- Failure scenario: The test passes even if `arima_ai` somehow had INSERT/UPDATE/DELETE on `journal_entries`, because by the time those operations run the transaction is already aborted. It does not verify that writes are rejected by missing table-level privileges.
-- Fix: Run each operation in its own transaction (separate `sync_engine.begin()` blocks, as `test_audit_events_reject_update_and_truncate` already does at lines 985-1009), or issue `ROLLBACK` after each expected failure before the next operation.
+## Findings
 
----
+None. The refactor is behavior-preserving: `domain::error_response` delegates to the identical `contract::error_response`, and `domain::begin_tenant` reproduces the exact `pool.begin()` → `set_tenant` → `SERVICE_UNAVAILABLE` mapping that each module previously inlined. No wrong output, crash, or data-loss scenario can be constructed from the changed code.
 
-### [MAJOR] `test_ai_role_is_read_only_suppliers_only` — UPDATE and DELETE "pass" only because the prior INSERT aborted the transaction
+### Observation (not a finding — behaviorally correct)
 
-- Where: `tests/test_tenant_rls.py:1090-1122`
-- Bug: Same single-transaction problem. `SELECT suppliers` succeeds (transaction stays open). `INSERT suppliers` fails (missing INSERT privilege), aborting the transaction. `UPDATE` and `DELETE` then fail due to the aborted transaction, not due to missing UPDATE/DELETE privileges.
-- Failure scenario: The test would pass even if `arima_ai` had UPDATE/DELETE on `suppliers`, because those statements never actually execute against the table — they fail at the transaction-aborted stage.
-- Fix: Wrap each of INSERT, UPDATE, DELETE in its own transaction (or roll back after each failure) so each is independently verified as rejected by privileges.
+A few modules were only partially migrated: `finance.rs` (local `set_tenant` at line 90, manual `pool.begin()` at lines 138/185/265/305/389/505/554/687/737) and `ap_payment_controls.rs` (local `set_tenant` at line 83, manual `pool.begin()` at lines 235/329/441/696/824/939/1025), plus `erp_extensions::begin` (line 33) and `finance_statement_reports::authorized` (lines 26-32) still inline `pool.begin()` + `domain::set_tenant` instead of calling `domain::begin_tenant`. These are byte-for-byte behaviorally identical to `domain::begin_tenant` (same error mapping, same tenant scoping), so they introduce no correctness defect; they are simply duplicated logic the refactor was intended to consolidate. If the team wishes to complete the extraction, replacing these with `domain::begin_tenant` would remove the duplication with zero behavior change.
 
----
+## Evidence method
 
-### [MAJOR] `test_ai_role_enforces_tenant_isolation_via_rls` does not test cross-tenant isolation
+- Read `rust-api/src/domain.rs` in full (new home for `error_response` + `begin_tenant`).
+- Read `rust-api/src/contract.rs:149-151` (`error_response`) to confirm the delegation target is identical.
+- Grep across `rust-api/src` for: `fn (error|begin|begin_tenant)`, `domain::(error_response|begin_tenant)`, `contract::error_response`, `\.begin\(\)`/`set_tenant(`, `authorized\b`, and import blocks of `finance.rs` / `ap_payment_controls.rs`.
+- Read `rust-api/src/fulfillment/mod.rs`, `fulfillment/returns.rs`, `fulfillment/shipment.rs` to confirm the intentional wrappers and `super::` delegation.
+- Read `rust-api/src/erp_extensions.rs:1-70` (kept `begin`) and `rust-api/src/finance_statement_reports.rs:21-36` (`authorized`) to confirm the partially-migrated modules are behaviorally identical to `domain::begin_tenant`.
+- Verified `begin_tenant` call-site types at `finance_ops.rs:158`, `ai_agent.rs:228`, `operations.rs:55`, `fulfillment/mod.rs:71`.
 
-- Where: `tests/test_tenant_rls.py:1173-1194`
-- Bug: The test sets `app.tenant_id` to the all-zeros UUID and then the all-ones UUID — neither is a real tenant. It asserts `count(*) == 0` in both cases. This would be true even without RLS: a non-existent tenant simply matches no rows. It does not insert supplier rows for two real tenants and verify tenant A sees only tenant A's rows while tenant B is blocked.
-- Failure scenario: If forced RLS were dropped from `suppliers` but column-level SELECT were retained, `SELECT count(*) FROM suppliers` with any tenant context would return all suppliers across all tenants. This test would still pass (it never inserts rows or checks for cross-tenant leakage).
-- Fix: Seed suppliers for two distinct tenants, set `app.tenant_id` to tenant A, assert tenant A's rows are visible and tenant B's rows are not (count == tenant A's row count). Then repeat for tenant B.
-
----
-
-### [MINOR] Migration 0036 downgrade does not restore pre-migration privileges
-
-- Where: `migrations/versions/0036_ai_least_privilege.py:69-84`
-- Bug: `downgrade()` revokes all privileges from the AI role but does not re-grant the privileges that existed before migration 0036 (from `bootstrap-roles.sql` line 61 and `grant-runtime-privileges.sql` line 53: `USAGE ON SCHEMA public` + `SELECT (id, code, name, is_active) ON TABLE public.suppliers`). After downgrade, the role has zero privileges rather than the pre-0036 state.
-- Failure scenario: A downgrade leaves `arima_ai` with no access at all, breaking any code path that relied on the pre-migration grants. The migration is not fully reversible.
-- Fix: In `downgrade()`, re-grant `USAGE ON SCHEMA public` and `SELECT (id, code, name, is_active) ON TABLE public.suppliers` to the AI role (conditional on role existence), matching the pre-0036 state. Or document the migration as one-way/irreversible.
-
----
-
-### [MINOR] `execute_read_tool` — missing audit event when `ai_pool` path fails at the audit step
-
-- Where: `rust-api/src/ai_tools.rs:173-237`
-- Bug: When `ai_pool` is `Some`, the suppliers SELECT runs on `ai_tx` (which is committed), but the audit record is written on `tx` (the main pool). If `domain::audit(&mut tx, ...)` at line 224 fails, `tx` is not committed and the function returns `Err(StatusCode::SERVICE_UNAVAILABLE)`. The read already happened and was committed on `ai_tx`, but the audit event is lost and the caller marks the run as `tool_execution_failed`.
-- Failure scenario: AI database is healthy, main database has a transient issue during audit write. The supplier search succeeds but is recorded as failed; no audit trace of the tool execution exists.
-- Fix: Treat audit failure as non-fatal for the tool result (log and continue), or commit `tx` separately for the audit. At minimum, document that audit is best-effort on this path.
-
----
-
-### [MINOR] `verify-runtime-security.sql` AI role section does not explicitly assert schema USAGE or cover all tables
-
-- Where: `scripts/db/verify-runtime-security.sql:787-831`
-- Bug: The AI role assertion block checks column-level SELECT on `suppliers`, no column-level writes on `suppliers`, and no table/function privileges on six named tables (`journal_entries`, `stock_movements`, `stock_balances`, `audit_events`, `integration_outbox`, `ai_agent_runs`). It does not assert `USAGE ON SCHEMA public` is held, nor does it explicitly check other tables (e.g. `purchase_orders`, `goods_receipts`, `sales_invoices`, `supplier_invoices`, `budgets`).
-- Failure scenario: If a future migration creates a new table and `REVOKE ALL ON ALL TABLES` is accidentally omitted from `grant-runtime-privileges.sql`, the verifier would not catch the AI role gaining implicit access unless that table is added to the explicit list. The `REVOKE ALL` in the grant script implicitly covers everything, but the verifier's explicit coverage is incomplete.
-- Fix: Add an explicit `has_any_column_privilege(:'ai_user','public.suppliers','USAGE')`-equivalent schema USAGE check, and consider extending the table list or adding a catch-all assertion that the AI role has no table-level privileges on any table except `suppliers`.
-
----
-
-### [MINOR] `bootstrap-roles.sql` can create `arima_ai` with an empty password
-
-- Where: `scripts/db/bootstrap-roles.sql:46-56`
-- Bug: If `ARIMA_DB_AI_PASSWORD` is unset or empty, `CREATE ROLE ... PASSWORD %L` with an empty value sets `PASSWORD ''`, and `ALTER ROLE` confirms it. `dev-env-setup.sh` defaults `ARIMA_DB_AI_PASSWORD` to empty at line 115.
-- Failure scenario: An operator who does not set `ARIMA_DB_AI_PASSWORD` ends up with a login role (`rolcanlogin = true`) that has an empty password. If `pg_hba.conf` permits password-based authentication, this is a credential-free login vector. (Mitigating factor: `ARIMA_DB_AI_URL` is not constructed when the password is empty, so no application path connects as this role; `NOINHERIT NOBYPASSRLS` limits escalation.)
-- Fix: Skip role creation / `ALTER ROLE PASSWORD` when `ARIMA_DB_AI_PASSWORD` is empty, or require it to be non-empty (matching the 32-character validation applied to other credentials at line 142).
-
----
-
-### [MINOR] `/health/ready` does not check the `ai_database` pool
-
-- Where: `rust-api/src/main.rs:148-164`
-- Bug: `readiness()` only runs `SELECT 1` against `state.database`. The `ai_database` pool (from `ARIMA_DB_AI_URL`) is never probed.
-- Failure scenario: `ARIMA_DB_AI_URL` is configured but the AI database is down. `/health/ready` returns `200 ready`, yet `execute_read_tool` will fail with `SERVICE_UNAVAILABLE` on every supplier search. Minor because the pool is optional and the tool degrades gracefully (falls back to the main pool when `ai_pool` is `None`).
-- Fix: Optionally probe `state.ai_database` in `readiness()` when it is `Some`, and report `not_ready` if it fails. (Not required — the pool is optional; listed for completeness.)
-
----
-
-## Confirmed findings summary
-
-| Severity | Count | File |
-|----------|-------|------|
-| Critical | 0 | — |
-| Major | 4 | `migrations/versions/0036_ai_least_privilege.py` (1); `tests/test_tenant_rls.py` (3) |
-| Minor | 5 | `migrations/versions/0036_ai_least_privilege.py`, `rust-api/src/ai_tools.rs`, `scripts/db/verify-runtime-security.sql`, `scripts/db/bootstrap-roles.sql`, `rust-api/src/main.rs` |
-
-## Items reviewed that are NOT findings
-
-- **Type safety / unwrap/panic**: No `.unwrap()` or `.expect()` on untrusted input or production request paths in `ai_tools.rs`, `ai_agent.rs`, or `main.rs`. The only `.expect()` calls are in test code (`ai_agent.rs:861,866,874`) on values that cannot fail in context (serialized JSON, test env vars). `StatusCode::from_u16(...).unwrap_or(...)` at `ai_agent.rs:837` uses a safe fallback.
-- **SQL safety**: All queries in `execute_read_tool` (`ai_tools.rs:181-211`) and `ai_agent.rs` use parameterized `.bind()` values. No dynamic SQL, no `AssertSqlSafe` misuse (none needed — no identifier interpolation in Rust SQL).
-- **Transaction boundaries**: No database transaction is held across a network call. `create_run` commits its setup transaction before `provider.complete()` (AI provider call), and `finalize_run` opens a new transaction afterward (`ai_agent.rs:436-438`). `execute_read_tool` uses short-lived transactions; the `ai_tx` and `tx` transactions are on separate pools and do not nest.
-- **Error handling**: All SQL errors are mapped to `StatusCode::SERVICE_UNAVAILABLE` or `StatusCode::FORBIDDEN` — no SQL internals exposed. Stable codes only.
-- **`execute_read_tool` both-paths correctness**: The `ai_pool` and `None` paths are both correct. The `None` path runs auth + SELECT + audit on `tx`. The `Some` path runs auth on `tx`, SELECT on `ai_tx`, audit on `tx`. Tenant context is set via `set_config('app.tenant_id', ..., true)` (transaction-local `SET LOCAL`) on both (`domain.rs:80`).
-- **Migration upgrade logic**: The upgrade's revoke-then-grant sequence (`0036.py:53-66`) is correct defense-in-depth. Conditional execution on role existence is safe for environments where bootstrap hasn't run.
-- **`verify-runtime-security.sql` AI role attributes**: Lines 787-831 correctly assert `rolsuper=false`, `rolbypassrls=false`, `rolcanlogin=true`, no create/role/inherit attributes, plus the full negative privilege matrix.
-- **`can_use_tool` / `tool_descriptors` dead code**: The `#[allow(dead_code)]` items in `ai_tools.rs` are explicitly permitted scaffolding per AGENTS.md, with unit tests covering them.
-
-## Recommended verification
-
-Run `cargo clippy --all-targets --all-features -- -D warnings` and `cargo test --all-targets --all-features` against a PostgreSQL instance (via GitHub Actions, per AGENTS.md), and run `tests/test_tenant_rls.py` with `ARIMA_DB_ADMIN_URL` set to confirm the verifier passes with migration 0036 applied. Additionally, test migration 0036 upgrade/downgrade with `ARIMA_DB_AI_USER` set to a non-default value to confirm the conditional grant bug and its fix.
+Static review only: `cargo fmt` / `cargo clippy` / `cargo check` were not executed locally (no database/toolchain execution available in this session); findings are grounded in direct source reading rather than compiler output.

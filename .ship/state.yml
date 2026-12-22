@@ -4,9 +4,15 @@ project: arima
 type: full
 current_phase: 6
 last_completed_phase: 4
-run_id: null
+run_id: 2bd72b84433c
 mode: standard
 updated: '2026-12-22'
+judge:
+  score: 98
+  threshold: 80
+  verdict: PASS
+  phase: qa
+  gate_path: .ship/gates/4_qa.md
 
 # Which ship templates/version this project was scaffolded from — for drift control.
 # baseline_dir is a per-file snapshot of what was scaffolded, so /ship-update can do a REAL
@@ -18,3 +24,10 @@ template_provenance:
 
 phases: {}
 signoffs: []
+judge:
+  phase: 4
+  phase_name: qa
+  score: 80
+  threshold: 70
+  verdict: PASS
+  recorded: '2026-12-22'

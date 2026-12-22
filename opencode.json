@@ -1,18 +1,5 @@
 {
   "$schema": "https://opencode.ai/config.json",
-  "mcp": {
-    "servers": {
-      "github": {
-        "type": "remote",
-        "url": "https://api.githubcopilot.com/mcp/",
-        "oauth": false,
-        "headers": {
-          "Authorization": "Bearer {env:GITHUB_TOKEN}",
-          "X-MCP-Toolsets": "default,actions,dependabot,code_security,security_advisories,notifications"
-        }
-      }
-    }
-  },
   "instructions": [
     "docs/development/CODING-STANDARDS.md"
   ],

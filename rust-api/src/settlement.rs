@@ -222,7 +222,7 @@ async fn post_settlement(
     };
 
     let header_sql = format!(
-        "SELECT {party_col} AS party_id,currency,amount::text,status,{date_col}::text AS effective_date,posted_journal_id FROM {table} WHERE tenant_id=$1 AND id=$2 FOR UPDATE"
+        "SELECT {party_col} AS party_id,currency,amount::text,status,approval_status,{date_col}::text AS effective_date,posted_journal_id FROM {table} WHERE tenant_id=$1 AND id=$2 FOR UPDATE"
     );
     let header = sqlx::query(sqlx::AssertSqlSafe(header_sql.as_str()))
         .bind(principal.tenant_id)
@@ -255,6 +255,43 @@ async fn post_settlement(
     let currency: String = header.get("currency");
     let total: String = header.get("amount");
     let effective_date: String = header.get("effective_date");
+
+    // AP payment control: a supplier payment must be approved before posting (or be
+    // auto-approvable below the configured threshold). Other settlement kinds are unaffected.
+    if table == "supplier_payments" {
+        let approval_status: String = header.get("approval_status");
+        if approval_status != "APPROVED" {
+            if approval_status == "HELD" {
+                return error(
+                    StatusCode::CONFLICT,
+                    "payment is on hold and cannot be posted",
+                );
+            }
+            if approval_status == "REJECTED" {
+                return error(
+                    StatusCode::CONFLICT,
+                    "payment was rejected and cannot be posted",
+                );
+            }
+            // PENDING: auto-approve only when no active rule requires approval for this amount.
+            let auto_approvable = sqlx::query_scalar::<_, bool>(
+                "SELECT NOT EXISTS(SELECT 1 FROM ap_payment_approval_rules
+                                  WHERE tenant_id=$1 AND is_active=true
+                                    AND min_amount <= $2::numeric AND max_amount >= $2::numeric
+                                    AND NOT auto_approve)",
+            )
+            .bind(principal.tenant_id)
+            .bind(&total)
+            .fetch_one(&mut *tx)
+            .await;
+            if !matches!(auto_approvable, Ok(true)) {
+                return error(
+                    StatusCode::FORBIDDEN,
+                    "payment requires approval before posting",
+                );
+            }
+        }
+    }
 
     let allocation_amounts: Vec<String> =
         input.allocations.iter().map(|a| a.amount.clone()).collect();

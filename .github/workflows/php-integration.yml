@@ -8,7 +8,7 @@ on:
       - ".github/workflows/php-integration.yml"
       - "docs/integration/API-CONTRACT.md"
   push:
-    branches: [main]
+    branches: [main, feat/supabase-db-tls-wiring]
     paths:
       - "integrations/php-client/**"
       - ".github/workflows/php-integration.yml"

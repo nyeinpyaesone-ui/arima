@@ -32,7 +32,7 @@ docker compose --env-file .devcontainer/.env --file .devcontainer/compose.yaml \
 
 Supply the webhook secret from the shell's secret manager; do not write it to `.devcontainer/.env`. Required environment variables:
 
-- `ARIMA_OUTBOX_DATABASE_URL`: connection string for `arima_outbox_worker`
+- `ARIMA_OUTBOX_DATABASE_URL`: connection string for `arima_outbox_worker` (hosted values must carry `sslmode=verify-full&sslrootcert=/etc/ssl/arima/prod-ca-2021.crt`; see "Hosted database TLS" in `docs/operations/environment-variables.md`)
 - `ARIMA_OUTBOX_WEBHOOK_URL`: destination URL; HTTPS is required except loopback development
 - `ARIMA_OUTBOX_WEBHOOK_SECRET`: shared HMAC/JWT secret of at least 32 characters
 

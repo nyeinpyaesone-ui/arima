@@ -82,9 +82,9 @@ For state-changing requests:
 
 ## 5. Agent and tool-calling contract
 
-There is no verified deployed ARIMA agent endpoint, MCP server, or Vercel Agent runtime in the current project. Do not invent a URL such as `/agent` or `/tools` and do not route agent traffic to a Supabase service-role endpoint.
+The Rust code now includes a read-only MCP adapter at `POST /api/v1/mcp`, but there is no verified deployed ARIMA agent endpoint, MCP deployment, or Vercel Agent runtime in the current project. Do not invent alternate URLs such as `/agent` or `/tools`, and do not route agent traffic to a Supabase service-role endpoint.
 
-Until an approved agent adapter is implemented, an agent should call the same existing REST endpoints as the user-facing application:
+Until the MCP adapter is deployed and qualified in an environment, an agent should call the same existing REST endpoints as the user-facing application:
 
 1. Obtain a user-authorized Supabase access token through the supported sign-in flow.
 2. Send it as `Authorization: Bearer <access-token>` to the canonical Rust API.
@@ -93,7 +93,7 @@ Until an approved agent adapter is implemented, an agent should call the same ex
 5. Require explicit user approval for consequential mutations. The API—not the model—enforces permissions, tenant isolation, idempotency, audit and transaction rules.
 6. Never accept a tenant ID, role, permission, database query, arbitrary callback URL, or secret supplied by the model as authorization evidence.
 
-A future MCP/tool adapter must be a thin adapter over the same authorized application services as REST. Its initial tools should be read-only. Mutating tools require the same permission checks, approval rules, idempotency, audit and transaction boundary as REST. Tool schemas must be versioned, bounded, observable and tested. No direct SQL or service-role tool should be exposed to an agent.
+The MCP/tool adapter is a thin adapter over the same authorized application services as REST. Its initial tool is read-only (`procurement.search_suppliers`) and is permission-filtered for the caller. Any future mutating tool requires the same permission checks, approval rules, idempotency, audit and transaction boundary as REST. Tool schemas must be versioned, bounded, observable and tested. No direct SQL or service-role tool should be exposed to an agent.
 
 ## 6. Supabase Edge Functions
 

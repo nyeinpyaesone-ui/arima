@@ -46,8 +46,7 @@ impl ToolAuditContext {
     }
 
     /// For the MCP tool-call surface, which audits against its own entity
-    /// rather than an `ai_agent_run`. Unused until that surface lands.
-    #[allow(dead_code)]
+    /// rather than an `ai_agent_run`.
     pub fn mcp_tool_call(call_id: Uuid) -> Self {
         Self {
             entity_type: "mcp_tool_call",
@@ -62,7 +61,6 @@ pub fn is_registered_tool(name: &str) -> bool {
     name == SEARCH_SUPPLIERS_TOOL
 }
 
-#[allow(dead_code)]
 pub fn can_use_tool(name: &str, permissions: &[String]) -> bool {
     match name {
         SEARCH_SUPPLIERS_TOOL => permissions
@@ -72,7 +70,6 @@ pub fn can_use_tool(name: &str, permissions: &[String]) -> bool {
     }
 }
 
-#[allow(dead_code)]
 pub fn tool_descriptors(permissions: &[String]) -> Vec<Value> {
     let mut tools = Vec::new();
     if can_use_tool(SEARCH_SUPPLIERS_TOOL, permissions) {

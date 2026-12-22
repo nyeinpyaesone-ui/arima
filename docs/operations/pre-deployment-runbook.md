@@ -18,7 +18,7 @@ root Python `Dockerfile`) still requires explicit owner approval per
 - Merge order matters when two branches touch the same files. Land dependency/CI PRs first,
   then feature PRs, rebasing each one onto the new `main`.
 - Record the Alembic head the merge introduces (`migrations/versions/`, currently
-  `0035_ap_payment_controls`).
+  `0036_ai_least_privilege`).
 
 ## 2. Schema rollout (hosted database)
 
@@ -68,8 +68,9 @@ privilege regression.
 | `0033_inventory_cycle_counts` | Adds `inventory_cycle_counts` and `inventory_cycle_count_lines` with forced RLS and `inventory.cycle_counts.*` permissions | Runtime has SELECT+INSERT only; start/approve/reject (posting runs through the approve mediator) go through `0034` functions |
 | `0034_budget_cycle_mediators` | Adds least-privilege `SECURITY DEFINER` functions (`arima_budget_approve`, `arima_budget_lock`, `arima_budget_line_encumber`, `arima_cycle_count_start/approve/reject`) with pinned `search_path` and runtime `EXECUTE`; no table privilege changes | Runtime state transitions succeed only through the mediators; direct UPDATE/DELETE remains impossible |
 | `0035_ap_payment_controls` | Adds `ap_payment_approval_rules`, `ap_payment_approvals`, `ap_vendor_bank_detail_changes` with forced RLS, supplier-payment approval/hold columns and `finance.supplier_payments.*` / `finance.ap.*` permissions | Runtime reads/inserts approvals and bank-detail changes, updates rules and bank-detail rows, never deletes; supplier-payment approval columns are updated through the approved payment path |
+| `0036_ai_least_privilege` | Defense-in-depth for the optional `arima_ai` role (conditional on the role existing): revokes all schema/table/sequence/function privileges, then grants only `USAGE` on `public` and column-limited `SELECT (id, code, name, is_active)` on `public.suppliers` | No runtime-role change; the single allowlisted AI read (`procurement.search_suppliers`) stays app-layer and audited, with no direct table access for other data |
 
-All nine revisions are reversible (`alembic downgrade 0026_supplier_advances_force_rls`
+All ten revisions are reversible (`alembic downgrade 0026_supplier_advances_force_rls`
 restores the prior grants). Prefer rolling forward; a downgrade drops the collections,
 budget, cycle-count and AP-payment tables/functions/permissions, repair and pruning
 functions, revocations and the audit chain columns/trigger. Downgrades must drop a table's

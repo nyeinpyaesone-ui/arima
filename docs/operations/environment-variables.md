@@ -7,13 +7,23 @@ This file is the repository's configuration inventory. Keep secret values out of
 - Store credentials only in an approved secret manager or the hosting platform's encrypted runtime-secret facility. Never put production credentials in .env.example, repository variables, build arguments, container layers, browser assets, issue/PR comments, chat transcripts or public documentation.
 - Treat any credential accidentally committed or logged as compromised: revoke or rotate it at its issuer, update the approved secret store, and review access logs. Deleting exposed text does not revoke a credential.
 - Database API and worker identities must be dedicated, non-superuser, non-owner and NOBYPASSRLS, with only required schema/table/function privileges. Keep migration ownership separate and unavailable to API/worker processes. Qualify actual PostgreSQL role attributes and grants; a URL username alone is not proof of least privilege.
-- Require encrypted database transport with certificate and hostname verification in hosted environments. Do not weaken TLS verification to make a connection succeed. Local disposable development may use its isolated Compose network.
+- Require encrypted database transport with certificate and hostname verification in hosted environments. Do not weaken TLS verification to make a connection succeed. Local disposable development may use its isolated Compose network. Concrete wiring for hosted databases is under "Hosted database TLS" below.
 - JWT validation must use an explicit asymmetric algorithm allow-list supported by the selected issuer; reject none, unexpected algorithms/key types, invalid signatures, expired/not-yet-valid tokens, wrong issuer/audience and malformed required claims. Resolve signing keys only from the configured trusted HTTPS JWKS endpoint, handle key rotation safely, and never accept client-provided tenant or authorization values. Never log bearer tokens or raw credentials.
 - Tenant identity comes only from a verified signed claim and must be checked against the API's issuer/subject/tenant identity mapping and active tenant state. Apply tenant context transaction-locally for every tenant-scoped database transaction; never persist tenant context on pooled sessions.
 - Restrict CORS to confirmed browser origins. Do not use wildcard origins with credentialed requests. Any browser-delivered configuration or value embedded in web assets must be assumed visible to every user.
 - Treat external LLM endpoints and model output as untrusted. Do not accept provider URLs from end users; enforce HTTPS and outbound network policy for remote endpoints, bound timeouts/response sizes, and keep provider credentials server-side.
 
 These are security requirements, not proof that every deployment currently satisfies them. Verify implementation, effective database grants, issuer configuration and exact-head tests before claiming qualification.
+
+### Hosted database TLS (Supabase CA)
+
+Hosted PostgreSQL connections (including Supabase direct/pooler endpoints) must use certificate and hostname verification:
+
+- The public Supabase Root 2021 CA is committed at `supabase/prod-ca-2021.crt`. It is a public root certificate, not a secret. Expected SHA-256 fingerprint: `80:70:25:AD:50:D4:ED:21:9D:2C:9C:7D:29:9C:00:4F:82:4E:B0:0C:F7:F6:5A:FE:F6:07:D0:7B:72:E6:CA:FA`; expiry 2031-04-26. Verify the fingerprint against a fresh download from the project dashboard (Database Settings → SSL) before trusting or replacing this file, and re-download/rotate well before expiry.
+- The Rust API and outbox-worker images bake it in at `/etc/ssl/arima/prod-ca-2021.crt` (`rust-api/Dockerfile`, `Dockerfile.outbox-worker`). SQLx's default `webpki-roots` do not include Supabase's CA, so the file must be referenced explicitly — its presence in the image alone changes nothing.
+- Hosted `RUST_DATABASE_URL`, `ARIMA_OUTBOX_DATABASE_URL` and `ARIMA_DB_AI_URL` values are secret-manager managed (never committed) and must carry `sslmode=verify-full&sslrootcert=<path>` query params: the image path above inside containers, or the absolute checkout path for a bare `cargo run`. Join with `&` when the URL already has query params. In SQLx, URL params override the `PGSSLMODE`/`PGSSLROOTCERT` env defaults, so never set weaker env values alongside a hosted URL.
+- Never weaken to `require` or `prefer` to make a connection succeed. Never add `verify-full` to the local loopback Compose URLs: `scripts/dev-env-setup.sh` generates them without SSL params and they must keep working unchanged against the disposable local PostgreSQL.
+- Operator tools against a hosted database (`psql`, Alembic via `MIGRATION_DATABASE_URL`) use libpq semantics and accept the same `sslrootcert` param or the `PGSSLROOTCERT` env var.
 
 ## Local development
 

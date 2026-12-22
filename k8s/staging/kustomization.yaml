@@ -5,6 +5,7 @@ resources:
   - api.yaml
   - outbox-worker.yaml
   - worker-config.yaml
+  - idempotency-prune-cronjob.yaml
 images:
   - name: ghcr.io/nyeinpyaesone-ui/arima/arima-rust-api
     digest: sha256:0000000000000000000000000000000000000000000000000000000000000000

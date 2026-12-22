@@ -2,7 +2,7 @@ name: Kubernetes Staging Manifest Validation
 
 on:
   pull_request:
-    branches: [main]
+    branches: [main, feat/supabase-db-tls-wiring]
     paths:
       - "k8s/staging/**"
       - "rust-api/src/bin/outbox-worker.rs"

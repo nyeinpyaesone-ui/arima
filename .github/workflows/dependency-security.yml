@@ -5,13 +5,14 @@ on:
     branches:
       - arima
       - main
+      - feat/supabase-db-tls-wiring
     paths:
       - "rust-api/Cargo.toml"
       - "rust-api/Cargo.lock"
       - "deny.toml"
       - ".github/workflows/dependency-security.yml"
   pull_request:
-    branches: [arima, main]
+    branches: [arima, main, feat/supabase-db-tls-wiring]
     paths:
       - "rust-api/Cargo.toml"
       - "rust-api/Cargo.lock"

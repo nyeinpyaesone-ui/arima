@@ -44,19 +44,22 @@ repository's `.env.example` points to the same project. The older
 connected ARIMA project. This identifies the connected integration target;
 it does not by itself approve a production deployment or Rust cutover.
 
-Read-only live reconciliation on 2026-12-08 confirmed both source-controlled
-migration versions are recorded as applied:
+Read-only live reconciliation on 2026-12-22 confirms four migration versions
+are recorded as applied:
 
 - `20261201181859_arima_tenant_claim_hook`
 - `20261206000100_harden_rls_auto_enable_acl`
+- `20261210045833_revoke_api_access_to_foreign_table`
+- `20261222002222_revoke_service_role_tenant_hook_execute`
 
 The live `public.arima_tenant_memberships` table exists with RLS enabled
 and currently contains zero memberships. The live
 `public.custom_access_token_hook(jsonb)` exists, is owned by `postgres`,
 is `SECURITY DEFINER`, and uses an empty search path. Its EXECUTE ACL
-includes `postgres`, `service_role`, and `supabase_auth_admin`; it excludes
-`PUBLIC`, `anon`, and `authenticated`. The live
-`public.rls_auto_enable()` is owned by `postgres`, is
+includes `postgres` and `supabase_auth_admin`; it excludes `PUBLIC`,
+`anon`, `authenticated`, and `service_role` (the `service_role` grant was
+revoked by `20261222002222_revoke_service_role_tenant_hook_execute.sql`).
+The live `public.rls_auto_enable()` is owned by `postgres`, is
 `SECURITY DEFINER`, uses `search_path=pg_catalog`, and has EXECUTE only
 for `postgres`. The enabled `ensure_rls` event trigger remains bound to
 that function and is owned by `postgres`.
@@ -67,6 +70,7 @@ project's Auth Dashboard hook-enabled state was not available through the
 read-only project tools. The repository config keeps the local hook disabled.
 Keep Auth hook activation deferred: the membership table is empty and the
 trusted membership provisioning/synchronization workflow is not yet proven.
+The remote hook state is **unknown**, not confirmed disabled or enabled.
 
 The connected project already records this migration as applied;
 do not replay it or edit its historical SQL file. For any new development or

@@ -2,7 +2,7 @@ name: Security Scans
 
 on:
   pull_request:
-    branches: [arima, main]
+    branches: [arima, main, feat/supabase-db-tls-wiring]
     paths:
       - "rust-api/Cargo.lock"
       - "rust-api/Dockerfile"
@@ -10,7 +10,7 @@ on:
       - ".github/workflows/security-scans.yml"
       - ".github/security-exceptions.md"
   push:
-    branches: [arima, main]
+    branches: [arima, main, feat/supabase-db-tls-wiring]
     paths:
       - "rust-api/Cargo.lock"
       - "rust-api/Dockerfile"

@@ -19,6 +19,7 @@ mod fulfillment;
 mod inventory;
 mod invoice_posting;
 mod logging;
+mod mcp;
 mod observability;
 mod operations;
 mod org_inventory_setup;
@@ -41,7 +42,7 @@ use axum::{
     http::{HeaderMap, StatusCode, header},
     middleware,
     response::{Html, IntoResponse},
-    routing::get,
+    routing::{get, post},
 };
 use serde::Serialize;
 use sqlx::{PgPool, postgres::PgPoolOptions};
@@ -237,6 +238,7 @@ fn app(state: AppState) -> Router {
         .route("/health/ready", get(readiness))
         .route("/metrics", get(metrics))
         .route("/api/v1/me", get(current_user))
+        .route("/api/v1/mcp", post(mcp::endpoint))
         .nest(
             "/api/v1",
             Router::new()

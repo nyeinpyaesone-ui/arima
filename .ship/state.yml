@@ -1,9 +1,7 @@
-# ship pipeline state — arima (legacy migration: phases 0-5 predate the pipeline;
-# reconstructed 2026-12-22 from RELEASE-EVIDENCE-v0.1.0.md + CI history, see handoffs/4-qa.yml)
 project: arima
 type: full
-current_phase: 6
-last_completed_phase: 4
+current_phase: 7
+last_completed_phase: 6
 run_id: 2bd72b84433c
 mode: standard
 updated: '2026-12-22'
@@ -14,22 +12,18 @@ judge:
   threshold: 70
   verdict: PASS
   recorded: '2026-12-22'
-  gate_path: .ship/gates/4_qa.md
-
-# Which ship templates/version this project was scaffolded from — for drift control.
-# baseline_dir is a per-file snapshot of what was scaffolded, so /ship-update can do a REAL
-# 3-way (baseline vs owner's file vs new template) instead of a single aggregate hash.
 template_provenance:
   plugin_version: 0.10.5
   scaffolded: '2026-12-22'
   baseline_dir: .ship/baseline/0.10.5
-
-phases: {}
+phases:
+  6_prod_prep:
+    checks:
+      runbook: true
+      ci_generated: true
+      backup_plan: true
+    status: done
+    gate_passed: true
+    commit_sha: 444a67c7314eb540ce211690f6c532aa7c2ed45b
+    checked_at: '2026-12-22T16:39:47Z'
 signoffs: []
-judge:
-  phase: 4
-  phase_name: qa
-  score: 80
-  threshold: 70
-  verdict: PASS
-  recorded: '2026-12-22'

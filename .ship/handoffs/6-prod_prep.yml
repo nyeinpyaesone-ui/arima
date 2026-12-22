@@ -3,7 +3,7 @@ schema_version: 1
 phase: 6
 phase_name: prod_prep
 status: partial
-commit_sha: "ef7f48d4f6a5ca74ca6347d683cf8d9ed8e9cc84"
+commit_sha: "1a7c70e27ce8a45fd6c54d0633002d6d617ba857"
 worktree: uncommitted (phase artifacts left in the working tree; nothing committed)
 
 decisions:
@@ -12,7 +12,9 @@ decisions:
   - "Email deliverability marked N/A: the application sends no mail (no SMTP client/sender/relay anywhere)."
   - "Domain/TLS/DNS marked N/A: staging is ClusterIP-only with no Ingress; hostname and certificate management are unselected."
   - "Backup gate met as 'strategy defined'; the scheduled timer and restore drill are phase-7 provision items."
-  - "Corrected stale Alembic head in pre-deployment-runbook.md (0031 -> 0035) and extended the lineage table with 0032-0035 rather than leaving a half-stale operator doc."
+  - "Corrected stale Alembic head in pre-deployment-runbook.md (0031 -> 0035, then -> 0036_ai_least_privilege in the 2026-12-22 refresh round) and extended the lineage table with 0032-0036 rather than leaving a half-stale operator doc."
+  - "2026-12-22 refresh round (pack 2bd72b84433c): re-verified placeholder/secret-scan/migration-head facts in-repo only; corrected the production-runbook secret-scan row (.pre-commit-config.yaml exists client-side, still no CI backstop). No commit/push/deploy/provision and no GitHub env/DNS/secret/cluster/DB state was touched; all external items remain owner-gated blockers (P6-1..P6-5), not done."
+  - "Owner-approved follow-up: drafted .github/workflows/secret-scan.yml (pinned gitleaks v8.30.1, sha256 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb, full-history detect) and updated the runbook row; CI green run and required-check enforcement remain owner-gated."
 
 changed_files:
   - "docs/operations/production-runbook.md (new)"
@@ -23,18 +25,20 @@ artifacts:
   - { path: ".ship/logs/6-prod_prep/runbook-checklist.log", status: generated }
   - { path: ".ship/logs/6-prod_prep/ci-inventory.log", status: generated }
   - { path: ".ship/logs/6-prod_prep/backup-and-monitoring.log", status: generated }
+  - { path: ".ship/logs/6-prod_prep/refresh-2026-12-22.log", status: generated }
 
 verification:
   - { command: "runbook checklist (repo inspection, every box answered)", status: passed, evidence: ".ship/logs/6-prod_prep/runbook-checklist.log" }
   - { command: "CI workflow/job inventory + secret-scan absence check", status: passed, evidence: ".ship/logs/6-prod_prep/ci-inventory.log" }
   - { command: "backup strategy + monitoring/log-access inventory", status: passed, evidence: ".ship/logs/6-prod_prep/backup-and-monitoring.log" }
   - { command: "no CI run / cluster / database executed in this phase (no Docker, no local PostgreSQL)", status: skipped, evidence: ".ship/logs/6-prod_prep/ci-inventory.log" }
+  - { command: "2026-12-22 refresh re-verification (placeholder scan 0, .github secret-scan grep 0, migration head 0036, .pre-commit-config.yaml present)", status: passed, evidence: ".ship/logs/6-prod_prep/refresh-2026-12-22.log" }
 
 open_findings:
   - severity: major
     id: P6-1
-    title: "No secret scanning in CI and no working pre-commit backstop"
-    detail: "gitleaks/secret-scan/trufflehog absent from all workflows; .git/hooks/pre-commit is orphaned (no .pre-commit-config.yaml). Owner must add a hosted secret-scan job or record GitHub native secret scanning explicitly, and enforce it as a required check."
+    title: "Secret-scan CI drafted but not yet green/enforced; no working pre-commit backstop"
+    detail: ".github/workflows/secret-scan.yml (pinned gitleaks v8.30.1, full-history detect) was drafted after the 2026-12-22 refresh; it has not yet run green on GitHub and is not enforced as a required status check. .pre-commit-config.yaml exists client-side but no .git/hooks/pre-commit is installed and --no-verify bypasses it. Owner must verify the workflow is green and mark secret-scan a required check (or record GitHub native secret scanning explicitly)."
   - severity: major
     id: P6-2
     title: "No HSTS and no staging proxy-level security headers"
@@ -57,8 +61,8 @@ open_findings:
     detail: "Release evidence is pinned to 9eb7d2b; HEAD ef7f48d was not CI-checked in this phase. release.yml re-qualifies the tagged head before publishing."
   - severity: minor
     id: P6-7
-    title: "pre-deployment-runbook.md was stale at 0031"
-    detail: "Fixed in this phase (head 0035, lineage rows 0032-0035). Uncommitted; needs review + commit by the owner."
+    title: "pre-deployment-runbook.md head was stale (0031, then 0035)"
+    detail: "Fixed across rounds (now head 0036_ai_least_privilege, lineage rows 0032-0036). Uncommitted; needs review + commit by the owner."
   - severity: minor
     id: P6-8
     title: "v0.1.0 tag push blocked server-side (GH013)"
@@ -85,7 +89,7 @@ critical_constraints_preserved_verbatim:
 
 next_phase_inputs:
   - "Phase 7 provision is blocked on owner inputs (cluster, DB roles, OIDC, webhook receiver, secret delivery, NetworkPolicy)."
-  - "Add a CI secret-scan job (gitleaks-style) and enforce it as a required check before any public exposure."
+  - "Verify .github/workflows/secret-scan.yml green on GitHub and enforce secret-scan as a required check before any public exposure."
   - "Decide the staging ingress/TLS layer; add HSTS + security headers there and exclude /metrics."
   - "Define the backup job + restore drill destination before staging sign-off."
   - "Review and commit docs/operations/production-runbook.md and the pre-deployment-runbook.md corrections via a normal PR."

@@ -61,6 +61,9 @@ spec:
             timeoutSeconds: 3
             failureThreshold: 3
           env:
+            # Secret value is operator-managed: for a Supabase-hosted database it
+            # must carry ?sslmode=verify-full&sslrootcert=/etc/ssl/arima/prod-ca-2021.crt
+            # (cert baked into the image). See docs/operations/environment-variables.md.
             - name: ARIMA_OUTBOX_DATABASE_URL
               valueFrom:
                 secretKeyRef:

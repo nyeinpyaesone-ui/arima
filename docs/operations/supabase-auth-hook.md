@@ -10,22 +10,33 @@ the repository's `.env.example`. The older
 `cbfuumwdwcnkyrlvryvt` reference is historical. This confirms the connected
 integration target, not a production deployment approval.
 
-Read-only live reconciliation on 2026-12-08 confirms migration versions
-`20261201181859_arima_tenant_claim_hook` and
-`20261206000100_harden_rls_auto_enable_acl` are recorded as applied.
-The membership table exists with RLS enabled and zero rows. The token-hook
-function exists with owner `postgres`, `SECURITY DEFINER`, and empty
-search_path; EXECUTE is limited to `postgres`, `service_role`, and
-`supabase_auth_admin`. The RLS auto-enable function is owned by
-`postgres`, has `search_path=pg_catalog`, and EXECUTE only for
-`postgres`. The enabled `ensure_rls` event trigger remains bound to it.
+Read-only live reconciliation on 2026-12-22 confirms four migration versions
+are recorded as applied:
+
+- `20261201181859_arima_tenant_claim_hook`
+- `20261206000100_harden_rls_auto_enable_acl`
+- `20261210045833_revoke_api_access_to_foreign_table`
+- `20261222002222_revoke_service_role_tenant_hook_execute`
+
+The membership table `public.arima_tenant_memberships` exists with RLS
+enabled and zero rows. The live token-hook function
+`public.custom_access_token_hook(jsonb)` exists with owner `postgres`,
+`SECURITY DEFINER`, and empty search_path; EXECUTE is limited to
+`postgres` and `supabase_auth_admin` (the `service_role` grant was
+revoked by `20261222002222_revoke_service_role_tenant_hook_execute.sql`).
+The RLS auto-enable function is owned by `postgres`, has
+`search_path=pg_catalog`, and EXECUTE only for `postgres`. The enabled
+`ensure_rls` event trigger remains bound to it.
 
 The Supabase advisors currently report complete security, performance and
 health checks without findings (one informational unused-index notice).
 The connected project's Auth Dashboard hook-enabled state was not available
 through the read-only project tools. The local `supabase/config.toml` keeps
 the hook disabled; this local setting does not prove the remote dashboard
-state.
+state. The remote hook state is **unknown**, not confirmed disabled or
+enabled. Keep activation deferred until trusted membership
+provisioning/synchronization and real Supabase Auth end-to-end tests are
+complete.
 
 The tenant-hook and RLS ACL workflows validate SQL against disposable
 PostgreSQL fixtures only. The Supabase CLI qualification workflow validates
@@ -74,3 +85,16 @@ The Rust API must use `ARIMA_OIDC_TENANT_CLAIM=tenant_id`. The hook's `app_metad
 - Keep finance, inventory, role assignments, audit, and idempotency authoritative in ARIMA PostgreSQL.
 - Do not claim a remote migration or hook activation from local/CI PostgreSQL tests.
 - Do not change remote function ACLs or event triggers as part of this hook work without a separately reviewed, isolated qualification.
+
+## Documentation consistency checklist
+
+Before merging any change to Supabase operational docs, verify:
+
+- [ ] Project ref `gjvzghqblfkvdcedyulv` and region `ap-southeast-1` are current
+- [ ] All four live migration versions are listed in migration ledger sections
+- [ ] Token-hook ACL correctly states: EXECUTE for `postgres` + `supabase_auth_admin` only (no `service_role`)
+- [ ] Readback date is updated to the actual verification date
+- [ ] Remote hook state is described as **unknown** (not disabled/enabled)
+- [ ] Local `supabase/config.toml` hook-disabled setting is noted as separate from remote Dashboard state
+- [ ] `docs/integration/supabase-tenant-claim-hook.md` and `docs/runbooks/supabase-rls-auto-enable.md` have matching migration ledger and ACL descriptions
+- [ ] No hosted SQL changes, migrations, Auth-hook activation, or production writes are claimed

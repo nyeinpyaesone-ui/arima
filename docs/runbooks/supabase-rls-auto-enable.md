@@ -20,17 +20,19 @@ binding is absent. It revokes EXECUTE from PUBLIC, anon, authenticated, and
 service_role. The function owner retains its owner privilege; the event trigger
 is not dropped or disabled.
 
-**Migration-history reconciliation — read-only check, 2026-12-08:**
-the connected ARIMA project `gjvzghqblfkvdcedyulv` records both repository
+**Migration-history reconciliation — read-only check, 2026-12-22:**
+the connected ARIMA project `gjvzghqblfkvdcedyulv` records four repository
 migration versions as applied:
 
 - `20261201181859` — `arima_tenant_claim_hook`
 - `20261206000100` — `harden_rls_auto_enable_acl`
+- `20261210045833` — `revoke_api_access_to_foreign_table`
+- `20261222002222` — `revoke_service_role_tenant_hook_execute`
 
-The live catalog confirms the membership table, token-hook function, hardened
-`rls_auto_enable()` ACL, and enabled `ensure_rls` event-trigger binding.
-Do not replay either migration or edit their already-applied SQL files.
-The previous statement that the project had no migration records is stale.
+The live catalog confirms the membership table, token-hook function (with
+`service_role` EXECUTE revoked), hardened `rls_auto_enable()` ACL, and
+enabled `ensure_rls` event-trigger binding. Do not replay any migration or
+edit their already-applied SQL files.
 
 The repository's CLI qualification workflow validates the complete migration
 chain against a fresh local Supabase database. It has no hosted-project
@@ -55,8 +57,10 @@ new public table still enables RLS. The test transaction rolls back its table.
 
 After qualification in a fresh disposable environment, rerun the
 Supabase security advisor and read back the function ACL and event-trigger
-binding. The connected ARIMA project already records this migration as
-applied and currently has the expected owner-only EXECUTE ACL and enabled
+binding. The connected ARIMA project already records the
+`20261222002222_revoke_service_role_tenant_hook_execute` migration as
+applied and currently has the expected EXECUTE ACL limited to `postgres`
+and `supabase_auth_admin` (not `service_role`) with the enabled
 event-trigger binding. Do not replay it there. Any future hosted migration
 requires an approved target, isolated qualification, a reviewed release
 workflow and explicit release approval.

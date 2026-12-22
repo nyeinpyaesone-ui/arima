@@ -2,9 +2,9 @@ name: Supabase RLS ACL Qualification
 
 on:
   push:
-    branches: [arima, main]
+    branches: [arima, main, feat/supabase-db-tls-wiring]
   pull_request:
-    branches: [arima, main]
+    branches: [arima, main, feat/supabase-db-tls-wiring]
   workflow_dispatch:
 
 permissions:

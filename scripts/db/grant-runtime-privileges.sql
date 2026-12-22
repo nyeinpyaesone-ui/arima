@@ -36,6 +36,10 @@ REVOKE DELETE ON TABLE ap_vendor_bank_detail_changes FROM :"runtime_user";
 -- The permissions catalog is global reference data seeded by migrations; runtime only reads it.
 REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON TABLE permissions FROM :"runtime_user";
 -- Idempotency evidence of AI runs is immutable history; runtime deletes are operator-only.
+-- Idempotency prune audit contains operator invocation details; runtime must not read it.
+REVOKE ALL ON TABLE public.idempotency_prune_audit FROM :"runtime_user";
+-- Outbox replay audit contains operator invocation details; runtime must not read it.
+REVOKE ALL ON TABLE public.outbox_replay_audit FROM :"runtime_user";
 
 -- The worker tenant registry is intentionally private; only its SECURITY DEFINER API may read it.
 REVOKE ALL ON TABLE integration_outbox_tenants FROM :"runtime_user";

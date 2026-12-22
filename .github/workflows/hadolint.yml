@@ -10,10 +10,10 @@ name: Hadolint
 
 on:
   push:
-    branches: [ "main" ]
+    branches: [ "main", "feat/supabase-db-tls-wiring" ]
   pull_request:
     # The branches below must be a subset of the branches above
-    branches: [ "main" ]
+    branches: [ "main", "feat/supabase-db-tls-wiring" ]
   schedule:
     - cron: '25 15 * * 2'
 

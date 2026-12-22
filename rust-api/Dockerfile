@@ -17,6 +17,10 @@ RUN apt-get update \
     && useradd --system --uid 10001 --gid arima --no-create-home --shell /usr/sbin/nologin arima
 
 COPY --from=builder /workspace/rust-api/target/release/arima-api /usr/local/bin/arima-api
+# Public Supabase root CA (not a secret) for hosted verify-full database TLS;
+# hosted RUST_DATABASE_URL must point sslrootcert at this path. See
+# docs/operations/environment-variables.md ("Hosted database TLS").
+COPY supabase/prod-ca-2021.crt /etc/ssl/arima/prod-ca-2021.crt
 USER 10001:10001
 ENV PORT=10000 \
     RUST_LOG=info

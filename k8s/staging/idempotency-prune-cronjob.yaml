@@ -1,0 +1,102 @@
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: arima-idempotency-prune
+  namespace: arima-staging
+  labels:
+    app: arima-idempotency-prune
+    component: maintenance
+spec:
+  # Run daily at 03:00 UTC (off-peak)
+  schedule: "0 3 * * *"
+  # Do not start new job if previous is still running
+  concurrencyPolicy: Forbid
+  # Keep history for debugging
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  # Job template
+  jobTemplate:
+    spec:
+      # Fail after 10 minutes (should complete in seconds)
+      activeDeadlineSeconds: 600
+      # Retry once on failure
+      backoffLimit: 1
+      template:
+        spec:
+          restartPolicy: OnFailure
+          serviceAccountName: arima-maintenance
+          containers:
+            - name: idempotency-prune
+              # Use the same base as outbox worker (has psql) or a minimal postgres client
+              image: ghcr.io/nyeinpyaesone-ui/arima/arima-outbox-worker@sha256:0000000000000000000000000000000000000000000000000000000000000000
+              command:
+                - /bin/bash
+                - -euo
+                - pipefail
+                - -c
+                - |
+                  set -Eeuo pipefail
+                  echo "Starting idempotency pruning at $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+
+                  # Dry-run first to report what would be pruned
+                  echo "=== Dry-run ==="
+                  psql "$ARIMA_OUTBOX_DATABASE_URL" --set ON_ERROR_STOP=1 \
+                    --command "SELECT public.arima_prune_idempotency_keys(
+                      current_setting('app.tenant_id')::uuid,
+                      interval '30 days',
+                      100,
+                      true
+                    );" \
+                    --tuples-only --no-align --quiet \
+                    | xargs -I {} echo "Dry-run: {} keys would be pruned per tenant"
+
+                  # Actual pruning per tenant (tenant context set by connection pooler or application)
+                  # Note: In production, iterate over tenants from a dedicated config or query
+                  # For staging with single tenant, use the configured tenant_id
+                  echo "=== Actual pruning ==="
+                  psql "$ARIMA_OUTBOX_DATABASE_URL" --set ON_ERROR_STOP=1 \
+                    --command "SELECT public.arima_prune_idempotency_keys(
+                      current_setting('app.tenant_id')::uuid,
+                      interval '30 days',
+                      100,
+                      false
+                    );" \
+                    --tuples-only --no-align --quiet \
+                    | xargs -I {} echo "Pruned: {} keys"
+
+                  echo "Idempotency pruning completed at $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+              env:
+                - name: ARIMA_OUTBOX_DATABASE_URL
+                  valueFrom:
+                    secretKeyRef:
+                      name: arima-outbox-worker-secrets
+                      key: DATABASE_URL
+          # Security context aligned with other workloads
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001
+            runAsGroup: 10001
+            fsGroup: 10001
+            seccompProfile:
+              type: RuntimeDefault
+---
+# ServiceAccount for maintenance jobs (minimal permissions)
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: arima-maintenance
+  namespace: arima-staging
+---
+# Role allowing only the pruning function execution
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: arima-maintenance-prune
+  namespace: arima-staging
+rules:
+  - apiGroups: [""]
+    resources: ["pods", "pods/log"]
+    verbs: ["get", "list"]
+  - apiGroups: ["batch"]
+    resources: ["jobs", "cronjobs"]
+    verbs: ["get", "list", "create"]

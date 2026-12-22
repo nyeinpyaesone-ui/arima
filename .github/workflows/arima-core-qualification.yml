@@ -5,8 +5,9 @@ on:
     branches:
       - arima
       - main
+      - feat/supabase-db-tls-wiring
   pull_request:
-    branches: [arima, main]
+    branches: [arima, main, feat/supabase-db-tls-wiring]
   merge_group:
     types: [checks_requested]
   workflow_dispatch:

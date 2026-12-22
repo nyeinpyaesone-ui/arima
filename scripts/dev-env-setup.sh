@@ -145,6 +145,14 @@ for credential in ARIMA_DB_ADMIN_PASSWORD ARIMA_DB_RUNTIME_PASSWORD ARIMA_DB_MIG
   fi
 done
 
+if [[ -n "${ARIMA_DB_AI_PASSWORD:-}" ]]; then
+  value="${ARIMA_DB_AI_PASSWORD}"
+  if [[ "${#value}" -lt 32 || ! "$value" =~ ^[A-Za-z0-9._~-]+$ ]]; then
+    echo "ARIMA_DB_AI_PASSWORD must be at least 32 URI-safe characters." >&2
+    exit 1
+  fi
+fi
+
 if [[ "$GENERATE_ENV_ONLY" -eq 1 ]]; then
   echo "Dev Container credentials prepared; no services were started."
   exit 0

@@ -18,22 +18,21 @@ def _ai_identifier():
     ai_role = os.environ.get("ARIMA_DB_AI_USER", "arima_ai").strip()
     if not ai_role:
         ai_role = "arima_ai"
-    return op.get_bind().dialect.identifier_preparer.quote(ai_role)
+    return ai_role, op.get_bind().dialect.identifier_preparer.quote(ai_role)
 
 
-def _conditional_sql(ai_role: str, statements: list[str]) -> str:
+def _conditional_sql(ai_role_raw: str, ai_role: str, statements: list[str]) -> str:
     """Wrap statements in a DO block that only runs if the AI role exists.
 
     DDL inside PL/pgSQL must be executed via EXECUTE (dynamic SQL).
     """
-    quoted_role = op.get_bind().dialect.identifier_preparer.quote("arima_ai")
     execute_lines = "\n".join(
         f"            EXECUTE '{stmt}';" for stmt in statements
     )
     return f"""
     DO $$
     BEGIN
-        IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'arima_ai') THEN
+        IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = '{ai_role_raw}') THEN
 {execute_lines}
         END IF;
     END
@@ -42,7 +41,7 @@ def _conditional_sql(ai_role: str, statements: list[str]) -> str:
 
 
 def upgrade():
-    ai_role = _ai_identifier()
+    ai_role_raw, ai_role = _ai_identifier()
 
     # Defense in depth: revoke every schema-level privilege first, then grant
     # only what the AI tool path needs. The arima_ai role itself is created by
@@ -52,6 +51,7 @@ def upgrade():
     # not yet created the role.
     op.execute(
         _conditional_sql(
+            ai_role_raw,
             ai_role,
             [
                 f"REVOKE ALL ON SCHEMA public FROM {ai_role}",
@@ -67,11 +67,12 @@ def upgrade():
 
 
 def downgrade():
-    ai_role = _ai_identifier()
+    ai_role_raw, ai_role = _ai_identifier()
 
     # Revoke all schema-level privileges granted to the AI role, if the role exists.
     op.execute(
         _conditional_sql(
+            ai_role_raw,
             ai_role,
             [
                 f"REVOKE ALL ON SCHEMA public FROM {ai_role}",

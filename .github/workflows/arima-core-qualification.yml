@@ -465,6 +465,10 @@ jobs:
             "arima-outbox-worker:${VERSION:-qualification}"
 
       - name: Run Rust qualification
+        env:
+          # Static checks run in the independent rust-compile job above.
+          # Keep cargo test and required PostgreSQL outbox assertions here.
+          ARIMA_SKIP_STATIC_RUST_CHECKS: "1"
         shell: bash
         run: bash scripts/qualification/run-rust-qualification.sh
 

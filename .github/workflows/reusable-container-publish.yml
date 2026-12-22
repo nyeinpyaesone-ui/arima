@@ -310,36 +310,6 @@ jobs:
           image="ghcr.io/${REPOSITORY,,}/${EXPECTED_REPOSITORY_SUFFIX}@${IMAGE_DIGEST}"
           bash scripts/ci/scan-container-images.sh "$image"
 
-      # Only expose release/version tags after the exact registry digest has
-      # passed the vulnerability gate. The quarantine tag is unique per run.
-      - name: Promote the scanned digest to release tags
-        env:
-          IMAGE_DIGEST: ${{ steps.push.outputs.digest }}
-          TAG_SET: ${{ steps.tags.outputs.tag-set }}
-          REPOSITORY: ${{ github.repository }}
-          EXPECTED_REPOSITORY_SUFFIX: ${{ matrix.image.repository_suffix }}
-        shell: bash
-        run: |
-          set -Eeuo pipefail
-          [[ "$IMAGE_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]
-          source_image="ghcr.io/${REPOSITORY,,}/${EXPECTED_REPOSITORY_SUFFIX}@${IMAGE_DIGEST}"
-          while IFS= read -r tag; do
-            [[ -n "$tag" ]] || continue
-            docker buildx imagetools create --prefer-index=false --tag "$tag" "$source_image"
-            observed="$(docker buildx imagetools inspect "$tag" | awk '/^Digest:/ {print $2; exit}')"
-            if [[ ! "$observed" =~ ^sha256:[0-9a-f]{64}$ ]]; then
-              echo "::error::Unable to resolve promoted tag digest for ${tag}"
-              exit 1
-            fi
-            if [[ "$observed" != "$IMAGE_DIGEST" ]]; then
-              # Scan any registry-transformed manifest before failing closed;
-              # never let a newly exposed digest pass as an unscanned release.
-              bash scripts/ci/scan-container-images.sh "ghcr.io/${REPOSITORY,,}/${EXPECTED_REPOSITORY_SUFFIX}@${observed}"
-              echo "::error::Promotion changed the manifest digest for ${tag}; expected ${IMAGE_DIGEST}, got ${observed}"
-              exit 1
-            fi
-          done <<< "$TAG_SET"
-
       - name: Record digest for the summary job
         env:
           IMAGE_DIGEST: ${{ steps.push.outputs.digest }}
@@ -367,6 +337,7 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: read
+      packages: write
     outputs:
       api-digest: ${{ steps.aggregate.outputs.api-digest }}
       worker-digest: ${{ steps.aggregate.outputs.worker-digest }}
@@ -377,6 +348,79 @@ jobs:
           pattern: digest-*
           path: ${{ runner.temp }}/digests
           merge-multiple: true
+
+      # This single non-matrix job starts only after BOTH push matrix legs
+      # succeed. Validate both digests and every requested tag before exposing
+      # any release/version tag, so one image's scan failure blocks all promotion.
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Log in to GHCR for pair-wide promotion
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+
+      - name: Validate both digests and promote both image tag sets
+        env:
+          API_TAGS: ${{ inputs['api-tags'] }}
+          WORKER_TAGS: ${{ inputs['worker-tags'] }}
+          REPOSITORY: ${{ github.repository }}
+          DIGEST_DIR: ${{ runner.temp }}/digests
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          api_digest="$(cat "${DIGEST_DIR}/digest-api.txt")"
+          worker_digest="$(cat "${DIGEST_DIR}/digest-worker.txt")"
+          [[ "$api_digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+          [[ "$worker_digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+
+          repo="${REPOSITORY,,}"
+          api_repo="ghcr.io/${repo}/arima-rust-api"
+          worker_repo="ghcr.io/${repo}/arima-outbox-worker"
+
+          validate_tags() {
+            local label="$1" expected="$2" tags="$3" tag count=0
+            while IFS= read -r tag; do
+              [[ -n "$tag" ]] || continue
+              if [[ ! "$tag" =~ ^ghcr\.io/[a-z0-9._-]+(/[a-z0-9._-]+)+:[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$ ]]; then
+                echo "::error::${label} tag is not a valid lowercase GHCR reference: $tag"
+                return 1
+              fi
+              if [[ "${tag%:*}" != "$expected" ]]; then
+                echo "::error::${label} tag must target $expected: $tag"
+                return 1
+              fi
+              count=$((count + 1))
+            done <<< "$tags"
+            if [[ "$count" -eq 0 ]]; then
+              echo "::error::At least one ${label} tag is required."
+              return 1
+            fi
+          }
+
+          # Complete all validation before the first release tag is written.
+          validate_tags "Rust API" "$api_repo" "$API_TAGS"
+          validate_tags "outbox worker" "$worker_repo" "$WORKER_TAGS"
+          docker buildx imagetools inspect "${api_repo}@${api_digest}" >/dev/null
+          docker buildx imagetools inspect "${worker_repo}@${worker_digest}" >/dev/null
+
+          promote_tags() {
+            local label="$1" source_image="$2" tags="$3" tag observed
+            while IFS= read -r tag; do
+              [[ -n "$tag" ]] || continue
+              docker buildx imagetools create --prefer-index=false --tag "$tag" "$source_image"
+              observed="$(docker buildx imagetools inspect "$tag" | awk '/^Digest:/ {print $2; exit}')"
+              if [[ "$observed" != "${source_image##*@}" ]]; then
+                echo "::error::${label} promotion digest mismatch for $tag: expected ${source_image##*@}, got ${observed:-<none>}"
+                exit 1
+              fi
+            done <<< "$tags"
+          }
+
+          promote_tags "Rust API" "${api_repo}@${api_digest}" "$API_TAGS"
+          promote_tags "outbox worker" "${worker_repo}@${worker_digest}" "$WORKER_TAGS"
 
       - name: Aggregate digests and record summary
         id: aggregate

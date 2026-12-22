@@ -22,14 +22,19 @@ def _ai_identifier():
 
 
 def _conditional_sql(ai_role: str, statements: list[str]) -> str:
-    """Wrap statements in a DO block that only runs if the AI role exists."""
+    """Wrap statements in a DO block that only runs if the AI role exists.
+
+    DDL inside PL/pgSQL must be executed via EXECUTE (dynamic SQL).
+    """
     quoted_role = op.get_bind().dialect.identifier_preparer.quote("arima_ai")
-    body = "\n".join(f"        {stmt}" for stmt in statements)
+    execute_lines = "\n".join(
+        f"            EXECUTE '{stmt}';" for stmt in statements
+    )
     return f"""
     DO $$
     BEGIN
         IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'arima_ai') THEN
-{body}
+{execute_lines}
         END IF;
     END
     $$;

@@ -47,11 +47,14 @@ test -s rust-api/Cargo.lock || {
 echo "Validating the committed dependency lock..."
 cargo metadata --manifest-path rust-api/Cargo.toml --locked --no-deps --format-version 1 >/dev/null
 
-echo "Checking Rust formatting..."
-cargo fmt --manifest-path rust-api/Cargo.toml --all -- --check
-
-echo "Running Clippy with warnings denied..."
-cargo clippy --manifest-path rust-api/Cargo.toml --locked --all-targets --all-features -- -D warnings
+if [[ "${ARIMA_SKIP_STATIC_RUST_CHECKS:-0}" != "1" ]]; then
+  echo "Checking Rust formatting..."
+  cargo fmt --manifest-path rust-api/Cargo.toml --all -- --check
+  echo "Running Clippy with warnings denied..."
+  cargo clippy --manifest-path rust-api/Cargo.toml --locked --all-targets --all-features -- -D warnings
+else
+  echo "Skipping duplicate formatting and Clippy checks; rust-compile job owns these gates."
+fi
 
 if [[ "${ARIMA_REQUIRE_OUTBOX_TEST:-0}" == "1" ]]; then
   : "${ARIMA_DB_ADMIN_URL:?ARIMA_DB_ADMIN_URL is required when ARIMA_REQUIRE_OUTBOX_TEST=1}"

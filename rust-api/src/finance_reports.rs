@@ -294,6 +294,16 @@ const PAYABLES_AGING_SUMMARY: &str = r###"
     ORDER BY currency
 "###;
 
+// Advance allocation expression for payables aging reports
+fn advance_allocation_expression(receivables: bool) -> &'static str {
+    if receivables {
+        "0::numeric"
+    } else {
+        // Only posted applications effective by the report date reduce AP.
+        "(SELECT COALESCE(SUM(aa.amount),0) FROM supplier_advance_allocations aa JOIN journal_entries aj ON aj.tenant_id=aa.tenant_id AND aj.id=aa.journal_id WHERE aa.tenant_id=i.tenant_id AND aa.invoice_id=i.id AND aj.status='POSTED' AND aj.effective_date <= COALESCE($2::date,CURRENT_DATE))"
+    }
+}
+
 async fn aging_report(
     state: AppState,
     headers: HeaderMap,

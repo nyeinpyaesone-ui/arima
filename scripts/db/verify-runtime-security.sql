@@ -572,10 +572,13 @@ DO $$
 DECLARE
     runtime_oid oid;
     worker_oid oid;
+    ai_oid oid;
     privileged_role text;
     privileged_acl text;
     worker_privileged_role text;
     worker_privileged_acl text;
+    ai_privileged_role text;
+    ai_privileged_acl text;
     owned_object text;
 BEGIN
     SELECT oid INTO runtime_oid

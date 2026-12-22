@@ -21,34 +21,59 @@ def _ai_identifier():
     return op.get_bind().dialect.identifier_preparer.quote(ai_role)
 
 
+def _conditional_sql(ai_role: str, statements: list[str]) -> str:
+    """Wrap statements in a DO block that only runs if the AI role exists."""
+    quoted_role = op.get_bind().dialect.identifier_preparer.quote("arima_ai")
+    body = "\n".join(f"        {stmt}" for stmt in statements)
+    return f"""
+    DO $$
+    BEGIN
+        IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'arima_ai') THEN
+{body}
+        END IF;
+    END
+    $$;
+    """
+
+
 def upgrade():
     ai_role = _ai_identifier()
 
     # Defense in depth: revoke every schema-level privilege first, then grant
     # only what the AI tool path needs. The arima_ai role itself is created by
     # scripts/db/bootstrap-roles.sql (run before migrations in local bootstrap
-    # and CI container setup).
-    op.execute(f"REVOKE ALL ON SCHEMA public FROM {ai_role}")
-    op.execute(f"REVOKE ALL ON ALL TABLES IN SCHEMA public FROM {ai_role}")
-    op.execute(f"REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM {ai_role}")
-    op.execute(f"REVOKE ALL ON ALL FUNCTIONS IN SCHEMA public FROM {ai_role}")
-    op.execute(f"REVOKE ALL ON ALL ROUTINES IN SCHEMA public FROM {ai_role}")
-
-    # Grant only what the AI tool path needs: schema usage and read-only
-    # access to the supplier columns it may query. Tenant scoping is enforced
-    # by forced RLS on the suppliers table (migration 0007).
-    op.execute(f"GRANT USAGE ON SCHEMA public TO {ai_role}")
+    # and CI container setup). All operations are conditional on the role
+    # existing, so this migration is safe in environments where bootstrap has
+    # not yet created the role.
     op.execute(
-        f"GRANT SELECT (id, code, name, is_active) ON TABLE public.suppliers TO {ai_role}"
+        _conditional_sql(
+            ai_role,
+            [
+                f"REVOKE ALL ON SCHEMA public FROM {ai_role}",
+                f"REVOKE ALL ON ALL TABLES IN SCHEMA public FROM {ai_role}",
+                f"REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM {ai_role}",
+                f"REVOKE ALL ON ALL FUNCTIONS IN SCHEMA public FROM {ai_role}",
+                f"REVOKE ALL ON ALL ROUTINES IN SCHEMA public FROM {ai_role}",
+                f"GRANT USAGE ON SCHEMA public TO {ai_role}",
+                f"GRANT SELECT (id, code, name, is_active) ON TABLE public.suppliers TO {ai_role}",
+            ],
+        )
     )
 
 
 def downgrade():
     ai_role = _ai_identifier()
 
-    # Revoke all schema-level privileges granted to the AI role.
-    op.execute(f"REVOKE ALL ON SCHEMA public FROM {ai_role}")
-    op.execute(f"REVOKE ALL ON ALL TABLES IN SCHEMA public FROM {ai_role}")
-    op.execute(f"REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM {ai_role}")
-    op.execute(f"REVOKE ALL ON ALL FUNCTIONS IN SCHEMA public FROM {ai_role}")
-    op.execute(f"REVOKE ALL ON ALL ROUTINES IN SCHEMA public FROM {ai_role}")
+    # Revoke all schema-level privileges granted to the AI role, if the role exists.
+    op.execute(
+        _conditional_sql(
+            ai_role,
+            [
+                f"REVOKE ALL ON SCHEMA public FROM {ai_role}",
+                f"REVOKE ALL ON ALL TABLES IN SCHEMA public FROM {ai_role}",
+                f"REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM {ai_role}",
+                f"REVOKE ALL ON ALL FUNCTIONS IN SCHEMA public FROM {ai_role}",
+                f"REVOKE ALL ON ALL ROUTINES IN SCHEMA public FROM {ai_role}",
+            ],
+        )
+    )

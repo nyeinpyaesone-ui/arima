@@ -69,9 +69,8 @@ def upgrade():
             ai_read_role,
             [
                 f"GRANT USAGE ON SCHEMA public TO {ai_read_role}",
-                # Grant table-level SELECT then revoke non-permitted columns (PostgreSQL requires both)
-                f"GRANT SELECT ON TABLE public.suppliers TO {ai_read_role}",
-                f"REVOKE SELECT (email, tax_identifier, created_at) ON TABLE public.suppliers FROM {ai_read_role}",
+                # Direct column-limited GRANT (PostgreSQL column-level privileges)
+                f"GRANT SELECT (id, code, name, is_active) ON TABLE public.suppliers TO {ai_read_role}",
                 # No other table grants, no sequence/function grants
             ],
         )
@@ -103,9 +102,8 @@ def downgrade():
                 f"REVOKE ALL ON ALL FUNCTIONS IN SCHEMA public FROM {ai_read_role}",
                 f"REVOKE ALL ON ALL ROUTINES IN SCHEMA public FROM {ai_read_role}",
                 f"GRANT USAGE ON SCHEMA public TO {ai_read_role}",
-                # Grant table-level SELECT then revoke non-permitted columns (PostgreSQL requires both)
-                f"GRANT SELECT ON TABLE public.suppliers TO {ai_read_role}",
-                f"REVOKE SELECT (email, tax_identifier, created_at) ON TABLE public.suppliers FROM {ai_read_role}",
+                # Direct column-limited GRANT (PostgreSQL column-level privileges)
+                f"GRANT SELECT (id, code, name, is_active) ON TABLE public.suppliers TO {ai_read_role}",
             ],
         )
     )

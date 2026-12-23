@@ -13,47 +13,133 @@ protected_context:
   critical_rules: []
   source_files: []
 owner_signoffs: []
-phase_inputs:
-- path: audits/verified.md
-  sha256: 5b727a7c0c23c3d205cf8ce48aa4fca3fc8978827c0e3bc5cda176b1ce2bf58c
+phase_inputs: []
 state:
   current_phase: 6
-  commit_sha: 0cc77c85fd20f4565833a8b9c2ee3f739f958430
-  worktree_status: dirty
+  commit_sha: f23d57c8e2b4254be4995dd2df39ddbaeb465f69
+  worktree_status: clean
   is_git: true
 prior_handoff:
   phase: 4
   path: .ship/handoffs/4-qa.yml
   sha256: d233b9bdd9f012e5a71a28e3cccd8874d25cb14e459a5249f35593134360ad56
 changed_files:
-- .github/fixtures/bootstrap-arima-migration-roles.sql
-- .github/fixtures/bootstrap-arima-outbox-role.sql
-- .github/fixtures/supabase-platform-foreign-table.sql
-- .github/fixtures/supabase-platform-rls-auto-enable.sql
-- .github/fixtures/verify-supabase-rls-auto-enable.sql
 - migrations/versions/0036_ai_least_privilege.py
 - rust-api/src/ai_agent.rs
 - rust-api/src/ai_tools.rs
 - rust-api/src/ap_payment_controls.rs
-- rust-api/src/auth.rs
-- (+90 more)
+- rust-api/src/budget.rs
+- rust-api/src/collections.rs
+- rust-api/src/commerce.rs
+- rust-api/src/credit.rs
+- rust-api/src/domain.rs
+- rust-api/src/erp_extensions.rs
+- rust-api/src/finance.rs
+- rust-api/src/finance_integrity.rs
+- rust-api/src/finance_ops.rs
+- rust-api/src/finance_reports.rs
+- rust-api/src/finance_statement_reports.rs
+- rust-api/src/fulfillment/mod.rs
+- rust-api/src/inventory.rs
+- rust-api/src/invoice_posting.rs
+- rust-api/src/main.rs
+- rust-api/src/operations.rs
+- rust-api/src/org_inventory_setup.rs
+- rust-api/src/pos.rs
+- rust-api/src/pos_close.rs
+- rust-api/src/procurement/goods_receipts.rs
+- rust-api/src/procurement/mod.rs
+- rust-api/src/procurement/purchase_orders.rs
+- rust-api/src/procurement/suppliers.rs
+- rust-api/src/settlement.rs
+- rust-api/src/stock_ops.rs
+- rust-api/src/supplier_advances.rs
+- rust-api/src/treasury.rs
+- scripts/db/bootstrap-roles.sql
+- scripts/db/grant-runtime-privileges.sql
+- scripts/db/verify-runtime-security.sql
+- scripts/dev-env-setup.sh
+- scripts/qualification/check-openapi-coverage.sh
+- .github/workflows/arima-core-qualification.yml
+- .github/workflows/hadolint.yml
+- .github/workflows/rust-clippy.yml
+- .pre-commit-config.yaml
+- api/openapi.yaml
+- AGENTS.md
+- audits/devops.md
+- audits/security.md
+- docs/integration/API-CONTRACT.md
+- docs/integration/ERP-REQUIREMENTS-EDIT-LIST.md
+- docs/operations/environment-variables.md
+- docs/operations/pre-deployment-runbook.md
+- docs/operations/production-runbook.md
+- tests/test_migration_lineage.py
+- tests/test_openapi_contract.py
+- tests/test_tenant_rls.py
 file_hashes:
   migrations/versions/0036_ai_least_privilege.py: 1a3d448f99c67c8dc532ed46c147929802751f07c9810a2ea13a6813552f478d
   rust-api/src/ai_agent.rs: 10a976e4b808394e1aae58e41bdbb12b89eeadc52925d946f5e451fe839ec4a3
   rust-api/src/ai_tools.rs: e0cde117e8247b6375d8e131f090a7dd37e96cf7c38202a0280cd4b3246f5847
   rust-api/src/ap_payment_controls.rs: cf657a25f849b91c779f7e35780b4f9f601390c7af28ff94e20875721f660a1a
-  rust-api/src/auth.rs: 17ccc3e148b5bcca17761449c91e85873b8ee316d570aa04577c8cd5a8da67ff
+  rust-api/src/budget.rs: 5c0baac07ecc8bd9b912d4ed6dbffc8aac6d1f806ba370761578477ea285e650
+  rust-api/src/collections.rs: 8539f23904cfc7819f3286a10d3cefc8c57746cd8bc6a92a886364dd075d60bb
+  rust-api/src/commerce.rs: 627e1604e6c34fcf552bd44675bac8788f8e12f39d515cbee6ccb1261836ac2a
+  rust-api/src/credit.rs: 9515266857875f93487783779233af308ad6400fed17ec5ccae6855b14603305
+  rust-api/src/domain.rs: f4d29b13e8ed8f8fc6c5bcd2ae1f0a838dcf31c05f624cea7471ec355a1f116a
+  rust-api/src/erp_extensions.rs: 54e4bf18a81218750c577a218e7ee846247b60f8d156338ccbdce9526a4f33f3
+  rust-api/src/finance.rs: ba9046e46538054f9ce53961cdc5e4613fbfe51acc9c580ae87365547a95ba1a
+  rust-api/src/finance_integrity.rs: 5d5e679a2c3f655acc0f74ba00af3c40dce8642a7f3675d68ed7e16bbc4831aa
+  rust-api/src/finance_ops.rs: 1764e1b97b077662e0525f391ff6937875ecc81919a8c9dd1c0072e03a167f81
+  rust-api/src/finance_reports.rs: 41eed885a267c1c735ec597038f5d9a50d6c7fec5555d9d7c780ff906e18d65e
+  rust-api/src/finance_statement_reports.rs: 5d2a377a751b8d00a7d9c76e97803bfa14b11593570155c3c270a1c29d380fbd
+  rust-api/src/fulfillment/mod.rs: 0da7a7c9e90481833b07c517e10ad89043075255bd6903922c0176965bc351d4
+  rust-api/src/inventory.rs: 3d2f7f823cfc8e741e9d48c2a48d807667a98f24a48f2afd496cf07364d4315a
+  rust-api/src/invoice_posting.rs: b0642ffd8fcb5085220eb094f8bf027fb85d67806a7c80d9b5ae9c04f208b81f
+  rust-api/src/main.rs: 87904cbdd1e2c6a3864bdf5beb07efd9149d2dde89c37768fc2ddf2657c5f4f7
+  rust-api/src/operations.rs: f9c917094f5371f8013b707a44841b1c4a8cf7d0b65c0ed571637497d447413f
+  rust-api/src/org_inventory_setup.rs: f76e2a1856184b1e1afb7e6cf55286e9b0f9b0126689fbf8e8cb6695b5a3f58e
+  rust-api/src/pos.rs: 365ee33c1de308897e50bc2b971092a8e75afd092acfc48d29634cdc3383cc9b
+  rust-api/src/pos_close.rs: 2a55525c4034eb680554783b06cc7cd13bccdbbd5ca3557b9f06fc51b916e849
+  rust-api/src/procurement/goods_receipts.rs: 4f6c5ce75bf115a99c65e949174a84d98a8656f91999b5ab593a5d469ad8d7de
+  rust-api/src/procurement/mod.rs: 588cf31b2fe3f4553a61b81708f50df5a77e14ef4c7459a78708e24726474995
+  rust-api/src/procurement/purchase_orders.rs: 3ecdb08c34660c691f7edc59a0526f1604e2d0ff228ea1c5f754c161caa72ba8
+  rust-api/src/procurement/suppliers.rs: bf620a0c6b00c23ec7bf07eb6f157e5e6b388e2b05b334d6dbdade901b08f8be
+  rust-api/src/settlement.rs: ea1fcd306c67179f4dbf2e76d75c5fbf254dc233dd7b40ea1620baf9f780c299
+  rust-api/src/stock_ops.rs: 78df8e27e56b72685f5da6ad2495abb1f3d58c8c234d4fe3086d85a5a51c9433
+  rust-api/src/supplier_advances.rs: cffc92566e93eb2009585a3959ecdef80e014546060c98e56ea8fbaf947bc51d
+  rust-api/src/treasury.rs: 7764d65dbf35953feeaa24bb01bc7da396ba23c2dd137a04c45449d3e6eca064
+  scripts/db/bootstrap-roles.sql: 7bcb03ebdf1050c9bf319684bc9bb7f2eefa55035553e878ae1b3915ff21d486
+  scripts/db/grant-runtime-privileges.sql: e0e33859aaff975b29c6f9ceff0b583071d550f786507fe5b5c63402a8582909
+  scripts/db/verify-runtime-security.sql: eff4f8e7772da42b2a38d8df3e48d072d19358f8f5956faa9a6d7d04c44f6992
+  scripts/dev-env-setup.sh: d0d633bb7cef13999b4291a02f30290a1a632ced3aed93e30eef3559eb275783
+  scripts/qualification/check-openapi-coverage.sh: b1fc339d301cf3edff46f26f35d590a756f946854776ee7d0bd9f1a3e59baa1b
+  .github/workflows/arima-core-qualification.yml: 745086e5d11c0b244dd51dc648db75ba19c2395780dfc53d5b0dccc886377e82
+  .github/workflows/hadolint.yml: a3cc9bac1719e34a4d79df830238dc580f72dafc73ff104f6036a79acf2f4d48
+  .github/workflows/rust-clippy.yml: 9d571b3c250648f09c6b21215fa74df455da1eb38f7a268a7a41ff06d928deab
+  .pre-commit-config.yaml: 93900d5efcd2211daa8c1556d78a6aed4d3d50017b4d8f07c6c76d02ee57c17a
+  api/openapi.yaml: 20c7fc385e1ca0655a95efab7185661631f2ad43d431cffd9098110ffd9c2ac9
+  AGENTS.md: ef0fb5d2df3c0434d4716a17964a2e97d1cac678384caed6efdadc8201c61cb2
+  audits/devops.md: e361e9c2f07441cf3550369369bece95a7838fbdf174f1ac589e54b4cbe0e953
+  audits/security.md: dedf9c94327845986f477db80cf31201bd8de77a7dde2a35ce55d75ef9bea757
+  docs/integration/API-CONTRACT.md: 912cab3aa96a31165600da0bd7d388e4889862a2afa68530a63b84e55f681991
+  docs/integration/ERP-REQUIREMENTS-EDIT-LIST.md: 46f08974733927678a2461d15d5a61167710846c3ff6a83b6271554c9f3b9eeb
+  docs/operations/environment-variables.md: 03a53b832aa43a6cdc609fb1c02183fee74fc4f6b6c31c5128e17c921e677348
+  docs/operations/pre-deployment-runbook.md: 7cdc7ab5825ddaee2e529cc7fa6fea3b77415211f11a17ada74859cd9343ea9d
+  docs/operations/production-runbook.md: 3465434be21c5ea44a277f108276bff81c42937c121137e775903ec83251e935
+  tests/test_migration_lineage.py: 42585e36317e180f7ff856e9aacc4f3f15522e1b6408870cbf69220eab578e4e
+  tests/test_openapi_contract.py: 0b63763b2334bffe6f507b72aba9b181b8f9b6302ebbaa93d0b32b33671834d9
+  tests/test_tenant_rls.py: 6c87c17f0f9874b1f18404e115ecb3099b6d0883de223ff503d667352967881b
 repo_map:
-- file: .github/fixtures/bootstrap-arima-migration-roles.sql
+- file: migrations/versions/0036_ai_least_privilege.py
   symbols: []
   related_files: []
-- file: .github/fixtures/bootstrap-arima-outbox-role.sql
+- file: rust-api/src/ai_agent.rs
   symbols: []
   related_files: []
-- file: .github/fixtures/supabase-platform-foreign-table.sql
+- file: rust-api/src/ai_tools.rs
   symbols: []
   related_files: []
-- file: (+97 more changed files — omitted for budget)
+- file: (+49 more changed files — omitted for budget)
   symbols: []
   related_files: []
 acceptance: []
@@ -63,7 +149,7 @@ required_checks:
 - grade ACCEPTANCE.md
 - 'browser: primary journey (UI)'
 context_policy:
-  estimated_tokens: 813
+  estimated_tokens: 2456
   maximum_tokens: 2500
   token_method: chars/3.5 heuristic (no tokenizer dependency; conservative — over-counts vs real BPE)
   excluded_paths:

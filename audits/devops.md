@@ -1,136 +1,47 @@
 # DevOps audit — arima
+## Summary: 0 critical · 0 major · 3 minor
 
-**Scope:** phase-4 expert-QA re-audit, run `2bd72b84433c` — dirty worktree on `fix/devops-audit-remediation`
-(HEAD `0cc77c8`): provider-agnostic OIDC refactor (removing Supabase-hosted files/fixtures/workflows,
-switching env/compose/k8s/docs to `ARIMA_OIDC_*`) plus the six remediation commits covered by
-`audits/verified.md`. Scope list = `/tmp/opencode/qa-scope-full.json` `changed_files` + minimal
-surrounding context; lenses: deploy repeatability, staging k8s manifests/preflight, env hygiene,
-backups/monitoring/domain docs.
+Scope: branch `fix/issue-112-ai-db-least-privilege`, focusing on CI/workflow hygiene, DB least-privilege grant/verify scripts, secret-scan backstop, ship state/baseline, AGENTS.md CI/git discipline, and the production runbook migration-head reference.
 
-**Method:** static, read-only inspection (`read`/`grep`/`glob`). No shell/git tool in this session, so
-no local `git diff`, Docker, PostgreSQL or cluster execution — statements about CI/runtime behaviour are
-source-evidence based. `rust-clippy.yml` / `hadolint.yml` are non-gating SARIF templates and are not cited.
+### CI/workflow hygiene verification (all pass)
+- `actions/*` steps pinned to commit SHAs with version comments — `.github/workflows/arima-core-qualification.yml:45,50,70,131,181,186,237,451,622` (and sibling workflows use identical SHA pins).
+- No `pull_request_target` anywhere in `.github/workflows/` (grep: no matches).
+- No `${{ }}` expression interpolation inside `run:` shell bodies — secrets are passed via `env:` and consumed as shell variables (e.g. `arima-core-qualification.yml:170-177, 201-233`).
+- `opencode.json:16-17` — `git push *` and `gh workflow run *` require **ask**; `opencode.json:21` — `cargo publish *` is **deny**. AGENTS.md:61 mirrors this. No `cargo publish` appears in any workflow (grep: no matches).
+- Service images pinned to `@sha256:` digests (postgres `arima-core-qualification.yml:145`, redis `:158`, kubeconform `:131`).
+- Alembic migration head `0036_ai_least_privilege` exists at `migrations/versions/0036_ai_least_privilege.py:3,11`; CI resolves head dynamically rather than hardcoding (`arima-core-qualification.yml:306-312`); runbook `docs/operations/production-runbook.md:35` and AGENTS.md:12 agree.
 
-## Summary: 0 critical · 1 major · 3 minor
-
-Prior verified findings (`audits/verified.md`: **CODE-MAJ-1** `ARIMA_DB_AI_URL` unwired everywhere,
-**VDF-1** preflight empty-egress bypass, and 4 verified minors) are still present at HEAD and are **not
-re-counted** here. No new CRITICAL. Clean areas are stated explicitly below.
-
----
-
-### [MAJOR] Documented `ARIMA_OIDC_CLIENT_ID` cannot reach the app in local or staging deploys
-- **Area:** deploy / env hygiene
-- **Location:** `.devcontainer/compose.yaml:17-46` (app-1) and `:64-95` (app-2) map
-  `ARIMA_OIDC_JWKS_URL`/`ISSUER`/`AUDIENCE`/`TENANT_CLAIM` (`:35-38`, `:82-85`) but **not**
-  `ARIMA_OIDC_CLIENT_ID`; `scripts/dev-env-setup.sh:65-76` generates the other OIDC keys but not the
-  client id (legacy backfill `:85-94` does not add it either); `k8s/staging/api.yaml:6-13` ConfigMap
-  omits it; `docs/operations/KUBERNETES-STAGING-PLAN.md:84` enumerates the staging ConfigMap keys and
-  omits it; contract says it feeds `/app/config.json` — `docs/operations/environment-variables.md:38,79,102`,
-  `.env.example:30-33`, `web/README.md:18`, `AGENTS.md:69`; consumer: `rust-api/src/main.rs:133`
-  (`env::var("ARIMA_OIDC_CLIENT_ID")`) registered at `:234`. CI cannot detect this: the qualification
-  smoke launches the API without OIDC env (`arima-core-qualification.yml:490`), and the unit test
-  `main.rs:663-688` only asserts `client_id` is string-or-null.
-- **Gap:** the new browser Authorization Code + PKCE sign-in is documented as switched on by setting
-  `ARIMA_OIDC_CLIENT_ID`, but no compose service forwards that variable (env-file values are only used
-  for interpolation; `arima-rust.sh:69-116,148` `exec`s inside the container and inherits only container
-  env), and the staging config contract/template has no place for it.
-- **Consequence / repro:**
-  1. Local: add `ARIMA_OIDC_CLIENT_ID=<public-client-id>` to `.devcontainer/.env`, run
-     `bash scripts/arima-rust.sh up`, then `curl -s http://127.0.0.1:8000/app/config.json` →
-     `{"issuer":"<issuer>","client_id":null}`; `/app/` keeps the paste-token fallback and the Sign in
-     buttons never render.
-  2. Staging: deploying the checked-in manifests per `KUBERNETES-STAGING-PLAN.md:84` yields the same
-     `client_id: null` through `kubectl port-forward svc/arima-api`; enabling PKCE sign-in requires an
-     undocumented cluster edit (which finding 4 below shows is fragile) or a new manifest change.
-- **Fix:** add `ARIMA_OIDC_CLIENT_ID: ${ARIMA_OIDC_CLIENT_ID:-}` to both app-1 and app-2 `environment:`
-  blocks; write/backfill `ARIMA_OIDC_CLIENT_ID=` in `scripts/dev-env-setup.sh` (fresh template + legacy
-  backfill like the AI/outbox keys); add `ARIMA_OIDC_CLIENT_ID` to `k8s/staging/api.yaml` ConfigMap and
-  `KUBERNETES-STAGING-PLAN.md:84`; add a qualification check that starts/requests `/app/config.json`
-  with the variable set and asserts `client_id` is echoed.
-
-### [MINOR] `.env.example` is incomplete for the opt-in outbox profile and AI-role wiring
-- **Area:** env hygiene (configuration inventory)
-- **Location:** `.env.example:1-48` — lists `ARIMA_OUTBOX_DATABASE_URL` (`:22`) but no
-  `ARIMA_OUTBOX_WEBHOOK_URL` / `ARIMA_OUTBOX_WEBHOOK_SECRET` (Compose reads them at
-  `.devcontainer/compose.yaml:127-128`; the worker requires both at `rust-api/src/bin/outbox-worker.rs:128,144`),
-  no outbox tuning/health keys (`compose.yaml:129-134`), and none of the AI-role variables generated by
-  `scripts/dev-env-setup.sh:65-67` (`ARIMA_DB_AI_USER`, `ARIMA_DB_AI_PASSWORD`, `ARIMA_DB_AI_URL`; compose
-  forwards only user/password at `:28-29,75-76`, URL is prior CODE-MAJ-1).
-- **Consequence / repro:** developer copies `.env.example` to `.devcontainer/.env` as reference, fills the
-  placeholders, runs `docker compose --profile outbox up` → worker exits during config load because
-  `ARIMA_OUTBOX_WEBHOOK_URL`/`_SECRET` are absent/empty; the only source of those names is
-  `docs/operations/outbox-worker.md:27`, not the example file.
-- **Fix:** add commented placeholders for the outbox webhook URL/secret, outbox tuning keys
-  (`ARIMA_OUTBOX_POLL_INTERVAL_MS`, `_BATCH_SIZE`, `_LEASE_SECONDS`, `_MAX_ATTEMPTS`,
-  `_BASE_DELAY_SECONDS`, `_MAX_DELAY_SECONDS`, `_MAX_IN_FLIGHT`, `_HEALTH_PORT`) and the AI-role vars,
-  with a note that real values belong only in the ignored `.devcontainer/.env`.
-
-### [MINOR] Staging outbox-worker build revision is always `"unknown"` in logs
-- **Area:** monitoring / deploy repeatability
-- **Location:** `k8s/staging/worker-config.yaml:6-14` (`arima-outbox-worker-config`) has no
-  `ARIMA_BUILD_REVISION`; the deploy workflow injects the digest only into the API ConfigMap
-  (`.github/workflows/kubernetes-staging-manifest-validation.yml:403-430`, anchor
-  `name: arima-api-config`). The worker calls `logging::init("arima-outbox-worker")` at startup
-  (`rust-api/src/bin/outbox-worker.rs:456`), which logs `revision = build_revision()`
-  (`rust-api/src/logging.rs:49-55`); unset returns `"unknown"` (`logging.rs:12-25`). Worker health
-  payloads (`outbox-worker.rs:25-49`) contain only `status`, so logs are the only identity surface.
-- **Consequence / repro:** deploy staging with any released `worker-digest`; the worker's
-  `logging initialized` line shows `"revision":"unknown"` while the API reports its digest via `/health`
-  and metrics. During an incident an operator cannot confirm from logs which worker image digest is
-  actually running, and the API vs worker builds are indistinguishable in log aggregation.
-- **Fix:** inject `WORKER_DIGEST` into the `arima-outbox-worker-config` ConfigMap in the same
-  temp-copy step (`kubernetes-staging-manifest-validation.yml:403-430`, failing closed if the anchor is
-  missing), and note it in `KUBERNETES-STAGING-PLAN.md` §4 worker config paragraph (`:88-90`).
-
-### [MINOR] Staging plan says the deploy job never creates ConfigMaps, but the deploy applies both checked-in ConfigMaps
-- **Area:** deploy repeatability / documentation accuracy
-- **Location:** `docs/operations/KUBERNETES-STAGING-PLAN.md:92` ("manifests intentionally reference
-  Secrets and ConfigMaps by name; they do not create Secret objects…"), `:106` ("The job does not create
-  Secrets/ConfigMaps") and `:113` ("Create/verify the ConfigMap and the two Secrets out-of-band") versus
-  `k8s/staging/api.yaml:1-13` (`arima-api-config`), `k8s/staging/worker-config.yaml:1-14`
-  (`arima-outbox-worker-config`), `k8s/staging/kustomization.yaml:3-7` (both files are resources), and the
-  deploy job's `kubectl apply -k "${RUNNER_TEMP}/k8s-staging"` (`kubernetes-staging-manifest-validation.yml:497`;
-  only `namespace.yaml` is stripped at `:371`; `ConfigMap` is an allowed kind at `:438-444`; dry-run `:466`
-  uses the same tree).
-- **Consequence / repro:** the job creates/updates both ConfigMaps on first deploy, and each subsequent
-  deploy overwrites keys that exist in the checked-in manifests with the template values
-  (`ARIMA_OIDC_ISSUER`, `ARIMA_OIDC_JWKS_URL`, `ARIMA_OIDC_AUDIENCE`, `ARIMA_OIDC_TENANT_CLAIM`, worker
-  tuning). An operator following §6.3 who edits live `arima-api-config` in the cluster (e.g., correcting
-  the staging issuer/audience) has the edit silently reverted on the next deploy, breaking token
-  verification until re-edited; conversely a reviewer trusting the plan checks only cluster state and never
-  the checked-in ConfigMaps. (Reported separately from finding 1: this is the ownership contradiction that
-  makes out-of-band config edits unsafe.)
-- **Fix:** pick one owner and align docs + workflow: recommended — treat ConfigMaps as manifest-owned
-  (state that the job applies the checked-in ConfigMaps, remove the "does not create ConfigMaps" claim at
-  `:106` and the out-of-band ConfigMap step at `:113`, and put every required key including
-  `ARIMA_OIDC_CLIENT_ID` in `k8s/staging/*.yaml`); alternatively, strip ConfigMap kinds from the deploy
-  apply if they must remain owner-managed out-of-band.
+### DB least-privilege (grant/verify) verification (passes)
+- `scripts/db/grant-runtime-privileges.sql:46-53` — AI role `arima_ai`: REVOKE ALL on tables/sequences/functions, then SELECT only on `suppliers(id, code, name, is_active)`.
+- `scripts/db/verify-runtime-security.sql:787-831` — AI role attributes (NOSUPERUSER, NOBYPASSRLS, NOINHERIT, etc.) and zero access to financial/inventory/audit/outbox tables or outbox functions.
+- CI creates the AI role in the provisioning step (`arima-core-qualification.yml:207, 224-227`) and runs both grant and verify scripts (`:411-412`) after migrations.
 
 ---
 
-## Clean areas / no new findings
+### [MINOR] Dead/unused CI environment variable `ARIMA_DB_AI_PASSWORD`
+- Area: ci
+- Gap: `.github/workflows/arima-core-qualification.yml:175` sets `ARIMA_DB_AI_PASSWORD` at the `rust-core-qualification` job level, but the variable is never referenced in any `run:` or `env:` block. The database provisioning step (lines 201-233) uses a differently named step-scoped variable `AI_PASSWORD` (line 207) to create the `arima_ai` role. The job-level `ARIMA_DB_AI_PASSWORD` holds the identical value but is dead configuration.
+- Consequence: Operators reading the job env block may assume `ARIMA_DB_AI_PASSWORD` wires the AI role password into provisioning; if someone updates one and not the other, the divergence is silent and misleading. No functional break, but configuration drift risk.
+- Fix: Remove `ARIMA_DB_AI_PASSWORD` from the job `env:` block (line 175), or wire it into the provisioning step by replacing `AI_PASSWORD` with `ARIMA_DB_AI_PASSWORD` (line 207) and updating the `--set ai_password="$AI_PASSWORD"` reference accordingly.
 
-- **Supabase removal / dangling references:** repo grep for `supabase|Supabase|SUPABASE` and deleted
-  fixture/script names matches only `.ship/context/2bd72b84433c/4-qa.yml` (pipeline pack), not tracked
-  source, workflows or docs. `.github/fixtures/` is empty and referenced by no workflow.
-- **Workflow script references:** every `scripts/...` path invoked by `.github/workflows/*.yml` exists
-  under `scripts/` (`ci/`, `db/`, `operations/`, `qualification/`); no reference to deleted Supabase
-  workflow/scripts.
-- **Qualification gates / runbook job names:** `arima-core-qualification.yml` still defines
-  `Rust compile and release build` (`:36-37`) and `Rust and PostgreSQL qualification` (`:139-140`) plus
-  `trusted-gate` (`:629-630`), matching `docs/operations/pre-deployment-runbook.md` §1 and
-  `environment-variables.md:56-65`; PR/merge-group runs stay `contents: read` and never publish.
-- **Image / action pinning & rollback:** compose images are tag+digest pinned with `127.0.0.1` host
-  binds (`.devcontainer/compose.yaml:98,141,145`); staging kustomize pins digests and the deploy workflow
-  resolves/pins both digests, records prior deployment revisions, and has a failure/cancel rollback with
-  liveness smoke (`kubernetes-staging-manifest-validation.yml:468-596`). No new regression found.
-- **Staging probes / isolation:** `/health/startup`, `/health/live`, `/health/ready` and the worker
-  `/health/live` + `/health/ready` match `main.rs:235-237`, `outbox-worker.rs:51-56` and the manifests;
-  both Deployments run non-root, read-only root FS, drop `ALL`, no service-account token, no cluster-scoped
-  resources.
-- **Backups / monitoring / domain / TLS / email:** no ingress, DNS, TLS or email surface is introduced in
-  this changeset (staging remains ClusterIP-only; production remains the Python Railway service). Existing
-  open P6 items (P6-1 no CI secret scan, P6-3 no default-deny NetworkPolicy, P6-4 no external uptime/alert
-  channel, P6-5 backup strategy unimplemented, P6-8 `v0.1.0` tag GH013 block) are unchanged and already
-  tracked in `audits/verified.md` — not re-reported as new findings.
+### [MINOR] AGENTS.md falsely states no `.pre-commit-config.yaml` exists
+- Area: ci / documentation
+- Gap: `AGENTS.md:63` states "There is no `.pre-commit-config.yaml` and no `.git/hooks/pre-commit`; commits proceed without a pre-commit hook." The file `.pre-commit-config.yaml` exists at repo root (gitleaks `rev: v8.30.1`, lines 11-13) and is byte-identical to `.ship/baseline/0.10.5/.pre-commit-config.yaml`. It is client-side only (requires `pre-commit install`, skippable via `--no-verify`).
+- Consequence: Contributors following AGENTS.md are misled about the secret-scan backstop; they may skip installing the pre-commit hook, and the discrepancy undermines trust in the documented CI/git discipline.
+- Fix: Update `AGENTS.md:63` to acknowledge `.pre-commit-config.yaml` exists (gitleaks v8.30.1) but is client-side and requires `pre-commit install`, and that CI has no enforced server-side secret scan (see next finding).
+
+### [MINOR] No server-side secret-scanning backstop in CI (documented owner gap)
+- Area: security / ci
+- Gap: No `gitleaks`, `secret-scan`, or equivalent job exists in any workflow under `.github/workflows/` (confirmed by production-runbook.md:23 and :87). `.pre-commit-config.yaml` is present but client-side only and bypassable with `git commit --no-verify`.
+- Consequence: A committed secret (DB credential, API token, private key) has no automated server-side detection before merge; exposure is only discovered reactively. This is the runbook's highest-priority open gap (production-runbook.md:87).
+- Fix: Add a gitleaks/secret-scanning job to CI (e.g. in `arima-core-qualification.yml` or a dedicated workflow), scanning commit history rather than just the staged diff, and enforce it via required branch protection (repository setting, per production-runbook.md:24).
+
+## Counts
+- Critical: 0
+- Major: 0
+- Minor: 3
+
+## Ship state / baseline notes (no findings)
+- `.ship/state.yml:12-17` — `template_provenance.plugin_version: 0.10.5`, `baseline_dir: .ship/baseline/0.10.5`. Baseline snapshot `.ship/baseline/0.10.5/` contains `.pre-commit-config.yaml` (identical to working copy) and `context-policy.yml`; no drift detected against the scaffolded template.
+- `docs/operations/production-runbook.md:35` — migration head `0036_ai_least_privilege` matches AGENTS.md:12 and the actual migration file; CI validates head dynamically.
+- `production-runbook.md:13` — production runtime of record remains the Python service on Railway; Rust production cutover excluded by ADR-011; `v0.1.0` tag push blocked server-side (GH013).

@@ -342,6 +342,20 @@ jobs:
             exit 1
           fi
 
+      - name: Validate live default-deny NetworkPolicy
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          # The preflight validator imports PyYAML, which the deploy runner's
+          # system python may not provide (PEP 668 externally-managed). Install
+          # it only when the import fails; any install failure aborts the deploy.
+          if ! python3 -c 'import yaml' 2>/dev/null; then
+            python3 -m pip install --disable-pip-version-check "PyYAML>=6.0,<7.0" \
+              || python3 -m pip install --disable-pip-version-check --break-system-packages "PyYAML>=6.0,<7.0"
+          fi
+          kubectl get networkpolicy -n "$KUBE_NAMESPACE" -o yaml > "${RUNNER_TEMP}/live-networkpolicies.yaml"
+          python3 scripts/operations/staging-deploy-preflight.py --network-policies-only "${RUNNER_TEMP}/live-networkpolicies.yaml"
+
       - name: Pin image digests in a temporary manifest copy
         shell: bash
         run: |

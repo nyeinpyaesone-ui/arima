@@ -51,7 +51,6 @@ REVOKE UPDATE, DELETE ON TABLE inventory_cycle_count_lines FROM :"runtime_user";
 -- AI execution role: read-only, limited to supplier columns used by the
 -- allowlisted supplier search tool. Tenant scoping is enforced by forced RLS
 -- on suppliers; the AI role may not write to any financial or inventory table.
-REVOKE ALL ON TABLE public.suppliers FROM :"ai_user";
 REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM :"ai_user";
 REVOKE ALL ON ALL FUNCTIONS IN SCHEMA public FROM :"ai_user";
 REVOKE EXECUTE ON ALL FUNCTIONS IN SCHEMA public FROM PUBLIC;
@@ -62,7 +61,6 @@ GRANT SELECT (id, code, name, is_active) ON TABLE public.suppliers TO :"ai_user"
 -- AI read role (arima_ai_read): separate read-only role for tool execution
 -- with column-limited SELECT on suppliers only. This role is used by the
 -- MCP endpoint and AI tool calls for database-level least privilege.
-REVOKE ALL ON TABLE public.suppliers FROM :"ai_read_user";
 REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM :"ai_read_user";
 REVOKE ALL ON ALL FUNCTIONS IN SCHEMA public FROM :"ai_read_user";
 GRANT USAGE ON SCHEMA public TO :"ai_read_user";

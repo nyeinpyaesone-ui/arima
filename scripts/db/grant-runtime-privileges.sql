@@ -64,7 +64,8 @@ GRANT SELECT (id, code, name, is_active) ON TABLE public.suppliers TO :"ai_user"
 REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM :"ai_read_user";
 REVOKE ALL ON ALL FUNCTIONS IN SCHEMA public FROM :"ai_read_user";
 -- Prevent SET ROLE to runtime user (least privilege)
-REVOKE SET ON ROLE :"runtime_user" FROM :"ai_read_user";
+-- Use :runtime_user (identifier syntax) not :"runtime_user" (string literal) for ROLE name
+REVOKE SET ON ROLE :runtime_user FROM :"ai_read_user";
 GRANT USAGE ON SCHEMA public TO :"ai_read_user";
 -- Direct column-limited GRANT (PostgreSQL supports this natively)
 GRANT SELECT (id, code, name, is_active) ON TABLE public.suppliers TO :"ai_read_user";

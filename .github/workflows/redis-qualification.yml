@@ -1,0 +1,98 @@
+name: ARIMA Redis Cache Qualification
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - ".devcontainer/**"
+      - ".github/workflows/arima-core-qualification.yml"
+      - ".github/workflows/redis-qualification.yml"
+      - "docs/operations/redis-best-practices.md"
+      - "scripts/qualification/redis-cache-qualification.sh"
+      - "scripts/qualification/redis-container-smoke.sh"
+  pull_request:
+    branches: [main]
+    paths:
+      - ".devcontainer/**"
+      - ".github/workflows/arima-core-qualification.yml"
+      - ".github/workflows/redis-qualification.yml"
+      - "docs/operations/redis-best-practices.md"
+      - "scripts/qualification/redis-cache-qualification.sh"
+      - "scripts/qualification/redis-container-smoke.sh"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.head.repo.full_name || github.repository }}-${{ github.event.pull_request.head.ref || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  redis-cache:
+    name: Redis cache and Streams qualification
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    services:
+      redis:
+        image: docker.io/library/redis:7.4-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
+        ports:
+          - 127.0.0.1:6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Validate qualification script syntax
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          for script in \
+            scripts/qualification/redis-cache-qualification.sh \
+            scripts/qualification/redis-container-smoke.sh; do
+            bash -n "$script"
+          done
+
+      - name: Resolve Redis service container
+        id: redis-service
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          redis_image='docker.io/library/redis@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe'
+          mapfile -t redis_containers < <(docker ps --filter "ancestor=${redis_image}" --format '{{.ID}}')
+          if [[ "${#redis_containers[@]}" -ne 1 ]]; then
+            echo "Expected exactly one running ${redis_image} service container; found ${#redis_containers[@]}." >&2
+            docker ps --format 'table {{.ID}}\t{{.Image}}\t{{.Status}}'
+            exit 1
+          fi
+          echo "container_id=${redis_containers[0]}" >> "$GITHUB_OUTPUT"
+
+      - name: Qualify optional Redis cache and Streams primitives
+        shell: bash
+        env:
+          REDIS_CONTAINER_ID: ${{ steps.redis-service.outputs.container_id }}
+          # Service containers start with upstream defaults; apply the cache
+          # policy before verifying it, matching core qualification.
+          REDIS_CONFIGURE: "1"
+        run: bash scripts/qualification/redis-cache-qualification.sh
+
+  redis-compose-container:
+    name: Redis Compose container lifecycle
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Run step-by-step Redis Compose container lifecycle
+        shell: bash
+        run: bash scripts/qualification/redis-container-smoke.sh

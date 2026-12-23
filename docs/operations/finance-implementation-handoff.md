@@ -48,7 +48,7 @@ These must be implemented with schema-backed invariants, transactional posting, 
 
 ## Validation and operational status
 
-- Repository default branch is `arima`; this session's work was committed directly to that branch.
+- Repository default branch at the time of this session was `arima` (since renamed to `main`); this session's work was committed directly to that branch.
 - No test, formatter, linter, compiler, migration, or PostgreSQL integration result is asserted by this handoff.
 - CI status for the session checkpoint was not available in the connector result; absence of reported checks is not evidence of a passing build.
 - No production migration, deployment, secret change, or branch-protection change was performed.

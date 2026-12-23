@@ -21,8 +21,8 @@ separate repository-trait or service layer, by accepted decision.
 | OIDC/JWKS authentication, principal/tenant resolution, token tests | `auth.rs` |
 | Shared authorization-in-transaction, transaction-local tenant config, audit, idempotency claim/complete, SHA-256 helper | `domain.rs` |
 | Finance, ledger, invoice posting, settlement, treasury, reports, integrity | `finance.rs`, `finance_ops.rs`, `finance_reports.rs`, `finance_statement_reports.rs`, `finance_integrity.rs`, `invoice_posting.rs`, `settlement.rs`, `supplier_advances.rs`, `treasury.rs` |
-| Inventory, stock operations, procurement, organization setup | `inventory.rs`, `stock_ops.rs`, `procurement.rs`, `org_inventory_setup.rs` |
-| Sales/commerce, fulfillment/returns, POS, ERP extensions | `commerce.rs`, `fulfillment.rs`, `pos.rs`, `pos_close.rs`, `erp_extensions.rs`, `operations.rs` |
+| Inventory, stock operations, procurement, organization setup | `inventory.rs`, `stock_ops.rs`, `procurement/` (`mod.rs`, `suppliers.rs`, `purchase_orders.rs`, `goods_receipts.rs`), `org_inventory_setup.rs` |
+| Sales/commerce, fulfillment/returns, POS, ERP extensions | `commerce.rs`, `fulfillment/` (`mod.rs`, `shipment.rs`, `returns.rs`), `pos.rs`, `pos_close.rs`, `erp_extensions.rs`, `operations.rs` |
 | AI boundary (bounded planning, provider client, read-only tools, provenance) | `ai_agent.rs`, `ai_provider.rs`, `ai_tools.rs` |
 | Leased outbox delivery worker | `bin/outbox-worker.rs` |
 
@@ -36,7 +36,7 @@ five request/worker-path panic sites outside test code:
 | Location | Finding | Resolution |
 |---|---|---|
 | `rust-api/src/invoice_posting.rs` (tax account validation and two journal-line pushes) | `input.tax_account_id.unwrap()` relied on an earlier `is_none()` guard | Bound `tax_account_id` once from `(tax_is_positive, input.tax_account_id)` with an explicit `UNPROCESSABLE_ENTITY` return when tax is positive and no account is supplied; all later uses pattern-match `Some` without `unwrap` |
-| `rust-api/src/fulfillment.rs` (`post_return`) | `warehouse.unwrap()` on an `Option` that was only constructed as `Some` for sales returns | Removed the `Option` from the selected column tuple and read the source header's `warehouse_id` in the sales branch directly |
+| `rust-api/src/fulfillment/returns.rs` (`post_return`) | `warehouse.unwrap()` on an `Option` that was only constructed as `Some` for sales returns | Removed the `Option` from the selected column tuple and read the source header's `warehouse_id` in the sales branch directly |
 | `rust-api/src/bin/outbox-worker.rs` (`delivery_token`) | `serde_json::to_vec(...).expect("JSON values serialize")` while signing the delivery token | Changed token construction to return `Result<String, String>` and propagate serialization/key/encode errors so the worker records a signing failure instead of panicking |
 
 Post-fix grep confirms no `.unwrap()` or `.expect()` remains in production API request paths
@@ -66,7 +66,7 @@ All HTTP domain modules now return errors through the contract layer
 (`crate::contract::error_response` / `ApiError` / normalized JSON) with stable envelope fields
 and request correlation:
 
-- `finance.rs`, `inventory.rs`, and `procurement.rs` previously kept local
+- `finance.rs`, `inventory.rs`, and `procurement/` previously kept local
   `(StatusCode, Json<Value>)` error helpers; this branch migrated their `error(...)` helpers
   and `finance.rs::principal` to `contract::error_response`, matching the other modules.
 - `contract.rs` remains the single error envelope definition (`type`, `title`, `status`,

@@ -18,7 +18,7 @@ This guide defines the repository-side setup boundary for ARIMA. It does not aut
 - Never pass production credentials to pull-request jobs, fork contributions, build steps, or browser bundles.
 - Run Rust qualification on pushes to main, pull requests targeting main, and merge-queue requests. A skipped trigger is not a passing qualification.
 - Treat startup_failure with zero jobs as infrastructure/runner evidence, not as a source-code test failure.
-- Keep CI qualification workflows independent of deployment Environments. Do not attach `main`, `staging`, or `production` to Rust, Supabase, PHP, or other test-only jobs merely to make environment secrets available.
+- Keep CI qualification workflows independent of deployment Environments. Do not attach `main`, `staging`, or `production` to Rust, PHP, or other test-only jobs merely to make environment secrets available.
 
 ## 3. GitHub Environments and secrets
 
@@ -67,4 +67,4 @@ The application runtime contract is documented in `environment-variables.md`. Ke
 
 A green workflow is necessary but not sufficient. Require exact-commit Rust formatting, locked metadata, all-target/all-feature compilation, Clippy with warnings denied, PostgreSQL-backed tests, migration upgrade/downgrade/re-upgrade, tenant/RLS verification, API contract checks, authenticated browser E2E, outbox recovery, backup/restore rehearsal, and independent security/domain/accounting review.
 
-No production migration, hosted Supabase mutation, Vercel/Railway production replacement, or Rust runtime cutover is authorized by this onboarding configuration. Obtain separate approval after staging evidence and rollback/forward-recovery review.
+No production migration, hosted identity-provider mutation, Vercel/Railway production replacement, or Rust runtime cutover is authorized by this onboarding configuration. Obtain separate approval after staging evidence and rollback/forward-recovery review.

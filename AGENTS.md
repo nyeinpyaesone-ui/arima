@@ -11,9 +11,9 @@ Keep this file stable: volatile facts (migration head, toolchain/dependency vers
 - **`web/` is vanilla HTML/CSS/JS** embedded with `include_str!` and served at `/app/`.
 - **`app/` is the Python/FastAPI parity runtime**; root `Dockerfile` builds it, `rust-api/Dockerfile` builds the Rust API image. Cutover is roadmap-gated, not source-gated.
 - **`integrations/php-client/`** is an independent PHP Composer package (version per its own `composer.json`), path-filtered `php-integration.yml`; no lockfile committed, so CI runs `composer update` then `composer install` in that directory.
-- **PostgreSQL is authoritative.** `migrations/` (Alembic) is the single app-schema lineage; head is the newest revision in `migrations/versions/` (`ls migrations/versions/ | sort | tail -1`). `supabase/migrations/` is a separate auth/RLS lineage — do not mix them. Downgrade SQL must use `ALTER TABLE ... DROP CONSTRAINT IF EXISTS` and `ALTER TABLE ... DROP COLUMN IF EXISTS` — PostgreSQL rejects bare `DROP CONSTRAINT ... ON table` / `DROP COLUMN ... ON table`.
+- **PostgreSQL is authoritative.** `migrations/` (Alembic) is the single app-schema lineage; head is the newest revision in `migrations/versions/` (`ls migrations/versions/ | sort | tail -1`). Downgrade SQL must use `ALTER TABLE ... DROP CONSTRAINT IF EXISTS` and `ALTER TABLE ... DROP COLUMN IF EXISTS` — PostgreSQL rejects bare `DROP CONSTRAINT ... ON table` / `DROP COLUMN ... ON table`.
 - **Modular monolith only:** no new service, broker, frontend build tree, or second migration system without an accepted ADR.
-- **Kubernetes staging is the accepted deploy platform** (ADR-011, ADR-014; plan `docs/operations/KUBERNETES-STAGING-PLAN.md` authorizes staging qualification only, never prod changes). `k8s/staging/` holds digest-pinned kustomize manifests (namespace `arima-staging`); `kubernetes-staging-manifest-validation.yml` is path-filtered (manifests, outbox-worker sources, `Dockerfile.outbox-worker`, preflight script) and only renders + kubeconform-validates + runs `scripts/operations/staging-deploy-preflight.py`. Never `kubectl apply` by hand (deploy command: CI section below).
+- **Kubernetes staging is the accepted deploy platform** (ADR-011, ADR-014; plan `docs/operations/KUBERNETES-STAGING-PLAN.md` authorizes staging qualification only, never prod changes). `k8s/staging/` holds digest-pinned kustomize manifests (namespace `arima-staging`); `kubernetes-staging-manifest-validation.yml` is path-filtered (manifests, outbox-worker sources, preflight script/tests, deploy scan scripts, plan/ADRs/deployment runbooks) and renders + kubeconform-validates + runs `scripts/operations/staging-deploy-preflight.py`. The checked-in template intentionally fails preflight (zero-digest placeholders, no NetworkPolicy). Deployment on `main` also validates live default-deny NetworkPolicy content (`--network-policies-only`) and injects `ARIMA_BUILD_REVISION` (resolved API digest) into the temporary API ConfigMap. Never `kubectl apply` by hand (deploy command: CI section below).
 - **SQLx is Postgres-only** (`default-features=false`, no `query!`). `sqlx::query` needs `SqlSafeStr`; dynamic SQL uses audited `AssertSqlSafe` with branch-selected identifiers and bound values.
 - **jsonwebtoken** has exactly one crypto backend (`rust_crypto`); key constructors return `Result` — propagate, do not `unwrap` on production paths.
 - **`api/openapi.yaml` is the contract.** The coverage script textually matches Rust `.route(...)` method+path only; it never starts the server and does not validate schemas. `/api/v1/accounts` remains documented without a Rust route.
@@ -24,13 +24,13 @@ Keep this file stable: volatile facts (migration head, toolchain/dependency vers
 
 | You are changing… | You must also… |
 |---|---|
-| schema (`migrations/`) | add a new Alembic revision (single parent, tested downgrade); never edit applied ones |
+| schema (`migrations/`) | add a new Alembic revision (single parent, tested downgrade); never edit applied ones; export `ARIMA_DB_RUNTIME_USER` when migrating (`0027`/`0029` fail closed without it) |
 | grants / roles / SECURITY DEFINER functions | update `scripts/db/grant-runtime-privileges.sql` **and** keep `scripts/db/verify-runtime-security.sql` green (run via `tests/test_tenant_rls.py`) |
 | `web/` assets | rebuild Rust (`include_str!` embeds them; a unit test asserts linkage) |
 | a business route | follow the route-nesting rules above; describe it in `api/openapi.yaml`, run `check-openapi-coverage.sh`, add contract tests |
 | money / inventory / payroll writes | follow Non-negotiable constraints (tenant scope, audit, immutability, exact `NUMERIC`) |
 | anything doing external delivery | use the outbox; never hold a DB transaction across a network call |
-| `k8s/staging/` manifests or outbox-worker sources | the staging-manifest workflow path-filter catches it; deploy only via the gated dispatch in the CI section |
+| `k8s/staging/` manifests, staging workflow, or `staging-deploy-preflight.py` | the staging-manifest workflow path-filter catches it; update `tests/test_staging_deploy_preflight.py`; deploy only via the gated dispatch in the CI section |
 | outbox worker env/behavior | update `docs/operations/outbox-worker.md` and the metrics grant list in the same change |
 
 ## Commands (repo root; use `--locked` for Cargo)
@@ -48,7 +48,7 @@ cargo test --manifest-path rust-api/Cargo.toml --locked <name-substring>
 bash scripts/qualification/check-openapi-coverage.sh
 bash scripts/qualification/run-rust-qualification.sh             # needs RUST_DATABASE_URL as arima_runtime
 bash scripts/qualification/test-outbox-worker.sh                 # needs ARIMA_DB_ADMIN_URL + ARIMA_OUTBOX_DATABASE_URL
-MIGRATION_DATABASE_URL=... .venv/bin/alembic upgrade head
+MIGRATION_DATABASE_URL=... ARIMA_DB_RUNTIME_USER=arima_runtime .venv/bin/alembic upgrade head
 .venv/bin/ruff check app migrations tests
 .venv/bin/pytest
 ```
@@ -57,23 +57,24 @@ OpenCode shortcuts: `/arima-check`, `/arima-qualify`, `/arima-review` (defined i
 
 ## Local stack and routing
 
-- Requires Docker Engine + Compose v2; the only Compose file is `.devcontainer/compose.yaml`, and bootstrap creates ignored `.devcontainer/.env` (mode 0600). Use `bash scripts/arima-rust.sh up` / `down`.
+- Requires Docker Engine + Compose v2 or Podman with a Compose provider (scripts auto-detect Docker first, then Podman; override with `ARIMA_CONTAINER_RUNTIME=docker|podman`); the only Compose file is `.devcontainer/compose.yaml`, and bootstrap creates ignored `.devcontainer/.env` (mode 0600). Use `bash scripts/arima-rust.sh up` / `down`.
 - `arima-rust.sh build|check|run` run via `compose exec app-1` — bring the stack up first; `setup|start|up` bring it up themselves.
 - Two Rust API instances behind Nginx: direct `127.0.0.1:8000`, Nginx `127.0.0.1:8080`. Keep the `arima-postgres-data` volume; do not delete it to reset.
 - Direct `cargo run` binds `PORT` (default 10000). Outbox worker is opt-in `outbox` Compose profile: needs `ARIMA_OUTBOX_DATABASE_URL`, `ARIMA_OUTBOX_WEBHOOK_URL` (HTTPS except loopback; no creds/query/fragment), `ARIMA_OUTBOX_WEBHOOK_SECRET` (>=32 chars).
+- `dev-env-setup.sh` generates `ARIMA_DB_AI_USER`/`ARIMA_DB_AI_PASSWORD` in `.devcontainer/.env` (backfilling older files) and fails closed unless the password is >=32 URI-safe chars; `scripts/db/bootstrap-roles.sql` repeats the guard.
 - `/metrics` is unauthenticated/internal-only (build identity, DB readiness/pool, HTTP series); local Nginx proxies it on loopback — any public ingress must explicitly exclude `/metrics`.
 
 ## Environment and tests
 
-- Env contracts: `docs/operations/environment-variables.md`, `docs/operations/outbox-worker.md`; source reads are authoritative where docs lag. The API starts without OIDC (protected requests fail closed), but exits at startup unless `RUST_DATABASE_URL` or `DATABASE_URL` is set.
-- Rust DB-backed tests panic on missing env (`VarError::NotPresent`): unit tests need `ARIMA_DB_ADMIN_URL`; readiness/handler tests need `RUST_DATABASE_URL`. Outbox integration test skips when either `ARIMA_DB_ADMIN_URL` or `ARIMA_OUTBOX_DATABASE_URL` is unset — a green run without them does not cover the outbox; `ARIMA_REQUIRE_OUTBOX_TEST=1` turns skips into failures.
+- Env contracts: `docs/operations/environment-variables.md`, `docs/operations/outbox-worker.md`; source reads are authoritative where docs lag. Auth is provider-agnostic OIDC: `ARIMA_OIDC_ISSUER` + `ARIMA_OIDC_AUDIENCE` validate tokens, `ARIMA_OIDC_JWKS_URL` is optional (discovery fallback from issuer), and `ARIMA_OIDC_CLIENT_ID` feeds `/app/config.json`; use only generic `ARIMA_OIDC_*` variables. The API starts without OIDC (protected requests fail closed), but exits at startup unless `RUST_DATABASE_URL` or `DATABASE_URL` is set. `ARIMA_DB_AI_URL` is optional; when unset, AI tool execution falls back to the main application pool.
+- Rust DB-backed tests panic on missing env: direct DB fixtures need `ARIMA_DB_ADMIN_URL`; readiness/handler tests need `RUST_DATABASE_URL` (handler fixtures using `connect_pools` also need `ARIMA_DB_ADMIN_URL`). Outbox integration test skips when either `ARIMA_DB_ADMIN_URL` or `ARIMA_OUTBOX_DATABASE_URL` is unset — a green run without them does not cover the outbox; `ARIMA_REQUIRE_OUTBOX_TEST=1` turns skips into failures.
 - Python `pytest` skips DB integration tests when `DATABASE_URL`/`RUST_DATABASE_URL` are unset; `ARIMA_REQUIRE_DB_TESTS=1` turns skips into failures and requires both variables at configure.
 - `GET /health/ready` is `SELECT 1`; `/health/live` and `/health/startup` have no DB.
 
 ## CI and git discipline
 
-- CI/CD runs on GitHub-hosted runners; qualification workflows pin their own runner image (check `runs-on:` in the workflow). No local Docker or test execution qualifies. Remote qualification: `gh workflow run arima-core-qualification.yml --ref <branch>`, then `gh run watch <run-id>`. Remote PHP: `gh workflow run php-integration.yml --ref <branch>`.
-- Staging deploy (ask first): `gh workflow run kubernetes-staging-manifest-validation.yml --ref main -f deploy=true -f confirm=arima-staging [-f image-tag=<ghcr-tag>]` — the `confirm` input must be exactly `arima-staging` or the deploy job fails closed.
+- CI/CD runs on GitHub-hosted runners; qualification workflows pin their own runner image (check `runs-on:` in the workflow). No local Docker/Podman or test execution qualifies. Remote qualification: `gh workflow run arima-core-qualification.yml --ref <branch>`, then `gh run watch <run-id>`. Remote Redis cache qualification: `gh workflow run redis-qualification.yml --ref <branch>`. Remote PHP: `gh workflow run php-integration.yml --ref <branch>`.
+- Staging deploy (ask first; `main` only): `gh workflow run kubernetes-staging-manifest-validation.yml --ref main -f deploy=true -f confirm=arima-staging [-f image-tag=<ghcr-tag>]` — requires the `staging` environment secret `KUBE_CONFIG_STAGING` and variable `STAGING_KUBE_CONTEXT`; the `confirm` input must be exactly `arima-staging` or the deploy job fails closed.
 - `arima.code-workspace` tasks wrap the same commands; none verify local HEAD matches origin, so push first or you qualify a stale head (check drift: `git rev-list --count origin/main..<branch>`).
 - `opencode.json` permissions: `git push *`, `gh workflow run *`, `gh pr merge *`, `docker compose down *`, `rm -rf *` all require **ask**; `cargo publish *` is **deny**. Ask before committing, force pushes, merges, or deployments.
 - Git identity is already set (`nyeinpyaesone-ui` / `nyeinpyaesone-ui@users.noreply.github.com`); do not change it. Stage explicit paths and check `git diff --cached --stat`.
@@ -93,10 +94,10 @@ OpenCode shortcuts: `/arima-check`, `/arima-qualify`, `/arima-review` (defined i
 
 - Error envelope `trace_id` is the normalized `x-request-id`; structured JSON logging default (`ARIMA_LOG_FORMAT=text` for text); no W3C `traceparent` or OpenTelemetry export.
 - `/metrics` excludes outbox metrics (worker logs them); API runtime role has no `EXECUTE` on `arima_outbox_metrics()`.
-- AI boundary is app-layer only: one allowlisted read-only tool (`procurement.search_suppliers`, permission `procurement.suppliers.read`); no MCP endpoint wired; `rust-api/src/ai_tools.rs` MCP scaffolding under `#[allow(dead_code)]` — keep markers and tests until an endpoint calls them.
+- AI boundary is app-layer only: one allowlisted read-only tool (`procurement.search_suppliers`, permission `procurement.suppliers.read`); no MCP endpoint wired (only `/api/v1/ai/agent/runs` routes); `rust-api/src/ai_tools.rs` MCP scaffolding under `#[allow(dead_code)]` — keep markers and tests until an endpoint calls them. `arima_ai` (migration `0036_ai_least_privilege`) has only schema `USAGE` and column `SELECT(id, code, name, is_active)` on `suppliers`.
 - Idempotency pruning is operator-only via `public.arima_prune_idempotency_keys` (migration `0027_idempotency_retention`, no scheduler); runtime role has no `DELETE` on `idempotency_keys`; dead-letter replay uses `scripts/operations/requeue-outbox-dead-letter.sh`.
 - `rust-clippy.yml` and `hadolint.yml` are GitHub template SARIF workflows, not gates: `ubuntu-latest`, upload-only (`continue-on-error`/`no-fail`). rust-clippy runs `cargo clippy` at the repo root, where there is no `Cargo.toml` (the crate lives in `rust-api/`), so it lints nothing; hadolint scans only `./Dockerfile`, not `Dockerfile.outbox-worker`. Never cite them as qualification evidence.
-- `.ship/` is tracked ship-pipeline state (gates, audits, handoffs, `state.yml`) — pipeline artifacts, not application code; the roadmap owns product status, not this directory.
+- `.ship/` and repo-root `audits/` hold ship-pipeline state (gates, audits, handoffs, `state.yml`; `progress.md` status log) — pipeline artifacts, not application code; the roadmap owns product status, not this directory.
 
 ## Ponytail skill
 
@@ -109,6 +110,8 @@ Allowed at `lite` or `full` only, never `ultra`. It never overrides the Non-nego
 - `docs/development/DEVELOPER-GUIDE.md` — developer guide
 - `docs/architecture/ARIMA-TARGET-ARCHITECTURE.md` — boundaries and accepted ADRs
 - `docs/operations/environment-variables.md` — env/secret contract
+- `docs/operations/redis-best-practices.md` — optional non-authoritative Redis cache/streams policy and qualification
 - `docs/operations/outbox-worker.md` — worker contract, metrics grant list, replay runbook
 - `docs/operations/KUBERNETES-STAGING-PLAN.md` — staging topology and deploy authorization scope (ADR-011/ADR-014)
+- `docs/operations/pre-deployment-runbook.md` — migration/role rollout and pre-deployment checks
 - `docs/integration/API-CONTRACT.md` — Python/Rust parity contract

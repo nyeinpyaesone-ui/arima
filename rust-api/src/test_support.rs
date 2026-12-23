@@ -33,7 +33,7 @@ impl TestIdentity {
                 "ARIMA_OIDC_ISSUER",
                 "ARIMA_OIDC_AUDIENCE",
                 "ARIMA_OIDC_TENANT_CLAIM",
-                "SUPABASE_JWKS_URL",
+                "ARIMA_OIDC_JWKS_URL",
             ] {
                 env::remove_var(name);
             }

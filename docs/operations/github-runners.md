@@ -26,7 +26,7 @@ still install pinned tool versions where reproducibility depends on them:
 - Rust toolchain (`~/.rustup`), Cargo registry/git data, and `rust-api/target`
   are cached with GitHub-owned `actions/cache` keyed by runner OS/architecture
   and `rust-api/Cargo.toml`, `rust-api/Cargo.lock`, and `rust-toolchain.toml`.
-- Downloaded pinned tool archives (Trivy, actionlint, Supabase CLI) are cached
+- Downloaded pinned tool archives (Trivy, actionlint) are cached
   with `actions/cache`; restored archives are checksum-verified again before
   extraction.
 - `actions/setup-python` caches pip downloads; Docker Buildx uses

@@ -110,6 +110,24 @@ The user has explicitly requested a bounded AI coordinator as part of the curren
 
 **Current limitation:** the first implementation can search supplier code/name only. It does not read other ERP records, create ERP drafts, or execute approvals. The configured LLM endpoint is an optional external dependency; the ERP API remains usable when it is unavailable.
 
+## QA follow-ups — phase-4 panel re-run (2026-12-23)
+
+Verified findings from the 2026-12-23 expert QA re-run (`audits/verified.md`, HEAD `0cc77c8` on `fix/devops-audit-remediation`). Majors route to the Fix phase (ship pipeline phase 5); minors are Next items here.
+
+Routed to Fix (phase 5):
+
+- [ ] Wire `ARIMA_DB_AI_URL` into every deployment surface (compose app-1/app-2, CI API step, staging manifests) or derive the AI pool URL from `ARIMA_DB_AI_USER`/`ARIMA_DB_AI_PASSWORD`, with a fail/log when the AI role is provisioned but the pool is `None` (CODE-MAJ-1 — least-privilege AI role inert at runtime).
+- [ ] Reject non-narrow NetworkPolicy exception rules (empty rules, empty `podSelector`/`namespaceSelector` peers) in `scripts/operations/staging-deploy-preflight.py` `validate_network_policies` and extend `tests/test_staging_deploy_preflight.py` (VDF-1 — allow-all without explicit CIDR passes the live content check).
+
+Next (minor):
+
+- [ ] AI tool execution: make read + audit one transaction on the `ai_pool` path, or treat audit-write failure as non-fatal there (CODE-MIN-1; a fix exists unmerged on an unmerged feature branch — not counted as closed).
+- [ ] Migration 0036: replace the byte-identical `downgrade()` with an explicit no-op + irreversibility note and corrected docstring, or genuinely reconstruct the prior grant set (CODE-MIN-2). Re-sync the `0036` reversibility wording in `docs/operations/pre-deployment-runbook.md` once the downgrade behavior is decided (currently documented as re-applying the least-privilege grants, not a prior-state restore).
+- [ ] Migration 0036: validate `ARIMA_DB_AI_USER` against `[A-Za-z_][A-Za-z0-9_]*` before dollar-quote interpolation (SEC-MIN-1 — fail-closed collision, not executable injection).
+- [ ] Remove the two pass-through wrappers in `rust-api/src/fulfillment/mod.rs` (CODE-MIN-3 — cleanup only).
+
+Verification gaps (not findings): add the posted-invoice immutability canary (`tests/test_finance.py::test_posted_invoice_lines_are_immutable_for_tenant_runtime_role`) to the qualification `--require` list and add runtime-role enforcement tests for the `ai_agent_runs`/`journal_lines` guards; exact-head `ARIMA Rust Core Qualification` at `0cc77c8` (PR #145) succeeded on 2026-12-23, but the added coverage gaps remain open.
+
 ## Deferred beyond v0.1.0
 
 Do not block the core business workflow on HCM/payroll, manufacturing/MRP, CRM/campaigns, advanced forecasting, broad AI agents, multi-region, microservices, Kubernetes production hosting, a message broker or a frontend stack that is not present in this repository. Kubernetes staging qualification is separately approved under ADR-011 and does not authorize production hosting or cutover. Revisit other deferred capabilities only through a scoped requirement and architecture decision after the v0.1.0 release gates.
@@ -136,13 +154,13 @@ These dated notes are retained only for audit history and are not current qualif
 - **2026-12-10 supplier advances:** revision `0023_supplier_advances` added tenant-scoped advance requests, different-user approval, bank-to-advance-asset payment posting and application to posted supplier invoices in one transaction. Refund/reversal compensating journals, reconciliation reporting, concurrency/browser tests and independent accounting review remain open.
 - **2026-12-10 AI foundation and interrupted-run recovery:** added Ollama/OpenAI-compatible planner support with bounded request/response sizes, TLS-only remote endpoints, disabled redirects and bounded timeout; tenant-scoped RLS AI runs with idempotency/audit; one read-only supplier-search tool; proposal-only UI; and revision `0025_ai_run_recovery` with SKIP LOCKED stale-run recovery and its PostgreSQL-backed test. Current head is `0028_ai_provenance` adding immutable server-assigned AI provenance. Further tools, proposal-to-draft workflows, broader PostgreSQL negative/provider tests and browser E2E remain open; native-provider secret management remains deployment configuration.
 
-No production Supabase ACL change, live migration, secret/configuration change, deployment or runtime cutover is authorized by these historical checkpoints.
+No production identity-provider ACL change, live migration, secret/configuration change, deployment or runtime cutover is authorized by these historical checkpoints.
 
 ## Historical consolidated security qualification — PR #51 (2026-12-12; superseded by later exact-head qualifications)
 
 - Add Alembic revision `0026_supplier_advances_force_rls` to force RLS on supplier advances and their allocations without rewriting an applied revision.
 - Qualify tenant RLS through catalog discovery, explicitly including `public.tenants` (whose tenant key is `id`) and preserving the separately verified outbox tenant-registry boundary.
 - Enforce the 1 MiB AI provider response limit while consuming chunks, rejecting an over-limit chunk before appending it; include the exact-boundary and overflow unit test.
-- Restore the recorded Supabase foreign-table migration as a guarded source reconstruction, add a forward-only tenant-hook ACL correction, and qualify both against disposable local PostgreSQL fixtures. Do not replay the already-recorded foreign-table migration against the connected hosted project.
-- These changes are consolidated source work, not a release approval. Exact-head Rust/PostgreSQL and Supabase qualification must pass again after this combined commit; independent security, ERP-domain and accounting review remains required.
+- Restore the recorded identity-provider foreign-table migration as a guarded source reconstruction, add a forward-only tenant-hook ACL correction, and qualify both against disposable local PostgreSQL fixtures. Do not replay the already-recorded foreign-table migration against the connected hosted project.
+- These changes are consolidated source work, not a release approval. Exact-head Rust/PostgreSQL qualification must pass again after this combined commit; independent security, ERP-domain and accounting review remains required.
 - No hosted database, Auth hook activation, secret, deployment or production runtime was changed.

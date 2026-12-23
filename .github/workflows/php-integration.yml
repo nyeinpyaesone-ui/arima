@@ -5,12 +5,14 @@ on:
   pull_request:
     paths:
       - "integrations/php-client/**"
+      - "api/openapi.yaml"
       - ".github/workflows/php-integration.yml"
       - "docs/integration/API-CONTRACT.md"
   push:
     branches: [main]
     paths:
       - "integrations/php-client/**"
+      - "api/openapi.yaml"
       - ".github/workflows/php-integration.yml"
       - "docs/integration/API-CONTRACT.md"
 

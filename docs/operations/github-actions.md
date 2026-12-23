@@ -2,7 +2,7 @@
 
 Arima's active CI lives in `.github/workflows/` — primarily
 `arima-core-qualification.yml`, then release, container-publish,
-PHP-client, and Supabase qualification, plus `dependency-security.yml`.
+PHP-client, `redis-qualification.yml`, plus `dependency-security.yml`.
 `AGENTS.md` owns the required job names, trigger matrix and workflow-hygiene
 rules. This page records reusable patterns; it is not a second workflow
 catalog.
@@ -15,7 +15,7 @@ catalog.
 - Run fmt/clippy/test/build with `--locked` against `rust-api/Cargo.toml`.
 - Set `permissions: contents: read` at workflow level and elevate only where a job needs it.
 - Use `concurrency` to cancel superseded PR/merge-group runs on the same ref, keep `cancel-in-progress: false` on trusted push/publish/deploy paths, and set explicit job timeouts.
-- Cache the Rust toolchain (`~/.rustup`), Cargo registry/git data and build artifacts with GitHub-owned `actions/cache` (keyed by runner OS/architecture and `rust-api/Cargo.toml`, `rust-api/Cargo.lock`, `rust-toolchain.toml`). Cache downloaded pinned tool archives (Trivy, actionlint, Supabase CLI) with `actions/cache` too, and re-verify their pinned sha256 after restore before extracting. This repository's Actions policy rejects non-allowlisted third-party actions such as `Swatinem/rust-cache`; keep security-tool binary caches on the same `actions/cache` pin. Never cache Trivy's vulnerability database (`~/.cache/trivy`): each scan must download current advisories.
+- Cache the Rust toolchain (`~/.rustup`), Cargo registry/git data and build artifacts with GitHub-owned `actions/cache` (keyed by runner OS/architecture and `rust-api/Cargo.toml`, `rust-api/Cargo.lock`, `rust-toolchain.toml`). Cache downloaded pinned tool archives (Trivy, actionlint) with `actions/cache` too, and re-verify their pinned sha256 after restore before extracting. This repository's Actions policy rejects non-allowlisted third-party actions such as `Swatinem/rust-cache`; keep security-tool binary caches on the same `actions/cache` pin. Never cache Trivy's vulnerability database (`~/.cache/trivy`): each scan must download current advisories.
 
 ### Reusable workflows
 

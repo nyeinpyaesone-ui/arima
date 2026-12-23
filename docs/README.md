@@ -45,7 +45,6 @@ Use this index to find the authoritative Markdown document for each audience and
 
 - [API contract](integration/API-CONTRACT.md) — HTTP contract and compatibility expectations.
 - [ERP domain requirements](integration/ERP-DOMAIN-REQUIREMENTS.md) — business-domain requirements.
-- [Supabase tenant claim hook](integration/supabase-tenant-claim-hook.md) — tenant claim issuance contract.
 - [Webhook receiver contract](integration/webhook-receiver-contract.md) — inbound delivery, verification and replay contract.
 - [PHP client integration](../integrations/php-client/README.md) — PHP client package usage and integration notes.
 
@@ -53,6 +52,7 @@ Use this index to find the authoritative Markdown document for each audience and
 
 - [Engineering maintenance loops](operations/MAINTENANCE-LOOPS.md) — recurring repository, environment, CI, database, security, domain, delivery, documentation and release-maintenance checks.
 - [Environment variables and secrets](operations/environment-variables.md) — configuration inventory and secret-handling rules.
+- [Redis cache and streams policy](operations/redis-best-practices.md) — optional non-authoritative Redis key, TTL, eviction, ACL, resilience and qualification rules.
 - [Business modules](operations/business-modules.md) — operational module overview.
 - [Kubernetes staging plan](operations/KUBERNETES-STAGING-PLAN.md) — staging topology and prerequisites.
 - [Pre-deployment runbook](operations/pre-deployment-runbook.md) — preflight and deployment checks.
@@ -61,13 +61,11 @@ Use this index to find the authoritative Markdown document for each audience and
 - [GitHub runners](operations/github-runners.md) — runner model and constraints.
 - [Outbox worker operations](operations/outbox-worker.md) — delivery, retries and dead-letter operations.
 - [Idempotency retention](operations/idempotency-retention.md) — retention and pruning policy.
-- [Supabase auth hook operations](operations/supabase-auth-hook.md) — auth-hook setup and operation.
 - [Finance implementation handoff](operations/finance-implementation-handoff.md) — finance implementation handoff context.
 - [API agent integration](operations/api-agent-integration.md) — scoped API/agent integration guidance.
 
 ## Runbooks and security policy
 
-- [Supabase RLS auto-enable runbook](runbooks/supabase-rls-auto-enable.md) — RLS automation operations.
 - [GitHub security exceptions](../.github/security-exceptions.md) — documented security-scan exceptions and review policy.
 
 ## Historical planning snapshots

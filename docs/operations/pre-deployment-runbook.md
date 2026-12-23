@@ -73,10 +73,11 @@ privilege regression.
 All ten revisions are reversible (`alembic downgrade 0026_supplier_advances_force_rls`
 restores the prior grants). Prefer rolling forward; a downgrade drops the collections,
 budget, cycle-count and AP-payment tables/functions/permissions, repair and pruning
-functions, revocations and the audit chain columns/trigger. The `0036` downgrade instead
-revokes the `arima_ai` role's least-privilege grants and restores its prior schema `USAGE`
-and `suppliers` column-`SELECT` access, so a rollback leaves the AI tool path functional
-rather than with zero access. Downgrades must drop a table's
+functions, revocations and the audit chain columns/trigger. The `0036` downgrade is
+currently byte-identical to its upgrade: it re-applies the revoke-all plus least-privilege
+schema `USAGE` and `suppliers` column-`SELECT` grants rather than reconstructing any prior
+role grants (tracked as CODE-MIN-2), so rollback leaves `arima_ai` with that least-privilege
+read access rather than zero access. Downgrades must drop a table's
 policies with the table (or before it): `DROP POLICY ... ON <table>` after `DROP TABLE`
 fails with `UndefinedTable` because `IF EXISTS` covers the policy, not the table — the
 `0035` downgrade records this trap.

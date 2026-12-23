@@ -32,8 +32,7 @@ services:
       DATABASE_URL: "postgresql+asyncpg://${ARIMA_DB_RUNTIME_USER}:${ARIMA_DB_RUNTIME_PASSWORD}@db:5432/${ARIMA_DB_NAME}"
       RUST_DATABASE_URL: "postgres://${ARIMA_DB_RUNTIME_USER}:${ARIMA_DB_RUNTIME_PASSWORD}@db:5432/${ARIMA_DB_NAME}"
       MIGRATION_DATABASE_URL: "postgresql+psycopg://${ARIMA_DB_MIGRATOR_USER}:${ARIMA_DB_MIGRATOR_PASSWORD}@db:5432/${ARIMA_DB_NAME}"
-      SUPABASE_URL: ${SUPABASE_URL:-}
-      SUPABASE_JWKS_URL: ${SUPABASE_JWKS_URL:-}
+      ARIMA_OIDC_JWKS_URL: ${ARIMA_OIDC_JWKS_URL:-}
       ARIMA_OIDC_ISSUER: ${ARIMA_OIDC_ISSUER:-}
       ARIMA_OIDC_AUDIENCE: ${ARIMA_OIDC_AUDIENCE:-}
       ARIMA_OIDC_TENANT_CLAIM: ${ARIMA_OIDC_TENANT_CLAIM:-tenant_id}
@@ -80,8 +79,7 @@ services:
       DATABASE_URL: "postgresql+asyncpg://${ARIMA_DB_RUNTIME_USER}:${ARIMA_DB_RUNTIME_PASSWORD}@db:5432/${ARIMA_DB_NAME}"
       RUST_DATABASE_URL: "postgres://${ARIMA_DB_RUNTIME_USER}:${ARIMA_DB_RUNTIME_PASSWORD}@db:5432/${ARIMA_DB_NAME}"
       MIGRATION_DATABASE_URL: "postgresql+psycopg://${ARIMA_DB_MIGRATOR_USER}:${ARIMA_DB_MIGRATOR_PASSWORD}@db:5432/${ARIMA_DB_NAME}"
-      SUPABASE_URL: ${SUPABASE_URL:-}
-      SUPABASE_JWKS_URL: ${SUPABASE_JWKS_URL:-}
+      ARIMA_OIDC_JWKS_URL: ${ARIMA_OIDC_JWKS_URL:-}
       ARIMA_OIDC_ISSUER: ${ARIMA_OIDC_ISSUER:-}
       ARIMA_OIDC_AUDIENCE: ${ARIMA_OIDC_AUDIENCE:-}
       ARIMA_OIDC_TENANT_CLAIM: ${ARIMA_OIDC_TENANT_CLAIM:-tenant_id}
@@ -138,6 +136,81 @@ services:
     depends_on:
       db:
         condition: service_healthy
+
+  redis:
+    # Optional local cache/coordination only: disabled unless the "redis"
+    # profile is selected. Non-root, read-only rootfs, tmpfs-only /data,
+    # no volume, no persistence, bounded resources, loopback-only port.
+    profiles: ["redis"]
+    image: docker.io/library/redis:7.4-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
+    pull_policy: always
+    restart: "no"
+    init: true
+    user: "999:999"
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 64
+    mem_limit: 96m
+    stop_grace_period: 10s
+    labels:
+      arima.role: optional-cache
+      arima.durability: ephemeral
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    command:
+      - redis-server
+      - --dir
+      - /data
+      - --save
+      - ""
+      - --appendonly
+      - "no"
+      - --databases
+      - "1"
+      - --maxmemory
+      - 64mb
+      - --maxmemory-policy
+      - allkeys-lru
+      - --maxclients
+      - "256"
+      - --timeout
+      - "0"
+      - --tcp-keepalive
+      - "60"
+      - --lazyfree-lazy-eviction
+      - "yes"
+      - --lazyfree-lazy-expire
+      - "yes"
+      - --lazyfree-lazy-server-del
+      - "yes"
+      - --lazyfree-lazy-user-del
+      - "yes"
+      - --lazyfree-lazy-user-flush
+      - "yes"
+      - --disable-thp
+      - "yes"
+      - --maxmemory-clients
+      - 10%
+      - --enable-debug-command
+      - "no"
+      - --enable-module-command
+      - "no"
+    tmpfs:
+      - /data:rw,noexec,nosuid,size=8m,mode=1777
+    ports:
+      - "127.0.0.1:${ARIMA_REDIS_HOST_PORT:-6379}:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 5s
 
   db:
     image: docker.io/library/postgres:17-alpine@sha256:af0fdbc877fc571fd90e131fc083cd84b6ab35e2123a34192592c016cffb8428

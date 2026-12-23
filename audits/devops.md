@@ -1,5 +1,5 @@
 # DevOps audit — ARIMA Operations Platform
-## Summary: 2 critical · 3 major · 3 minor
+## Summary: 3 critical · 3 major · 2 minor
 
 ---
 
@@ -21,10 +21,10 @@
 
 ---
 
-### [MAJOR] No hosted backup job or restore drill — backup strategy exists only on paper
+### [CRITICAL] No hosted backup job or restore drill — backup strategy exists only on paper
 - **Area**: backup / operations
 - **Location**: `docs/operations/production-runbook.md:62-63`; `scripts/qualification/postgres-recovery-smoke.sh`; `docs/operations/KUBERNETES-STAGING-PLAN.md` (referenced)
-- **Gap**: The production runbook documents a detailed backup strategy (continuous WAL archiving, PITR, RPO ≤15 min, RTO ≤4 h, daily incremental + weekly full, offsite copy, 35 daily + 12 monthly restore points, separate backup keys). However, the runbook explicitly states: "The scheduled timer and the real restore drill are phase-7/provision items." The CI recovery smoke (`postgres-recovery-smoke.sh`) only tests against a local loopback database (`arima_ci`, `arima_rust_test`, or `arima_dev`) and refuses hosted URLs.
+- **Gap**: The production runbook documents a detailed backup strategy (continuous WAL archiving, PITR, RPO ≤15 min, RTO ≤4 h, daily incremental + weekly full, offsite copy, 35 daily + 12 monthly restore points, separate backup keys). However, the runbook explicitly states: "The scheduled timer and the real restore drill are phase-7/provision items." The CI recovery smoke (`postgres-recovery-smoke.sh`) only tests against a local loopback database (`arima_ci`, `arima_rust_test`, or `arima_dev`) and refuses hosted URLs (lines 33-40, 46-47).
 - **Consequence**: If the staging or production database suffers data loss or corruption, there is no automated backup to restore from and no validated restore procedure. The documented RPO/RTO targets are aspirational. A disaster would require manual `pg_dump`/`pg_restore` from an unknown state.
 - **Fix**: Implement the backup timer (e.g., `pgBackRest`, `wal-g`, or cloud provider managed backup) targeting the documented schedule. Create a restore drill runbook and execute it quarterly against a disposable database. Record the restore time and verify data integrity (Alembic head, RLS policies, indexes). Add the backup destination as a required phase-7 owner input.
 
@@ -48,6 +48,15 @@
 
 ---
 
+### [MAJOR] Staging PostgreSQL roles and OIDC issuer not provisioned — phase-7 blocker
+- **Area**: provision / database / auth
+- **Location**: `docs/operations/production-runbook.md:79-82`; `.ship/state.yml` (current_phase=7); `docs/operations/KUBERNETES-STAGING-PLAN.md`
+- **Gap**: The staging deployment requires a separate PostgreSQL instance with dedicated `runtime`/`worker`/`migrator` roles (non-superuser, NOBYPASSRLS), a staging OIDC issuer with client config, and an approved HTTPS webhook receiver endpoint. None of these exist; they are owner-supplied infrastructure. The `kubernetes-staging-manifest-validation.yml` deploy job validates the kube context is not production-looking (line 246-248) and requires `KUBE_CONFIG_STAGING` secret and `STAGING_KUBE_CONTEXT` variable (lines 238-245).
+- **Consequence**: Staging cannot deploy even if NetworkPolicy and backup destination are provided. The database and auth infrastructure are hard prerequisites for the API and outbox worker to start.
+- **Fix**: Owner must provision: (1) Staging PostgreSQL with three least-privilege roles matching the CI role topology (`arima_runtime`, `arima_outbox_worker`, `arima_migrator`), (2) Staging OIDC issuer (e.g., Supabase Auth project) with matching `SUPABASE_URL`, `SUPABASE_JWKS_URL`, `ARIMA_OIDC_ISSUER`, `ARIMA_OIDC_AUDIENCE`, `ARIMA_OIDC_CLIENT_ID`, `ARIMA_OIDC_TENANT_CLAIM=tenant_id`, (3) Approved HTTPS webhook receiver (no credentials/query/fragment in URL), (4) Secret delivery mechanism (never in chat/logs/repo).
+
+---
+
 ### [MINOR] Hadolint runs with `no-fail: true` — Dockerfile linting is advisory only
 - **Area**: CI/CD / container security
 - **Location**: `.github/workflows/hadolint.yml:41`
@@ -66,36 +75,30 @@
 
 ---
 
-### [MINOR] Idempotency pruning CronJob assumes single tenant and uses outbox worker image
-- **Area**: Kubernetes / operations
-- **Location**: `k8s/staging/idempotency-prune-cronjob.yaml:31, 43-65`
-- **Gap**: The CronJob uses the outbox worker image (`arima-outbox-worker`) which includes `psql`, but the pruning script hardcodes a single tenant via `current_setting('app.tenant_id')`. The comment acknowledges: "In production, iterate over tenants from a dedicated config or query. For staging with single tenant, use the configured tenant_id." The ServiceAccount `arima-maintenance` has only pod/log read permissions, not database permissions (those come from the worker's DB role via the secret).
-- **Consequence**: In a multi-tenant staging or production environment, the CronJob would only prune keys for whatever tenant context the connection pooler sets (likely the first tenant). Other tenants' idempotency keys would never be pruned, violating the ≥30-day retention policy.
-- **Fix**: Update the CronJob to iterate over active tenants (query `SELECT id FROM tenants WHERE is_active`). Either: (a) build a dedicated maintenance image with a pruning script that loops tenants, or (b) use a sidecar/initContainer approach. Ensure the `arima-maintenance` role (or a new DB role) has `EXECUTE` on `arima_prune_idempotency_keys` and `arima_prune_idempotency_keys_dry_run` for all tenants.
-
----
-
 ## Additional Observations (Not Findings)
 
-**Strengths:**
+**Strengths (verified in current codebase):**
 - All GitHub Actions workflows use pinned action SHAs (supply chain security)
-- Multi-stage Docker builds with non-root users, read-only root fs, dropped capabilities
-- Supabase CA cert baked into images; hosted DB URLs require `sslmode=verify-full&sslrootcert`
-- Alembic migration lineage with full downgrade/upgrade testing in CI
-- Separate DB roles (runtime, migrator, outbox worker, AI, AI read) all `NOBYPASSRLS`, non-superuser
-- Image publishing uses Buildx with SBOM and provenance attestations; no `:latest` tags
-- Staging deploy pins immutable digests, validates with preflight, records prior revisions for rollback
-- Comprehensive environment variable contract documentation
-- Idempotency key retention with audit trail and operator-only pruning
-- Outbox dead-letter replay with dry-run, idempotency tokens, and audit logging
+- Multi-stage Docker builds with non-root users (UID 10001), read-only root fs, dropped capabilities (`ALL`)
+- Supabase CA cert (`supabase/prod-ca-2021.crt`, SHA-256 `80:70:25:AD:...:CA:FA`, expires 2031-04-26) baked into Rust API and outbox worker images at `/etc/ssl/arima/prod-ca-2021.crt`; hosted DB URLs require `sslmode=verify-full&sslrootcert=/etc/ssl/arima/prod-ca-2021.crt` (verified in `rust-api/Dockerfile:23`, `Dockerfile.outbox-worker:21`, `environment-variables.md:18-26`)
+- Alembic migration lineage with full downgrade/upgrade testing in CI (every migration pair tested, `arima-core-qualification.yml:378-408`)
+- Separate DB roles (runtime, migrator, outbox worker, AI, AI read) all `NOBYPASSRLS`, non-superuser, non-owner (provisioned in CI at `arima-core-qualification.yml:202-239`)
+- Image publishing uses Buildx with SBOM and provenance attestations; no `:latest` tags (`reusable-container-publish.yml:188-189, 208-209, 255`)
+- Staging deploy pins immutable digests, validates with preflight, records prior revisions for rollback (`kubernetes-staging-manifest-validation.yml:261-282, 426-448, 489-554`)
+- Comprehensive environment variable contract documentation (`docs/operations/environment-variables.md`)
+- Idempotency key retention with audit trail and operator-only pruning (`0027`, `0037` migrations; `k8s/staging/idempotency-prune-cronjob.yaml` daily at 03:00 UTC)
+- Outbox dead-letter replay with dry-run, idempotency tokens, and audit logging (`0038` migration; `scripts/qualification/test-outbox-dead-letter-replay.sh` in CI)
+- Container vulnerability scanning with pinned Trivy v0.77.0, failing on fixable CRITICAL (`scan-container-images.sh`, `security-scans.yml` on HIGH/CRITICAL with `.github/trivy-exceptions.txt`)
+- Cargo audit (v0.23.0) and cargo-deny (v0.22.3) with pinned binaries and SHA-256 verification (`dependency-security.yml`)
+- Release workflow validates tag pattern, publishes version tags only (`make_latest: false`), records digests + Alembic head in `release-manifest.json` (`release.yml`)
 
 **Phase-7 Blockers (Owner Inputs Required):**
 Per `docs/operations/production-runbook.md:79-82` and `.ship/state.yml`, staging deployment cannot proceed until the owner provides:
 1. `KUBE_CONFIG_STAGING` secret (base64 kubeconfig)
 2. `STAGING_KUBE_CONTEXT` variable (must not contain "prod")
-3. Staging PostgreSQL with separate runtime/worker/migrator roles
-4. Staging OIDC issuer + client config
-5. Approved HTTPS webhook receiver endpoint
+3. Staging PostgreSQL with separate runtime/worker/migrator roles (non-superuser, NOBYPASSRLS)
+4. Staging OIDC issuer + client config (Supabase Auth or compatible)
+5. Approved HTTPS webhook receiver endpoint (no creds/query/fragment)
 6. Secret delivery mechanism (never in chat/logs/repo)
 7. Alert destination (Telegram/email/PagerDuty)
 8. Backup/restore destination (S3/GCS/volume snapshot)
@@ -105,4 +108,4 @@ No code changes can unblock these; they are infrastructure/operational decisions
 
 ---
 
-*Audit based on repository state at commit `0a76b33` (phase 4 QA context pack `.ship/context/2bd72b84433c/4-qa.yml`). Reviewed: all `.github/workflows/*.yml`, `Dockerfile*`, `k8s/staging/*.yaml`, `docs/operations/*.md`, `scripts/qualification/*.sh`, `scripts/operations/*.py`, `.gitleaks.toml`, `deny.toml`, `AGENTS.md`.*
+*Audit based on repository state at commit `7e6871ab151753921c859f0f7b458947b324ec4e` (phase 4 QA context pack `.ship/context/2bd72b84433c/4-qa.yml`). Reviewed: all `.github/workflows/*.yml`, `Dockerfile*`, `k8s/staging/*.yaml`, `docs/operations/*.md`, `scripts/qualification/*.sh`, `scripts/operations/*.py`, `.gitleaks.toml`, `deny.toml`, `AGENTS.md`, `.ship/state.yml`, `.ship/handoffs/6-prod_prep.yml`.*

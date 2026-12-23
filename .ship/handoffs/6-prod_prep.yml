@@ -4,21 +4,21 @@ phase: 6
 phase_name: prod_prep
 status: partial
 commit_sha: "1a7c70e27ce8a45fd6c54d0633002d6d617ba857"
-worktree: uncommitted (phase artifacts left in the working tree; nothing committed)
+worktree: uncommitted
 
 decisions:
-  - "Runbook artifact is docs/operations/production-runbook.md, scoped staging-only; production cutover stays excluded by ADR-011 and owner-gated (G7)."
-  - "arima has no .github/workflows/ci.yml; arima-core-qualification.yml is the equivalent required-check workflow — recorded as naming, not a defect."
-  - "Email deliverability marked N/A: the application sends no mail (no SMTP client/sender/relay anywhere)."
-  - "Domain/TLS/DNS marked N/A: staging is ClusterIP-only with no Ingress; hostname and certificate management are unselected."
-  - "Backup gate met as 'strategy defined'; the scheduled timer and restore drill are phase-7 provision items."
-  - "Corrected stale Alembic head in pre-deployment-runbook.md (0031 -> 0035, then -> 0036_ai_least_privilege in the 2026-12-22 refresh round) and extended the lineage table with 0032-0036 rather than leaving a half-stale operator doc."
-  - "2026-12-22 refresh round (pack 2bd72b84433c): re-verified placeholder/secret-scan/migration-head facts in-repo only; corrected the production-runbook secret-scan row (.pre-commit-config.yaml exists client-side, still no CI backstop). No commit/push/deploy/provision and no GitHub env/DNS/secret/cluster/DB state was touched; all external items remain owner-gated blockers (P6-1..P6-5), not done."
-  - "Owner-approved follow-up: drafted .github/workflows/secret-scan.yml (pinned gitleaks v8.30.1, sha256 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb, full-history detect) and updated the runbook row; CI green run and required-check enforcement remain owner-gated."
+  - "Runbook artifact is docs/operations/production-runbook.md, staging-only; production cutover excluded by ADR-011 and owner-gated (G7)."
+  - "arima-core-qualification.yml is the required-check workflow (no ci.yml)."
+  - "Email deliverability N/A: app sends no mail."
+  - "Domain/TLS/DNS N/A: staging is ClusterIP-only, no Ingress."
+  - "Backup gate met as 'strategy defined'; scheduled timer + restore drill are phase-7 items."
+  - "Corrected stale Alembic head in pre-deployment-runbook.md (0031→0036) and extended lineage table with 0032-0036."
+  - "2026-12-22 refresh: re-verified placeholders/secret-scan/migration-head; corrected production-runbook secret-scan row (.pre-commit-config.yaml exists client-side, no CI backstop). No external state touched; all external items remain owner-gated (P6-1..P6-5)."
+  - "Owner follow-up: drafted .github/workflows/secret-scan.yml (gitleaks v8.30.1, full-history detect); CI green + required-check enforcement remain owner-gated."
 
 changed_files:
   - "docs/operations/production-runbook.md (new)"
-  - "docs/operations/pre-deployment-runbook.md (head + lineage table 0032-0035 + reversibility note)"
+  - "docs/operations/pre-deployment-runbook.md (head + lineage table 0032-0036 + reversibility note)"
 
 artifacts:
   - { path: "docs/operations/production-runbook.md", status: generated }
@@ -28,68 +28,44 @@ artifacts:
   - { path: ".ship/logs/6-prod_prep/refresh-2026-12-22.log", status: generated }
 
 verification:
-  - { command: "runbook checklist (repo inspection, every box answered)", status: passed, evidence: ".ship/logs/6-prod_prep/runbook-checklist.log" }
+  - { command: "runbook checklist", status: passed, evidence: ".ship/logs/6-prod_prep/runbook-checklist.log" }
   - { command: "CI workflow/job inventory + secret-scan absence check", status: passed, evidence: ".ship/logs/6-prod_prep/ci-inventory.log" }
   - { command: "backup strategy + monitoring/log-access inventory", status: passed, evidence: ".ship/logs/6-prod_prep/backup-and-monitoring.log" }
-  - { command: "no CI run / cluster / database executed in this phase (no Docker, no local PostgreSQL)", status: skipped, evidence: ".ship/logs/6-prod_prep/ci-inventory.log" }
-  - { command: "2026-12-22 refresh re-verification (placeholder scan 0, .github secret-scan grep 0, migration head 0036, .pre-commit-config.yaml present)", status: passed, evidence: ".ship/logs/6-prod_prep/refresh-2026-12-22.log" }
+  - { command: "no CI/cluster/DB executed in this phase", status: skipped, evidence: ".ship/logs/6-prod_prep/ci-inventory.log" }
+  - { command: "2026-12-22 refresh re-verification", status: passed, evidence: ".ship/logs/6-prod_prep/refresh-2026-12-22.log" }
 
 open_findings:
-  - severity: major
-    id: P6-1
-    title: "Secret-scan CI drafted but not yet green/enforced; no working pre-commit backstop"
-    detail: ".github/workflows/secret-scan.yml (pinned gitleaks v8.30.1, full-history detect) was drafted after the 2026-12-22 refresh; it has not yet run green on GitHub and is not enforced as a required status check. .pre-commit-config.yaml exists client-side but no .git/hooks/pre-commit is installed and --no-verify bypasses it. Owner must verify the workflow is green and mark secret-scan a required check (or record GitHub native secret scanning explicitly)."
-  - severity: major
-    id: P6-2
-    title: "No HSTS and no staging proxy-level security headers"
-    detail: "X-Content-Type-Options/X-Frame-Options/Referrer-Policy exist only in the dev nginx conf; HSTS is absent everywhere; staging has no proxy/ingress layer yet."
-  - severity: major
-    id: P6-3
-    title: "Staging cannot deploy: default-deny NetworkPolicy absent"
-    detail: "By design (CNI/DB/DNS/webhook egress unknown) and fail-closed via staging-deploy-preflight.py; blocked on owner-approved policy."
-  - severity: major
-    id: P6-4
-    title: "No external uptime check, alert destination or on-call runbook"
-    detail: "Health endpoints and K8s probes exist; nothing outside the cluster watches them and no alert channel is configured."
-  - severity: major
-    id: P6-5
-    title: "Backup strategy specified but unimplemented"
-    detail: "PITR/RPO/RTO targets are documented; no hosted backup job or restore drill exists. CI recovery smoke is fixture-level only."
-  - severity: minor
-    id: P6-6
-    title: "Exact-head qualification not re-verified at current HEAD"
-    detail: "Release evidence is pinned to 9eb7d2b; HEAD ef7f48d was not CI-checked in this phase. release.yml re-qualifies the tagged head before publishing."
-  - severity: minor
-    id: P6-7
-    title: "pre-deployment-runbook.md head was stale (0031, then 0035)"
-    detail: "Fixed across rounds (now head 0036_ai_least_privilege, lineage rows 0032-0036). Uncommitted; needs review + commit by the owner."
-  - severity: minor
-    id: P6-8
-    title: "v0.1.0 tag push blocked server-side (GH013)"
-    detail: "Phantom rules-engine state; GitHub Support is the only path. Do not re-run probe experiments (AGENTS.md status 2026-12-22)."
+  - { severity: major, id: P6-1, title: "Secret-scan CI drafted but not green/enforced; no pre-commit backstop", evidence: ".ship/logs/handoffs/6-prod_prep-detailed.yml" }
+  - { severity: major, id: P6-2, title: "No HSTS and no staging proxy-level security headers", evidence: ".ship/logs/handoffs/6-prod_prep-detailed.yml" }
+  - { severity: major, id: P6-3, title: "Staging cannot deploy: default-deny NetworkPolicy absent", evidence: ".ship/logs/handoffs/6-prod_prep-detailed.yml" }
+  - { severity: major, id: P6-4, title: "No external uptime check, alert destination or on-call runbook", evidence: ".ship/logs/handoffs/6-prod_prep-detailed.yml" }
+  - { severity: major, id: P6-5, title: "Backup strategy specified but unimplemented", evidence: ".ship/logs/handoffs/6-prod_prep-detailed.yml" }
+  - { severity: minor, id: P6-6, title: "Exact-head qualification not re-verified at current HEAD", evidence: ".ship/logs/handoffs/6-prod_prep-detailed.yml" }
+  - { severity: minor, id: P6-7, title: "pre-deployment-runbook.md head was stale (now fixed, uncommitted)", evidence: ".ship/logs/handoffs/6-prod_prep-detailed.yml" }
+  - { severity: minor, id: P6-8, title: "v0.1.0 tag push blocked server-side (GH013)", evidence: ".ship/logs/handoffs/6-prod_prep-detailed.yml" }
 
 risks:
-  - "Staging deployment remains blocked until the owner supplies kubeconfig (KUBE_CONFIG_STAGING), STAGING_KUBE_CONTEXT, staging PostgreSQL with separate runtime/worker/migration roles, staging OIDC issuer, approved webhook receiver, secret delivery, alert destination, backup/restore destination, and an approved NetworkPolicy."
-  - "Adding a new ops doc + editing the canonical pre-deployment runbook are uncommitted changes; they need owner review and a normal PR so docs and source do not drift."
-  - "No secret value, kubeconfig, cluster credential or DB URL was read, printed or stored in this phase; any future runbook fill-in must keep that boundary."
-  - "Production cutover (G7) and G6 sign-off are owner decisions and were not attempted."
+  - "Staging deployment blocked until owner supplies: kubeconfig, STAGING_KUBE_CONTEXT, staging PostgreSQL with runtime/worker/migration roles, staging OIDC, approved webhook receiver, secret delivery, alert destination, backup/restore destination, approved NetworkPolicy."
+  - "New ops doc + pre-deployment-runbook edits are uncommitted; need owner review + normal PR."
+  - "No secret value, kubeconfig, cluster credential or DB URL entered chat/logs/repo."
+  - "Production cutover (G7) and G6 sign-off are owner decisions; not attempted."
 
 critical_constraints_preserved_verbatim:
-  source: "AGENTS.md — Non-negotiable constraints (hash-referenced source, quoted verbatim)"
+  source: "AGENTS.md — Non-negotiable constraints"
   items:
-    - "Financial/inventory writes are tenant-scoped, permission-checked, idempotent, and audited in the same transaction; posted journals, stock movements, and audit records are immutable."
-    - "Tenant context is transaction-local via `set_config('app.tenant_id', ...)` — never session-persistent with pooled connections."
-    - "Outbox delivery is at-least-once; receivers dedupe on `Idempotency-Key` / `X-Arima-Event-Id`. The worker signs a short-lived HS256 JWT in `X-Arima-Delivery-Token`; max in-flight defaults to 8 (1–32), lease defaults to 60s (min 30s) and must exceed the 10s HTTP timeout."
-    - "Money and quantities use exact `NUMERIC` end-to-end — never float for ledger/stock."
-    - "SHA-256 hex digests are zero-padded 64-char lowercase (`{:02x}` per byte); encoding changes silently break replay and signed claims."
+    - "Financial/inventory writes: tenant-scoped, permission-checked, idempotent, audited in same transaction; posted journals, stock movements, audit records immutable."
+    - "Tenant context transaction-local via set_config('app.tenant_id', ...) — never session-persistent with pooled connections."
+    - "Outbox at-least-once; receivers dedupe on Idempotency-Key / X-Arima-Event-Id. Worker signs HS256 JWT in X-Arima-Delivery-Token; max in-flight 8 (1-32), lease 60s (min 30s) > 10s HTTP timeout."
+    - "Money/quantities: exact NUMERIC end-to-end — never float for ledger/stock."
+    - "SHA-256 hex digests: zero-padded 64-char lowercase ({:02x} per byte); encoding changes break replay/signed claims."
   owner_gates_verbatim:
-    - "No production deployment and no release publication. The v0.1.0 tag push is owner-gated and currently blocked server-side (GH013; GitHub Support ticket is the only path)."
-    - "G6 sign-off and G7 cutover are owner-owned; do not attempt them."
-    - "Staging secrets, cluster credentials, kubeconfig, and DB URLs must NEVER enter chat, logs, or the repo."
+    - "No production deployment and no release publication. v0.1.0 tag push owner-gated, blocked server-side (GH013; GitHub Support only path)."
+    - "G6 sign-off and G7 cutover are owner-owned; do not attempt."
+    - "Staging secrets, cluster credentials, kubeconfig, DB URLs must NEVER enter chat, logs, or repo."
 
 next_phase_inputs:
-  - "Phase 7 provision is blocked on owner inputs (cluster, DB roles, OIDC, webhook receiver, secret delivery, NetworkPolicy)."
-  - "Verify .github/workflows/secret-scan.yml green on GitHub and enforce secret-scan as a required check before any public exposure."
-  - "Decide the staging ingress/TLS layer; add HSTS + security headers there and exclude /metrics."
-  - "Define the backup job + restore drill destination before staging sign-off."
-  - "Review and commit docs/operations/production-runbook.md and the pre-deployment-runbook.md corrections via a normal PR."
+  - "Phase 7 provision blocked on owner inputs (cluster, DB roles, OIDC, webhook, secret delivery, NetworkPolicy)."
+  - "Verify secret-scan.yml green on GitHub and enforce as required check before public exposure."
+  - "Decide staging ingress/TLS layer; add HSTS + security headers; exclude /metrics."
+  - "Define backup job + restore drill destination before staging sign-off."
+  - "Review and commit production-runbook.md and pre-deployment-runbook.md corrections via normal PR."

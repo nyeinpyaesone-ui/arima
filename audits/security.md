@@ -38,7 +38,7 @@
 
 ### [MINOR] Gitleaks allowlist overly broad (SHA256/hex strings)
 - **Where**: `.gitleaks.toml:28-35`
-- **Weakness**: The allowlist regexes `'''(?i)\\b[0-9a-f]{64}\\b'''` and `'''(?i)sha256:[0-9a-f]{64}'''` match *any* 64-character hex string or SHA256-prefixed hash in the repo. This includes legitimate hashes (context packs, OpenAPI digests, test fixtures) but would also suppress a real 64-char hex-encoded secret (e.g., a 256-bit API key, an AES-256 key, or a SHA256-hashed password) if committed.
+- **Weakness**: The allowlist regexes `'''(?i)\b[0-9a-f]{64}\b'''` and `'''(?i)sha256:[0-9a-f]{64}'''` match *any* 64-character hex string or SHA256-prefixed hash in the repo. This includes legitimate hashes (context packs, OpenAPI digests, test fixtures) but would also suppress a real 64-char hex-encoded secret (e.g., a 256-bit API key, an AES-256 key, or a SHA256-hashed password) if committed.
 - **Attack path**: A developer accidentally commits a 64-char hex API key (e.g., `a1b2c3d4...`). Gitleaks treats it as a false positive and allows the commit. The secret reaches CI logs and the container image.
 - **Fix**: Narrow the allowlist to specific file patterns (already partially done via `paths`) and remove the generic 64-char hex regex. Keep only the `sha256:` prefix pattern and explicit file exemptions. Add a comment that any 64-char hex secret *must* be rotated immediately if committed.
 
@@ -105,15 +105,19 @@
 - `migrations/versions/0037_idempotency_retention_audit.py`
 - `migrations/versions/0038_outbox_dead_letter_replay.py`
 - `migrations/versions/0039_ai_read_role_least_privilege.py`
+- `rust-api/src/ai_agent.rs`
+- `rust-api/src/ai_tools.rs`
 - `rust-api/src/finance_reports.rs`
+- `rust-api/src/mcp.rs`
+- `rust-api/src/auth.rs`
+- `rust-api/src/bin/outbox-worker.rs`
 - `scripts/db/bootstrap-roles.sql`
 - `scripts/db/grant-runtime-privileges.sql`
 - `scripts/db/verify-runtime-security.sql`
 - `scripts/qualification/test-ai-read-role-boundary.sh`
-- `rust-api/src/bin/outbox-worker.rs`
-- `rust-api/src/auth.rs`
-- `rust-api/src/mcp.rs`
-- `rust-api/src/ai_tools.rs`
+- `scripts/qualification/test-idempotency-retention.sh`
+- `scripts/qualification/test-outbox-dead-letter-replay.sh`
+- `tests/test_tenant_rls.py`
 - `.gitleaks.toml`
 - `.github/workflows/secret-scan.yml`
 - `.github/workflows/dependency-security.yml`

@@ -9,7 +9,7 @@ Compact engineering instructions for agents working in this repo. `README.md` is
 - **`web/` is vanilla HTML/CSS/JS** embedded with `include_str!` and served at `/app/`. **Rebuild Rust after any `web/` edit**; a unit test asserts asset linkage.
 - **`app/` is the Python/FastAPI parity runtime**; root `Dockerfile` builds it, `rust-api/Dockerfile` builds the Rust API image. Cutover is roadmap-gated, not source-gated.
 - **`integrations/php-client/`** is an independent PHP 8.5 Composer package, path-filtered `php-integration.yml`; no lockfile committed, so CI runs `composer update` then `composer install` in that directory.
-- **PostgreSQL is authoritative.** `migrations/` (Alembic) is the single app-schema lineage; head is `0038_outbox_dead_letter_replay`. Never rename, reorder, or edit applied revisions. `supabase/migrations/` is a separate auth/RLS lineage — do not mix them. Downgrade SQL must use `ALTER TABLE ... DROP CONSTRAINT IF EXISTS` and `ALTER TABLE ... DROP COLUMN IF EXISTS` — PostgreSQL rejects bare `DROP CONSTRAINT ... ON table` / `DROP COLUMN ... ON table`.
+- **PostgreSQL is authoritative.** `migrations/` (Alembic) is the single app-schema lineage; head is `0039_ai_read_role_least_privilege`. Never rename, reorder, or edit applied revisions. `supabase/migrations/` is a separate auth/RLS lineage — do not mix them. Downgrade SQL must use `ALTER TABLE ... DROP CONSTRAINT IF EXISTS` and `ALTER TABLE ... DROP COLUMN IF EXISTS` — PostgreSQL rejects bare `DROP CONSTRAINT ... ON table` / `DROP COLUMN ... ON table`.
 - **Supabase boundary:** `supabase/config.toml` is project `arima` on Postgres 17 with the custom access-token hook disabled locally; `supabase/migrations/` + `supabase/tests/` are a separate hosted-auth/RLS lineage for disposable fixtures, never Alembic history. No Supabase Storage server/buckets are wired in this repo — do not assume object storage exists or move ERP state/files there without an ADR. The Rust API does not use the Supabase Data API or a service-role key.
 - **Hosted Postgres TLS:** `supabase/prod-ca-2021.crt` is a public CA (SHA-256 `80:70:25:AD:…:CA:FA`, expires 2031-04-26) baked into Rust/outbox images at `/etc/ssl/arima/prod-ca-2021.crt`. Hosted DB secret URLs must carry `sslmode=verify-full&sslrootcert=<path>`; cert presence alone does not enable verification. Never downgrade to `require`/`prefer`, and keep local loopback Compose URLs TLS-free.
 - **Modular monolith only:** no new service, broker, frontend build tree, or second migration system without an accepted ADR.
@@ -24,7 +24,7 @@ Compact engineering instructions for agents working in this repo. `README.md` is
 
 - **Phase:** 7 (Provision) — blocked on 11 owner inputs
 - **Last completed:** Phase 6 (Prod-prep) ✅ at commit `444a67c`
-- **QA judge:** 80/70 PASS (phase 4)
+- **QA judge:** 56/70 FAIL (phase 4) — see `.ship/state.yml` for details
 - **Type:** `full` (10 phases: 0→1→2→3→4→5→6→7→8→9)
 
 ### Phase 7 Provision — Owner Inputs Required (All ⛔)

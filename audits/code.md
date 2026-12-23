@@ -1,112 +1,109 @@
-# Code audit — ARIMA ERP platform
-## Summary: 2 critical · 3 major · 6 minor  (tests: pass)
+# Code audit — ARIMA ERP Platform
+## Summary: 3 critical · 2 major · 4 minor  (tests: pass)
 
 ---
 
-### [CRITICAL] AI tools: Audit and query run in separate transactions when `ai_pool` is configured
-- Where: `rust-api/src/ai_tools.rs:170-208`
-- Bug: When a separate AI database pool (`ai_pool`) is configured, `execute_read_tool` opens two independent transactions: one on the main pool (`tx`) for authorization and audit logging, and another on `ai_pool` (`ai_tx`) for the supplier query. The query executes and commits on `ai_tx` **before** the audit is written to `tx`. If the audit commit fails (deadlock, connection loss, constraint violation), the read has already succeeded and committed on the AI pool, but no audit record exists.
-- Failure scenario: `ARIMA_AI_DATABASE_URL` is set (separate AI read role). Caller with `procurement.suppliers.read` permission invokes `procurement.search_suppliers` via MCP endpoint. The supplier query runs on `ai_tx`, returns rows, and `ai_tx.commit()` succeeds. Then `domain::audit()` on `tx` fails (e.g., transient deadlock). The function returns `Err(StatusCode::SERVICE_UNAVAILABLE)`. The caller receives an error, but the supplier data was read and the transaction committed on the AI pool — with **no audit trail**.
-- Fix: Run the query and audit in a single transaction. Options:
-  1. If `ai_pool` is configured, use it for **both** the query and audit (requires audit table grants on AI role).
-  2. Keep main pool for audit, but execute the query on the main pool with `SET ROLE arima_ai_read` before the query and `RESET ROLE` after (requires main pool user to have `SET ROLE` privilege on AI role).
-  3. Use a single connection from `ai_pool` for both operations if the AI role has audit write grants.
-  The cleanest fix per least-privilege: option 2 — stay on main pool, `SET ROLE` to AI read role for the SELECT only.
+### [CRITICAL] finance_reports.rs: Read-only transactions never committed — connection pool exhaustion
+- **Where**: `rust-api/src/finance_reports.rs:325-553` (`aging_report`) and `rust-api/src/finance_reports.rs:572-677` (`trial_balance`)
+- **Bug**: Both functions call `begin_report()` which starts a transaction, sets REPEATABLE READ isolation, tenant context, and authorization. They then execute SELECT queries but **never commit or roll back the transaction**. The `tx` variable is dropped at function end, triggering an implicit rollback. While functionally correct for read-only queries, this holds a pool connection until the transaction object is dropped, and under load will exhaust the 10-connection pool.
+- **Failure scenario**: Sustained load on `/finance/reports/receivables-aging` or `/accounting/reports/trial-balance` with 10+ concurrent requests. All 10 pool connections enter idle-in-transaction state. Subsequent requests (including health checks) hang on `pool.acquire()` until the 5s acquire timeout, then return 503.
+- **Fix**: Add `tx.commit().await.map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;` before returning the response, or use `tx.commit()` in a `finally` block. Since these are read-only, `SET TRANSACTION READ ONLY` could also be added after isolation level.
 
 ---
 
-### [CRITICAL] Migration lineage test expects wrong head revision
-- Where: `tests/test_migration_lineage.py:51`
-- Bug: The test asserts `heads == ["0038_outbox_dead_letter_replay"]` but migration `0039_ai_read_role` exists with `down_revision = "0038_outbox_dead_letter_replay"`. The actual Alembic head is `0039_ai_read_role`.
-- Failure scenario: Running `pytest tests/test_migration_lineage.py::test_alembic_lineage_has_one_head_at_expected_revision` fails with `AssertionError: unexpected Alembic heads: ['0039_ai_read_role']`. This test would have caught the drift if it ran in CI.
-- Fix: Update the assertion to `heads == ["0039_ai_read_role"]` and add the 0039 link to the chain assertions (after line 62).
-
----
-
-### [MAJOR] finance_reports.rs: SQL injection risk pattern with `format!` + `AssertSqlSafe`
-- Where: `rust-api/src/finance_reports.rs:125-184, 210-257`
-- Bug: The `aging_report` function builds two large SQL strings using `format!` with table names, column names, and a subquery fragment interpolated directly, then wraps them in `sqlx::AssertSqlSafe`. While the interpolated values currently come from hardcoded match arms (not user input), this pattern is fragile:
-  - `advance_allocation_expression(false)` returns a correlated subquery referencing outer-query columns `i.tenant_id` and `i.id`.
-  - Table/column identifiers (`invoice_table`, `allocation_table`, `party_column`, etc.) are interpolated without quoting.
-  - A future refactor that makes any of these dynamic (e.g., from config or user input) would introduce SQL injection. `AssertSqlSafe` provides zero runtime protection — it only asserts the caller believes the string is safe.
-- Failure scenario: A future change adds a `report_type` parameter that selects table names from a HashMap. An attacker-controlled key could inject `sales_invoices; DROP TABLE users; --`.
-- Fix: Refactor to use separate query functions per report type, or use `sqlx::query` with fully static SQL strings. If dynamic identifiers are truly needed, validate them against an allowlist and use `format!` only on validated constants, not on the subquery fragment. Move the payables advance allocation into a CTE or lateral join instead of string interpolation.
-
----
-
-### [MAJOR] finance_reports.rs: Unnecessary database round-trip for `as_of` date
-- Where: `rust-api/src/finance_reports.rs:305-317` (also in `trial_balance` at lines 443-456)
-- Bug: After running the detail and summary queries, the code executes `SELECT COALESCE($1::date,CURRENT_DATE)::text` to fetch the report date as text. This value is already available from `query.as_of` (or `CURRENT_DATE` as fallback) in the application layer.
-- Failure scenario: Under high load, this extra round-trip adds latency and consumes a transaction slot unnecessarily. No correctness issue, but violates "bound external calls" and "thin handlers" standards.
-- Fix: Compute `as_of` in Rust: `let as_of = query.as_of.unwrap_or_else(|| chrono::Utc::now().date_naive().to_string());` — or keep the SQL call but only if the database's `CURRENT_DATE` (session timezone) must be authoritative. If so, document why.
-
----
-
-### [MAJOR] Migration 0039: Conditional DO block executes statements independently; partial failure leaves inconsistent grants
-- Where: `migrations/versions/0039_ai_read_role_least_privilege.py:28-41, 44-60`
-- Bug: `_conditional_sql` wraps multiple `EXECUTE` statements in a single `DO $$ ... END $$;` block. If one `GRANT` fails (e.g., table doesn't exist yet, or column list mismatch), subsequent `EXECUTE` statements still run. The migration reports success but grants are partially applied.
-- Failure scenario: Running migration 0039 on a database where `suppliers` table exists but `is_active` column was renamed. The first `GRANT USAGE ON SCHEMA` succeeds, the second `GRANT SELECT (id, code, name, is_active)` fails with "column is_active does not exist". The DO block completes (PL/pgSQL exception not raised), migration marks as applied. The AI read role has schema usage but no table grants.
-- Fix: Either:
-  1. Split into separate `op.execute()` calls so each fails the migration on error, or
-  2. Wrap the DO block in `BEGIN ... EXCEPTION WHEN OTHERS THEN RAISE; END;` to propagate errors.
-  Option 1 is simpler and aligns with Alembic's per-statement transaction behavior.
-
----
-
-### [MINOR] ai_tools.rs: Redundant validation — `deny_unknown_fields` + manual check
-- Where: `rust-api/src/ai_tools.rs:12-16, 104-112`
-- Bug: `SupplierSearchArgs` has `#[serde(deny_unknown_fields)]` which rejects extra fields during deserialization. `validate_tool_call` then manually attempts deserialization again to check validity. This duplicates work and could diverge if the struct changes.
-- Failure scenario: Not a correctness bug, but maintenance risk. If `SupplierSearchArgs` gains a new optional field, `deny_unknown_fields` still rejects unknown keys, but the manual validation logic might need updating.
-- Fix: Remove `validate_tool_call` and rely on `serde_json::from_value::<SupplierSearchArgs>(call.arguments.clone())` in `execute_read_tool` (line 126-127) which already does the same check. Keep the length/emptiness check on `query` there.
-
----
-
-### [MINOR] Migration 0037/0038: `_runtime_identifier()` panics on missing env var with unclear message
-- Where: `migrations/versions/0037_idempotency_retention_audit.py:87-91`, `migrations/versions/0038_outbox_dead_letter_replay.py:274-278`
-- Bug: `_runtime_identifier()` calls `std::env::var("ARIMA_DB_RUNTIME_USER")` and raises `RuntimeError` if unset. The error message says "is required for the retention/replay migration" but doesn't indicate this is an Alembic environment requirement.
-- Failure scenario: Developer runs `alembic upgrade head` locally without `.devcontainer/.env` sourced. Migration fails with `RuntimeError: ARIMA_DB_RUNTIME_USER is required for the retention migration` — unclear whether this is a code bug or env setup issue.
-- Fix: Improve error message: `"ARIMA_DB_RUNTIME_USER environment variable must be set (run 'source .devcontainer/.env' or export it)"`. Or use `op.get_context().config.get_main_option("runtime_user")` via Alembic config.
-
----
-
-### [MINOR] finance_reports.rs: Correlated subquery in payables advance allocation may be inefficient
-- Where: `rust-api/src/finance_reports.rs:65-66`
-- Bug: The payables `advance_allocation_expression` returns a correlated subquery referencing `i.tenant_id` and `i.id` from the outer `invoice_allocations` CTE. This executes once per invoice row.
-- Failure scenario: Tenant with 10,000+ posted supplier invoices. The aging report runs the subquery 10,000 times, causing high CPU and slow response.
-- Fix: Rewrite as a lateral join or pre-aggregated CTE:
-  ```sql
-  LEFT JOIN LATERAL (
-      SELECT COALESCE(SUM(aa.amount),0) AS advance_amount
-      FROM supplier_advance_allocations aa
-      JOIN journal_entries aj ON aj.tenant_id=aa.tenant_id AND aj.id=aa.journal_id
-      WHERE aa.tenant_id = i.tenant_id
-        AND aa.invoice_id = i.id
-        AND aj.status = 'POSTED'
-        AND aj.effective_date <= COALESCE($2::date, CURRENT_DATE)
-  ) adv ON true
+### [CRITICAL] ai_tools.rs: SET ROLE not reset on query error — privilege escalation / permission errors
+- **Where**: `rust-api/src/ai_tools.rs:174-194`
+- **Bug**: When `use_ai_role` is true, the code executes `SET ROLE arima_ai_read`, runs the supplier query, then executes `RESET ROLE`. If the supplier query fails (line 178-189), the `?` operator returns early and `RESET ROLE` is never executed. The connection is returned to the pool still running as `arima_ai_read`. Subsequent borrowers of that connection inherit the AI read role's restricted permissions (column-limited SELECT on suppliers only), causing unexpected permission errors on unrelated queries.
+- **Failure scenario**: 
+  1. MCP tool call with `use_ai_role=true` executes `procurement.search_suppliers`
+  2. Supplier query fails (e.g., network blip, constraint violation)
+  3. Connection returned to pool with `SET ROLE arima_ai_read` active
+  4. Next request borrows same connection, tries to POST a journal entry → fails with "permission denied" because connection runs as `arima_ai_read` not `arima_runtime`
+- **Fix**: Wrap the query in a `try/finally` pattern or use a guard struct that executes `RESET ROLE` on `Drop`. Example:
+  ```rust
+  struct RoleGuard<'a>(&'a mut Transaction<'a, Postgres>);
+  impl Drop for RoleGuard<'_> {
+      fn drop(&mut self) {
+          let _ = sqlx::query("RESET ROLE").execute(&mut *self.0);
+      }
+  }
+  let _guard = RoleGuard(&mut tx);
+  sqlx::query("SET ROLE arima_ai_read").execute(&mut *tx).await?;
+  // ... query ...
   ```
-  Then reference `adv.advance_amount` in the outstanding calculation.
 
 ---
 
-### [MINOR] Migration 0039: AI read role default name differs from bootstrap env var
-- Where: `migrations/versions/0039_ai_read_role_least_privilege.py:17-18` vs `scripts/db/bootstrap-roles.sql:9, 62-63`
-- Bug: Migration defaults to `arima_ai_read` if `ARIMA_DB_AI_READ_USER` is unset. Bootstrap script requires `ARIMA_DB_AI_READ_USER` env var and uses it for role creation. If the env var is set to a custom name (e.g., `arima_ai_read_staging`), the migration's default is ignored (it reads the env var), but the conditional SQL uses the raw role name in string literals — if the role name contains special characters, the `_ai_read_literal` escaping handles single quotes but not other SQL injection vectors in role names.
-- Failure scenario: `ARIMA_DB_AI_READ_USER=arima_ai_read' OR '1'='1` — the `_ai_read_literal` escapes single quotes, so this becomes `'arima_ai_read'' OR ''1''=''1'` which is safe for the `pg_roles` check, but the `format!` in `_conditional_sql` interpolates the quoted identifier directly into `GRANT ... TO {ai_read_role}` where `ai_read_role` is the quoted identifier. Since `quote()` produces a valid Postgres identifier, injection is not possible. Low risk.
-- Fix: Document that `ARIMA_DB_AI_READ_USER` must be set and match bootstrap. Remove the default fallback to avoid drift.
+### [CRITICAL] Migration 0038: Batch replay function inserts NULL into NOT NULL column `event_id`
+- **Where**: `migrations/versions/0038_outbox_dead_letter_replay.py:236-242` (`BATCH_REPLAY_FUNCTION_SQL`)
+- **Bug**: The `outbox_replay_audit` table defines `event_id uuid NOT NULL` (line 22). The batch replay function's audit insert passes `NULL` for `event_id` (line 240: `p_tenant_id, NULL, v_dry_run...`). This will raise `NOT NULL constraint violation` on every batch replay invocation.
+- **Failure scenario**: Operator runs `SELECT public.arima_outbox_dead_letter_batch_replay('tenant-uuid', 10, 'replay-token', 'reason')`. Function executes the UPDATE successfully, then fails on audit insert with `ERROR: null value in column "event_id" of relation "outbox_replay_audit" violates not-null constraint`. No audit record is written, operator sees error, replay succeeds but is unaudited.
+- **Fix**: The batch replay operates on multiple events, so `event_id` cannot be a single value. Options:
+  1. Make `event_id` nullable in the audit table (`ALTER TABLE ... ALTER COLUMN event_id DROP NOT NULL`)
+  2. Use a sentinel UUID (e.g., `'00000000-0000-0000-0000-000000000000'`) for batch operations
+  3. Insert one audit row per event (defeats batch efficiency)
+  Option 1 is simplest and matches the single replay function which always has a specific `event_id`.
 
 ---
 
-### [MINOR] mcp.rs: JSON-RPC error responses use HTTP 200 OK (spec-compliant but inconsistent with other handlers)
-- Where: `rust-api/src/mcp.rs:171-175`
-- Bug: The MCP endpoint returns `StatusCode::OK` for both successful and error JSON-RPC responses (per JSON-RPC 2.0 spec). Other API handlers return appropriate HTTP status codes (400, 401, 403, 503). This inconsistency complicates monitoring/alerting on HTTP status codes.
-- Failure scenario: Load balancer health checks or alerting on 5xx errors won't catch MCP tool execution failures (they appear as 200 OK with JSON-RPC error payload).
-- Fix: Document this as intentional per JSON-RPC spec. Add a comment: `# JSON-RPC 2.0 requires 200 OK for all responses; errors are in the JSON body.` Consider adding a custom header `X-JSONRPC-Error: true` for observability.
+### [MAJOR] finance_reports.rs: Inconsistent error handling for invalid `as_of` date parameter
+- **Where**: `rust-api/src/finance_reports.rs:433-437` (detail query) vs `rust-api/src/finance_reports.rs:497-509` (summary query)
+- **Bug**: The detail query catches `sqlx::Error::Database` with code `22007` (invalid datetime format) and returns `400 BAD_REQUEST` with message "as_of must be a valid YYYY-MM-DD date". The summary query catches **all** errors and returns `503 SERVICE_UNAVAILABLE` with "aging summary query failed". If the detail query succeeds (valid date) but the summary query fails for the same date parsing reason (e.g., a different code path hits the same cast), the client receives 503 instead of 400.
+- **Failure scenario**: Request with `as_of=2026-13-45` (invalid month/day). Detail query parses the date in the CTE's `COALESCE($2::date, CURRENT_DATE)` — this cast happens during query execution. Both queries use the same parameter binding. However, if a future change modifies the summary query's date handling (e.g., adds another `::date` cast), the error code path diverges.
+- **Fix**: Extract date validation to a shared helper before query execution, or apply the same `22007` error handling to the summary query.
 
 ---
 
-### [MINOR] finance_reports.rs: `as_of` query uses `CURRENT_DATE` which depends on session timezone
-- Where: `rust-api/src/finance_reports.rs:149, 182, 232, 305, 372, 408, 444`
-- Bug: Multiple queries use `COALESCE($2::date, CURRENT_DATE)` where `CURRENT_DATE` evaluates to the database session's timezone (typically UTC). If the application server and database have different timezone settings, or if a session `SET TIMEZONE` is active, the report date boundary shifts.
-- Failure scenario: Database session timezone is `America/New_York`. Report requested at 2026-12-22 23:00 UTC. `CURRENT_DATE` returns 2026-12-22 in NY but 2026-12-23 in UTC. Invoices created at 2026-12-23 00:30 UTC are incorrectly included/excluded.
-- Fix: Use `CURRENT_DATE AT TIME ZONE 'UTC'` or ensure the session timezone is always UTC (set via `SET TIME ZONE 'UTC'` at connection init). The `set_tenant` function could also set timezone. Document the assumption.
+### [MAJOR] finance_reports.rs: Dynamic SQL construction via `format!` + `AssertSqlSafe` is fragile
+- **Where**: `rust-api/src/finance_reports.rs:363-422` (detail query) and `rust-api/src/finance_reports.rs:448-495` (summary query)
+- **Bug**: The `aging_report` function builds two large SQL strings using `format!` with interpolated table/column names (`invoice_table`, `allocation_table`, `settlement_table`, `allocation_doc_column`, `party_column`, `settlement_date_column`, `advance_allocations`). These are currently derived from a `match receivables` on a boolean, so values are hardcoded. However, the pattern is fragile: a future change could introduce a variable derived from user input (e.g., a dynamic table name for sharding), and `AssertSqlSafe` would silently accept it because it only checks the final string, not the interpolation safety.
+- **Failure scenario**: Future PR adds a `warehouse_id` filter and interpolates `warehouse_table` from a request parameter. `AssertSqlSafe` passes, SQL injection becomes possible.
+- **Fix**: Use the existing static query constants (`RECEIVABLES_AGING_DETAIL`, `RECEIVABLES_AGING_SUMMARY`, `PAYABLES_AGING_DETAIL`, `PAYABLES_AGING_SUMMARY`) which are already defined at lines 64-295. The dynamic construction duplicates these constants. Remove the `format!` logic and select the appropriate constant based on `receivables` and whether detail/summary is needed.
+
+---
+
+### [MINOR] mcp.rs: JSON-RPC notifications accepted but not processed or logged
+- **Where**: `rust-api/src/mcp.rs:80-82`, `rust-api/src/mcp.rs:102-104`
+- **Bug**: The `parse_message` function correctly identifies notifications (requests without `id` field). The endpoint returns `202 ACCEPTED` for both notifications and responses (line 81, 103). Per JSON-RPC 2.0 spec, notifications require no response, so 202 is acceptable. However, the server does not log, validate, or act on notifications (e.g., `notifications/initialized`). If a client sends a malformed notification, it is silently accepted.
+- **Failure scenario**: Client sends `{"jsonrpc":"2.0","method":"tools/list"}` (missing `id`). Server returns 202 with empty body. Client expects a response and times out. No server-side log indicates the notification was received.
+- **Fix**: At minimum, log notifications at debug level. Consider validating known notification methods (`notifications/initialized`) and returning 400 for unknown methods.
+
+---
+
+### [MINOR] ai_agent.rs: Duplicate error response construction across provider failure paths
+- **Where**: `rust-api/src/ai_agent.rs:428-505` (provider config/unavailable/invalid), `rust-api/src/ai_agent.rs:580-606` (second provider call), `rust-api/src/ai_agent.rs:609-635` (final validation)
+- **Bug**: Each error path constructs a nearly identical JSON response body with `id`, `provenance`, `status`, `provider`, `model`, `proposals`, `tools_used`, `error_code`. The only differences are the `error_code` string and HTTP status. This duplication increases maintenance burden and risk of drift (e.g., one path forgets `provenance`).
+- **Failure scenario**: A new error code is added. Developer updates one path but misses another. Inconsistent error envelopes returned to clients.
+- **Fix**: Extract a helper function `build_failure_response(run_id, provider, model, error_code, http_status) -> (StatusCode, Json<Value>)`.
+
+---
+
+### [MINOR] Migration 0037: Downgrade only restores DELETE grant on `idempotency_keys`
+- **Where**: `migrations/versions/0037_idempotency_retention_audit.py:148-149`
+- **Bug**: The upgrade revokes `DELETE` on `idempotency_keys` from the runtime role (line 121-122). The downgrade restores only `GRANT DELETE ON TABLE public.idempotency_keys TO runtime_role`. If previous migrations had granted other privileges (INSERT, UPDATE, TRUNCATE, REFERENCES) that were also revoked by this or earlier migrations, the downgrade leaves the runtime role with fewer privileges than before 0037.
+- **Failure scenario**: Operator rolls back migration 0037. Runtime role loses INSERT/UPDATE on `idempotency_keys` (if those were revoked in 0037 or a prior migration). Subsequent idempotency key creation fails.
+- **Fix**: Document in migration comment that downgrade only restores the specific privilege revoked by this migration. Or, in downgrade, re-grant the full expected privilege set for the runtime role (SELECT, INSERT, UPDATE).
+
+---
+
+### [MINOR] finance_reports.rs: Page size clamp allows 500, default is 100 — potential DoS via large pages
+- **Where**: `rust-api/src/finance_reports.rs:359` (`page_size.clamp(1, 500)`)
+- **Bug**: The `default_page_size` constant is 100 (line 28), but the clamp allows up to 500 rows per page. The aging queries use `LIMIT $3 OFFSET $4` without a `FOR SHARE` or cursor-based pagination. A malicious or buggy client requesting `page_size=500` with many pages could cause large result sets and memory pressure.
+- **Failure scenario**: Attacker requests `page_size=500&page=100` on a tenant with 50,000 invoices. Query returns 500 rows but offset 49,500 requires scanning 50,000 rows. Repeated requests consume CPU/IO.
+- **Fix**: Reduce clamp maximum to 200 (or match default 100), or implement cursor-based pagination for large offsets.
+
+---
+
+## Additional Observations (Not Findings)
+
+1. **Trial balance validation is correct**: The trial balance query validates `debit_total = credit_total` per currency using `SELECT $1::numeric = $2::numeric` (line 648-660). This uses exact NUMERIC comparison, avoiding float issues.
+
+2. **Idempotency handling is sound**: `domain::claim_idempotency` uses `FOR UPDATE` locking and hash comparison. `complete_idempotency` updates the key atomically. The `IdempotencyResult::Replay` path correctly returns the prior response.
+
+3. **AI boundary enforcement**: The MCP endpoint and AI agent both route through `ai_tools::execute_read_tool`, which validates the tool name, arguments, and caller permissions. The `SET ROLE arima_ai_read` (when `use_ai_role=true`) enforces column-limited grants at the database level. The `deny_unknown_fields` on `SupplierSearchArgs` prevents extra arguments like `tenant_id`.
+
+4. **RLS and role attributes**: Migrations 0037, 0038, 0039 correctly enable `FORCE ROW LEVEL SECURITY` on new audit tables. The AI read role is created with `NOINHERIT NOBYPASSRLS` (migration 0039, lines 52-58). The verification script (`verify-runtime-security.sql`) comprehensively checks role attributes, grants, and effective membership.
+
+5. **SHA-256 hex encoding**: `domain::sha256_hex` uses `{:02x}` per byte (line 18), producing zero-padded 64-char lowercase digests. This matches the project's non-negotiable constraint.
+
+6. **REPEATABLE READ isolation**: `finance_reports.rs` correctly sets `SET TRANSACTION ISOLATION LEVEL REPEATABLE READ` before any data access (line 42), ensuring detail and summary queries see the same snapshot.

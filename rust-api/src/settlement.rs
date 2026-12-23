@@ -540,7 +540,8 @@ mod tests {
 
     #[test]
     fn settlement_header_query_only_selects_approval_status_for_supplier_payments() {
-        let receipt = settlement_header_sql("customer_receipts", "customer_id", "received_on", true);
+        let receipt =
+            settlement_header_sql("customer_receipts", "customer_id", "received_on", true);
         assert!(!receipt.contains("approval_status"));
         let payment = settlement_header_sql("supplier_payments", "supplier_id", "paid_on", false);
         assert!(payment.contains("approval_status"));

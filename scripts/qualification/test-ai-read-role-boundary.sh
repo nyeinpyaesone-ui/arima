@@ -32,8 +32,8 @@ ON CONFLICT (id) DO NOTHING;
 -- Set tenant context and test as AI read role
 SET ROLE :"ai_read_user";
 SELECT set_config('app.tenant_id', '11111111-1111-4111-8111-111111111111', true);
--- This should succeed: permitted columns only
-SELECT id, code, name, is_active FROM public.suppliers WHERE tenant_id = '11111111-1111-4111-8111-111111111111' LIMIT 5;
+-- This should succeed: permitted columns only (RLS handles tenant isolation, no WHERE tenant_id needed)
+SELECT id, code, name, is_active FROM public.suppliers LIMIT 5;
 RESET ROLE;
 SQL
 echo "✓ Test 1 passed"
@@ -54,8 +54,8 @@ ON CONFLICT (id) DO NOTHING;
 
 SET ROLE :"ai_read_user";
 SELECT set_config('app.tenant_id', '11111111-1111-4111-8111-111111111111', true);
--- This should FAIL: created_at is not granted
-SELECT created_at FROM public.suppliers WHERE tenant_id = '11111111-1111-4111-8111-111111111111' LIMIT 1;
+-- This should FAIL: created_at is not granted (RLS handles tenant isolation, no WHERE tenant_id needed)
+SELECT created_at FROM public.suppliers LIMIT 1;
 RESET ROLE;
 SQL
 if [ $? -eq 0 ]; then
@@ -106,8 +106,8 @@ ON CONFLICT (id) DO NOTHING;
 
 SET ROLE :"ai_read_user";
 SELECT set_config('app.tenant_id', '11111111-1111-4111-8111-111111111111', true);
--- This should FAIL: UPDATE not granted
-UPDATE public.suppliers SET name = 'Hacked' WHERE tenant_id = '11111111-1111-4111-8111-111111111111';
+-- This should FAIL: UPDATE not granted (RLS handles tenant isolation, no WHERE tenant_id needed)
+UPDATE public.suppliers SET name = 'Hacked';
 RESET ROLE;
 SQL
 if [ $? -eq 0 ]; then
@@ -130,8 +130,8 @@ ON CONFLICT (id) DO NOTHING;
 
 SET ROLE :"ai_read_user";
 SELECT set_config('app.tenant_id', '11111111-1111-4111-8111-111111111111', true);
--- This should FAIL: DELETE not granted
-DELETE FROM public.suppliers WHERE tenant_id = '11111111-1111-4111-8111-111111111111';
+-- This should FAIL: DELETE not granted (RLS handles tenant isolation, no WHERE tenant_id needed)
+DELETE FROM public.suppliers;
 RESET ROLE;
 SQL
 if [ $? -eq 0 ]; then

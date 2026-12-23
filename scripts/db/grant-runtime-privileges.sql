@@ -56,8 +56,9 @@ REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM :"ai_user";
 REVOKE ALL ON ALL FUNCTIONS IN SCHEMA public FROM :"ai_user";
 REVOKE EXECUTE ON ALL FUNCTIONS IN SCHEMA public FROM PUBLIC;
 GRANT USAGE ON SCHEMA public TO :"ai_user";
--- Direct column-limited GRANT (PostgreSQL supports this natively)
-GRANT SELECT (id, code, name, is_active) ON TABLE public.suppliers TO :"ai_user";
+-- Grant table-level SELECT then revoke non-permitted columns (PostgreSQL requires both)
+GRANT SELECT ON TABLE public.suppliers TO :"ai_user";
+REVOKE SELECT (email, tax_identifier, created_at) ON TABLE public.suppliers FROM :"ai_user";
 
 -- AI read role (arima_ai_read): separate read-only role for tool execution
 -- with column-limited SELECT on suppliers only. This role is used by the
@@ -66,5 +67,6 @@ REVOKE ALL ON ALL TABLES IN SCHEMA public FROM :"ai_read_user";
 REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM :"ai_read_user";
 REVOKE ALL ON ALL FUNCTIONS IN SCHEMA public FROM :"ai_read_user";
 GRANT USAGE ON SCHEMA public TO :"ai_read_user";
--- Direct column-limited GRANT (PostgreSQL supports this natively)
-GRANT SELECT (id, code, name, is_active) ON TABLE public.suppliers TO :"ai_read_user";
+-- Grant table-level SELECT then revoke non-permitted columns (PostgreSQL requires both)
+GRANT SELECT ON TABLE public.suppliers TO :"ai_read_user";
+REVOKE SELECT (email, tax_identifier, created_at) ON TABLE public.suppliers FROM :"ai_read_user";

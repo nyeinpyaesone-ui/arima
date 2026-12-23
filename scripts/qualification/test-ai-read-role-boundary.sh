@@ -42,6 +42,16 @@ echo "✓ Test 1 passed"
 echo ""
 echo "Test 2: AI read role CANNOT SELECT non-permitted columns (created_at, etc.)..."
 psql "$ARIMA_DB_ADMIN_URL" -v ON_ERROR_STOP=1 -v ai_read_user="${ARIMA_DB_AI_READ_USER}" <<SQL
+-- Setup: create test tenant and supplier (each test runs in separate psql session)
+INSERT INTO public.tenants (id, name, slug) VALUES
+    ('11111111-1111-4111-8111-111111111111', 'Test Tenant A', 'test-tenant-a')
+ON CONFLICT (id) DO NOTHING;
+
+INSERT INTO public.suppliers (id, tenant_id, code, name, is_active, created_at)
+VALUES
+    ('22222222-2222-4222-8222-222222222222', '11111111-1111-4111-8111-111111111111', 'SUP-001', 'Test Supplier A', true, now())
+ON CONFLICT (id) DO NOTHING;
+
 SET ROLE :"ai_read_user";
 SELECT set_config('app.tenant_id', '11111111-1111-4111-8111-111111111111', true);
 -- This should FAIL: created_at is not granted
@@ -59,6 +69,16 @@ fi
 echo ""
 echo "Test 3: AI read role CANNOT INSERT/UPDATE/DELETE on suppliers..."
 psql "$ARIMA_DB_ADMIN_URL" -v ON_ERROR_STOP=1 -v ai_read_user="${ARIMA_DB_AI_READ_USER}" <<SQL
+-- Setup: create test tenant and supplier (each test runs in separate psql session)
+INSERT INTO public.tenants (id, name, slug) VALUES
+    ('11111111-1111-4111-8111-111111111111', 'Test Tenant A', 'test-tenant-a')
+ON CONFLICT (id) DO NOTHING;
+
+INSERT INTO public.suppliers (id, tenant_id, code, name, is_active, created_at)
+VALUES
+    ('22222222-2222-4222-8222-222222222222', '11111111-1111-4111-8111-111111111111', 'SUP-001', 'Test Supplier A', true, now())
+ON CONFLICT (id) DO NOTHING;
+
 SET ROLE :"ai_read_user";
 SELECT set_config('app.tenant_id', '11111111-1111-4111-8111-111111111111', true);
 -- This should FAIL: INSERT not granted
@@ -74,6 +94,16 @@ else
 fi
 
 psql "$ARIMA_DB_ADMIN_URL" -v ON_ERROR_STOP=1 -v ai_read_user="${ARIMA_DB_AI_READ_USER}" <<SQL
+-- Setup: create test tenant and supplier
+INSERT INTO public.tenants (id, name, slug) VALUES
+    ('11111111-1111-4111-8111-111111111111', 'Test Tenant A', 'test-tenant-a')
+ON CONFLICT (id) DO NOTHING;
+
+INSERT INTO public.suppliers (id, tenant_id, code, name, is_active, created_at)
+VALUES
+    ('22222222-2222-4222-8222-222222222222', '11111111-1111-4111-8111-111111111111', 'SUP-001', 'Test Supplier A', true, now())
+ON CONFLICT (id) DO NOTHING;
+
 SET ROLE :"ai_read_user";
 SELECT set_config('app.tenant_id', '11111111-1111-4111-8111-111111111111', true);
 -- This should FAIL: UPDATE not granted
@@ -88,6 +118,16 @@ else
 fi
 
 psql "$ARIMA_DB_ADMIN_URL" -v ON_ERROR_STOP=1 -v ai_read_user="${ARIMA_DB_AI_READ_USER}" <<SQL
+-- Setup: create test tenant and supplier
+INSERT INTO public.tenants (id, name, slug) VALUES
+    ('11111111-1111-4111-8111-111111111111', 'Test Tenant A', 'test-tenant-a')
+ON CONFLICT (id) DO NOTHING;
+
+INSERT INTO public.suppliers (id, tenant_id, code, name, is_active, created_at)
+VALUES
+    ('22222222-2222-4222-8222-222222222222', '11111111-1111-4111-8111-111111111111', 'SUP-001', 'Test Supplier A', true, now())
+ON CONFLICT (id) DO NOTHING;
+
 SET ROLE :"ai_read_user";
 SELECT set_config('app.tenant_id', '11111111-1111-4111-8111-111111111111', true);
 -- This should FAIL: DELETE not granted
@@ -105,6 +145,11 @@ fi
 echo ""
 echo "Test 4: AI read role CANNOT access journal_entries..."
 psql "$ARIMA_DB_ADMIN_URL" -v ON_ERROR_STOP=1 -v ai_read_user="${ARIMA_DB_AI_READ_USER}" <<SQL
+-- Setup: create test tenant (for RLS context)
+INSERT INTO public.tenants (id, name, slug) VALUES
+    ('11111111-1111-4111-8111-111111111111', 'Test Tenant A', 'test-tenant-a')
+ON CONFLICT (id) DO NOTHING;
+
 SET ROLE :"ai_read_user";
 SELECT set_config('app.tenant_id', '11111111-1111-4111-8111-111111111111', true);
 SELECT * FROM public.journal_entries LIMIT 1;
@@ -121,6 +166,11 @@ fi
 echo ""
 echo "Test 5: AI read role CANNOT access stock_movements..."
 psql "$ARIMA_DB_ADMIN_URL" -v ON_ERROR_STOP=1 -v ai_read_user="${ARIMA_DB_AI_READ_USER}" <<SQL
+-- Setup: create test tenant (for RLS context)
+INSERT INTO public.tenants (id, name, slug) VALUES
+    ('11111111-1111-4111-8111-111111111111', 'Test Tenant A', 'test-tenant-a')
+ON CONFLICT (id) DO NOTHING;
+
 SET ROLE :"ai_read_user";
 SELECT set_config('app.tenant_id', '11111111-1111-4111-8111-111111111111', true);
 SELECT * FROM public.stock_movements LIMIT 1;
@@ -137,6 +187,11 @@ fi
 echo ""
 echo "Test 6: AI read role CANNOT access audit_events..."
 psql "$ARIMA_DB_ADMIN_URL" -v ON_ERROR_STOP=1 -v ai_read_user="${ARIMA_DB_AI_READ_USER}" <<SQL
+-- Setup: create test tenant (for RLS context)
+INSERT INTO public.tenants (id, name, slug) VALUES
+    ('11111111-1111-4111-8111-111111111111', 'Test Tenant A', 'test-tenant-a')
+ON CONFLICT (id) DO NOTHING;
+
 SET ROLE :"ai_read_user";
 SELECT set_config('app.tenant_id', '11111111-1111-4111-8111-111111111111', true);
 SELECT * FROM public.audit_events LIMIT 1;
@@ -153,6 +208,11 @@ fi
 echo ""
 echo "Test 7: AI read role CANNOT access integration_outbox..."
 psql "$ARIMA_DB_ADMIN_URL" -v ON_ERROR_STOP=1 -v ai_read_user="${ARIMA_DB_AI_READ_USER}" <<SQL
+-- Setup: create test tenant (for RLS context)
+INSERT INTO public.tenants (id, name, slug) VALUES
+    ('11111111-1111-4111-8111-111111111111', 'Test Tenant A', 'test-tenant-a')
+ON CONFLICT (id) DO NOTHING;
+
 SET ROLE :"ai_read_user";
 SELECT set_config('app.tenant_id', '11111111-1111-4111-8111-111111111111', true);
 SELECT * FROM public.integration_outbox LIMIT 1;
@@ -169,6 +229,11 @@ fi
 echo ""
 echo "Test 8: AI read role CANNOT access idempotency_keys..."
 psql "$ARIMA_DB_ADMIN_URL" -v ON_ERROR_STOP=1 -v ai_read_user="${ARIMA_DB_AI_READ_USER}" <<SQL
+-- Setup: create test tenant (for RLS context)
+INSERT INTO public.tenants (id, name, slug) VALUES
+    ('11111111-1111-4111-8111-111111111111', 'Test Tenant A', 'test-tenant-a')
+ON CONFLICT (id) DO NOTHING;
+
 SET ROLE :"ai_read_user";
 SELECT set_config('app.tenant_id', '11111111-1111-4111-8111-111111111111', true);
 SELECT * FROM public.idempotency_keys LIMIT 1;
@@ -200,7 +265,16 @@ fi
 echo ""
 echo "Test 10: AI read role cannot see other tenant's suppliers (RLS)..."
 psql "$ARIMA_DB_ADMIN_URL" -v ON_ERROR_STOP=1 -v ai_read_user="${ARIMA_DB_AI_READ_USER}" <<SQL
--- Setup: create second tenant with supplier
+-- Setup: create both tenants with suppliers (each test runs in separate psql session)
+INSERT INTO public.tenants (id, name, slug) VALUES
+    ('11111111-1111-4111-8111-111111111111', 'Test Tenant A', 'test-tenant-a')
+ON CONFLICT (id) DO NOTHING;
+
+INSERT INTO public.suppliers (id, tenant_id, code, name, is_active, created_at)
+VALUES
+    ('22222222-2222-4222-8222-222222222222', '11111111-1111-4111-8111-111111111111', 'SUP-001', 'Test Supplier A', true, now())
+ON CONFLICT (id) DO NOTHING;
+
 INSERT INTO public.tenants (id, name, slug) VALUES
     ('33333333-3333-4333-8333-333333333333', 'Test Tenant B', 'test-tenant-b')
 ON CONFLICT (id) DO NOTHING;

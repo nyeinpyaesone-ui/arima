@@ -69,7 +69,9 @@ def upgrade():
                 f"REVOKE ALL ON ALL FUNCTIONS IN SCHEMA public FROM {ai_role}",
                 f"REVOKE ALL ON ALL ROUTINES IN SCHEMA public FROM {ai_role}",
                 f"GRANT USAGE ON SCHEMA public TO {ai_role}",
-                f"GRANT SELECT (id, code, name, is_active) ON TABLE public.suppliers TO {ai_role}",
+                -- Grant table-level SELECT then revoke non-permitted columns (PostgreSQL requires both)
+                f"GRANT SELECT ON TABLE public.suppliers TO {ai_role}",
+                f"REVOKE SELECT (email, tax_identifier, created_at) ON TABLE public.suppliers FROM {ai_role}",
             ],
         )
     )
@@ -79,7 +81,7 @@ def downgrade():
     ai_role_raw, ai_role = _ai_identifier()
 
     # Revoke all schema-level privileges granted to the AI role, then restore
-    # the pre-0036 state (USAGE on schema + column-SELECT on suppliers), so a
+    # the pre-0036 state (USAGE on schema + table-SELECT on suppliers with column restrictions), so a
     # rollback leaves the role in its prior least-privilege state rather than
     # with zero access (which would break procurement.search_suppliers).
     op.execute(
@@ -93,7 +95,9 @@ def downgrade():
                 f"REVOKE ALL ON ALL FUNCTIONS IN SCHEMA public FROM {ai_role}",
                 f"REVOKE ALL ON ALL ROUTINES IN SCHEMA public FROM {ai_role}",
                 f"GRANT USAGE ON SCHEMA public TO {ai_role}",
-                f"GRANT SELECT (id, code, name, is_active) ON TABLE public.suppliers TO {ai_role}",
+                -- Grant table-level SELECT then revoke non-permitted columns (PostgreSQL requires both)
+                f"GRANT SELECT ON TABLE public.suppliers TO {ai_role}",
+                f"REVOKE SELECT (email, tax_identifier, created_at) ON TABLE public.suppliers FROM {ai_role}",
             ],
         )
     )

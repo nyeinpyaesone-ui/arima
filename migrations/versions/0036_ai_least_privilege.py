@@ -69,7 +69,7 @@ def upgrade():
                 f"REVOKE ALL ON ALL FUNCTIONS IN SCHEMA public FROM {ai_role}",
                 f"REVOKE ALL ON ALL ROUTINES IN SCHEMA public FROM {ai_role}",
                 f"GRANT USAGE ON SCHEMA public TO {ai_role}",
-                -- Grant table-level SELECT then revoke non-permitted columns (PostgreSQL requires both)
+                # Grant table-level SELECT then revoke non-permitted columns (PostgreSQL requires both)
                 f"GRANT SELECT ON TABLE public.suppliers TO {ai_role}",
                 f"REVOKE SELECT (email, tax_identifier, created_at) ON TABLE public.suppliers FROM {ai_role}",
             ],
@@ -95,7 +95,7 @@ def downgrade():
                 f"REVOKE ALL ON ALL FUNCTIONS IN SCHEMA public FROM {ai_role}",
                 f"REVOKE ALL ON ALL ROUTINES IN SCHEMA public FROM {ai_role}",
                 f"GRANT USAGE ON SCHEMA public TO {ai_role}",
-                -- Grant table-level SELECT then revoke non-permitted columns (PostgreSQL requires both)
+                # Grant table-level SELECT then revoke non-permitted columns (PostgreSQL requires both)
                 f"GRANT SELECT ON TABLE public.suppliers TO {ai_role}",
                 f"REVOKE SELECT (email, tax_identifier, created_at) ON TABLE public.suppliers FROM {ai_role}",
             ],

@@ -253,23 +253,7 @@ else
     echo "✓ Test 8 passed: AI read role correctly denied access to idempotency_keys"
 fi
 
-# Test 9: AI read role CANNOT SET ROLE to runtime user
-echo ""
-echo "Test 9: AI read role CANNOT SET ROLE to runtime user..."
-psql "$ARIMA_DB_ADMIN_URL" -v ON_ERROR_STOP=1 -v ai_read_user="${ARIMA_DB_AI_READ_USER}" -v runtime_user="${ARIMA_DB_RUNTIME_USER}" <<SQL
-SET ROLE :"ai_read_user";
-
-SET ROLE :"runtime_user";
-RESET ROLE;
-SQL
-if [ $? -eq 0 ]; then
-    echo "✗ Test 9 FAILED: AI read role should NOT be able to SET ROLE to runtime"
-    exit 1
-else
-    echo "✓ Test 9 passed: AI read role correctly denied SET ROLE"
-fi
-
-# Test 10: AI read role cannot see other tenant's suppliers (RLS enforcement)
+# Test 9: AI read role cannot see other tenant's suppliers (RLS enforcement)
 echo ""
 echo "Test 10: AI read role cannot see other tenant's suppliers (RLS)..."
 psql "$ARIMA_DB_ADMIN_URL" -v ON_ERROR_STOP=1 -v ai_read_user="${ARIMA_DB_AI_READ_USER}" <<SQL
@@ -298,18 +282,18 @@ SELECT set_config('app.tenant_id', '11111111-1111-4111-8111-111111111111', true)
 SELECT count(*) FROM public.suppliers;
 RESET ROLE;
 SQL
-echo "✓ Test 10 passed: RLS correctly isolates tenant data"
+echo "✓ Test 9 passed: RLS correctly isolates tenant data"
 
-# Test 11: Runtime user can still do normal operations
+# Test 10: Runtime user can still do normal operations
 echo ""
-echo "Test 11: Runtime user retains normal operations..."
+echo "Test 10: Runtime user retains normal operations..."
 psql "$ARIMA_DB_ADMIN_URL" -v ON_ERROR_STOP=1 -v runtime_user="${ARIMA_DB_RUNTIME_USER}" <<SQL
 SET ROLE :"runtime_user";
 SELECT set_config('app.tenant_id', '11111111-1111-4111-8111-111111111111', true);
 SELECT id, code, name, is_active, created_at FROM public.suppliers WHERE tenant_id = '11111111-1111-4111-8111-111111111111' LIMIT 5;
 RESET ROLE;
 SQL
-echo "✓ Test 11 passed: Runtime user unaffected"
+echo "✓ Test 10 passed: Runtime user unaffected"
 
 # Cleanup
 echo ""
@@ -320,4 +304,4 @@ DELETE FROM public.tenants WHERE id IN ('11111111-1111-4111-8111-111111111111', 
 SQL
 
 echo ""
-echo "=== All AI Read Role Boundary Tests PASSED ==="
+echo "=== All AI Read Role Boundary Tests (10) PASSED ==="

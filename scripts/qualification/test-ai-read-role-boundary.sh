@@ -18,7 +18,7 @@ echo "Runtime User: ${ARIMA_DB_RUNTIME_USER}"
 # Test 1: AI read role can SELECT only permitted columns on suppliers
 echo ""
 echo "Test 1: AI read role can SELECT permitted columns on suppliers (tenant-scoped)..."
-psql "$ARIMA_DB_ADMIN_URL" -v ON_ERROR_STOP=1 <<'SQL'
+psql "$ARIMA_DB_ADMIN_URL" -v ON_ERROR_STOP=1 -v ai_read_user="${ARIMA_DB_AI_READ_USER}" <<SQL
 -- Setup: create test tenant and supplier
 INSERT INTO public.tenants (id, name, slug) VALUES
     ('11111111-1111-4111-8111-111111111111', 'Test Tenant A', 'test-tenant-a')
@@ -30,7 +30,7 @@ VALUES
 ON CONFLICT (id) DO NOTHING;
 
 -- Set tenant context and test as AI read role
-SET ROLE arima_ai_read;
+SET ROLE :"ai_read_user";
 SELECT set_config('app.tenant_id', '11111111-1111-4111-8111-111111111111', true);
 -- This should succeed: permitted columns only
 SELECT id, code, name, is_active FROM public.suppliers WHERE tenant_id = '11111111-1111-4111-8111-111111111111' LIMIT 5;
@@ -41,8 +41,8 @@ echo "✓ Test 1 passed"
 # Test 2: AI read role CANNOT SELECT non-permitted columns on suppliers
 echo ""
 echo "Test 2: AI read role CANNOT SELECT non-permitted columns (created_at, etc.)..."
-psql "$ARIMA_DB_ADMIN_URL" -v ON_ERROR_STOP=1 <<'SQL'
-SET ROLE arima_ai_read;
+psql "$ARIMA_DB_ADMIN_URL" -v ON_ERROR_STOP=1 -v ai_read_user="${ARIMA_DB_AI_READ_USER}" <<SQL
+SET ROLE :"ai_read_user";
 SELECT set_config('app.tenant_id', '11111111-1111-4111-8111-111111111111', true);
 -- This should FAIL: created_at is not granted
 SELECT created_at FROM public.suppliers WHERE tenant_id = '11111111-1111-4111-8111-111111111111' LIMIT 1;
@@ -58,8 +58,8 @@ fi
 # Test 3: AI read role CANNOT INSERT/UPDATE/DELETE on suppliers
 echo ""
 echo "Test 3: AI read role CANNOT INSERT/UPDATE/DELETE on suppliers..."
-psql "$ARIMA_DB_ADMIN_URL" -v ON_ERROR_STOP=1 <<'SQL'
-SET ROLE arima_ai_read;
+psql "$ARIMA_DB_ADMIN_URL" -v ON_ERROR_STOP=1 -v ai_read_user="${ARIMA_DB_AI_READ_USER}" <<SQL
+SET ROLE :"ai_read_user";
 SELECT set_config('app.tenant_id', '11111111-1111-4111-8111-111111111111', true);
 -- This should FAIL: INSERT not granted
 INSERT INTO public.suppliers (id, tenant_id, code, name, is_active) VALUES
@@ -73,8 +73,8 @@ else
     echo "✓ Test 3 passed: AI read role correctly denied INSERT"
 fi
 
-psql "$ARIMA_DB_ADMIN_URL" -v ON_ERROR_STOP=1 <<'SQL'
-SET ROLE arima_ai_read;
+psql "$ARIMA_DB_ADMIN_URL" -v ON_ERROR_STOP=1 -v ai_read_user="${ARIMA_DB_AI_READ_USER}" <<SQL
+SET ROLE :"ai_read_user";
 SELECT set_config('app.tenant_id', '11111111-1111-4111-8111-111111111111', true);
 -- This should FAIL: UPDATE not granted
 UPDATE public.suppliers SET name = 'Hacked' WHERE tenant_id = '11111111-1111-4111-8111-111111111111';
@@ -87,8 +87,8 @@ else
     echo "✓ Test 3 passed: AI read role correctly denied UPDATE"
 fi
 
-psql "$ARIMA_DB_ADMIN_URL" -v ON_ERROR_STOP=1 <<'SQL'
-SET ROLE arima_ai_read;
+psql "$ARIMA_DB_ADMIN_URL" -v ON_ERROR_STOP=1 -v ai_read_user="${ARIMA_DB_AI_READ_USER}" <<SQL
+SET ROLE :"ai_read_user";
 SELECT set_config('app.tenant_id', '11111111-1111-4111-8111-111111111111', true);
 -- This should FAIL: DELETE not granted
 DELETE FROM public.suppliers WHERE tenant_id = '11111111-1111-4111-8111-111111111111';
@@ -104,8 +104,8 @@ fi
 # Test 4: AI read role CANNOT access journal_entries (financial table)
 echo ""
 echo "Test 4: AI read role CANNOT access journal_entries..."
-psql "$ARIMA_DB_ADMIN_URL" -v ON_ERROR_STOP=1 <<'SQL'
-SET ROLE arima_ai_read;
+psql "$ARIMA_DB_ADMIN_URL" -v ON_ERROR_STOP=1 -v ai_read_user="${ARIMA_DB_AI_READ_USER}" <<SQL
+SET ROLE :"ai_read_user";
 SELECT set_config('app.tenant_id', '11111111-1111-4111-8111-111111111111', true);
 SELECT * FROM public.journal_entries LIMIT 1;
 RESET ROLE;
@@ -120,8 +120,8 @@ fi
 # Test 5: AI read role CANNOT access stock_movements (inventory table)
 echo ""
 echo "Test 5: AI read role CANNOT access stock_movements..."
-psql "$ARIMA_DB_ADMIN_URL" -v ON_ERROR_STOP=1 <<'SQL'
-SET ROLE arima_ai_read;
+psql "$ARIMA_DB_ADMIN_URL" -v ON_ERROR_STOP=1 -v ai_read_user="${ARIMA_DB_AI_READ_USER}" <<SQL
+SET ROLE :"ai_read_user";
 SELECT set_config('app.tenant_id', '11111111-1111-4111-8111-111111111111', true);
 SELECT * FROM public.stock_movements LIMIT 1;
 RESET ROLE;
@@ -136,8 +136,8 @@ fi
 # Test 6: AI read role CANNOT access audit_events
 echo ""
 echo "Test 6: AI read role CANNOT access audit_events..."
-psql "$ARIMA_DB_ADMIN_URL" -v ON_ERROR_STOP=1 <<'SQL'
-SET ROLE arima_ai_read;
+psql "$ARIMA_DB_ADMIN_URL" -v ON_ERROR_STOP=1 -v ai_read_user="${ARIMA_DB_AI_READ_USER}" <<SQL
+SET ROLE :"ai_read_user";
 SELECT set_config('app.tenant_id', '11111111-1111-4111-8111-111111111111', true);
 SELECT * FROM public.audit_events LIMIT 1;
 RESET ROLE;
@@ -152,8 +152,8 @@ fi
 # Test 7: AI read role CANNOT access integration_outbox
 echo ""
 echo "Test 7: AI read role CANNOT access integration_outbox..."
-psql "$ARIMA_DB_ADMIN_URL" -v ON_ERROR_STOP=1 <<'SQL'
-SET ROLE arima_ai_read;
+psql "$ARIMA_DB_ADMIN_URL" -v ON_ERROR_STOP=1 -v ai_read_user="${ARIMA_DB_AI_READ_USER}" <<SQL
+SET ROLE :"ai_read_user";
 SELECT set_config('app.tenant_id', '11111111-1111-4111-8111-111111111111', true);
 SELECT * FROM public.integration_outbox LIMIT 1;
 RESET ROLE;
@@ -168,8 +168,8 @@ fi
 # Test 8: AI read role CANNOT access idempotency_keys
 echo ""
 echo "Test 8: AI read role CANNOT access idempotency_keys..."
-psql "$ARIMA_DB_ADMIN_URL" -v ON_ERROR_STOP=1 <<'SQL'
-SET ROLE arima_ai_read;
+psql "$ARIMA_DB_ADMIN_URL" -v ON_ERROR_STOP=1 -v ai_read_user="${ARIMA_DB_AI_READ_USER}" <<SQL
+SET ROLE :"ai_read_user";
 SELECT set_config('app.tenant_id', '11111111-1111-4111-8111-111111111111', true);
 SELECT * FROM public.idempotency_keys LIMIT 1;
 RESET ROLE;
@@ -184,9 +184,9 @@ fi
 # Test 9: AI read role CANNOT SET ROLE to runtime user
 echo ""
 echo "Test 9: AI read role CANNOT SET ROLE to runtime user..."
-psql "$ARIMA_DB_ADMIN_URL" -v ON_ERROR_STOP=1 <<'SQL'
-SET ROLE arima_ai_read;
-SET ROLE arima_runtime;
+psql "$ARIMA_DB_ADMIN_URL" -v ON_ERROR_STOP=1 -v ai_read_user="${ARIMA_DB_AI_READ_USER}" -v runtime_user="${ARIMA_DB_RUNTIME_USER}" <<SQL
+SET ROLE :"ai_read_user";
+SET ROLE :"runtime_user";
 RESET ROLE;
 SQL
 if [ $? -eq 0 ]; then
@@ -199,7 +199,7 @@ fi
 # Test 10: AI read role cannot see other tenant's suppliers (RLS enforcement)
 echo ""
 echo "Test 10: AI read role cannot see other tenant's suppliers (RLS)..."
-psql "$ARIMA_DB_ADMIN_URL" -v ON_ERROR_STOP=1 <<'SQL'
+psql "$ARIMA_DB_ADMIN_URL" -v ON_ERROR_STOP=1 -v ai_read_user="${ARIMA_DB_AI_READ_USER}" <<SQL
 -- Setup: create second tenant with supplier
 INSERT INTO public.tenants (id, name, slug) VALUES
     ('33333333-3333-4333-8333-333333333333', 'Test Tenant B', 'test-tenant-b')
@@ -210,7 +210,7 @@ VALUES
     ('44444444-4444-4444-8444-444444444444', '33333333-3333-4333-8333-333333333333', 'SUP-003', 'Test Supplier B', true, now())
 ON CONFLICT (id) DO NOTHING;
 
-SET ROLE arima_ai_read;
+SET ROLE :"ai_read_user";
 SELECT set_config('app.tenant_id', '11111111-1111-4111-8111-111111111111', true);
 -- Should return only tenant A's suppliers, NOT tenant B's
 SELECT count(*) FROM public.suppliers;
@@ -221,8 +221,8 @@ echo "✓ Test 10 passed: RLS correctly isolates tenant data"
 # Test 11: Runtime user can still do normal operations
 echo ""
 echo "Test 11: Runtime user retains normal operations..."
-psql "$ARIMA_DB_ADMIN_URL" -v ON_ERROR_STOP=1 <<'SQL'
-SET ROLE arima_runtime;
+psql "$ARIMA_DB_ADMIN_URL" -v ON_ERROR_STOP=1 -v runtime_user="${ARIMA_DB_RUNTIME_USER}" <<SQL
+SET ROLE :"runtime_user";
 SELECT set_config('app.tenant_id', '11111111-1111-4111-8111-111111111111', true);
 SELECT id, code, name, is_active, created_at FROM public.suppliers WHERE tenant_id = '11111111-1111-4111-8111-111111111111' LIMIT 5;
 RESET ROLE;

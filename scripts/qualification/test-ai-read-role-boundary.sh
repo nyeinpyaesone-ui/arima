@@ -20,7 +20,7 @@ echo "Runtime User: ${ARIMA_DB_RUNTIME_USER}"
 # Test 1: AI read role can SELECT only permitted columns on suppliers
 echo ""
 echo "Test 1: AI read role can SELECT permitted columns on suppliers (tenant-scoped)..."
-psql "$ARIMA_DB_ADMIN_URL" --set ON_ERROR_STOP=on -v ai_read_user="${ARIMA_DB_AI_READ_USER}" <<SQL
+psql "$ARIMA_DB_ADMIN_URL" -v ON_ERROR_STOP=1 -v ai_read_user="${ARIMA_DB_AI_READ_USER}" <<SQL
 -- Setup: create test tenant and supplier
 INSERT INTO public.tenants (id, name, slug) VALUES
     ('11111111-1111-4111-8111-111111111111', 'Test Tenant A', 'test-tenant-a')
@@ -43,7 +43,7 @@ echo "✓ Test 1 passed"
 # Test 2: AI read role CANNOT SELECT non-permitted columns on suppliers
 echo ""
 echo "Test 2: AI read role CANNOT SELECT non-permitted columns (created_at, etc.)..."
-psql "$ARIMA_DB_ADMIN_URL" --set ON_ERROR_STOP=on -v ai_read_user="${ARIMA_DB_AI_READ_USER}" <<SQL
+psql "$ARIMA_DB_ADMIN_URL" -v ON_ERROR_STOP=1 -v ai_read_user="${ARIMA_DB_AI_READ_USER}" <<SQL
 -- Setup: create test tenant and supplier (each test runs in separate psql session)
 INSERT INTO public.tenants (id, name, slug) VALUES
     ('11111111-1111-4111-8111-111111111111', 'Test Tenant A', 'test-tenant-a')
@@ -70,7 +70,7 @@ fi
 # Test 3: AI read role CANNOT INSERT/UPDATE/DELETE on suppliers
 echo ""
 echo "Test 3: AI read role CANNOT INSERT/UPDATE/DELETE on suppliers..."
-psql "$ARIMA_DB_ADMIN_URL" --set ON_ERROR_STOP=on -v ai_read_user="${ARIMA_DB_AI_READ_USER}" <<SQL
+psql "$ARIMA_DB_ADMIN_URL" -v ON_ERROR_STOP=1 -v ai_read_user="${ARIMA_DB_AI_READ_USER}" <<SQL
 -- Setup: create test tenant and supplier (each test runs in separate psql session)
 INSERT INTO public.tenants (id, name, slug) VALUES
     ('11111111-1111-4111-8111-111111111111', 'Test Tenant A', 'test-tenant-a')
@@ -95,7 +95,7 @@ else
     echo "✓ Test 3 passed: AI read role correctly denied INSERT"
 fi
 
-psql "$ARIMA_DB_ADMIN_URL" --set ON_ERROR_STOP=on -v ai_read_user="${ARIMA_DB_AI_READ_USER}" <<SQL
+psql "$ARIMA_DB_ADMIN_URL" -v ON_ERROR_STOP=1 -v ai_read_user="${ARIMA_DB_AI_READ_USER}" <<SQL
 -- Setup: create test tenant and supplier
 INSERT INTO public.tenants (id, name, slug) VALUES
     ('11111111-1111-4111-8111-111111111111', 'Test Tenant A', 'test-tenant-a')
@@ -119,7 +119,7 @@ else
     echo "✓ Test 3 passed: AI read role correctly denied UPDATE"
 fi
 
-psql "$ARIMA_DB_ADMIN_URL" --set ON_ERROR_STOP=on -v ai_read_user="${ARIMA_DB_AI_READ_USER}" <<SQL
+psql "$ARIMA_DB_ADMIN_URL" -v ON_ERROR_STOP=1 -v ai_read_user="${ARIMA_DB_AI_READ_USER}" <<SQL
 -- Setup: create test tenant and supplier
 INSERT INTO public.tenants (id, name, slug) VALUES
     ('11111111-1111-4111-8111-111111111111', 'Test Tenant A', 'test-tenant-a')
@@ -146,7 +146,7 @@ fi
 # Test 4: AI read role CANNOT access journal_entries (financial table)
 echo ""
 echo "Test 4: AI read role CANNOT access journal_entries..."
-psql "$ARIMA_DB_ADMIN_URL" --set ON_ERROR_STOP=on -v ai_read_user="${ARIMA_DB_AI_READ_USER}" <<SQL
+psql "$ARIMA_DB_ADMIN_URL" -v ON_ERROR_STOP=1 -v ai_read_user="${ARIMA_DB_AI_READ_USER}" <<SQL
 -- Setup: create test tenant (for RLS context)
 INSERT INTO public.tenants (id, name, slug) VALUES
     ('11111111-1111-4111-8111-111111111111', 'Test Tenant A', 'test-tenant-a')
@@ -168,7 +168,7 @@ fi
 # Test 5: AI read role CANNOT access stock_movements (inventory table)
 echo ""
 echo "Test 5: AI read role CANNOT access stock_movements..."
-psql "$ARIMA_DB_ADMIN_URL" --set ON_ERROR_STOP=on -v ai_read_user="${ARIMA_DB_AI_READ_USER}" <<SQL
+psql "$ARIMA_DB_ADMIN_URL" -v ON_ERROR_STOP=1 -v ai_read_user="${ARIMA_DB_AI_READ_USER}" <<SQL
 -- Setup: create test tenant (for RLS context)
 INSERT INTO public.tenants (id, name, slug) VALUES
     ('11111111-1111-4111-8111-111111111111', 'Test Tenant A', 'test-tenant-a')
@@ -190,7 +190,7 @@ fi
 # Test 6: AI read role CANNOT access audit_events
 echo ""
 echo "Test 6: AI read role CANNOT access audit_events..."
-psql "$ARIMA_DB_ADMIN_URL" --set ON_ERROR_STOP=on -v ai_read_user="${ARIMA_DB_AI_READ_USER}" <<SQL
+psql "$ARIMA_DB_ADMIN_URL" -v ON_ERROR_STOP=1 -v ai_read_user="${ARIMA_DB_AI_READ_USER}" <<SQL
 -- Setup: create test tenant (for RLS context)
 INSERT INTO public.tenants (id, name, slug) VALUES
     ('11111111-1111-4111-8111-111111111111', 'Test Tenant A', 'test-tenant-a')
@@ -212,7 +212,7 @@ fi
 # Test 7: AI read role CANNOT access integration_outbox
 echo ""
 echo "Test 7: AI read role CANNOT access integration_outbox..."
-psql "$ARIMA_DB_ADMIN_URL" --set ON_ERROR_STOP=on -v ai_read_user="${ARIMA_DB_AI_READ_USER}" <<SQL
+psql "$ARIMA_DB_ADMIN_URL" -v ON_ERROR_STOP=1 -v ai_read_user="${ARIMA_DB_AI_READ_USER}" <<SQL
 -- Setup: create test tenant (for RLS context)
 INSERT INTO public.tenants (id, name, slug) VALUES
     ('11111111-1111-4111-8111-111111111111', 'Test Tenant A', 'test-tenant-a')
@@ -234,7 +234,7 @@ fi
 # Test 8: AI read role CANNOT access idempotency_keys
 echo ""
 echo "Test 8: AI read role CANNOT access idempotency_keys..."
-psql "$ARIMA_DB_ADMIN_URL" --set ON_ERROR_STOP=on -v ai_read_user="${ARIMA_DB_AI_READ_USER}" <<SQL
+psql "$ARIMA_DB_ADMIN_URL" -v ON_ERROR_STOP=1 -v ai_read_user="${ARIMA_DB_AI_READ_USER}" <<SQL
 -- Setup: create test tenant (for RLS context)
 INSERT INTO public.tenants (id, name, slug) VALUES
     ('11111111-1111-4111-8111-111111111111', 'Test Tenant A', 'test-tenant-a')
@@ -256,7 +256,7 @@ fi
 # Test 9: AI read role CANNOT SET ROLE to runtime user
 echo ""
 echo "Test 9: AI read role CANNOT SET ROLE to runtime user..."
-psql "$ARIMA_DB_ADMIN_URL" -v ai_read_user="${ARIMA_DB_AI_READ_USER}" -v runtime_user="${ARIMA_DB_RUNTIME_USER}" <<SQL
+psql "$ARIMA_DB_ADMIN_URL" -v ON_ERROR_STOP=1 -v ai_read_user="${ARIMA_DB_AI_READ_USER}" -v runtime_user="${ARIMA_DB_RUNTIME_USER}" <<SQL
 SET ROLE :"ai_read_user";
 
 SET ROLE :"runtime_user";
@@ -272,7 +272,7 @@ fi
 # Test 10: AI read role cannot see other tenant's suppliers (RLS enforcement)
 echo ""
 echo "Test 10: AI read role cannot see other tenant's suppliers (RLS)..."
-psql "$ARIMA_DB_ADMIN_URL" --set ON_ERROR_STOP=on -v ai_read_user="${ARIMA_DB_AI_READ_USER}" <<SQL
+psql "$ARIMA_DB_ADMIN_URL" -v ON_ERROR_STOP=1 -v ai_read_user="${ARIMA_DB_AI_READ_USER}" <<SQL
 -- Setup: create both tenants with suppliers (each test runs in separate psql session)
 INSERT INTO public.tenants (id, name, slug) VALUES
     ('11111111-1111-4111-8111-111111111111', 'Test Tenant A', 'test-tenant-a')

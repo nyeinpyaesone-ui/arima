@@ -400,6 +400,34 @@ jobs:
               raise SystemExit("zero digest placeholder remains")
           open(path, "w", encoding="utf-8").write(text)
           PY
+          # Inject the immutable API image digest as the staging build revision
+          # so /health and /metrics expose a non-secret build identity (see
+          # KUBERNETES-STAGING-PLAN.md section 4). Fails closed if the
+          # ConfigMap anchor is ever restructured.
+          python3 - "$workdir/api.yaml" "$API_DIGEST" <<'PY'
+          import sys
+
+          path, revision = sys.argv[1], sys.argv[2]
+          lines = open(path, encoding="utf-8").read().splitlines(keepends=True)
+          out = []
+          in_configmap = False
+          inserted = False
+          for line in lines:
+              out.append(line)
+              stripped = line.strip()
+              if stripped == "name: arima-api-config":
+                  in_configmap = True
+              elif in_configmap and not inserted and stripped == "data:":
+                  out.append(f'  ARIMA_BUILD_REVISION: "{revision}"\n')
+                  inserted = True
+                  in_configmap = False
+          if not inserted:
+              raise SystemExit(
+                  "arima-api-config ConfigMap data block not found; "
+                  "cannot inject ARIMA_BUILD_REVISION"
+              )
+          open(path, "w", encoding="utf-8").write("".join(out))
+          PY
           kubectl kustomize "$workdir" > "${RUNNER_TEMP}/arima-staging-rendered.yaml"
           test -s "${RUNNER_TEMP}/arima-staging-rendered.yaml"
           python3 - "${RUNNER_TEMP}/arima-staging-rendered.yaml" <<'PY'

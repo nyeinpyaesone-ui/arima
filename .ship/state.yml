@@ -24,6 +24,6 @@ phases:
       gate_path: .ship/gates/4_qa.md
     gate_passed: true
     status: done
-    commit_sha: 646b26bbd17e9556509ff8951be8b376da20e67a
-    checked_at: '2026-12-23T21:56:05Z'
+    commit_sha: 0afb535fa9410251bc743997b88a3346987fe7ea
+    checked_at: '2026-12-23T23:41:03Z'
 signoffs: []

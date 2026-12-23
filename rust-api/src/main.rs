@@ -8,6 +8,8 @@ mod collections;
 mod commerce;
 mod contract;
 mod credit;
+#[allow(dead_code)]
+mod db;
 mod domain;
 mod erp_extensions;
 mod finance;

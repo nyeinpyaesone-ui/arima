@@ -1,0 +1,65 @@
+# PostgreSQL service definition for the ARIMA local stack.
+#
+# This is a standalone Compose file (not merged into .devcontainer/compose.yaml by default)
+# because PostgreSQL is the authoritative store and the ARIMA stack already brings its own
+# `db` service via .devcontainer/compose.yaml. Use this file when you need an *isolated* or
+# *additional* PostgreSQL instance (e.g. a scratch/test database separate from the app DB).
+#
+# Usage (Docker or Podman):
+#   ARIMA_CONTAINER_RUNTIME=docker  docker compose -f .devcontainer/compose.postgres.yml up -d
+#   ARIMA_CONTAINER_RUNTIME=podman  podman compose -f .devcontainer/compose.postgres.yml up -d
+#
+# Connection (from inside the app container): postgres://arima_runtime:<pw>@postgres:5432/arima_dev
+# Connection (from the host):         postgres://arima_runtime:<pw>@localhost:5433/arima_dev
+#
+# Security notes:
+#   - Change POSTGRES_PASSWORD before any non-throwaway use.
+#   - Port 5433 is bound on loopback only (127.0.0.1) — not exposed to the host network.
+#   - /var/lib/postgresql/data is a named volume; do not `docker compose down -v` unless you
+#     intend to destroy the database.
+#   - This container is ephemeral-coordination only for cache-like use cases; ARIMA financial,
+#     inventory, audit, idempotency, outbox, approvals, and authorization state remain on the
+#     authoritative PostgreSQL (the main `db` service in .devcontainer/compose.yaml).
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: arima-postgres
+    user: "999:999"
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    init: true
+    pids_limit: 64
+    mem_limit: 256m
+    restart: "no"
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+    environment:
+      POSTGRES_USER: arima_runtime
+      POSTGRES_PASSWORD: "${ARIMA_POSTGRES_PASSWORD:?set ARIMA_POSTGRES_PASSWORD (>=32 chars)}"
+      POSTGRES_DB: arima_dev
+      PGDATA: /var/lib/postgresql/data/pgdata
+    ports:
+      - "127.0.0.1:5433:5432"
+    volumes:
+      - arima-postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U arima_runtime -d arima_dev"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 10s
+
+volumes:
+  arima-postgres-data:
+    driver: local
+    driver_opts:
+      type: none
+      o: bind
+      device: "${ARIMA_POSTGRES_DATA_DIR:-/var/lib/arima/postgres}"

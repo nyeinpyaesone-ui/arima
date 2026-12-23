@@ -1,0 +1,26 @@
+# ship — generated CI (phase-0 scaffold). Copied to .github/workflows/ci.yml at project creation.
+# This starter is FULLY WORKING from commit 1 and has NO unrendered ship placeholders on purpose: a
+# secret scan needs no knowledge of the project's stack, and the ship gate BLOCKS on any unrendered
+# placeholder. Stack-specific build / typecheck / lint / test jobs are added in the BUILD phase, once
+# the stack is chosen — see templates/ci-build-jobs.example.yml (and the ship-build skill).
+name: ci
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  secret-scan:            # server-side backstop for the local gitleaks pre-commit hook (make it required
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with: { fetch-depth: 0 }
+      - name: gitleaks
+        uses: gitleaks/gitleaks-action@v3
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITLEAKS_ENABLE_UPLOAD_ARTIFACT: "false"
+          # NOTE: GitHub ORGANIZATION repos require a (free) GITLEAKS_LICENSE for gitleaks-action@v3 —
+          # personal-account repos do NOT. Get one at gitleaks.io, add it as a repo secret, then uncomment:
+          # GITLEAKS_LICENSE: ${{ secrets.GITLEAKS_LICENSE }}
+          # Docs: https://github.com/gitleaks/gitleaks-action#usage-example

@@ -87,6 +87,11 @@ PY
     printf '\nARIMA_DB_OUTBOX_PASSWORD=%s\n' "$(python3 -c 'import secrets; print(secrets.token_hex(24))')" >> "$ENV_FILE"
     echo "Added a dedicated local outbox worker credential without changing existing database passwords."
   fi
+  if ! grep -q '^ARIMA_DB_AI_PASSWORD=' "$ENV_FILE"; then
+    command -v python3 >/dev/null || { echo "python3 is required to add the AI role credential." >&2; exit 1; }
+    printf '\nARIMA_DB_AI_USER=arima_ai\nARIMA_DB_AI_PASSWORD=%s\n' "$(python3 -c 'import secrets; print(secrets.token_hex(24))')" >> "$ENV_FILE"
+    echo "Added a dedicated local AI-role credential without changing existing database passwords."
+  fi
   chmod 600 "$ENV_FILE"
   # Parse only simple KEY=value entries; do not execute the .env file as shell code.
   while IFS='=' read -r key value; do
@@ -145,12 +150,13 @@ for credential in ARIMA_DB_ADMIN_PASSWORD ARIMA_DB_RUNTIME_PASSWORD ARIMA_DB_MIG
   fi
 done
 
-if [[ -n "${ARIMA_DB_AI_PASSWORD:-}" ]]; then
-  value="${ARIMA_DB_AI_PASSWORD}"
-  if [[ "${#value}" -lt 32 || ! "$value" =~ ^[A-Za-z0-9._~-]+$ ]]; then
-    echo "ARIMA_DB_AI_PASSWORD must be at least 32 URI-safe characters." >&2
-    exit 1
-  fi
+# Fail closed: an empty or weak AI password must never reach bootstrap-roles.sql,
+# which would otherwise create arima_ai with PASSWORD '' (compose forwards
+# ${ARIMA_DB_AI_PASSWORD:-}, so a legacy .devcontainer/.env yields an empty value).
+value="${ARIMA_DB_AI_PASSWORD:-}"
+if [[ "${#value}" -lt 32 || ! "$value" =~ ^[A-Za-z0-9._~-]+$ ]]; then
+  echo "ARIMA_DB_AI_PASSWORD must be at least 32 URI-safe characters; rerun scripts/dev-env-setup.sh on the host to add it, or update .devcontainer/.env and reopen the container." >&2
+  exit 1
 fi
 
 if [[ "$GENERATE_ENV_ONLY" -eq 1 ]]; then

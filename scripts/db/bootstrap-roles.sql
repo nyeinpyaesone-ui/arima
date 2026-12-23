@@ -43,6 +43,22 @@ ALTER ROLE :"migrator_user"
     WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS
     PASSWORD :'migrator_password';
 
+-- Fail closed: never provision the AI role with an empty password. dev-env-setup.sh
+-- rejects an empty ARIMA_DB_AI_PASSWORD before running this script; this guard also
+-- covers direct psql invocations. Only a boolean flag enters the GUC, never the secret,
+-- and it is read via current_setting() (psql vars must not be interpolated in a DO block).
+SELECT set_config('arima.ai_password_set', CASE WHEN :'ai_password' = '' THEN 'false' ELSE 'true' END, false);
+
+DO $$
+DECLARE
+    ai_password_set text := current_setting('arima.ai_password_set');
+BEGIN
+    IF ai_password_set <> 'true' THEN
+        RAISE EXCEPTION 'ARIMA_DB_AI_PASSWORD is empty; refusing to provision the AI role with an empty password';
+    END IF;
+END
+$$;
+
 SELECT format(
     'CREATE ROLE %I LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS PASSWORD %L',
     :'ai_user',

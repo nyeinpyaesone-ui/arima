@@ -43,7 +43,7 @@ echo "✓ Test 1 passed"
 # Test 2: AI read role CANNOT SELECT non-permitted columns on suppliers
 echo ""
 echo "Test 2: AI read role CANNOT SELECT non-permitted columns (created_at, etc.)..."
-# NO ON_ERROR_STOP=1 - we need to capture exit code explicitly for expected failure
+# Use \set ON_ERROR_STOP=1 inside SQL block to make psql exit on error
 psql "$ARIMA_DB_ADMIN_URL" -v ai_read_user="${ARIMA_DB_AI_READ_USER}" <<SQL
 -- Setup: create test tenant and supplier (each test runs in separate psql session)
 INSERT INTO public.tenants (id, name, slug) VALUES
@@ -56,6 +56,7 @@ VALUES
 ON CONFLICT (id) DO NOTHING;
 
 SET ROLE :"ai_read_user";
+\set ON_ERROR_STOP=1
 SELECT set_config('app.tenant_id', '11111111-1111-4111-8111-111111111111', true);
 -- This should FAIL: created_at is not granted (RLS handles tenant isolation, no WHERE tenant_id needed)
 SELECT created_at FROM public.suppliers LIMIT 1;
@@ -83,6 +84,7 @@ VALUES
 ON CONFLICT (id) DO NOTHING;
 
 SET ROLE :"ai_read_user";
+\set ON_ERROR_STOP=1
 SELECT set_config('app.tenant_id', '11111111-1111-4111-8111-111111111111', true);
 -- This should FAIL: INSERT not granted
 INSERT INTO public.suppliers (id, tenant_id, code, name, is_active) VALUES
@@ -108,6 +110,7 @@ VALUES
 ON CONFLICT (id) DO NOTHING;
 
 SET ROLE :"ai_read_user";
+\set ON_ERROR_STOP=1
 SELECT set_config('app.tenant_id', '11111111-1111-4111-8111-111111111111', true);
 -- This should FAIL: UPDATE not granted (RLS handles tenant isolation, no WHERE tenant_id needed)
 UPDATE public.suppliers SET name = 'Hacked';
@@ -154,6 +157,7 @@ INSERT INTO public.tenants (id, name, slug) VALUES
 ON CONFLICT (id) DO NOTHING;
 
 SET ROLE :"ai_read_user";
+\set ON_ERROR_STOP=1
 SELECT set_config('app.tenant_id', '11111111-1111-4111-8111-111111111111', true);
 SELECT * FROM public.journal_entries LIMIT 1;
 RESET ROLE;
@@ -175,6 +179,7 @@ INSERT INTO public.tenants (id, name, slug) VALUES
 ON CONFLICT (id) DO NOTHING;
 
 SET ROLE :"ai_read_user";
+\set ON_ERROR_STOP=1
 SELECT set_config('app.tenant_id', '11111111-1111-4111-8111-111111111111', true);
 SELECT * FROM public.stock_movements LIMIT 1;
 RESET ROLE;
@@ -196,6 +201,7 @@ INSERT INTO public.tenants (id, name, slug) VALUES
 ON CONFLICT (id) DO NOTHING;
 
 SET ROLE :"ai_read_user";
+\set ON_ERROR_STOP=1
 SELECT set_config('app.tenant_id', '11111111-1111-4111-8111-111111111111', true);
 SELECT * FROM public.audit_events LIMIT 1;
 RESET ROLE;
@@ -217,6 +223,7 @@ INSERT INTO public.tenants (id, name, slug) VALUES
 ON CONFLICT (id) DO NOTHING;
 
 SET ROLE :"ai_read_user";
+\set ON_ERROR_STOP=1
 SELECT set_config('app.tenant_id', '11111111-1111-4111-8111-111111111111', true);
 SELECT * FROM public.integration_outbox LIMIT 1;
 RESET ROLE;
@@ -238,6 +245,7 @@ INSERT INTO public.tenants (id, name, slug) VALUES
 ON CONFLICT (id) DO NOTHING;
 
 SET ROLE :"ai_read_user";
+\set ON_ERROR_STOP=1
 SELECT set_config('app.tenant_id', '11111111-1111-4111-8111-111111111111', true);
 SELECT * FROM public.idempotency_keys LIMIT 1;
 RESET ROLE;
@@ -254,6 +262,7 @@ echo ""
 echo "Test 9: AI read role CANNOT SET ROLE to runtime user..."
 psql "$ARIMA_DB_ADMIN_URL" -v ai_read_user="${ARIMA_DB_AI_READ_USER}" -v runtime_user="${ARIMA_DB_RUNTIME_USER}" <<SQL
 SET ROLE :"ai_read_user";
+\set ON_ERROR_STOP=1
 SET ROLE :"runtime_user";
 RESET ROLE;
 SQL

@@ -150,6 +150,69 @@ def _validate_pod_security(
             )
 
 
+def validate_network_policies(network_policies: list[dict[str, Any]]) -> list[str]:
+    """Return isolation errors for a set of NetworkPolicy documents.
+
+    Requires a default-deny policy (selects all pods, policyTypes
+    [Ingress, Egress], no rules) and rejects any rule permitting a broad
+    CIDR. Shared by the full-render preflight and the deploy job's live
+    NetworkPolicy content check (--network-policies-only).
+    """
+    errors: list[str] = []
+    if not any(
+        _as_dict(policy.get("spec")).get("podSelector") == {}
+        and set(_as_list(_as_dict(policy.get("spec")).get("policyTypes")))
+        >= {"Ingress", "Egress"}
+        and not _as_list(_as_dict(policy.get("spec")).get("ingress"))
+        and not _as_list(_as_dict(policy.get("spec")).get("egress"))
+        for policy in network_policies
+    ):
+        errors.append(
+            "NetworkPolicy: a default-deny policy selecting all pods with "
+            "policyTypes [Ingress, Egress] and no rules is required"
+        )
+
+    for policy in network_policies:
+        policy_name = _metadata(policy).get("name", "<unnamed>")
+        spec = _as_dict(policy.get("spec"))
+        for direction in ("ingress", "egress"):
+            for rule_index, rule in enumerate(_as_list(spec.get(direction))):
+                rule = _as_dict(rule)
+                for peer_key in ("from", "to"):
+                    for peer in _as_list(rule.get(peer_key)):
+                        peer = _as_dict(peer)
+                        cidr = _as_dict(peer.get("ipBlock")).get("cidr")
+                        if cidr in BROAD_CIDRS:
+                            errors.append(
+                                f"NetworkPolicy/{policy_name}: {direction}[{rule_index}] "
+                                f"must not allow broad CIDR {cidr}"
+                            )
+    return errors
+
+
+def _extract_network_policies(documents: list[Any]) -> list[dict[str, Any]]:
+    """Return NetworkPolicy documents from a manifest, expanding list wrappers.
+
+    Handles a bare NetworkPolicy and any list wrapper: `kubectl get
+    networkpolicy -o yaml` emits the generic List kind (apiVersion v1) for a
+    namespace selection, while the API server list endpoint uses the typed
+    NetworkPolicyList. Any document carrying an `items` list is expanded.
+    """
+    policies: list[dict[str, Any]] = []
+    for document in documents:
+        if not isinstance(document, dict):
+            continue
+        if document.get("kind") == "NetworkPolicy":
+            policies.append(document)
+            continue
+        items = document.get("items")
+        if isinstance(items, list):
+            for item in items:
+                if isinstance(item, dict) and item.get("kind") == "NetworkPolicy":
+                    policies.append(item)
+    return policies
+
+
 def validate_documents(documents: list[Any]) -> list[str]:
     errors: list[str] = []
     docs: list[dict[str, Any]] = []
@@ -213,45 +276,24 @@ def validate_documents(documents: list[Any]) -> list[str]:
             continue
         _validate_pod_security(deployment, name, expected["probes"], errors)
 
-    if not any(
-        _as_dict(policy.get("spec")).get("podSelector") == {}
-        and set(_as_list(_as_dict(policy.get("spec")).get("policyTypes")))
-        >= {"Ingress", "Egress"}
-        and not _as_list(_as_dict(policy.get("spec")).get("ingress"))
-        and not _as_list(_as_dict(policy.get("spec")).get("egress"))
-        for policy in network_policies
-    ):
-        errors.append(
-            "NetworkPolicy: a default-deny policy selecting all pods with "
-            "policyTypes [Ingress, Egress] and no rules is required"
-        )
-
-    for policy in network_policies:
-        policy_name = _metadata(policy).get("name", "<unnamed>")
-        spec = _as_dict(policy.get("spec"))
-        for direction in ("ingress", "egress"):
-            for rule_index, rule in enumerate(_as_list(spec.get(direction))):
-                rule = _as_dict(rule)
-                for peer_key in ("from", "to"):
-                    for peer in _as_list(rule.get(peer_key)):
-                        peer = _as_dict(peer)
-                        cidr = _as_dict(peer.get("ipBlock")).get("cidr")
-                        if cidr in BROAD_CIDRS:
-                            errors.append(
-                                f"NetworkPolicy/{policy_name}: {direction}[{rule_index}] "
-                                f"must not allow broad CIDR {cidr}"
-                            )
+    errors.extend(validate_network_policies(network_policies))
     return errors
 
 
 def main(argv: list[str]) -> int:
-    if len(argv) != 2:
+    network_policies_only = False
+    if len(argv) == 3 and argv[1] == "--network-policies-only":
+        network_policies_only = True
+        manifest_arg = argv[2]
+    elif len(argv) == 2:
+        manifest_arg = argv[1]
+    else:
         print(
-            f"usage: {Path(argv[0]).name} RENDERED_MANIFEST.yaml",
+            f"usage: {Path(argv[0]).name} [--network-policies-only] RENDERED_MANIFEST.yaml",
             file=sys.stderr,
         )
         return 2
-    manifest_path = Path(argv[1])
+    manifest_path = Path(manifest_arg)
     if not manifest_path.is_file():
         print(f"rendered manifest not found: {manifest_path}", file=sys.stderr)
         return 2
@@ -260,6 +302,17 @@ def main(argv: list[str]) -> int:
     except yaml.YAMLError as error:
         print(f"FAIL: rendered manifest is not valid YAML: {error}", file=sys.stderr)
         return 1
+    if network_policies_only:
+        errors = validate_network_policies(_extract_network_policies(documents))
+        if errors:
+            for error in errors:
+                print(f"FAIL: {error}", file=sys.stderr)
+            return 1
+        print(
+            "PASS: staging NetworkPolicy isolation satisfied "
+            "(default-deny present, no broad CIDR)."
+        )
+        return 0
     errors = validate_documents(documents)
     if errors:
         for error in errors:

@@ -149,6 +149,15 @@ def _run_preflight(path: Path) -> subprocess.CompletedProcess[str]:
     )
 
 
+def _run_preflight_policies_only(path: Path) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        [sys.executable, str(SCRIPT), "--network-policies-only", str(path)],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+
+
 def test_valid_rendered_staging_manifest_passes(tmp_path: Path) -> None:
     result = _run_preflight(_write_manifest(tmp_path, _valid_documents()))
     assert result.returncode == 0, result.stderr
@@ -225,3 +234,68 @@ def test_checked_in_template_keeps_zero_digests_and_no_network_policy() -> None:
             (ROOT / "k8s/staging" / name).read_text(encoding="utf-8")
         )
         assert not any(doc and doc.get("kind") == "NetworkPolicy" for doc in docs)
+
+
+def test_network_policies_only_accepts_typed_list_default_deny(tmp_path: Path) -> None:
+    manifest = _write_manifest(
+        tmp_path,
+        [{"apiVersion": "v1", "kind": "NetworkPolicyList", "items": [_default_deny()]}],
+    )
+    result = _run_preflight_policies_only(manifest)
+    assert result.returncode == 0, result.stderr
+    assert "PASS" in result.stdout
+
+
+def test_network_policies_only_accepts_generic_list_default_deny(tmp_path: Path) -> None:
+    manifest = _write_manifest(
+        tmp_path,
+        [{"apiVersion": "v1", "kind": "List", "items": [_default_deny()]}],
+    )
+    result = _run_preflight_policies_only(manifest)
+    assert result.returncode == 0, result.stderr
+
+
+def test_network_policies_only_accepts_bare_default_deny(tmp_path: Path) -> None:
+    manifest = _write_manifest(tmp_path, [_default_deny()])
+    result = _run_preflight_policies_only(manifest)
+    assert result.returncode == 0, result.stderr
+
+
+def test_network_policies_only_rejects_missing_default_deny(tmp_path: Path) -> None:
+    narrow = {
+        "apiVersion": "networking.k8s.io/v1",
+        "kind": "NetworkPolicy",
+        "metadata": {"name": "narrow-only", "namespace": "arima-staging"},
+        "spec": {
+            "podSelector": {"matchLabels": {"app.kubernetes.io/name": "arima-api"}},
+            "policyTypes": ["Egress"],
+        },
+    }
+    manifest = _write_manifest(tmp_path, [narrow])
+    result = _run_preflight_policies_only(manifest)
+    assert result.returncode == 1
+    assert "default-deny policy" in result.stderr
+
+
+def test_network_policies_only_rejects_broad_cidr(tmp_path: Path) -> None:
+    broad = {
+        "apiVersion": "networking.k8s.io/v1",
+        "kind": "NetworkPolicy",
+        "metadata": {"name": "broad-egress", "namespace": "arima-staging"},
+        "spec": {
+            "podSelector": {},
+            "policyTypes": ["Egress"],
+            "egress": [{"to": [{"ipBlock": {"cidr": "0.0.0.0/0"}}]}],
+        },
+    }
+    manifest = _write_manifest(tmp_path, [_default_deny(), broad])
+    result = _run_preflight_policies_only(manifest)
+    assert result.returncode == 1
+    assert "must not allow broad CIDR 0.0.0.0/0" in result.stderr
+
+
+def test_network_policies_only_rejects_empty_manifest(tmp_path: Path) -> None:
+    manifest = _write_manifest(tmp_path, [])
+    result = _run_preflight_policies_only(manifest)
+    assert result.returncode == 1
+    assert "default-deny policy" in result.stderr

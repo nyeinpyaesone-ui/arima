@@ -6,15 +6,7 @@ current_phase: 6
 last_completed_phase: 4
 run_id: 2bd72b84433c
 mode: standard
-updated: '2026-12-22'
-judge:
-  phase: 4
-  phase_name: qa
-  score: 80
-  threshold: 70
-  verdict: PASS
-  recorded: '2026-12-22'
-  gate_path: .ship/gates/4_qa.md
+updated: '2026-12-23'
 
 # Which ship templates/version this project was scaffolded from — for drift control.
 # baseline_dir is a per-file snapshot of what was scaffolded, so /ship-update can do a REAL
@@ -24,12 +16,17 @@ template_provenance:
   scaffolded: '2026-12-22'
   baseline_dir: .ship/baseline/0.10.5
 
-phases: {}
+phases:
+  4_qa:
+    qa:
+      execution_status: complete
+      panel_verified: true
+      verified_critical: 1
+      verified_major: 11
+    judge:
+      score: 72
+      threshold: 70
+      verdict: PASS
+      recorded: '2026-12-23'
+      gate_path: .ship/gates/4_qa.md
 signoffs: []
-judge:
-  phase: 4
-  phase_name: qa
-  score: 80
-  threshold: 70
-  verdict: PASS
-  recorded: '2026-12-22'

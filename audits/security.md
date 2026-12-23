@@ -1,177 +1,237 @@
-# Security audit — arima (AI DB least-privilege, issue #112)
-## Summary: 0 critical · 2 major · 4 minor
+# Security audit — arima
 
-Scope: `scripts/db/grant-runtime-privileges.sql`, `scripts/db/verify-runtime-security.sql`,
-`migrations/versions/0036_ai_least_privilege.py`, `tests/test_tenant_rls.py`,
-`rust-api/src/ai_tools.rs`, `rust-api/src/ai_agent.rs`,
-`docs/operations/environment-variables.md`.
+## Summary: 0 critical · 2 major · 9 minor (5 detailed below; 4 summarized at the end)
 
-Reviewed for: least privilege, fail-closed authorization, runtime DELETE on ai_agent_runs,
-AI role writes to financial/inventory tables, forced RLS on suppliers, injection, SSRF,
-secret handling, untrusted-data boundary.
-
----
-
-### [MAJOR] verify-runtime-security.sql never asserts arima_ai lacks activatable (MEMBER/SET) privileged-role membership
-
-- Where: `scripts/db/verify-runtime-security.sql:570-757` (the `pg_temp.arima_forbidden_acl`
-  membership/escalation scan probes only `arima_runtime` and `arima_outbox_worker`); `:787-831`
-  (the `arima_ai` assertion block checks direct role attributes and direct table/column/function
-  privileges only, never `MEMBER` or `SET` reachability).
-- Weakness: `arima_ai` is created `NOINHERIT` with no membership, but the verifier never asserts
-  that `arima_ai` cannot activate membership in a privileged role via `SET ROLE`. The direct
-  privilege matrix (lines 787-831) would pass even if `arima_ai` were later granted membership
-  in `arima_runtime` with `SET TRUE`, because the scan only probes the runtime and worker roles.
-- Attack path: An operator (or compromised migration/runner) runs
-  `GRANT arima_runtime TO arima_ai WITH INHERIT FALSE, SET TRUE`. An attacker who obtains
-  `ARIMA_DB_AI_URL` connects directly as `arima_ai` (the role has `rolcanlogin = true`,
-  asserted at line 793), runs `SET ROLE arima_runtime`, and immediately gains blanket DML on
-  `journal_entries`, `stock_movements`, `audit_events`, `integration_outbox`, `stock_balances`,
-  etc. — the exact tables the least-privilege design is meant to shield from the AI role. The
-  verifier (supposed to catch this drift) only scans `arima_runtime` and `arima_outbox_worker`,
-  so the escalation passes undetected.
-- Fix: Extend the `pg_temp.arima_forbidden_acl`/membership scan to also probe `arima_ai`, or add
-  explicit assertions that `pg_has_role(ai_oid, privileged_role, 'MEMBER')` and
-  `pg_has_role(ai_oid, privileged_role, 'SET')` are false for all privileged roles.
+Static review at HEAD `81c4ea6` (merge on local `main`, unpushed). Scope is the delivery diff
+`ef7f48d..81c4ea6` (123 files, obtained read-only with `git diff --name-status`). Security-relevant
+changed files were read in full or in their security-relevant sections: `rust-api/src/auth.rs`,
+`ai_agent.rs`, `ai_tools.rs`, `ap_payment_controls.rs`, `settlement.rs`, `domain.rs`, `main.rs`,
+`migrations/versions/0036_ai_least_privilege.py`, `scripts/db/*.sql`, `scripts/dev-env-setup.sh`,
+`.devcontainer/compose.yaml`, `k8s/staging/api.yaml`, the staging deploy workflow, the security
+workflows, `.pre-commit-config.yaml`, `tests/test_tenant_rls.py` and the security operations docs.
+Deleted files are the Supabase integration (workflows, migrations, tests, fixtures, docs), reviewed
+as an intentional decommissioning per `AGENTS.md:16`; `grep` finds no residual Supabase references
+and no live credentials were involved. No tests, builds, Compose, database or cluster were run; no
+source file was modified; no secret value was read back or printed.
 
 ---
 
-### [MAJOR] REVOKE ALL on functions from arima_ai does not remove PUBLIC-granted EXECUTE; SECURITY DEFINER functions bypass table-level revokes
+### [MAJOR] AI least-privilege pool is never used, and its query is incompatible with the AI role's grants
 
-- Where: `scripts/db/grant-runtime-privileges.sql:49-53`
-  (`REVOKE ALL ON ALL FUNCTIONS IN SCHEMA public FROM :"ai_user` removes only direct grants);
-  `migrations/versions/0036_ai_least_privilege.py:53-65` (same unconditional revoke from `arima_ai`);
-  `scripts/db/verify-runtime-security.sql:825-830` (AI function checks cover only six named
-  routines, not PUBLIC-granted EXECUTE generally).
-- Weakness: PostgreSQL grants `EXECUTE` to `PUBLIC` on functions by default. `REVOKE ALL ... FROM
-  arima_ai` revokes privileges granted directly to `arima_ai`, but it does NOT revoke the default
-  `PUBLIC` EXECUTE. `arima_ai` (which has `LOGIN`, per `bootstrap-roles.sql` and is asserted
-  `rolcanlogin = true` at verify line 793) can therefore invoke any PUBLIC-executable function,
-  including `SECURITY DEFINER` routines that execute with the function owner's privileges —
-  bypassing the table-level revokes that restrict `arima_ai` to supplier `SELECT`.
-- Attack path: If any `SECURITY DEFINER` function exists in `public` with `EXECUTE` granted to
-  `PUBLIC` (the default), an attacker connecting as `arima_ai` via `ARIMA_DB_AI_URL` calls it and
-  executes with the function owner's privileges, reading or writing `journal_entries`,
-  `stock_movements`, `audit_events`, `integration_outbox` despite the table-level revokes.
-- Fix: Revoke `EXECUTE ON ALL FUNCTIONS IN SCHEMA public FROM PUBLIC` (or audit `SECURITY DEFINER`
-  routines and restrict `PUBLIC` EXECUTE, re-granting only needed functions to `arima_ai`), and
-  extend `verify-runtime-security.sql` AI checks to assert no function `EXECUTE` is reachable by
-  `arima_ai` through `PUBLIC`.
-
----
-
-### [MINOR] Migration 0036 downgrade does not restore pre-migration privileges
-
-- Where: `migrations/versions/0036_ai_least_privilege.py:69-84`.
-- Weakness: `downgrade()` revokes all schema/table/sequence/function/routine privileges from the
-  AI role but does not re-grant the pre-0036 state (`USAGE ON SCHEMA public` plus
-  `SELECT (id, code, name, is_active) ON TABLE public.suppliers`, as established by
-  `bootstrap-roles.sql` and `grant-runtime-privileges.sql:53`). After downgrade the role has zero
-  privileges rather than the pre-0036 state.
-- Attack path / failure scenario: A rollback of migration 0036 leaves `arima_ai` with no access at
-  least, breaking the `procurement.search_suppliers` AI tool path (it would fail with
-  `SERVICE_UNAVAILABLE` on every supplier search). The migration is not fully reversible.
-- Fix: In `downgrade()`, conditionally re-grant `USAGE ON SCHEMA public` and
-  `SELECT (id, code, name, is_active) ON TABLE public.suppliers` to the AI role, matching the
-  pre-0036 state. Or document the migration as one-way/irreversible.
+- Where: `rust-api/src/main.rs:300-311`, `rust-api/src/ai_agent.rs:318,536-545`,
+  `rust-api/src/ai_tools.rs:173-211` (query at `:184`), `scripts/db/grant-runtime-privileges.sql:49-54`,
+  `migrations/versions/0036_ai_least_privilege.py:66-72`, `.devcontainer/compose.yaml:28-29,75-76`,
+  `k8s/staging/api.yaml:59-67`, `.github/workflows/arima-core-qualification.yml:169-175`,
+  `scripts/dev-env-setup.sh:67,133-135`, `docs/operations/environment-variables.md:35`,
+  `docs/operations/KUBERNETES-STAGING-PLAN.md:62,75`.
+- Weakness: `ARIMA_DB_AI_URL` is optional and is set in **no** environment. Compose forwards
+  `ARIMA_DB_AI_USER`/`ARIMA_DB_AI_PASSWORD` but never `ARIMA_DB_AI_URL`; the generated URL uses
+  host `127.0.0.1` (unreachable from the app containers, which need `db:5432`); the staging secret
+  contract contains only `RUST_DATABASE_URL`; CI sets only `ARIMA_DB_AI_USER`. `state.ai_database`
+  is therefore always `None` in local, CI and staging, and the supplier tool executes on the
+  `arima_runtime` pool (`ai_tools.rs:198-211`) instead of the `arima_ai` role created by 0036.
+  Independently, the AI-pool query filters `WHERE tenant_id=$1` (`:184`), but `arima_ai` is granted
+  only `SELECT(id, code, name, is_active)` (`grant-runtime-privileges.sql:54`,
+  `0036...py:72`); referencing `tenant_id` requires a privilege the role does not have. No test
+  calls `execute_read_tool` with `Some(ai_pool)`.
+- Concrete failure / repro:
+  1. `bash scripts/arima-rust.sh up`, then in `app-1` `env | grep ARIMA_DB_AI` shows USER and
+     PASSWORD but no URL. `POST /api/v1/ai/agent/runs` with a supplier-search prompt runs the read
+     as `arima_runtime` (broad DML), not `arima_ai`.
+  2. Set `ARIMA_DB_AI_URL=postgres://arima_ai:<pw>@db:5432/arima_dev` in `app-1` and repeat: the
+     tool fails with a permission-denied error at `ai_tools.rs:184` because `tenant_id` is
+     referenced but not granted; the run is finalized as `tool_execution_failed`.
+  The least-privilege boundary is thus both unexercised and unusable; the only working path is the
+  broad runtime role.
+- Fix: Forward `ARIMA_DB_AI_URL` (with `db:5432`) to both Compose app services, add the AI role and
+  URL to the staging secret contract, and fail startup outside local mode when it is absent instead
+  of silently falling back. Either grant `SELECT(tenant_id)` to `arima_ai` (keeping the explicit
+  predicate as defence in depth) or drop the predicate and rely on forced RLS plus `set_tenant`
+  (`ai_tools.rs:178-180`). Add a Rust integration test that supplies a separate AI pool. Keep
+  bootstrap-only credentials out of the API process environment (run bootstrap as a separate step,
+  or unset them before `cargo run`); the `db`-service copy at `compose.yaml:230-231` exists only
+  because `dev-env-setup.sh:194-197` expands them inside that container, so pass them from the host
+  instead.
 
 ---
 
-### [MINOR] SQL injection via ARIMA_DB_AI_USER interpolation in migration 0036 DO block
+### [MAJOR] No enforced secret scanning: the added pre-commit config is inert and points at a nonexistent CI backstop
 
-- Where: `migrations/versions/0036_ai_least_privilege.py:17-21,35` — `_ai_identifier()` reads
-  `os.environ.get("ARIMA_DB_AI_USER", "arima_ai").strip()` into `ai_role_raw`, and line 35
-  interpolates it directly into a SQL string literal: `WHERE rolname = '{ai_role_raw}'`.
-- Weakness: The env var is embedded unescaped into a PL/pgSQL `IF EXISTS` string literal. If
-  `ARIMA_DB_AI_USER` contains a single quote (e.g. `arima_ai'; DROP TABLE suppliers; --`), the
-  injected SQL executes with the migration runner's privileges inside the `DO $$ ... $$` block.
-- Attack path: An operator (or anyone who can set the env var before `alembic upgrade`) sets
-  `ARIMA_DB_AI_USER` to a payload that breaks out of the string literal. The injected statement
-  runs as the migrator role during migration, potentially dropping tables, altering privileges, or
-  exfiltrating data.
-- Fix: Use a parameterized query (`EXECUTE ... USING ai_role_raw`) or properly escape single quotes
-  in `ai_role_raw` before interpolating into the SQL string literal.
-
----
-
-### [MINOR] verify-runtime-security.sql AI role section has incomplete table coverage
-
-- Where: `scripts/db/verify-runtime-security.sql:787-831`.
-- Weakness: The AI-role assertion block explicitly checks no privileges on only six tables
-  (`journal_entries`, `stock_movements`, `stock_balances`, `audit_events`, `integration_outbox`,
-  `ai_agent_runs`). It does not assert schema `USAGE` is held (nor that it is the only schema
-  privilege), and it does not cover other financial/inventory tables that the test suite protects
-  (`purchase_orders`, `goods_receipts`, `sales_invoices`, `supplier_invoices`, `budgets` at
-  `tests/test_tenant_rls.py:1143-1155`). The `REVOKE ALL ON ALL TABLES` in the grant script
-  implicitly covers everything, but the verifier's explicit coverage is incomplete — a future table
-  added without a corresponding `REVOKE ALL` would not be flagged.
-- Attack path / failure scenario: If a future migration creates a new sensitive table and the grant
-  script's blanket `REVOKE ALL ON ALL TABLES` is accidentally omitted or narrowed, the verifier
-  would not catch the AI role gaining implicit access unless that table is added to the explicit
-  list.
-- Fix: Add an explicit schema-`USAGE` check and either extend the table list to cover all
-  financial/inventory/audit/outbox tables, or add a catch-all assertion that `arima_ai` has no
-  table-level privileges on any table except `public.suppliers` (column-level SELECT on four named
-  columns only).
+- Where: `.pre-commit-config.yaml:1-14`; `.github/workflows/` (no gitleaks/secret-scan job in any
+  workflow); `AGENTS.md:81`; `docs/operations/production-runbook.md:23,87`.
+- Weakness: gitleaks exists only as a client-side pre-commit hook. The hook is not installed
+  (`AGENTS.md:81`) and is skippable with `--no-verify`. The config comment promises a CI job in
+  `templates/ci-workflow.yml`, but no `templates/` directory exists in the repository, and no
+  workflow runs gitleaks or an equivalent. There is no server-side backstop, and GitHub native
+  secret scanning/push protection is not recorded as enabled.
+- Concrete failure / repro: add a file containing a live-looking credential (e.g. an OIDC client
+  secret or database URL) and push a branch; no workflow scans the diff or history, so the secret
+  reaches GitHub and can be pulled into a later deployment. The repo's own runbook records this as
+  open gap #1 ("highest-priority security gap", `production-runbook.md:87`).
+- Fix: Add a pinned gitleaks CI job on push/PR (plus a history scan), or enable GitHub secret
+  scanning with push protection and record the exact settings in the runbook. Install the hook
+  locally and remove the reference to the nonexistent template workflow.
 
 ---
 
-### [MINOR] execute_read_tool writes the audit event on the main pool, not the AI pool
+### [MINOR] AI tool audit event can be lost after the AI read has already committed
 
-- Where: `rust-api/src/ai_tools.rs:173-237`.
-- Weakness: When `ai_pool` is `Some`, the suppliers `SELECT` runs on `ai_tx` (the AI pool, committed
-  at lines 193-196), but the audit record is written on `tx` (the main application pool, lines
-  224-237). If `domain::audit(&mut tx, ...)` fails, `tx` is not committed and the function returns
-  `StatusCode::SERVICE_UNAVAILABLE`. The read already happened and was committed on `ai_tx`, but the
-  audit event is lost and the caller records the run as `tool_execution_failed`.
-- Attack path / failure scenario: AI database is healthy; main database has a transient issue during
-  audit write. The supplier search succeeds but is recorded as failed; no audit trace of the tool
-  execution exists, weakening the non-repudiation/audit requirement for AI tool usage.
-- Fix: Treat audit failure as non-fatal for the tool result (log and continue), or commit `tx`
-  separately for the audit. At minimum, document that audit is best-effort on the `ai_pool` path.
+- Where: `rust-api/src/ai_tools.rs:193-196` (`ai_tx.commit()`), `:224-237` (audit + main `tx.commit()`).
+- Weakness: with an AI pool configured, the suppliers read commits on `ai_tx` first; the audit event
+  is then written on the main-pool transaction. If that audit write (or commit) fails, the function
+  returns `SERVICE_UNAVAILABLE` and the agent run is marked failed, but the successful read has no
+  audit record.
+- Concrete failure / repro: configure an AI pool and make the main-pool audit insert fail (pool
+  exhaustion, statement timeout, failover). The suppliers read is committed, the caller returns
+  `tool_execution_failed`, and `audit_events` contains no `ai.agent.tool.executed` row for that read.
+- Fix: Write the audit event before committing `ai_tx` and roll back `ai_tx` if the audit fails (the
+  result count is already known). Over-auditing on a later `ai_tx` commit failure is preferable to
+  an unaudited read.
+
+---
+
+### [MINOR] verify-runtime-security does not assert arima_ai's suppliers privileges are exactly the four granted columns
+
+- Where: `scripts/db/verify-runtime-security.sql:858-902` (explicit AI block),
+  `:904-935` (catch-all), `scripts/db/grant-runtime-privileges.sql:54`.
+- Weakness: the explicit block requires any-column `SELECT` and no `INSERT`/`UPDATE` on
+  `suppliers`, while the catch-all deliberately excludes `suppliers` entirely. A future
+  `GRANT SELECT ON suppliers TO arima_ai` (all columns, including `tenant_id`) or a grant on any
+  other column would pass verification.
+- Concrete failure / repro: run `GRANT SELECT ON TABLE public.suppliers TO arima_ai;` then
+  `scripts/db/verify-runtime-security.sql`. It passes even though the AI role can now read every
+  supplier column, not just the four the tool needs.
+- Fix: Assert `NOT has_table_privilege(ai_user,'public.suppliers','SELECT')`, assert
+  `has_column_privilege` is true for exactly `id, code, name, is_active` and false for `tenant_id`
+  and every other column (catalog scan over `pg_attribute`), and cover
+  `DELETE/TRUNCATE/REFERENCES/TRIGGER` on `suppliers`.
+
+---
+
+### [MINOR] Staging deploy overwrites the operator-owned OIDC ConfigMap with a placeholder issuer, and the smoke test cannot detect it
+
+- Where: `k8s/staging/api.yaml:9-13`;
+  `.github/workflows/kubernetes-staging-manifest-validation.yml:502` (`kubectl apply -k`),
+  `:519-534` (smoke test); `docs/operations/KUBERNETES-STAGING-PLAN.md:84,113`.
+- Weakness: the plan says the `arima-api-config` ConfigMap is created/verified out-of-band, but the
+  deploy job copies `k8s/staging` (including `api.yaml`) and applies the whole set, resetting
+  `ARIMA_OIDC_ISSUER`/`ARIMA_OIDC_JWKS_URL` to the `staging-identity.example.invalid` placeholder
+  on every deploy.
+- Concrete failure / repro: dispatch the staging workflow with `deploy=true`. The live ConfigMap
+  is reset to the placeholder; every token from the real staging issuer is rejected with 401; the
+  smoke test still passes because it only checks health endpoints and anonymous `/api/v1/me` → 401.
+- Fix: Exclude `arima-api-config` from the applied kustomization (or fail the deploy if it contains
+  `.invalid`/placeholder values), assert the live ConfigMap issuer equals the expected staging
+  issuer, and add an authenticated smoke check before declaring success.
+
+---
+
+### [MINOR] Documented grant/verify rollout omits required role env vars and conflicts with the optional AI role
+
+- Where: `docs/operations/pre-deployment-runbook.md:28-46` (exports only at `:30`, command at `:45`);
+  `scripts/db/grant-runtime-privileges.sql:2-4`; `scripts/db/verify-runtime-security.sql:4,725-731`.
+- Weakness: the runbook exports `MIGRATION_DATABASE_URL` and `ARIMA_DB_RUNTIME_USER` only, but the
+  grant script requires `ARIMA_DB_AI_USER` and the verifier requires `ARIMA_DB_AI_USER` and
+  `ARIMA_DB_MIGRATOR_USER`. Without `ARIMA_DB_AI_USER`, psql leaves `:"ai_user"` undefined and the
+  grant script aborts on the first AI statement, so `REVOKE EXECUTE ... FROM PUBLIC`
+  (`grant-runtime-privileges.sql:52`) and the suppliers column grant (`:54`) never run. The
+  verifier also raises `AI role % does not exist` when `arima_ai` is absent, although migration
+  0036 is documented as a no-op in that case.
+- Concrete failure / repro: follow §2 exactly in a shell without `ARIMA_DB_AI_USER`; the
+  `psql ... -f scripts/db/grant-runtime-privileges.sql` command errors on `FROM :"ai_user"` and
+  stops, leaving the AI/PUBLIC hardening unapplied.
+- Fix: Export `ARIMA_DB_AI_USER` (and `ARIMA_DB_MIGRATOR_USER` for the verifier) in §2, make the
+  verifier's AI section conditional on role existence to match 0036 (or declare the role
+  mandatory), and document the PUBLIC-EXECUTE revoke.
+
+---
+
+### [MINOR] RLS/role audit doc is stale relative to the migration head
+
+- Where: `docs/architecture/rls-audit.md:3-5,16-21,64-79`.
+- Weakness: the document is scoped to head `0028_ai_provenance` with 67 tenant tables and three DB
+  roles; HEAD is `0036_ai_least_privilege` (`tests/test_migration_lineage.py:51`), migrations
+  0031–0036 added roughly 12 more tenant-owned tables (collections, budget/encumbrance, cycle
+  counts, AP payment controls), and `arima_ai` is not mentioned. It was modified in this delta but
+  still describes the old state.
+- Concrete failure / repro: compare the doc's counts/role list with
+  `scripts/qualification/rls-audit.sql` output at HEAD; the table count and role inventory differ.
+- Fix: Regenerate the audit at 0036 (including `arima_ai` and the 0031–0036 tables) or mark the
+  document historical and link to a current one.
+
+---
+
+## Additional minor observations (summarized)
+
+1. `tests/test_tenant_rls.py:1095,1136,1216` hardcode `arima_ai` while the role name is configurable
+   via `ARIMA_DB_AI_USER`; renaming the role silently skips all three AI boundary tests.
+2. `ARIMA_OIDC_CLIENT_ID` is consumed at `rust-api/src/main.rs:133` but forwarded by neither
+   `.devcontainer/compose.yaml:35-38` nor the staging ConfigMap (`k8s/staging/api.yaml:9-13`), so
+   browser PKCE sign-in never appears and operators must paste bearer tokens.
+3. `.github/workflows/dependency-security.yml:71` and `deny.toml` do not apply the documented
+   `RUSTSEC-2026-0459` exception (`.github/security-exceptions.md:29-40`), so that security gate
+   stays red and can mask a genuinely new advisory.
+4. Compose puts `ARIMA_DB_ADMIN_PASSWORD`, `ARIMA_DB_MIGRATOR_PASSWORD` and
+   `ARIMA_DB_AI_PASSWORD` in the app containers and the AI password in the `db` container
+   (`.devcontainer/compose.yaml:21-29,68-76,225-231`). They are bootstrap inputs, but they are also
+   visible to the API process, while `docs/operations/environment-variables.md:25` says the admin
+   identity must never be in an API service. Local-only, but it widens credential exposure.
 
 ---
 
 ## Controls verified — no finding
 
-- **Least privilege on suppliers**: `grant-runtime-privileges.sql:49-53` revokes all table/sequence/
-  function privileges from `ai_user`, then grants only `SELECT (id, code, name, is_active)` on
-  `public.suppliers`. Migration `0036.py:63` mirrors this.
-- **No runtime DELETE on ai_agent_runs**: `grant-runtime-privileges.sql:29` revokes DELETE on
-  `ai_agent_runs` from `runtime_user`; `verify-runtime-security.sql:83` asserts it. The AI role has
-  no privileges on `ai_agent_runs` at all (verify lines 821-824).
-- **AI role may not write to financial/inventory tables**: verify lines 801-824 assert no
-  SELECT/INSERT/UPDATE/DELETE on `journal_entries`, `stock_movements`, `stock_balances`,
-  `audit_events`, `integration_outbox`, `ai_agent_runs` for `ai_user`.
-- **Forced RLS on suppliers**: `suppliers` has a `tenant_id` column (confirmed at
-  `tests/test_tenant_rls.py:1238-1239`); the verify script's table scan (lines 15-40) requires RLS
-  enabled AND forced on every `tenant_id` table. `arima_ai` is `NOBYPASSRLS` (verify line 792), so
-  forced RLS applies to its supplier reads.
-- **Fail-closed authorization in Rust**: `execute_read_tool` re-authorizes in-transaction and
-  enforces `principal.tenant_id == tenant && principal.user_id == actor`
-  (`ai_tools.rs:142-145`). The only registered tool is `procurement.search_suppliers`
-  (`ai_tools.rs:61-63,107-115`). `can_use_tool` denies all unregistered tools (`ai_tools.rs:71-72`).
-- **Injection**: All `ai_tools.rs` queries are parameterized (`$1`/`$2`; the `ILIKE` pattern is a
-  bound parameter). `ai_agent.rs` queries use `.bind()` throughout. The migration quotes the role
-  identifier via `identifier_preparer.quote` (`0036.py:17-21,29`), so `ARIMA_DB_AI_USER` cannot
-  inject through the GRANT/REVOKE `EXECUTE` statements — only through the `IF EXISTS` literal
-  (reported above as minor).
-- **Transaction boundaries**: No transaction is held across a network call. `create_run` commits its
-  setup transaction before `provider.complete()`; `finalize_run` opens a new transaction afterward
-  (`ai_agent.rs:436-438`). `execute_read_tool` uses short-lived transactions on separate pools.
-- **Secrets**: No secret values are printed, committed, or placed in URLs/query strings/client
-  bundles. `ARIMA_DB_AI_URL` is documented at `docs/operations/environment-variables.md:34` as an
-  optional PostgreSQL URL using the `arima_ai` role; it must be treated like other DB credentials.
-- **Dead-code scaffolding**: `can_use_tool`/`tool_descriptors`/`ToolAuditContext::mcp_tool_call`
-  (`ai_tools.rs:65-105`) are `#[allow(dead_code)]` scaffolding permitted by AGENTS.md, with unit
-  tests covering them. No MCP endpoint is wired yet.
+- **OIDC validation (Rust):** asymmetric algorithm allow-list (`auth.rs:366-368`), HTTPS issuer
+  (`:171-176,391-393`), issuer/audience/exp/iat/sub validation (`:405-415`), future-`iat` check
+  (`:423-433`), `user_metadata` claim rejection (`:370-375`), token size cap (`:18,394-396`),
+  JWKS same-origin pinning with no credentials/query/fragment and no redirects (`:178-195,244-267,
+  284-289`), bounded JWKS refresh (`:313-364`). Python parity applies the same algorithm, issuer,
+  audience, required-claim and claim-path restrictions (`app/auth.py:89-164`).
+- **Tenant context:** transaction-local `set_config('app.tenant_id', ..., true)`
+  (`domain.rs:82-91`, `auth.rs:476-480`); principal lookup scoped by tenant/issuer/subject with
+  active user/tenant checks (`auth.rs:482-535`).
+- **AI tool boundary:** allowlisted single read-only tool and strict argument validation
+  (`ai_tools.rs:61-73,107-115`); in-transaction authorization and principal/tenant/actor match
+  (`ai_tools.rs:135-167`); prompt boundary treats tool output as data, the second model call has no
+  tools, and output is validated (`ai_agent.rs:507-535,536-646`).
+- **LLM provider hardening:** HTTPS except loopback, no embedded credentials/query/fragment
+  (`ai_provider.rs:16-36`), redirects disabled (`:75-79`), bounded response and content
+  (`:38-44,118-146`), key kept server-side (`:80-82,108-110`).
+- **Outbox/webhook:** webhook URL HTTPS/loopback-only with no credentials/query/fragment and
+  ≥32-char secret (`rust-api/src/bin/outbox-worker.rs:128-145`), short-lived HS256 delivery token
+  with payload hash (`:263-287`), redirects disabled (`:466`); receiver fixture verifies the
+  signature and payload hash with constant-time comparison
+  (`scripts/qualification/webhook_receiver_fixture.py:206,244-267`).
+- **PHP client:** rejects header injection and dot segments, HTTPS except loopback, redirects and
+  inherited auth disabled (`integrations/php-client/src/Client.php:38-48,102-133,172-225`).
+- **RLS and grants:** catalog audit requires ENABLE+FORCE RLS and tenant-predicated USING/WITH CHECK
+  on every tenant-owned table (`scripts/qualification/rls-audit.sql:8-100`); AI role
+  membership/SET escalation scan and table catch-all (`verify-runtime-security.sql:721-786,904-935`);
+  two-tenant AI isolation test (`tests/test_tenant_rls.py:1214-1282`); `PUBLIC` EXECUTE revoked
+  (`grant-runtime-privileges.sql:52`).
+- **DB roles and migrations:** non-superuser `NOINHERIT NOBYPASSRLS` roles and fail-closed AI
+  password guard (`scripts/db/bootstrap-roles.sql:11-72`, `scripts/dev-env-setup.sh:153-160`); single
+  Alembic head 0036 with tested lineage (`tests/test_migration_lineage.py:37-61`); 0036 is
+  conditional on role existence and its downgrade restores the least-privilege state
+  (`0036_ai_least_privilege.py:52-99`).
+- **AP payment controls:** post-lock tenant comparisons
+  (`ap_payment_controls.rs:491-494,746-749,874-877,1078-1084`), creator≠approver
+  (`:512-519`), append-only approvals (`grant-runtime-privileges.sql:32-35`), posting blocks
+  HELD/REJECTED/unapproved payments (`settlement.rs:243-278`).
+- **Web UI:** dynamic values are escaped or written via `textContent` (`web/app.js:142,512,
+  930-999`); PKCE verifier/state/token stay in memory, state is checked, and callback origin/source
+  are validated (`web/app.js:244-500`).
+- **Secret handling:** no secret values committed; `.devcontainer/.env` is ignored and mode 0600
+  (`scripts/dev-env-setup.sh:38,79`); Kubernetes secrets are referenced via `secretKeyRef`
+  (`k8s/staging/outbox-worker.yaml:63-78`); no bearer tokens or credentials are logged
+  (`rust-api/src/observability.rs`).
 
 ## Evidence method
 
-Read-only review of the seven files in scope plus the existing `.ship/audits/security.md` and
-`audits/devops.md` for context. No live system was exploited or modified. Findings marked as
-incorrect in prior audits (test transaction-abort masking, cross-tenant isolation test gap,
-hardcoded `'arima_ai'` role name) were re-checked against the actual code and are not reported,
-because the tests use separate transactions per operation, the tenant-isolation test does seed two
-tenants, and migration 0036 reads the role name from `ARIMA_DB_AI_USER` rather than hardcoding it.
-Secret values are referenced by location only and are not reproduced in this report.
+- Enumerated the exact 123-file delta with `git diff --name-status ef7f48d..81c4ea6` (read-only).
+- Read the changed security-relevant files and their exact diffs (`auth.rs`, Compose/staging
+  manifests, `ai_tools.rs`, `settlement.rs`, DB scripts, tests); grepped the tree for RLS policy
+  templates, `SECURITY DEFINER`, `PUBLIC` grants, `AssertSqlSafe`, secret/env names and logging of
+  credentials.
+- Static review only: no tests, builds, Compose, database or cluster were executed; no files were
+  modified or committed; secret values are referenced by location only.

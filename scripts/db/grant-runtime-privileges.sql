@@ -66,3 +66,12 @@ REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM :"ai_read_user";
 REVOKE ALL ON ALL FUNCTIONS IN SCHEMA public FROM :"ai_read_user";
 GRANT USAGE ON SCHEMA public TO :"ai_read_user";
 GRANT SELECT (id, code, name, is_active) ON TABLE public.suppliers TO :"ai_read_user";
+
+-- Verify the grant took effect
+DO $$
+BEGIN
+    IF NOT has_table_privilege(:'ai_read_user', 'public.suppliers', 'SELECT') THEN
+        RAISE EXCEPTION 'AI read role % lacks SELECT on public.suppliers after grant', :'ai_read_user';
+    END IF;
+END;
+$$;

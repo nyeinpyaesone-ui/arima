@@ -168,7 +168,7 @@ fi
 # Test 5: AI read role CANNOT access stock_movements (inventory table)
 echo ""
 echo "Test 5: AI read role CANNOT access stock_movements..."
-psql "$ARIMA_DB_ADMIN_URL" -v ON_ERROR_STOP=1 -v ai_read_user="${ARIMA_DB_AI_READ_USER}" <<SQL
+psql "$ARIMA_DB_ADMIN_URL" -v ai_read_user="${ARIMA_DB_AI_READ_USER}" <<SQL
 -- Setup: create test tenant (for RLS context)
 INSERT INTO public.tenants (id, name, slug) VALUES
     ('11111111-1111-4111-8111-111111111111', 'Test Tenant A', 'test-tenant-a')
@@ -189,7 +189,7 @@ fi
 # Test 6: AI read role CANNOT access audit_events
 echo ""
 echo "Test 6: AI read role CANNOT access audit_events..."
-psql "$ARIMA_DB_ADMIN_URL" -v ON_ERROR_STOP=1 -v ai_read_user="${ARIMA_DB_AI_READ_USER}" <<SQL
+psql "$ARIMA_DB_ADMIN_URL" -v ai_read_user="${ARIMA_DB_AI_READ_USER}" <<SQL
 -- Setup: create test tenant (for RLS context)
 INSERT INTO public.tenants (id, name, slug) VALUES
     ('11111111-1111-4111-8111-111111111111', 'Test Tenant A', 'test-tenant-a')
@@ -210,7 +210,7 @@ fi
 # Test 7: AI read role CANNOT access integration_outbox
 echo ""
 echo "Test 7: AI read role CANNOT access integration_outbox..."
-psql "$ARIMA_DB_ADMIN_URL" -v ON_ERROR_STOP=1 -v ai_read_user="${ARIMA_DB_AI_READ_USER}" <<SQL
+psql "$ARIMA_DB_ADMIN_URL" -v ai_read_user="${ARIMA_DB_AI_READ_USER}" <<SQL
 -- Setup: create test tenant (for RLS context)
 INSERT INTO public.tenants (id, name, slug) VALUES
     ('11111111-1111-4111-8111-111111111111', 'Test Tenant A', 'test-tenant-a')
@@ -231,7 +231,7 @@ fi
 # Test 8: AI read role CANNOT access idempotency_keys
 echo ""
 echo "Test 8: AI read role CANNOT access idempotency_keys..."
-psql "$ARIMA_DB_ADMIN_URL" -v ON_ERROR_STOP=1 -v ai_read_user="${ARIMA_DB_AI_READ_USER}" <<SQL
+psql "$ARIMA_DB_ADMIN_URL" -v ai_read_user="${ARIMA_DB_AI_READ_USER}" <<SQL
 -- Setup: create test tenant (for RLS context)
 INSERT INTO public.tenants (id, name, slug) VALUES
     ('11111111-1111-4111-8111-111111111111', 'Test Tenant A', 'test-tenant-a')

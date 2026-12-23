@@ -3,19 +3,22 @@ name: ARIMA Dependency Security
 on:
   push:
     branches:
-      - arima
       - main
     paths:
       - "rust-api/Cargo.toml"
       - "rust-api/Cargo.lock"
       - "deny.toml"
+      - "rust-toolchain.toml"
+      - "scripts/ci/install-rust-toolchain.sh"
       - ".github/workflows/dependency-security.yml"
   pull_request:
-    branches: [arima, main]
+    branches: [main]
     paths:
       - "rust-api/Cargo.toml"
       - "rust-api/Cargo.lock"
       - "deny.toml"
+      - "rust-toolchain.toml"
+      - "scripts/ci/install-rust-toolchain.sh"
       - ".github/workflows/dependency-security.yml"
   schedule:
     # Weekly scan catches advisories disclosed after the last dependency change.

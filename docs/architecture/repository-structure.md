@@ -26,7 +26,6 @@ ARIMA is a Rust/Axum modular monolith with PostgreSQL as the authoritative busin
 | `web/` | Embedded dependency-free browser preview served at `/app/` | Preview; limited workflow screens, not a production frontend |
 | `api/openapi.yaml` | Versioned OpenAPI description for the public HTTP contract; keep route coverage and release metadata checks aligned | Active contract |
 | `integrations/php-client/` | Separately versioned PHP client integration and its tests; not part of the Rust API crate | Active integration |
-| `supabase/` | Supabase project configuration, integration-specific migrations, auth hooks and database tests | Identity integration assets; remote application is separate |
 | `migrations/` | Alembic environment and ordered PostgreSQL application-schema history | Authoritative during migration |
 | `tests/` | Python compatibility, API, tenant and database qualification tests | Active |
 | `scripts/dev-env-setup.sh` | Reproducible local/Dev Container bootstrap | Active |
@@ -99,8 +98,8 @@ Do not create empty directories or move modules solely to make the tree resemble
 The repository is organized by runtime boundary and responsibility, not by file extension. Preserve these established top-level boundaries:
 
 - **Runtime code:** `app/` (Python compatibility implementation), `rust-api/` (Rust target), and `web/` (embedded preview).
-- **Contracts and integrations:** `api/`, `integrations/`, and `supabase/`.
-- **Data lineage:** `migrations/` for the application Alembic history; Supabase-owned migrations remain under `supabase/migrations/`.
+- **Contracts and integrations:** `api/` and `integrations/`.
+- **Data lineage:** `migrations/` for the application Alembic history.
 - **Delivery and local infrastructure:** `.github/workflows/`, `.devcontainer/`, `k8s/`, and `nginx/`.
 - **Engineering automation:** `scripts/`, with database, CI and qualification tasks grouped by purpose.
 - **Documentation:** `docs/`, grouped by audience and operational responsibility.

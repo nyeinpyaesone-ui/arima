@@ -26,7 +26,7 @@ ARIMA's canonical backend is Rust/Axum with PostgreSQL as the authoritative busi
 - Production cluster provisioning, production traffic migration, DNS or ingress cutover.
 - Production database migration or schema writes.
 - Switching the root Dockerfile or removing Python/FastAPI.
-- Enabling the Supabase tenant hook remotely or changing production Auth configuration.
+- Enabling an identity-provider tenant hook remotely or changing production Auth configuration.
 - Introducing Redis, a message broker, service mesh, Helm, operators or GPU/NVIDIA workloads without a separate demonstrated requirement.
 - Treating the current browser preview as a production-ready ERP frontend.
 

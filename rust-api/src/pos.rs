@@ -671,7 +671,7 @@ mod tests {
             env::remove_var("ARIMA_OIDC_ISSUER");
             env::remove_var("ARIMA_OIDC_AUDIENCE");
             env::remove_var("ARIMA_OIDC_TENANT_CLAIM");
-            env::remove_var("SUPABASE_JWKS_URL");
+            env::remove_var("ARIMA_OIDC_JWKS_URL");
         }
         admin.close().await;
         runtime.close().await;
@@ -812,7 +812,7 @@ mod tests {
             env::remove_var("ARIMA_OIDC_ISSUER");
             env::remove_var("ARIMA_OIDC_AUDIENCE");
             env::remove_var("ARIMA_OIDC_TENANT_CLAIM");
-            env::remove_var("SUPABASE_JWKS_URL");
+            env::remove_var("ARIMA_OIDC_JWKS_URL");
         }
         admin.close().await;
         runtime.close().await;

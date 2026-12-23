@@ -125,8 +125,8 @@ struct AuthConfig {
 
 /// Same-origin public runtime configuration for the embedded preview.
 /// Returns only public OIDC values ({issuer, client_id}); each is null when
-/// its environment variable (or the Supabase-derived issuer) is unset, in
-/// which case the browser preview falls back to paste-token connection.
+/// its environment variable is unset, in which case the browser preview
+/// falls back to paste-token connection.
 async fn auth_config() -> Json<AuthConfig> {
     Json(AuthConfig {
         issuer: auth::configured_issuer().ok(),

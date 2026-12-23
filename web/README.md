@@ -15,7 +15,7 @@ Open `http://localhost:10000/app/`. The page probes the same API's `GET /health/
 
 ## Browser sign-in (OIDC Authorization Code + PKCE)
 
-Sign-in buttons (topbar and each connect panel) appear only when the API exposes a public OIDC configuration at the same-origin `GET /app/config.json`: `{issuer, client_id}`. The issuer is derived exactly as for token validation (`ARIMA_OIDC_ISSUER`, otherwise `SUPABASE_URL` + `/auth/v1`); `client_id` comes from `ARIMA_OIDC_CLIENT_ID`. Both values are public and are the only values that endpoint returns. When either is unset they are null, the buttons stay hidden, and the existing paste-token connection below remains the fallback, unchanged.
+Sign-in buttons (topbar and each connect panel) appear only when the API exposes a public OIDC configuration at the same-origin `GET /app/config.json`: `{issuer, client_id}`. The issuer comes from `ARIMA_OIDC_ISSUER`; `client_id` comes from `ARIMA_OIDC_CLIENT_ID`. Both values are public and are the only values that endpoint returns. When either is unset they are null, the buttons stay hidden, and the existing paste-token connection below remains the fallback, unchanged.
 
 When enabled, **Sign in** runs a dependency-free Authorization Code + PKCE flow:
 

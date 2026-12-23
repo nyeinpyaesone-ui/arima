@@ -12,9 +12,17 @@ name: rust-clippy analyze
 on:
   push:
     branches: [ "main" ]
+    paths:
+      - "rust-api/**"
+      - "rust-toolchain.toml"
+      - ".github/workflows/rust-clippy.yml"
   pull_request:
     # The branches below must be a subset of the branches above
     branches: [ "main" ]
+    paths:
+      - "rust-api/**"
+      - "rust-toolchain.toml"
+      - ".github/workflows/rust-clippy.yml"
   schedule:
     - cron: '45 21 * * 2'
 

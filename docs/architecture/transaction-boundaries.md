@@ -42,7 +42,7 @@ current handler implementations rather than a proposed target architecture.
 
 | Class | Boundary | Current examples |
 |---|---|---|
-| **Atomic (single transaction)** | Business mutation + tenant-local set + RBAC + idempotency + audit + optional outbox + stock functions, all committed or rolled back together | Finance accounts/periods/journals (`finance.rs`), invoice posting (`invoice_posting.rs`), settlements (`settlement.rs`), treasury (`treasury.rs`), inventory/stock (`inventory.rs`, `stock_ops.rs`), procurement (`procurement.rs`), commerce/fulfillment (`commerce.rs`, `fulfillment.rs`), POS (`pos.rs`, `pos_close.rs`), ERP extension mutations (`erp_extensions.rs`), supplier advances (`supplier_advances.rs`) |
+| **Atomic (single transaction)** | Business mutation + tenant-local set + RBAC + idempotency + audit + optional outbox + stock functions, all committed or rolled back together | Finance accounts/periods/journals (`finance.rs`), invoice posting (`invoice_posting.rs`), settlements (`settlement.rs`), treasury (`treasury.rs`), inventory/stock (`inventory.rs`, `stock_ops.rs`), procurement (`procurement/`), commerce/fulfillment (`commerce.rs`, `fulfillment/`), POS (`pos.rs`, `pos_close.rs`), ERP extension mutations (`erp_extensions.rs`), supplier advances (`supplier_advances.rs`) |
 | **Outbox-propagated (eventually consistent)** | Source transaction commits the business row and outbox row; the separate outbox worker leases rows, delivers signed HTTP events, and records acknowledgement/failure through granted database functions | `rust-api/src/bin/outbox-worker.rs`; contracts in `docs/operations/outbox-worker.md` and `docs/integration/webhook-receiver-contract.md` |
 | **AI orchestration (multi-transaction)** | Run-start transaction inserts `ai_agent_runs(PROCESSING)` + audit + idempotency claim and commits before the external provider call. Provider output is parsed/validated without authoritative writes, then a finalization transaction stores result/status + audit + idempotency completion | `rust-api/src/ai_agent.rs` (`create_run`, `finalize_run`, `recover_stale_runs`) |
 | **Read-only / reporting** | Open transaction, set tenant, authorize in transaction, run bounded query/report, then end transaction without writes | `finance_integrity.rs`, `finance_reports.rs`, `finance_statement_reports.rs`, list endpoints across modules |
@@ -51,7 +51,7 @@ current handler implementations rather than a proposed target architecture.
 ### Atomic path shape
 
 A typical mutating handler follows this shape (see `finance.rs::create_journal`,
-`invoice_posting.rs::post`, `pos_close.rs::close_session`, `fulfillment.rs::post_return`):
+`invoice_posting.rs::post`, `pos_close.rs::close_session`, `fulfillment/returns.rs::post_return`):
 
 ```text
 authorize(headers, pool, permission)                  -- fast fail before opening tx
@@ -141,4 +141,4 @@ transaction:
   [ADR-013](adr/ADR-013-schema-per-domain.md)
 - [Outbox worker](../operations/outbox-worker.md)
 - [Idempotency retention](../operations/idempotency-retention.md)
-- [AI agent integration](../integration/AI-AGENT.md)
+- [AI coordinator boundary and status](../operations/ERP-IMPLEMENTATION-ROADMAP.md)

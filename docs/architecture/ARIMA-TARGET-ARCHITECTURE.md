@@ -109,7 +109,7 @@ flowchart TB
 - Validate issuer, audience, signature, expiry and trusted tenant mapping for access tokens.
 - Do not log credentials, authorization headers, payment secrets or unrestricted personal data.
 - External integration credentials are managed by deployment secret stores, never committed.
-- AI or automation integrations cannot directly commit authoritative financial or inventory state outside normal use cases and policies. AI runs/proposals carry server-assigned immutable `ai_generated` provenance; the shared runtime DB pool remains a dated deferral (see `docs/integration/AI-AGENT.md`) with allowlist/strict-schema/no-write-tool controls.
+- AI or automation integrations cannot directly commit authoritative financial or inventory state outside normal use cases and policies. AI runs/proposals carry server-assigned immutable `ai_generated` provenance; tool execution uses the read-only `arima_ai` role only when `ARIMA_DB_AI_URL` is set and otherwise falls back to the shared runtime DB pool (see `docs/operations/environment-variables.md` and the AI coordinator boundary in `docs/operations/ERP-IMPLEMENTATION-ROADMAP.md`) with allowlist/strict-schema/no-write-tool controls.
 
 ## Implementation and cutover gates
 

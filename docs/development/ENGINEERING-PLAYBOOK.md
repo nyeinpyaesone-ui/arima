@@ -36,7 +36,7 @@ Deliver a controlled, auditable Rust ERP application with qualified tenant isola
 - Use a Rust/Axum/Tokio modular monolith. Keep domain/application rules, HTTP transport, PostgreSQL persistence and external adapters separated by responsibility.
 - PostgreSQL is the authoritative source of business, financial, identity-mapping, audit and durable outbox state.
 - SQLx is the Rust data-access/transaction layer. Alembic under `migrations/` remains the one schema history until a separately reviewed and approved migration handover. Never run parallel migration histories.
-- Supabase is an OIDC identity provider/integration, not the ERP authorization database. The API resolves tenant membership and permissions against trusted server-side records and enforces database RLS.
+- The OIDC identity provider is not the ERP authorization database. The API resolves tenant membership and permissions against trusted server-side records and enforces database RLS.
 - The outbox is durable only when its event is committed in the same transaction as the business mutation. Delivery is at-least-once; receivers deduplicate by stable event identity.
 - Redis, if later justified, may cache or coordinate. It must not own balances, journals, idempotency, approvals, durable queues or correctness locks.
 - Do not introduce a broker, service split, Kubernetes, a new frontend stack or another database because a diagram depicts it. Require a measured need, operational owner, cost/free-tier check where relevant, threat model and accepted ADR first.
@@ -52,7 +52,6 @@ Follow the actual repository map in `docs/architecture/repository-structure.md`.
 - `app/`: Python compatibility/parity reference until cutover approval.
 - `migrations/`: authoritative Alembic revisions; immutable after shared application.
 - `api/openapi.yaml`: public API contract; keep synchronized with actual route behavior.
-- `supabase/`: source-controlled project config, SQL and disposable/local qualification; remote application is a separate authorized operation.
 - `scripts/`, `scripts/qualification/`, `.github/workflows/`: reusable local and CI automation.
 - `web/`: current dependency-free browser preview, not evidence of a completed React frontend.
 - `docs/architecture/adr/`, `docs/development/`, `docs/integration/`, `docs/operations/`: decisions, coding/developer guidance, contracts and operations.
@@ -83,7 +82,7 @@ Break work into independently reviewable vertical slices. A slice should normall
 - Separate local administrator, migration-owner, application runtime and outbox-worker roles. The API must not receive migration-owner or admin credentials.
 - Keep secrets out of Git, issue trackers, Notion, logs, images, build args and browser bundles. Use ignored local files for disposable development secrets and approved secret stores for hosted environments.
 - Validate configuration names and semantics against `docs/operations/environment-variables.md`; do not invent values or copy production credentials into staging/development.
-- CI uses disposable databases and synthetic credentials. Remote Supabase, Render, Vercel, Railway or other hosted resources are not CI fixtures.
+- CI uses disposable databases and synthetic credentials. Remote identity-provider, Render, Vercel, Railway or other hosted resources are not CI fixtures.
 - No new hosted resource, paid plan, environment secret, database, service or deployment is created until the need, plan eligibility/free limits, owner and explicit authorization are established.
 
 ## 6. Development flow

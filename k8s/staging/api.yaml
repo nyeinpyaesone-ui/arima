@@ -9,8 +9,8 @@ data:
   ARIMA_OIDC_AUDIENCE: "authenticated"
   ARIMA_OIDC_TENANT_CLAIM: "tenant_id"
   # Set these to the approved STAGING identity provider only.
-  SUPABASE_URL: "https://staging-identity.example.invalid"
-  SUPABASE_JWKS_URL: "https://staging-identity.example.invalid/auth/v1/.well-known/jwks.json"
+  ARIMA_OIDC_ISSUER: "https://staging-identity.example.invalid/auth/v1"
+  ARIMA_OIDC_JWKS_URL: "https://staging-identity.example.invalid/auth/v1/.well-known/jwks.json"
 ---
 apiVersion: apps/v1
 kind: Deployment

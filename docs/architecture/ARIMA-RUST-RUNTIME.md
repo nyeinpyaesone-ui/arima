@@ -9,7 +9,7 @@ This document is the single runtime map for the existing ARIMA Rust implementati
 | Runtime | Rust stable, Tokio, Axum | One modular-monolith API process; the local development topology may run two identical instances behind Nginx. |
 | Database access | PostgreSQL through SQLx | PostgreSQL is authoritative. Rust connects with `RUST_DATABASE_URL`; use a native `postgres://` or `postgresql://` URL. |
 | Schema evolution | Existing Alembic migration lineage | Keep `alembic.ini` and `migrations/versions/` as the canonical schema history. Do not create duplicate SQLx migrations for existing tables. |
-| Identity | Supabase Auth / OIDC discovery / JWKS | Verify issuer, audience, signature, expiry and subject; resolve the external identity to an active local user and tenant. |
+| Identity | OIDC discovery / JWKS | Verify issuer, audience, signature, expiry and subject; resolve the external identity to an active local user and tenant. |
 | Authorization | Tenant-scoped RBAC and PostgreSQL RLS | Derive permissions from local role assignments. Set tenant context transaction-locally; never trust user-editable JWT metadata for authorization. |
 | Finance | Double-entry ledger, journals, invoice posting and settlement | Use PostgreSQL numeric values for money; post business and ledger effects atomically. |
 | Inventory | Receipts, issues, reservations, transfers and adjustments | Use the existing inventory and stock-operation handlers and tenant-scoped records. |
@@ -19,7 +19,7 @@ This document is the single runtime map for the existing ARIMA Rust implementati
 ## Existing source map
 
 - Application composition and process startup: `rust-api/src/main.rs`
-- OIDC/JWKS verification, Supabase issuer handling and local identity resolution: `rust-api/src/auth.rs`
+- OIDC/JWKS verification and local identity resolution: `rust-api/src/auth.rs`
 - Shared authorization, tenant context, audit and idempotency primitives: `rust-api/src/domain.rs`
 - Accounting and ledger: `finance.rs`, `finance_ops.rs`, `finance_integrity.rs`, `finance_reports.rs`, `finance_statement_reports.rs`
 - Invoice posting and settlements: `invoice_posting.rs`, `settlement.rs`
@@ -29,7 +29,7 @@ This document is the single runtime map for the existing ARIMA Rust implementati
 - POS and shift close: `pos.rs`, `pos_close.rs`
 - Treasury: `treasury.rs`
 - Shared operational documents and operational routes: `operations.rs`
-- AI planner, provider and read-only tools: `ai_agent.rs`, `ai_provider.rs`, `ai_tools.rs` (bounded, provenance-tagged, no write tools; shared runtime DB pool is a dated deferral in `docs/integration/AI-AGENT.md`)
+- AI planner, provider and read-only tools: `ai_agent.rs`, `ai_provider.rs`, `ai_tools.rs` (bounded, provenance-tagged, no write tools; uses the read-only `arima_ai` pool when `ARIMA_DB_AI_URL` is set and otherwise falls back to the main runtime pool — see `docs/operations/environment-variables.md` and the AI coordinator boundary in `docs/operations/ERP-IMPLEMENTATION-ROADMAP.md`)
 - API contract and transport/observability primitives: `contract.rs`, `observability.rs`, `logging.rs` and `api/openapi.yaml`
 - Durable outbox worker: `rust-api/src/bin/outbox-worker.rs` (operator requeue script: `scripts/operations/requeue-outbox-dead-letter.sh`)
 
@@ -79,8 +79,8 @@ The committed `rust-api/Cargo.lock` and `--locked` build/test commands are the r
 
 ## Qualification and release boundary
 
-Rust Core qualification is **exact-head**: check the required checks (`Rust compile and release build`, `Rust and PostgreSQL qualification`) on the current PR SHA and verify critical DB-backed tests were not skipped; historical runs, zero-job/`startup_failure` observations or stale-head successes are not current evidence. `security-scans.yml` is path-filtered to lockfile/Dockerfile/policy changes, so its green runs apply only to those exact heads. PHP integration qualification is likewise commit-specific until Composer and PHPUnit execute. Supabase RLS ACL, tenant-hook and migration successes are commit-specific checks and do not replace Rust business qualification or prove production cutover readiness.
+Rust Core qualification is **exact-head**: check the required checks (`Rust compile and release build`, `Rust and PostgreSQL qualification`) on the current PR SHA and verify critical DB-backed tests were not skipped; historical runs, zero-job/`startup_failure` observations or stale-head successes are not current evidence. `security-scans.yml` is path-filtered to lockfile/manifest/Dockerfile/policy changes, so its green runs apply only to those exact heads. PHP integration qualification is likewise commit-specific until Composer and PHPUnit execute.
 
 Images and release artifacts follow ADR-014: numeric UID 10001, OCI labels, read-only/dropped-capability smoke, pinned cargo-audit/Trivy HIGH/CRITICAL scans, version-only GHCR tags captured as digests in `release-manifest.json`, and SBOM/provenance requests. Staging manifests remain zero-digest templates until the operator supplies real digests and an approved default-deny NetworkPolicy and passes `scripts/operations/staging-deploy-preflight.py`.
 
-Keep the Python API and current production deployment unchanged until Rust API parity, security review, staging smoke tests, backup/restore, rollback and operational ownership are independently evidenced. This document does not authorize a production deployment or hosted Supabase mutation.
+Keep the Python API and current production deployment unchanged until Rust API parity, security review, staging smoke tests, backup/restore, rollback and operational ownership are independently evidenced. This document does not authorize a production deployment or hosted identity-provider mutation.

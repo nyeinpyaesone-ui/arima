@@ -40,9 +40,7 @@ DO
                   67 |                67 |              67 |                         67 | t
 ```
 
-No deployed staging/production database was accessed. Supabase `auth` schema/RLS is covered
-separately by Supabase qualification workflows and is outside this `public` business-schema
-audit.
+No deployed staging/production database was accessed. Identity-provider `auth` schema/RLS is outside this `public` business-schema audit.
 
 ## Role and privilege evidence
 

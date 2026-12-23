@@ -30,7 +30,7 @@ Every mutation requires an `Idempotency-Key` (8–200 characters). Reuse it only
 
 A thin Composer client is available at [`integrations/php-client`](../../integrations/php-client/README.md).
 It forwards the user's OIDC access token to Rust and preserves the route paths
-listed in this contract. It does not connect directly to PostgreSQL or Supabase,
+listed in this contract. It does not connect directly to PostgreSQL or the identity provider,
 implement ERP business rules, or retry mutations automatically. HTTPS is
 required except for loopback development URLs. See its README for installation,
 configuration, typed errors, idempotency requirements and unit tests.
@@ -136,4 +136,4 @@ AR collections Phase 1 adds a read-only worklist (`GET /api/v1/finance/collectio
 
 ## Integration boundaries
 
-PostgreSQL owns business and financial truth. Redis may support bounded cache, rate limits or coordination but must never own idempotency, stock, orders, receipts or ledger truth. Supabase Auth is an OIDC identity provider; local tenant/user/role mapping and PostgreSQL RLS remain authoritative for ERP authorization. Cross-domain events must use a transactional outbox before asynchronous delivery. Do not introduce a broker or microservice split without measured need.
+PostgreSQL owns business and financial truth. Redis may support bounded cache, rate limits or coordination but must never own idempotency, stock, orders, receipts or ledger truth. OIDC Auth is an external identity provider; local tenant/user/role mapping and PostgreSQL RLS remain authoritative for ERP authorization. Cross-domain events must use a transactional outbox before asynchronous delivery. Do not introduce a broker or microservice split without measured need.

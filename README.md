@@ -44,11 +44,10 @@ Read the [user guide](docs/user/USER-GUIDE.md) before evaluating the preview. It
 | Compatibility runtime | `app/` contains the Python/FastAPI compatibility implementation. The root `Dockerfile` still builds this runtime; the Rust API has a separate `rust-api/Dockerfile`. Runtime migration is governed by roadmap cutover gates. |
 | Business data | PostgreSQL is authoritative for business, financial, tenant, audit and durable integration state. |
 | Application schema | `migrations/` is the Alembic application-schema history. SQLx is the Rust data-access layer, not a second migration system. |
-| Supabase integration | `supabase/` contains Supabase CLI configuration, integration-specific migrations and qualification tests. It does not replace the application schema history or server-side ERP authorization. |
 | Identity and authorization | OIDC/JWKS identity validation combines with server-side identity, membership and permission records, tenant-scoped transactions and PostgreSQL RLS. |
 | Browser client | `web/` is a vanilla HTML/CSS/JavaScript preview embedded and served at `/app/`; it is not a separate React/Vite production frontend. |
 | Background delivery | A Rust outbox worker delivers PostgreSQL outbox events at least once; receivers must deduplicate using stable event identity. |
-| Optional cache | Redis is optional and non-authoritative. It must not own financial or inventory truth, idempotency or durable outbox delivery. |
+| Optional cache | Redis is optional, cache/coordination-only and non-authoritative; see [Redis cache and streams policy](docs/operations/redis-best-practices.md). It must not own financial or inventory truth, idempotency or durable outbox delivery. |
 
 Keep the modular-monolith boundary. New services, brokers, mandatory infrastructure dependencies, frontend build systems or alternative schema-migration systems require demonstrated need and an accepted architecture decision. See the [target architecture](docs/architecture/ARIMA-TARGET-ARCHITECTURE.md).
 
@@ -57,7 +56,7 @@ Keep the modular-monolith boundary. New services, brokers, mandatory infrastruct
 ### Prerequisites
 
 - Git
-- Docker Engine with Docker Compose v2
+- Docker Engine with Docker Compose v2, or Podman with a Compose provider (`podman compose` or `podman-compose`)
 - Rust toolchain pinned in `rust-toolchain.toml`, including `rustfmt` and `clippy`
 - Python version pinned in `.python-version` for compatibility tests and migration tooling
 - VS Code Dev Containers or GitHub Codespaces (optional)

@@ -96,6 +96,15 @@ async fn post_supplier_payment(
     post_settlement(state, headers, id, input, false).await
 }
 
+// `approval_status` is an AP-only control: it exists on supplier_payments (0035) but not on
+// customer_receipts, so selecting it unconditionally made every receipt posting fail with 42703.
+fn settlement_header_sql(table: &str, party_col: &str, date_col: &str, receipt: bool) -> String {
+    let approval_col = if receipt { "" } else { ",approval_status" };
+    format!(
+        "SELECT {party_col} AS party_id,currency,amount::text,status{approval_col},{date_col}::text AS effective_date,posted_journal_id FROM {table} WHERE tenant_id=$1 AND id=$2 FOR UPDATE"
+    )
+}
+
 async fn post_settlement(
     state: AppState,
     headers: HeaderMap,
@@ -203,9 +212,7 @@ async fn post_settlement(
         unreachable!()
     };
 
-    let header_sql = format!(
-        "SELECT {party_col} AS party_id,currency,amount::text,status,approval_status,{date_col}::text AS effective_date,posted_journal_id FROM {table} WHERE tenant_id=$1 AND id=$2 FOR UPDATE"
-    );
+    let header_sql = settlement_header_sql(table, party_col, date_col, receipt);
     let header = sqlx::query(sqlx::AssertSqlSafe(header_sql.as_str()))
         .bind(principal.tenant_id)
         .bind(document_id)
@@ -529,7 +536,15 @@ async fn post_settlement(
 
 #[cfg(test)]
 mod tests {
-    use super::positive_decimal;
+    use super::{positive_decimal, settlement_header_sql};
+
+    #[test]
+    fn settlement_header_query_only_selects_approval_status_for_supplier_payments() {
+        let receipt = settlement_header_sql("customer_receipts", "customer_id", "received_on", true);
+        assert!(!receipt.contains("approval_status"));
+        let payment = settlement_header_sql("supplier_payments", "supplier_id", "paid_on", false);
+        assert!(payment.contains("approval_status"));
+    }
 
     #[test]
     fn settlement_allocations_match_numeric_20_4_storage_precision() {

@@ -61,6 +61,7 @@ pub(crate) fn routes() -> Router<AppState> {
 // These are compile-time verified static queries with hardcoded table/column names.
 
 // Receivables aging detail query
+#[allow(dead_code)]
 const RECEIVABLES_AGING_DETAIL: &str = r###"
     WITH invoice_allocations AS (
         SELECT
@@ -123,6 +124,7 @@ const RECEIVABLES_AGING_DETAIL: &str = r###"
 "###;
 
 // Receivables aging summary query
+#[allow(dead_code)]
 const RECEIVABLES_AGING_SUMMARY: &str = r###"
     WITH invoice_allocations AS (
         SELECT
@@ -173,6 +175,7 @@ const RECEIVABLES_AGING_SUMMARY: &str = r###"
 "###;
 
 // Payables aging detail query
+#[allow(dead_code)]
 const PAYABLES_AGING_DETAIL: &str = r###"
     WITH invoice_allocations AS (
         SELECT
@@ -240,6 +243,7 @@ const PAYABLES_AGING_DETAIL: &str = r###"
 "###;
 
 // Payables aging summary query
+#[allow(dead_code)]
 const PAYABLES_AGING_SUMMARY: &str = r###"
     WITH invoice_allocations AS (
         SELECT

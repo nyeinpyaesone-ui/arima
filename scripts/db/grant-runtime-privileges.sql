@@ -63,9 +63,7 @@ GRANT SELECT (id, code, name, is_active) ON TABLE public.suppliers TO :"ai_user"
 -- MCP endpoint and AI tool calls for database-level least privilege.
 REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM :"ai_read_user";
 REVOKE ALL ON ALL FUNCTIONS IN SCHEMA public FROM :"ai_read_user";
--- Prevent SET ROLE to runtime user (least privilege)
--- Use :runtime_user (identifier syntax) not :"runtime_user" (string literal) for ROLE name
-REVOKE SET ON ROLE :runtime_user FROM :"ai_read_user";
+-- SET ROLE to runtime_user is prevented by not granting membership (no GRANT arima_runtime TO arima_ai_read)
 GRANT USAGE ON SCHEMA public TO :"ai_read_user";
 -- Direct column-limited GRANT (PostgreSQL supports this natively)
 GRANT SELECT (id, code, name, is_active) ON TABLE public.suppliers TO :"ai_read_user";

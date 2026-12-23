@@ -2,20 +2,36 @@
 
 Compact engineering instructions for agents working in this repo. `README.md` is orientation; `docs/development/ENGINEERING-PLAYBOOK.md` owns lifecycle/review; `docs/development/CODING-STANDARDS.md` is loaded into OpenCode via `opencode.json` instructions. `docs/user/` is end-user guidance, not engineering policy.
 
+Keep this file stable: volatile facts (migration head, toolchain/dependency versions) are referenced or derived, never duplicated here, so routine changes don't churn the instructions.
+
 ## Architecture that changes how you work
 
-- **Rust is canonical:** `rust-api/` (`arima-api`, edition 2024, Axum/Tokio/SQLx); toolchain pinned in `rust-toolchain.toml` (1.100.1, `rustfmt` + `clippy`). `main.rs` is the composition root. The crate is bin-only (no lib target), so `clippy -D warnings` fails on unused `pub` items — not-yet-wired scaffolding needs targeted `#[allow(dead_code)]` plus tests.
+- **Rust is canonical:** `rust-api/` (`arima-api`, edition 2024, Axum/Tokio/SQLx); toolchain pinned in `rust-toolchain.toml` (components: `rustfmt` + `clippy`; version lives only there). `main.rs` is the composition root. The crate is bin-only (no lib target), so `clippy -D warnings` fails on unused `pub` items — not-yet-wired scaffolding needs targeted `#[allow(dead_code)]` plus tests.
 - **Outbox worker is a separate binary:** `rust-api/src/bin/outbox-worker.rs`, built by root `Dockerfile.outbox-worker`, with its own health server on `ARIMA_OUTBOX_HEALTH_PORT` (default 10001, `/health/live` + `/health/ready` only).
-- **`web/` is vanilla HTML/CSS/JS** embedded with `include_str!` and served at `/app/`. **Rebuild Rust after any `web/` edit**; a unit test asserts asset linkage.
+- **`web/` is vanilla HTML/CSS/JS** embedded with `include_str!` and served at `/app/`.
 - **`app/` is the Python/FastAPI parity runtime**; root `Dockerfile` builds it, `rust-api/Dockerfile` builds the Rust API image. Cutover is roadmap-gated, not source-gated.
-- **`integrations/php-client/`** is an independent PHP 8.5 Composer package, path-filtered `php-integration.yml`; no lockfile committed, so CI runs `composer update` then `composer install` in that directory.
-- **PostgreSQL is authoritative.** `migrations/` (Alembic) is the single app-schema lineage; head is `0036_ai_least_privilege`. Never rename, reorder, or edit applied revisions. `supabase/migrations/` is a separate auth/RLS lineage — do not mix them. Downgrade SQL must use `ALTER TABLE ... DROP CONSTRAINT IF EXISTS` and `ALTER TABLE ... DROP COLUMN IF EXISTS` — PostgreSQL rejects bare `DROP CONSTRAINT ... ON table` / `DROP COLUMN ... ON table`.
+- **`integrations/php-client/`** is an independent PHP Composer package (version per its own `composer.json`), path-filtered `php-integration.yml`; no lockfile committed, so CI runs `composer update` then `composer install` in that directory.
+- **PostgreSQL is authoritative.** `migrations/` (Alembic) is the single app-schema lineage; head is the newest revision in `migrations/versions/` (`ls migrations/versions/ | sort | tail -1`). `supabase/migrations/` is a separate auth/RLS lineage — do not mix them. Downgrade SQL must use `ALTER TABLE ... DROP CONSTRAINT IF EXISTS` and `ALTER TABLE ... DROP COLUMN IF EXISTS` — PostgreSQL rejects bare `DROP CONSTRAINT ... ON table` / `DROP COLUMN ... ON table`.
 - **Modular monolith only:** no new service, broker, frontend build tree, or second migration system without an accepted ADR.
-- **SQLx 0.9 is Postgres-only** (`default-features=false`, no `query!`). `sqlx::query` needs `SqlSafeStr`; dynamic SQL uses audited `AssertSqlSafe` with branch-selected identifiers and bound values.
-- **jsonwebtoken 12** has exactly one crypto backend (`rust_crypto`); key constructors return `Result` — propagate, do not `unwrap` on production paths.
+- **Kubernetes staging is the accepted deploy platform** (ADR-011, ADR-014; plan `docs/operations/KUBERNETES-STAGING-PLAN.md` authorizes staging qualification only, never prod changes). `k8s/staging/` holds digest-pinned kustomize manifests (namespace `arima-staging`); `kubernetes-staging-manifest-validation.yml` is path-filtered (manifests, outbox-worker sources, `Dockerfile.outbox-worker`, preflight script) and only renders + kubeconform-validates + runs `scripts/operations/staging-deploy-preflight.py`. Never `kubectl apply` by hand (deploy command: CI section below).
+- **SQLx is Postgres-only** (`default-features=false`, no `query!`). `sqlx::query` needs `SqlSafeStr`; dynamic SQL uses audited `AssertSqlSafe` with branch-selected identifiers and bound values.
+- **jsonwebtoken** has exactly one crypto backend (`rust_crypto`); key constructors return `Result` — propagate, do not `unwrap` on production paths.
 - **`api/openapi.yaml` is the contract.** The coverage script textually matches Rust `.route(...)` method+path only; it never starts the server and does not validate schemas. `/api/v1/accounts` remains documented without a Rust route.
-- **Business routes omit `/api/v1`** in `.route(...)`; `main.rs` nests them under `/api/v1`. Service routes (`/`, `/health/*`, `/app/*`, `/api/v1/me`) are top-level.
-- **`scripts/db/verify-runtime-security.sql`** is the runtime ACL contract, run by local bootstrap and `tests/test_tenant_rls.py`. It asserts direct and SET-reachable privileges for the runtime and outbox-worker roles. Keep it passing when you change grants, roles, or SECURITY DEFINER functions. Companion: `scripts/db/grant-runtime-privileges.sql`.
+- **Business routes omit `/api/v1`** in `.route(...)`; `main.rs` nests them under `/api/v1`. Service routes (`/`, `/health/*`, `/app/*`, `/api/v1/me`, `/metrics`) are top-level.
+- **`scripts/db/verify-runtime-security.sql`** is the runtime ACL contract (direct and SET-reachable privileges for the runtime and outbox-worker roles), run by local bootstrap and `tests/test_tenant_rls.py`; companion `scripts/db/grant-runtime-privileges.sql`.
+
+## Implementation quick map (change type → mandatory follow-ups)
+
+| You are changing… | You must also… |
+|---|---|
+| schema (`migrations/`) | add a new Alembic revision (single parent, tested downgrade); never edit applied ones |
+| grants / roles / SECURITY DEFINER functions | update `scripts/db/grant-runtime-privileges.sql` **and** keep `scripts/db/verify-runtime-security.sql` green (run via `tests/test_tenant_rls.py`) |
+| `web/` assets | rebuild Rust (`include_str!` embeds them; a unit test asserts linkage) |
+| a business route | follow the route-nesting rules above; describe it in `api/openapi.yaml`, run `check-openapi-coverage.sh`, add contract tests |
+| money / inventory / payroll writes | follow Non-negotiable constraints (tenant scope, audit, immutability, exact `NUMERIC`) |
+| anything doing external delivery | use the outbox; never hold a DB transaction across a network call |
+| `k8s/staging/` manifests or outbox-worker sources | the staging-manifest workflow path-filter catches it; deploy only via the gated dispatch in the CI section |
+| outbox worker env/behavior | update `docs/operations/outbox-worker.md` and the metrics grant list in the same change |
 
 ## Commands (repo root; use `--locked` for Cargo)
 
@@ -56,11 +72,12 @@ OpenCode shortcuts: `/arima-check`, `/arima-qualify`, `/arima-review` (defined i
 
 ## CI and git discipline
 
-- All CI/CD runs on GitHub-hosted runners (`ubuntu-24.04`); no local Docker or test execution qualifies. Remote qualification: `gh workflow run arima-core-qualification.yml --ref <branch>`, then `gh run watch <run-id>`. Remote PHP: `gh workflow run php-integration.yml --ref <branch>`.
+- CI/CD runs on GitHub-hosted runners; qualification workflows pin their own runner image (check `runs-on:` in the workflow). No local Docker or test execution qualifies. Remote qualification: `gh workflow run arima-core-qualification.yml --ref <branch>`, then `gh run watch <run-id>`. Remote PHP: `gh workflow run php-integration.yml --ref <branch>`.
+- Staging deploy (ask first): `gh workflow run kubernetes-staging-manifest-validation.yml --ref main -f deploy=true -f confirm=arima-staging [-f image-tag=<ghcr-tag>]` — the `confirm` input must be exactly `arima-staging` or the deploy job fails closed.
 - `arima.code-workspace` tasks wrap the same commands; none verify local HEAD matches origin, so push first or you qualify a stale head (check drift: `git rev-list --count origin/main..<branch>`).
 - `opencode.json` permissions: `git push *`, `gh workflow run *`, `gh pr merge *`, `docker compose down *`, `rm -rf *` all require **ask**; `cargo publish *` is **deny**. Ask before committing, force pushes, merges, or deployments.
 - Git identity is already set (`nyeinpyaesone-ui` / `nyeinpyaesone-ui@users.noreply.github.com`); do not change it. Stage explicit paths and check `git diff --cached --stat`.
-- `.pre-commit-config.yaml` is present (gitleaks v8.30.1, client-side secret scan); no `.git/hooks/pre-commit` is installed, so commits proceed without a local hook unless `pre-commit install` is run.
+- `.pre-commit-config.yaml` is present (gitleaks, client-side secret scan); no `.git/hooks/pre-commit` is installed, so commits proceed without a local hook unless `pre-commit install` is run.
 - Work in a clean worktree/branch off `origin/main`. PR refs for closed/merged PRs: `gh pr list --state all`. GitHub API calls can TLS-timeout — retry; git refs are the source of truth.
 - Pushing `refs/tags/v0.1.0` fails server-side (GH013, phantom rules-engine state; GitHub Support ticket pending). Do not re-run probe experiments. All other tag names push fine.
 
@@ -78,10 +95,12 @@ OpenCode shortcuts: `/arima-check`, `/arima-qualify`, `/arima-review` (defined i
 - `/metrics` excludes outbox metrics (worker logs them); API runtime role has no `EXECUTE` on `arima_outbox_metrics()`.
 - AI boundary is app-layer only: one allowlisted read-only tool (`procurement.search_suppliers`, permission `procurement.suppliers.read`); no MCP endpoint wired; `rust-api/src/ai_tools.rs` MCP scaffolding under `#[allow(dead_code)]` — keep markers and tests until an endpoint calls them.
 - Idempotency pruning is operator-only via `public.arima_prune_idempotency_keys` (migration `0027_idempotency_retention`, no scheduler); runtime role has no `DELETE` on `idempotency_keys`; dead-letter replay uses `scripts/operations/requeue-outbox-dead-letter.sh`.
+- `rust-clippy.yml` and `hadolint.yml` are GitHub template SARIF workflows, not gates: `ubuntu-latest`, upload-only (`continue-on-error`/`no-fail`). rust-clippy runs `cargo clippy` at the repo root, where there is no `Cargo.toml` (the crate lives in `rust-api/`), so it lints nothing; hadolint scans only `./Dockerfile`, not `Dockerfile.outbox-worker`. Never cite them as qualification evidence.
+- `.ship/` is tracked ship-pipeline state (gates, audits, handoffs, `state.yml`) — pipeline artifacts, not application code; the roadmap owns product status, not this directory.
 
 ## Ponytail skill
 
-Allowed at `lite` or `full` only, never `ultra`. It never overrides arima standards: tenant-scoped permission-checked idempotent audited financial writes, transaction-local `set_config('app.tenant_id', ...)`, `NUMERIC` for money/quantities, SQLx parameterized/`SqlSafeStr` safety, outbox idempotency keys, `#[allow(dead_code)]` only on tested not-yet-wired scaffolding. Follow Ponytail-assisted changes with `/arima-review`.
+Allowed at `lite` or `full` only, never `ultra`. It never overrides the Non-negotiable constraints above, SQLx safety, or the `#[allow(dead_code)]` rule (tested, not-yet-wired scaffolding only). Follow Ponytail-assisted changes with `/arima-review`.
 
 ## Key references
 
@@ -91,4 +110,5 @@ Allowed at `lite` or `full` only, never `ultra`. It never overrides arima standa
 - `docs/architecture/ARIMA-TARGET-ARCHITECTURE.md` — boundaries and accepted ADRs
 - `docs/operations/environment-variables.md` — env/secret contract
 - `docs/operations/outbox-worker.md` — worker contract, metrics grant list, replay runbook
+- `docs/operations/KUBERNETES-STAGING-PLAN.md` — staging topology and deploy authorization scope (ADR-011/ADR-014)
 - `docs/integration/API-CONTRACT.md` — Python/Rust parity contract

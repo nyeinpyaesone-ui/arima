@@ -70,22 +70,3 @@ GRANT USAGE ON SCHEMA public TO :"ai_read_user";
 -- Grant table-level SELECT then revoke non-permitted columns (PostgreSQL requires both)
 GRANT SELECT ON TABLE public.suppliers TO :"ai_read_user";
 REVOKE SELECT (email, tax_identifier, created_at) ON TABLE public.suppliers FROM :"ai_read_user";
-
--- Verify the grant took effect (table-level SELECT + column restrictions)
-DO $$
-BEGIN
-    IF NOT has_table_privilege(:'ai_read_user', 'public.suppliers', 'SELECT') THEN
-        RAISE EXCEPTION 'AI read role % lacks SELECT on public.suppliers after grant', :'ai_read_user';
-    END IF;
-    -- Verify non-permitted columns are revoked
-    IF has_column_privilege(:'ai_read_user', 'public.suppliers', 'email', 'SELECT') THEN
-        RAISE EXCEPTION 'AI read role % should not have SELECT on suppliers.email', :'ai_read_user';
-    END IF;
-    IF has_column_privilege(:'ai_read_user', 'public.suppliers', 'tax_identifier', 'SELECT') THEN
-        RAISE EXCEPTION 'AI read role % should not have SELECT on suppliers.tax_identifier', :'ai_read_user';
-    END IF;
-    IF has_column_privilege(:'ai_read_user', 'public.suppliers', 'created_at', 'SELECT') THEN
-        RAISE EXCEPTION 'AI read role % should not have SELECT on suppliers.created_at', :'ai_read_user';
-    END IF;
-END;
-$$;

@@ -58,9 +58,6 @@ REVOKE EXECUTE ON ALL FUNCTIONS IN SCHEMA public FROM PUBLIC;
 GRANT USAGE ON SCHEMA public TO :"ai_user";
 -- Direct column-limited GRANT (PostgreSQL supports this natively)
 GRANT SELECT (id, code, name, is_active) ON TABLE public.suppliers TO :"ai_user";
--- Belt-and-suspenders: explicitly revoke non-permitted columns in case
--- REVOKE ALL didn't clear column-level privileges from prior migrations
-REVOKE SELECT (email, tax_identifier, created_at) ON TABLE public.suppliers FROM :"ai_user";
 
 -- AI read role (arima_ai_read): separate read-only role for tool execution
 -- with column-limited SELECT on suppliers only. This role is used by the
@@ -71,6 +68,3 @@ REVOKE ALL ON ALL FUNCTIONS IN SCHEMA public FROM :"ai_read_user";
 GRANT USAGE ON SCHEMA public TO :"ai_read_user";
 -- Direct column-limited GRANT (PostgreSQL supports this natively)
 GRANT SELECT (id, code, name, is_active) ON TABLE public.suppliers TO :"ai_read_user";
--- Belt-and-suspenders: explicitly revoke non-permitted columns in case
--- REVOKE ALL didn't clear column-level privileges from prior migrations
-REVOKE SELECT (email, tax_identifier, created_at) ON TABLE public.suppliers FROM :"ai_read_user";

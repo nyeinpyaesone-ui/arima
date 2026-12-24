@@ -637,7 +637,7 @@ async fn recompute_approval_status(
             return Ok("REJECTED".to_owned());
         }
         sqlx::query(
-            "UPDATE supplier_payments SET approval_status='APPROVED', approved_by=$2, approved_at=NULL WHERE id=$1",
+            "UPDATE supplier_payments SET approval_status='APPROVED', approved_by=$2, approved_at=now() WHERE id=$1",
         )
         .bind(payment_id)
         .bind(approved_by)
@@ -786,9 +786,10 @@ async fn hold_payment(
         .into_response();
     }
     if sqlx::query(
-        "UPDATE supplier_payments SET approval_status='HELD', hold_reason=$1 WHERE id=$2",
+        "UPDATE supplier_payments SET approval_status='HELD', hold_reason=$1, hold_by=$2 WHERE id=$3",
     )
     .bind(&reason)
+    .bind(p.user_id)
     .bind(payment_id)
     .execute(&mut *tx)
     .await
@@ -797,7 +798,7 @@ async fn hold_payment(
         return domain::error_response(StatusCode::CONFLICT, "payment hold could not be applied")
             .into_response();
     }
-    let response = json!({"id":payment_id,"approval_status":"HELD","hold_reason":reason});
+    let response = json!({"id":payment_id,"approval_status":"HELD","hold_reason":reason,"hold_by":p.user_id});
     if audit(
         &mut tx,
         p.tenant_id,
@@ -835,7 +836,7 @@ async fn release_hold(
     let Some(pool) = s.database else {
         return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
     };
-    let p = match principal(&h, &pool, "finance.supplier_payments.hold").await {
+    let p = match principal(&h, &pool, "finance.supplier_payments.release_hold").await {
         Ok(p) => p,
         Err(e) => return e.into_response(),
     };
@@ -854,8 +855,7 @@ async fn release_hold(
         return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable")
             .into_response();
     }
-    let p = match domain::authorize_principal(&p, "finance.supplier_payments.hold")
-    {
+    let p = match domain::authorize_principal(&p, "finance.supplier_payments.release_hold") {
         Ok(p) => p,
         Err(status) => {
             return domain::error_response(status, "authorization failed").into_response();
@@ -877,7 +877,7 @@ async fn release_hold(
         unreachable!()
     };
     let row = sqlx::query(
-        "SELECT tenant_id,status,approval_status FROM supplier_payments WHERE id=$1 FOR UPDATE",
+        "SELECT tenant_id,status,approval_status,hold_by FROM supplier_payments WHERE id=$1 FOR UPDATE",
     )
     .bind(payment_id)
     .fetch_optional(&mut *tx)
@@ -898,6 +898,7 @@ async fn release_hold(
     }
     let payment_status: String = row.get("status");
     let approval_status: String = row.get("approval_status");
+    let hold_by: Option<Uuid> = row.get("hold_by");
     if payment_status != "DRAFT" {
         return domain::error_response(
             StatusCode::CONFLICT,
@@ -909,8 +910,16 @@ async fn release_hold(
         return domain::error_response(StatusCode::CONFLICT, "payment is not on hold")
             .into_response();
     }
+    // Segregation of duties: the user who placed the hold cannot release it.
+    if hold_by == Some(p.user_id) {
+        return domain::error_response(
+            StatusCode::FORBIDDEN,
+            "hold placer cannot release their own hold",
+        )
+        .into_response();
+    }
     if sqlx::query(
-        "UPDATE supplier_payments SET approval_status='PENDING', hold_reason=NULL WHERE id=$1",
+        "UPDATE supplier_payments SET approval_status='PENDING', hold_reason=NULL, hold_by=NULL WHERE id=$1",
     )
     .bind(payment_id)
     .execute(&mut *tx)
@@ -920,7 +929,7 @@ async fn release_hold(
         return domain::error_response(StatusCode::CONFLICT, "payment hold could not be released")
             .into_response();
     }
-    let response = json!({"id":payment_id,"approval_status":"PENDING","hold_reason":null});
+    let response = json!({"id":payment_id,"approval_status":"PENDING","hold_reason":null,"hold_by":null});
     if audit(
         &mut tx,
         p.tenant_id,

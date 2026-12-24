@@ -410,6 +410,9 @@ async fn verified_claims(token: &str) -> Result<(String, Uuid), AuthError> {
         .into_iter()
         .map(str::to_owned)
         .collect();
+    // Enforce `nbf` whenever a token carries it, without requiring it: OIDC
+    // does not mandate `nbf` and many compliant providers omit it.
+    validation.validate_nbf = true;
 
     let claims = decode::<Value>(token, &key, &validation)
         .map_err(|_| AuthError::InvalidToken)?

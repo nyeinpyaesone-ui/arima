@@ -37,14 +37,21 @@ pub(crate) fn connect_pool(database_url: &str) -> Result<PgPool, sqlx::Error> {
 /// Read the primary database URL from `RUST_DATABASE_URL` (or `DATABASE_URL`),
 /// mirroring `main.rs` startup validation.
 pub(crate) fn primary_database_url() -> Result<String, std::io::Error> {
-    std::env::var("RUST_DATABASE_URL")
+    let url = std::env::var("RUST_DATABASE_URL")
         .or_else(|_| std::env::var("DATABASE_URL"))
         .map_err(|_| {
             std::io::Error::new(
                 std::io::ErrorKind::NotFound,
                 "RUST_DATABASE_URL or DATABASE_URL must be configured",
             )
-        })
+        })?;
+    if url.trim().is_empty() {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "database URL must not be empty",
+        ));
+    }
+    Ok(url)
 }
 
 /// Read the optional AI least-privilege database URL from `ARIMA_DB_AI_URL`.
@@ -59,39 +66,70 @@ pub(crate) fn ai_database_url() -> Option<String> {
 mod tests {
     use super::*;
 
+    /// Snapshot and restore a single env var around a closure, so parallel
+    /// tests mutating process-global environment do not race with each other
+    /// or leave state for other test modules.
+    fn with_env_var<F>(key: &str, set: Option<&str>, f: F)
+    where
+        F: FnOnce(),
+    {
+        let prior = std::env::var(key).ok();
+        match set {
+            Some(v) => unsafe {
+                std::env::set_var(key, v);
+            },
+            None => unsafe {
+                std::env::remove_var(key);
+            },
+        }
+        f();
+        match prior {
+            Some(v) => unsafe {
+                std::env::set_var(key, v);
+            },
+            None => unsafe {
+                std::env::remove_var(key);
+            },
+        }
+    }
+
     #[test]
     fn primary_database_url_missing_returns_io_not_found() {
         // Unset both vars; expect NotFound, not a panic.
-        unsafe {
-            std::env::remove_var("RUST_DATABASE_URL");
-            std::env::remove_var("DATABASE_URL");
-        }
-        let err = primary_database_url().unwrap_err();
-        assert_eq!(err.kind(), std::io::ErrorKind::NotFound);
+        with_env_var("RUST_DATABASE_URL", None, || {
+            with_env_var("DATABASE_URL", None, || {
+                let err = primary_database_url().unwrap_err();
+                assert_eq!(err.kind(), std::io::ErrorKind::NotFound);
+            });
+        });
     }
 
     #[test]
     fn ai_database_url_none_when_unset() {
-        unsafe {
-            std::env::remove_var("ARIMA_DB_AI_URL");
-        }
-        assert_eq!(ai_database_url(), None);
+        with_env_var("ARIMA_DB_AI_URL", None, || {
+            assert_eq!(ai_database_url(), None);
+        });
     }
 
     #[test]
     fn ai_database_url_returns_configured_value() {
-        unsafe {
-            std::env::set_var(
-                "ARIMA_DB_AI_URL",
-                "postgres://arima_ai:pw@db:5432/arima_dev",
-            );
-        }
-        assert_eq!(
-            ai_database_url(),
-            Some("postgres://arima_ai:pw@db:5432/arima_dev".to_owned())
+        with_env_var(
+            "ARIMA_DB_AI_URL",
+            Some("postgres://arima_ai:pw@db:5432/arima_dev"),
+            || {
+                assert_eq!(
+                    ai_database_url(),
+                    Some("postgres://arima_ai:pw@db:5432/arima_dev".to_owned())
+                );
+            },
         );
-        unsafe {
-            std::env::remove_var("ARIMA_DB_AI_URL");
-        }
+    }
+
+    #[test]
+    fn primary_database_url_empty_returns_invalid_input() {
+        with_env_var("RUST_DATABASE_URL", Some(""), || {
+            let err = primary_database_url().unwrap_err();
+            assert_eq!(err.kind(), std::io::ErrorKind::InvalidInput);
+        });
     }
 }

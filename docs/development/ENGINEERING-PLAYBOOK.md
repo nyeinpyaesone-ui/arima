@@ -79,7 +79,7 @@ Break work into independently reviewable vertical slices. A slice should normall
 - Use the repository's pinned Rust toolchain and committed `rust-api/Cargo.lock`; dependency-sensitive Cargo commands use `--locked`.
 - Bootstrap only an isolated local PostgreSQL/Dev Container environment using the checked-in scripts. Never point developer or CI bootstrap at production.
 - Preserve the paired local credential file and PostgreSQL volume. Do not regenerate credentials against an existing persistent volume or delete a volume to fix a credential mismatch.
-- Separate local administrator, migration-owner, application runtime and outbox-worker roles. The API must not receive migration-owner or admin credentials.
+- Separate local administrator, migration-owner, application runtime, outbox-worker and read-only AI tool (`arima_ai`) roles. The API must not receive migration-owner or admin credentials; when `ARIMA_DB_AI_URL` is set, AI tool reads use the dedicated read-only role.
 - Keep secrets out of Git, issue trackers, Notion, logs, images, build args and browser bundles. Use ignored local files for disposable development secrets and approved secret stores for hosted environments.
 - Validate configuration names and semantics against `docs/operations/environment-variables.md`; do not invent values or copy production credentials into staging/development.
 - CI uses disposable databases and synthetic credentials. Remote identity-provider, Render, Vercel, Railway or other hosted resources are not CI fixtures.
@@ -117,10 +117,10 @@ Do not claim a command ran if it was not run. Distinguish unavailable tools, sta
 
 - PostgreSQL is the source of truth. Use exact `NUMERIC`/decimal arithmetic for money and quantities, explicit currency/unit semantics, UTC timestamps and documented rounding.
 - Use tenant-aware primary/unique keys, foreign keys, indexes and constraints. Add RLS policies to every tenant-owned table and test with the real least-privilege runtime role.
-- Runtime and worker roles must be non-superuser, `NOBYPASSRLS`, and must not own protected tables. Table owners and superusers can bypass ordinary RLS behavior; tests must not run only as an owner.
+- Runtime, worker and read-only AI roles must be non-superuser, `NOBYPASSRLS`, and must not own protected tables. Table owners and superusers can bypass ordinary RLS behavior; tests must not run only as an owner.
 - Where required, enable and force RLS; validate both read and write policies. Missing tenant context must deny access, not fall back to a global tenant.
 - Set tenant context transaction-locally (for example `set_config('app.tenant_id', ..., true)`) and keep it inside the same transaction as protected queries. Never store tenant context in pooled session state.
-- Separate schema migration ownership from application runtime. Apply grants narrowly; worker access is limited to the documented outbox functions/tables.
+- Separate schema migration ownership from application runtime. Apply grants narrowly; worker access is limited to the documented outbox functions/tables, and AI role access is limited to allowlisted read-only supplier columns.
 - Every migration has a single parent, deterministic upgrade and a tested downgrade or documented forward-recovery rationale. Never rename/reorder/rewrite a revision applied to a shared environment; add a forward migration.
 - Test upgrade → downgrade → upgrade against disposable PostgreSQL, including populated fixtures where relevant. Check schema state and grants after each transition.
 - Do not add SQLx migrations in parallel with Alembic during the migration period. Do not run remote migrations from CI or local bootstrap.
@@ -374,7 +374,7 @@ Before concurrent assignment, inspect every branch/PR for overlapping files, mig
 All gates are conjunctive; no single green workflow or merged PR substitutes for them.
 
 - [ ] **G0 — Reproducible platform:** Dev Container/Compose and CI admission succeed; exact-head locked Rust fmt/Clippy/build/tests pass; PostgreSQL 17 disposable qualification passes.
-- [ ] **G1 — Database/security:** Alembic upgrade/downgrade/re-upgrade verified; runtime/worker roles are non-owner, non-superuser, NOBYPASSRLS; RLS deny-by-default and cross-tenant negative tests pass; OIDC/RBAC/tenant mapping independently reviewed.
+- [ ] **G1 — Database/security:** Alembic upgrade/downgrade/re-upgrade verified; runtime/worker/read-only AI roles are non-owner, non-superuser, NOBYPASSRLS; RLS deny-by-default and cross-tenant negative tests pass; OIDC/RBAC/tenant mapping independently reviewed.
 - [ ] **G2 — Procurement/inventory:** source-linked receiving/returns, movement/reservation/transfer/adjustment, UOM policy, concurrency and ledger/balance reconciliation pass.
 - [ ] **G3 — Sales/fulfillment:** order, shipment, return and related stock/document transitions are idempotent, atomic and tenant-isolated.
 - [ ] **G4 — POS/finance:** manual cash acceptance restriction, verified non-cash settlement, webhook/replay/reversal policy, session close, balanced journal, AP/AR and subledger/GL reconciliation pass.

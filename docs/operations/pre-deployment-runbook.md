@@ -116,7 +116,7 @@ placeholder manifests.
 | `staging` environment variable `STAGING_KUBE_CONTEXT` (non-production) | absent |
 | Published release API and worker images with digests | produced by tag-driven `release.yml` via `reusable-container-publish.yml`; dispatch staging with `image-tag=<published tag>` |
 | Approved live default-deny NetworkPolicy plus narrow API/worker, DNS, database and webhook exceptions | default-deny manifest checked in (`k8s/staging/network-policy.yaml`); approved live policies and narrow exceptions remain owner-supplied; preflight requires default-deny and rejects empty/wildcard/broad rules |
-| Staging PostgreSQL with separate runtime/worker/migration roles, staging OIDC issuer, approved webhook receiver and secret delivery | operator-supplied |
+| Staging PostgreSQL with separate runtime/worker/migration/read-only AI roles, staging OIDC issuer, approved webhook receiver and secret delivery | operator-supplied |
 | `python3 scripts/operations/staging-deploy-preflight.py <rendered.yaml>` passes on the operator-rendered manifest | passes once image digests are pinned; deploy workflow also validates the live default-deny NetworkPolicy before apply |
 
 The deploy workflow pins registry-reported digests into a temporary copy, refuses a

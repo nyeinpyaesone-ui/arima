@@ -1,6 +1,6 @@
 # Local runtime: Rust API, Nginx and PostgreSQL
 
-The Dev Container uses two Rust/Axum API instances behind Nginx and one local PostgreSQL 17 service with a persistent named volume. The existing bootstrap script creates separate administrator, migration, runtime and outbox-worker roles, applies the current Alembic schema lineage, and grants the API least-privilege access. Do not create a second database or use the administrator URL from the API.
+The Dev Container uses two Rust/Axum API instances behind Nginx and one local PostgreSQL 17 service with a persistent named volume. The Dev Container bootstrap provisions separate administrator, migration, runtime, outbox-worker and read-only `arima_ai` roles, applies the current Alembic schema lineage, and grants least-privilege access to the API, worker and AI tool paths. `arima_ai` receives only schema `USAGE` and `SELECT(id, code, name, is_active)` on `suppliers`. Do not create a second database or use the administrator URL from the API.
 
 ## Build, setup and run
 
@@ -77,6 +77,7 @@ Never treat Redis as durable storage or expose it beyond loopback. Key naming, b
 
 - Keep `.devcontainer/.env` private; the setup script creates unique local credentials and sets restrictive file permissions.
 - Use `RUST_DATABASE_URL` for the Rust API and `MIGRATION_DATABASE_URL` only for schema migrations.
+- `ARIMA_DB_AI_URL` is optional and uses the read-only `arima_ai` role when set; when unset, AI tool execution falls back to the runtime pool.
 - Never publish PostgreSQL on a public interface or place administrator/migrator credentials in the API container.
 - Do not remove the `arima-postgres-data` volume to reset the stack; that destroys local database state.
 - This local runner does not change the root Python production Dockerfile, hosted database, secrets, or deployment configuration. Rust cutover remains gated by parity, independent review, staging and recovery evidence.

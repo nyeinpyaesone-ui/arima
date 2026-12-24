@@ -21,7 +21,7 @@ Then reopen the repository in the Dev Container. Its post-create command runs:
 bash scripts/dev-env-setup.sh --in-container
 ```
 
-The bootstrap provisions separate local admin, runtime, migration and outbox-worker roles, applies the existing Alembic migration lineage, applies least-privilege grants and runs Python/Rust qualification. It never targets a remote database. Do not delete the local credential file while retaining its PostgreSQL volume; restore the matching credential file instead.
+The bootstrap provisions separate local admin, runtime, migration, outbox-worker and read-only AI tool (`arima_ai`) roles, applies the existing Alembic migration lineage, applies least-privilege grants and runs Python/Rust qualification. It never targets a remote database. Do not delete the local credential file while retaining its PostgreSQL volume; restore the matching credential file instead.
 
 ## Rust validation
 
@@ -60,7 +60,7 @@ The worker uses the dedicated `arima_outbox_worker` principal and PostgreSQL lea
 
 - Keep Alembic as the only migration authority.
 - Run migration upgrade/downgrade/upgrade against disposable PostgreSQL.
-- Verify runtime and worker roles are non-superuser and `NOBYPASSRLS`; neither may own protected business tables or bypass the worker function API.
+- Verify runtime, worker and read-only AI roles are non-superuser and `NOBYPASSRLS`; none may own protected business tables. The worker is limited to its documented outbox functions/tables, and the AI role has only the allowlisted supplier column `SELECT`.
 - Test tenant isolation, permission denial, idempotency, duplicate delivery, transaction rollback and concurrency for sensitive operations.
 - Run Python parity tests while the legacy runtime remains in scope.
 - Never point local or CI qualification scripts at production.

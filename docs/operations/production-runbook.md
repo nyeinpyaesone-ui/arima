@@ -75,7 +75,7 @@ Status legend: **done** = present and verified in repo; **N/A** = not applicable
 - Runbook checklist complete: every box is done, N/A with a reason, or recorded as a gap/owner item.
 - Backup **strategy** defined; timer + restore drill remain phase-7 provision work.
 - Staging deployment remains blocked until the owner supplies: kubeconfig (`KUBE_CONFIG_STAGING`),
-  `STAGING_KUBE_CONTEXT`, staging PostgreSQL with separate runtime/worker/migration roles, staging OIDC
+  `STAGING_KUBE_CONTEXT`, staging PostgreSQL with separate runtime/worker/migration/read-only AI roles, staging OIDC
   issuer, approved webhook receiver, secret delivery, observability/alert destination, backup/restore
   destination, and approved NetworkPolicy configuration (live default-deny policy plus narrow exceptions).
 - Production: no cluster, credential, domain or cutover action is authorized. G6 sign-off and G7

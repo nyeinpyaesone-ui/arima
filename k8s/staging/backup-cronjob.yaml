@@ -1,0 +1,63 @@
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: arima-db-backup
+  namespace: arima-staging
+spec:
+  schedule: "0 2 * * *"
+  concurrencyPolicy: Forbid
+  suspend: false
+  jobTemplate:
+    spec:
+      template:
+        spec:
+          restartPolicy: OnFailure
+          automountServiceAccountToken: false
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001
+            runAsGroup: 10001
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: backup
+              image: postgres:17-alpine@sha256:af0fdbc877fc571fd90e131fc083cd84b6ab35e2123a34192592c016cffb8428
+              env:
+                - name: RUST_DATABASE_URL
+                  valueFrom:
+                    secretKeyRef:
+                      name: arima-api-secrets
+                      key: RUST_DATABASE_URL
+                - name: BACKUP_DESTINATION
+                  value: ""
+                - name: BACKUP_RETENTION_DAYS
+                  value: "35"
+              command: ["/bin/sh", "-c"]
+              args:
+                - |
+                  set -euo pipefail
+                  TIMESTAMP=$(date -u +%Y%m%d-%H%M%S)
+                  BACKUP_FILE="/backup/arima-${TIMESTAMP}.sql.gz"
+                  pg_dump --dbname="$RUST_DATABASE_URL" --no-owner --no-privileges | gzip > "$BACKUP_FILE"
+                  if [ -n "$BACKUP_DESTINATION" ]; then
+                    cp "$BACKUP_FILE" "$BACKUP_DESTINATION/"
+                  fi
+                  find /backup -name "arima-*.sql.gz" -mtime +${BACKUP_RETENTION_DAYS} -delete
+              resources:
+                requests:
+                  cpu: 50m
+                  memory: 96Mi
+                limits:
+                  cpu: 500m
+                  memory: 256Mi
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: ["ALL"]
+              volumeMounts:
+                - name: backup-volume
+                  mountPath: /backup
+          volumes:
+            - name: backup-volume
+              emptyDir: {}

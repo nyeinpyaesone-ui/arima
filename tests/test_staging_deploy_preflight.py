@@ -223,17 +223,29 @@ def test_missing_probe_and_writable_rootfs_are_rejected(tmp_path: Path) -> None:
     assert "readOnlyRootFilesystem must be true" in result.stderr
 
 
-def test_checked_in_template_keeps_zero_digests_and_no_network_policy() -> None:
+def test_checked_in_template_keeps_zero_digests() -> None:
     kustomization = yaml.safe_load(
         (ROOT / "k8s/staging/kustomization.yaml").read_text(encoding="utf-8")
     )
     assert kustomization["images"]
     assert all(image["digest"] == ZERO_DIGEST for image in kustomization["images"])
-    for name in ("namespace.yaml", "api.yaml", "outbox-worker.yaml", "worker-config.yaml"):
+
+
+def test_checked_in_template_has_default_deny_network_policy() -> None:
+    found = False
+    for name in ("namespace.yaml", "network-policy.yaml", "api.yaml", "outbox-worker.yaml", "worker-config.yaml"):
         docs = yaml.safe_load_all(
             (ROOT / "k8s/staging" / name).read_text(encoding="utf-8")
         )
-        assert not any(doc and doc.get("kind") == "NetworkPolicy" for doc in docs)
+        for doc in docs:
+            if doc and doc.get("kind") == "NetworkPolicy":
+                spec = doc.get("spec", {})
+                assert spec.get("podSelector") == {}
+                assert set(spec.get("policyTypes", [])) >= {"Ingress", "Egress"}
+                assert not spec.get("ingress")
+                assert not spec.get("egress")
+                found = True
+    assert found, "default-deny NetworkPolicy not found in k8s/staging/"
 
 
 def test_network_policies_only_accepts_typed_list_default_deny(tmp_path: Path) -> None:

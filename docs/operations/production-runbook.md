@@ -85,9 +85,9 @@ Status legend: **done** = present and verified in repo; **N/A** = not applicable
 ## Open gaps recorded by this runbook
 
 1. No HSTS and no proxy-level security headers for staging; headers exist only in dev nginx.
-2. No default-deny NetworkPolicy, so staging cannot deploy (by design, preflight fails closed).
-3. No external uptime check, alert channel or on-call runbook.
-4. Backup strategy is specified but no hosted backup job or restore drill exists yet.
+2. No external uptime check, alert channel or on-call runbook.
+3. Backup CronJob exists in `k8s/staging/backup-cronjob.yaml` but requires owner-supplied `BACKUP_DESTINATION` and `arima-api-secrets` secret; no live restore drill has been performed yet.
+4. Default-deny NetworkPolicy exists in `k8s/staging/network-policy.yaml` but requires owner-supplied narrow egress/ingress exceptions (CNI, DB destination/port, DNS, webhook egress) before staging can deploy.
 
 ## Phase 7 provisioning progress (in-progress, owner-gated)
 
@@ -98,6 +98,8 @@ Status legend: **done** = present and verified in repo; **N/A** = not applicable
 | Install public key on target host | owner | `ssh-copy-id -i ~/.ssh/id_ed25519_arima_host.pub <DEPLOY_USER>@<STAGING_HOST_IP>` |
 | Disable password auth on host | owner | `sshd_config`: `PasswordAuthentication no`, `PubkeyAuthentication yes` |
 | systemd units for API + worker | owner | `restart: unless-stopped`; `enable --now` |
+| Default-deny NetworkPolicy | done (manifest) / owner (exceptions) | `k8s/staging/network-policy.yaml` creates default-deny-all; owner adds narrow egress/ingress exceptions |
+| Backup CronJob | done (manifest) / owner (destination) | `k8s/staging/backup-cronjob.yaml` runs daily `pg_dump` at 02:00 UTC; owner sets `BACKUP_DESTINATION` and `arima-api-secrets` secret; restore drill not yet performed |
 | Backup timer installed + live restore test | owner | PITR/RPO ≤ 15 min / RTO ≤ 4 h; verify with `systemctl list-timers` and a real restore |
 | Staging slot (prod-like target) | owner | Separate compose/port or small VM for build-once → staging → prod |
 | Reverse proxy (Caddy/nginx) → app port | owner | Exclude `/metrics` from any public ingress |

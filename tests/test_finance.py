@@ -231,6 +231,59 @@ def test_posted_journal_lines_are_immutable(sync_engine) -> None:
         )
 
 
+def test_posted_journal_lines_are_immutable_for_tenant_runtime_role(
+    sync_engine, runtime_engine
+) -> None:
+    with sync_engine.begin() as admin:
+        tenant_id, journal_id, _ = _seed_journal(admin)
+        admin.execute(
+            text(
+                """
+                UPDATE journal_entries
+                SET status = 'POSTED', posted_at = now()
+                WHERE tenant_id = :tenant_id AND id = :journal_id
+                """
+            ),
+            {"tenant_id": tenant_id, "journal_id": journal_id},
+        )
+
+    with (
+        pytest.raises(DBAPIError, match="posted journal lines are immutable"),
+        runtime_engine.begin() as runtime,
+    ):
+        runtime.execute(
+            text("SELECT set_config('app.tenant_id', :tenant_id, true)"),
+            {"tenant_id": str(tenant_id)},
+        )
+        runtime.execute(
+            text(
+                """
+                UPDATE journal_lines SET debit = 101
+                WHERE tenant_id = :tenant_id AND journal_id = :journal_id AND line_number = 1
+                """
+            ),
+            {"tenant_id": tenant_id, "journal_id": journal_id},
+        )
+
+    with (
+        pytest.raises(DBAPIError, match="posted journal lines are immutable"),
+        runtime_engine.begin() as runtime,
+    ):
+        runtime.execute(
+            text("SELECT set_config('app.tenant_id', :tenant_id, true)"),
+            {"tenant_id": str(tenant_id)},
+        )
+        runtime.execute(
+            text(
+                """
+                DELETE FROM journal_lines
+                WHERE tenant_id = :tenant_id AND journal_id = :journal_id AND line_number = 1
+                """
+            ),
+            {"tenant_id": tenant_id, "journal_id": journal_id},
+        )
+
+
 def test_cannot_add_lines_to_posted_journal(sync_engine) -> None:
     with sync_engine.begin() as connection:
         tenant_id, journal_id, debit_account_id = _seed_journal(connection)

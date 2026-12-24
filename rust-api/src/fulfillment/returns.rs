@@ -13,7 +13,7 @@ use crate::{
     domain::{self, IdempotencyResult},
 };
 
-use super::{ReturnInput, begin, error, key, qty};
+use super::{ReturnInput, key, qty};
 
 pub(super) async fn list_sales_returns(State(s): State<AppState>, h: HeaderMap) -> Response {
     list_return_headers(s,h,"sales.returns.read","SELECT id,return_number,sales_order_id,shipment_id,reason,status,created_at::text FROM sales_returns WHERE tenant_id=$1 ORDER BY created_at DESC LIMIT 500").await
@@ -28,19 +28,19 @@ async fn list_return_headers(
     sql: &'static str,
 ) -> Response {
     let Some(pool) = s.database else {
-        return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
     };
     let p = match domain::authorize(&h, &pool, permission).await {
         Ok(v) => v,
-        Err(c) => return error(c, "authorization failed"),
+        Err(c) => return domain::error_response(c, "authorization failed"),
     };
-    let mut tx = match begin(&pool, p.tenant_id).await {
+    let mut tx = match domain::begin_tenant(&pool, p.tenant_id).await {
         Ok(v) => v,
-        Err(c) => return error(c, "database unavailable"),
+        Err(c) => return domain::error_response(c, "database unavailable"),
     };
     let p = match domain::authorize_principal(&p, permission) {
         Ok(v) => v,
-        Err(c) => return error(c, "authorization failed"),
+        Err(c) => return domain::error_response(c, "authorization failed"),
     };
     let rows = sqlx::query(sql).bind(p.tenant_id).fetch_all(&mut *tx).await;
     match rows {
@@ -61,7 +61,7 @@ async fn list_return_headers(
                 .collect(),
         ))
         .into_response(),
-        Err(_) => error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable"),
+        Err(_) => domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable"),
     }
 }
 pub(super) async fn create_sales_return(
@@ -86,15 +86,15 @@ async fn create_return(
     is_sales: bool,
 ) -> Response {
     let Some(pool) = s.database else {
-        return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
     };
     let p = match domain::authorize(&h, &pool, permission).await {
         Ok(v) => v,
-        Err(c) => return error(c, "authorization failed"),
+        Err(c) => return domain::error_response(c, "authorization failed"),
     };
     let idem = match key(&h) {
         Ok(v) => v,
-        Err(c) => return error(c, "Idempotency-Key required"),
+        Err(c) => return domain::error_response(c, "Idempotency-Key required"),
     };
     if i.return_number.trim().is_empty()
         || i.return_number.trim().chars().count() > 48
@@ -104,26 +104,26 @@ async fn create_return(
         || i.lines.len() > 500
         || i.lines.iter().any(|l| !qty(&l.quantity))
     {
-        return error(
+        return domain::error_response(
             StatusCode::BAD_REQUEST,
             "return number, reason and positive quantity lines are required",
         );
     }
     let req = match serde_json::to_value(&i) {
         Ok(v) => v,
-        Err(_) => return error(StatusCode::BAD_REQUEST, "invalid request"),
+        Err(_) => return domain::error_response(StatusCode::BAD_REQUEST, "invalid request"),
     };
-    let mut tx = match begin(&pool, p.tenant_id).await {
+    let mut tx = match domain::begin_tenant(&pool, p.tenant_id).await {
         Ok(v) => v,
-        Err(c) => return error(c, "database unavailable"),
+        Err(c) => return domain::error_response(c, "database unavailable"),
     };
     let p = match domain::authorize_principal(&p, permission) {
         Ok(v) => v,
-        Err(c) => return error(c, "authorization failed"),
+        Err(c) => return domain::error_response(c, "authorization failed"),
     };
     let claim = match domain::claim_idempotency(&mut tx, p.tenant_id, idem, &req).await {
         Ok(v) => v,
-        Err(c) => return error(c, "idempotency conflict"),
+        Err(c) => return domain::error_response(c, "idempotency conflict"),
     };
     if let IdempotencyResult::Replay(st, b) = claim {
         return (StatusCode::from_u16(st).unwrap_or(StatusCode::OK), Json(b)).into_response();
@@ -150,13 +150,13 @@ async fn create_return(
     .fetch_optional(&mut *tx)
     .await;
     let Ok(Some(src)) = source else {
-        return error(
+        return domain::error_response(
             StatusCode::CONFLICT,
             "source shipment or goods receipt not found",
         );
     };
     if src.get::<String, _>("status") != "POSTED" {
-        return error(
+        return domain::error_response(
             StatusCode::CONFLICT,
             "returns require a posted source document",
         );
@@ -184,7 +184,7 @@ async fn create_return(
         .await
         .is_err()
     {
-        return error(
+        return domain::error_response(
             StatusCode::CONFLICT,
             "return number or header violates tenant constraints",
         );
@@ -210,7 +210,7 @@ async fn create_return(
             .fetch_optional(&mut *tx)
             .await;
         let Ok(Some(source_line)) = source_line else {
-            return error(
+            return domain::error_response(
                 StatusCode::CONFLICT,
                 "return line does not belong to the source document",
             );
@@ -225,7 +225,7 @@ async fn create_return(
         if ins.is_err() {
             let _ = table;
             let _ = idcol;
-            return error(StatusCode::CONFLICT, "duplicate or invalid return line");
+            return domain::error_response(StatusCode::CONFLICT, "duplicate or invalid return line");
         }
     }
     let b = json!({"id":id,"return_number":i.return_number.trim(),"status":"DRAFT","line_count":i.lines.len()});
@@ -252,13 +252,13 @@ async fn create_return(
             .await
             .is_err()
     {
-        return error(
+        return domain::error_response(
             StatusCode::SERVICE_UNAVAILABLE,
             "audit/idempotency write failed",
         );
     }
     if tx.commit().await.is_err() {
-        return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
     }
     (StatusCode::CREATED, Json(b)).into_response()
 }
@@ -304,28 +304,28 @@ async fn post_return(
     is_sales: bool,
 ) -> Response {
     let Some(pool) = s.database else {
-        return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
     };
     let p = match domain::authorize(&h, &pool, permission).await {
         Ok(v) => v,
-        Err(c) => return error(c, "authorization failed"),
+        Err(c) => return domain::error_response(c, "authorization failed"),
     };
     let idem = match key(&h) {
         Ok(v) => v,
-        Err(c) => return error(c, "Idempotency-Key required"),
+        Err(c) => return domain::error_response(c, "Idempotency-Key required"),
     };
-    let mut tx = match begin(&pool, p.tenant_id).await {
+    let mut tx = match domain::begin_tenant(&pool, p.tenant_id).await {
         Ok(v) => v,
-        Err(c) => return error(c, "database unavailable"),
+        Err(c) => return domain::error_response(c, "database unavailable"),
     };
     let p = match domain::authorize_principal(&p, permission) {
         Ok(v) => v,
-        Err(c) => return error(c, "authorization failed"),
+        Err(c) => return domain::error_response(c, "authorization failed"),
     };
     let req = json!({"action":"post_return","id":id,"kind":table});
     let claim = match domain::claim_idempotency(&mut tx, p.tenant_id, idem, &req).await {
         Ok(v) => v,
-        Err(c) => return error(c, "idempotency conflict"),
+        Err(c) => return domain::error_response(c, "idempotency conflict"),
     };
     if let IdempotencyResult::Replay(st, b) = claim {
         return (StatusCode::from_u16(st).unwrap_or(StatusCode::OK), Json(b)).into_response();
@@ -351,10 +351,10 @@ async fn post_return(
     .fetch_optional(&mut *tx)
     .await;
     let Ok(Some(hdr)) = header else {
-        return error(StatusCode::NOT_FOUND, "return document not found");
+        return domain::error_response(StatusCode::NOT_FOUND, "return document not found");
     };
     if hdr.get::<String, _>("status") != "DRAFT" {
-        return error(StatusCode::CONFLICT, "only draft returns can be posted");
+        return domain::error_response(StatusCode::CONFLICT, "only draft returns can be posted");
     };
     let source_id: Uuid = hdr.get(source_col);
     let source = sqlx::query(sqlx::AssertSqlSafe(format!(
@@ -365,10 +365,10 @@ async fn post_return(
     .fetch_optional(&mut *tx)
     .await;
     let Ok(Some(src)) = source else {
-        return error(StatusCode::CONFLICT, "source document missing");
+        return domain::error_response(StatusCode::CONFLICT, "source document missing");
     };
     if src.get::<String, _>("status") != "POSTED" {
-        return error(StatusCode::CONFLICT, "source document is not posted");
+        return domain::error_response(StatusCode::CONFLICT, "source document is not posted");
     };
     let source_line_col = if is_sales {
         "shipment_line_id"
@@ -383,10 +383,10 @@ async fn post_return(
     .fetch_all(&mut *tx)
     .await;
     let Ok(lines) = lines else {
-        return error(StatusCode::SERVICE_UNAVAILABLE, "return lines unavailable");
+        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "return lines unavailable");
     };
     if lines.is_empty() {
-        return error(StatusCode::CONFLICT, "return has no lines");
+        return domain::error_response(StatusCode::CONFLICT, "return has no lines");
     };
     for line in &lines {
         let source_line_id: Uuid = line.get(if is_sales {
@@ -404,11 +404,11 @@ async fn post_return(
         let original=sqlx::query(sqlx::AssertSqlSafe(format!("SELECT quantity::text,item_id{} FROM {} WHERE tenant_id=$1 AND id=$2 AND {}=$3 FOR UPDATE",if is_sales{""}else{",warehouse_id"},source_lines_table,ref_col)))
     .bind(p.tenant_id).bind(source_line_id).bind(source_id).fetch_optional(&mut *tx).await;
         let Ok(Some(orig)) = original else {
-            return error(StatusCode::CONFLICT, "return source line not found");
+            return domain::error_response(StatusCode::CONFLICT, "return source line not found");
         };
         let original_qty: String = orig.get(quantity_col);
         if orig.get::<Uuid, _>("item_id") != item {
-            return error(
+            return domain::error_response(
                 StatusCode::CONFLICT,
                 "return item does not match the source line",
             );
@@ -416,7 +416,7 @@ async fn post_return(
         let returned=sqlx::query_scalar::<_,String>(sqlx::AssertSqlSafe(format!("SELECT COALESCE(SUM(rl.quantity),0)::text FROM {} rl JOIN {} rh ON rh.tenant_id=rl.tenant_id AND rh.id=rl.return_id WHERE rl.tenant_id=$1 AND rl.{}=$2 AND rh.status='POSTED'",line_table,table,if is_sales{"shipment_line_id"}else{"goods_receipt_line_id"})))
     .bind(p.tenant_id).bind(source_line_id).fetch_one(&mut *tx).await;
         let Ok(returned) = returned else {
-            return error(StatusCode::SERVICE_UNAVAILABLE, "prior returns unavailable");
+            return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "prior returns unavailable");
         };
         let allowed =
             sqlx::query_scalar::<_, bool>("SELECT $1::numeric <= $2::numeric-$3::numeric")
@@ -426,7 +426,7 @@ async fn post_return(
                 .fetch_one(&mut *tx)
                 .await;
         if !matches!(allowed, Ok(true)) {
-            return error(
+            return domain::error_response(
                 StatusCode::CONFLICT,
                 "return quantity exceeds unreturned source quantity",
             );
@@ -444,7 +444,7 @@ async fn post_return(
         let movement_id: Uuid = match movement {
             Ok(r) => r.get("id"),
             Err(_) => {
-                return error(
+                return domain::error_response(
                     StatusCode::CONFLICT,
                     "return stock movement rejected by stock balance",
                 );
@@ -460,7 +460,7 @@ async fn post_return(
         .await
         .is_err()
         {
-            return error(
+            return domain::error_response(
                 StatusCode::SERVICE_UNAVAILABLE,
                 "return movement link failed",
             );
@@ -475,7 +475,7 @@ async fn post_return(
     .await
     .is_err()
     {
-        return error(
+        return domain::error_response(
             StatusCode::SERVICE_UNAVAILABLE,
             "return state update failed",
         );
@@ -500,13 +500,13 @@ async fn post_return(
             .await
             .is_err()
     {
-        return error(
+        return domain::error_response(
             StatusCode::SERVICE_UNAVAILABLE,
             "audit/idempotency write failed",
         );
     };
     if tx.commit().await.is_err() {
-        return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
     };
     (StatusCode::OK, Json(b)).into_response()
 }

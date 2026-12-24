@@ -531,12 +531,15 @@ jobs:
             --require tests/test_finance.py::test_balanced_journal_posts \
             --require tests/test_finance.py::test_unbalanced_journal_cannot_post \
             --require tests/test_finance.py::test_posted_journal_lines_are_immutable \
+            --require tests/test_finance.py::test_posted_journal_lines_are_immutable_for_tenant_runtime_role \
+            --require tests/test_finance.py::test_posted_invoice_lines_are_immutable_for_tenant_runtime_role \
             --require tests/test_finance_api.py::test_accounting_api_idempotency_posting_and_period_close \
             --require tests/test_finance_api.py::test_concurrent_distinct_key_journal_posting_posts_once \
             --require tests/test_inventory.py::test_stock_balance_reconciles_with_movement_ledger \
             --require tests/test_inventory_api.py::test_concurrent_stock_issues_cannot_oversell \
             --require tests/test_inventory_api.py::test_inventory_api_cross_tenant_isolation \
             --require tests/test_tenant_rls.py::test_rls_filters_tenant_rows_and_requires_context \
+            --require tests/test_tenant_rls.py::test_ai_agent_runs_guard_enforced_for_tenant_runtime_role \
             --require tests/test_openapi_contract.py::test_repository_openapi_contract_is_valid \
             --require tests/test_migration_lineage.py::test_alembic_lineage_has_one_head_at_expected_revision
 

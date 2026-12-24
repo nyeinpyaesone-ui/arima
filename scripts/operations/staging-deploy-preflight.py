@@ -150,12 +150,45 @@ def _validate_pod_security(
             )
 
 
+def _selector_selects_all_pods(selector: Any) -> bool:
+    """Return True when a label selector is empty/invalid and matches everything."""
+    if not isinstance(selector, dict):
+        return True
+    match_labels = selector.get("matchLabels")
+    match_expressions = selector.get("matchExpressions")
+    has_labels = isinstance(match_labels, dict) and bool(match_labels)
+    has_expressions = isinstance(match_expressions, list) and bool(match_expressions)
+    return not (has_labels or has_expressions)
+
+
+def _peer_is_narrow(peer: Any) -> bool:
+    """Return True only for an explicit non-empty, non-wildcard policy peer."""
+    if not isinstance(peer, dict) or not peer:
+        return False
+    if "podSelector" in peer and _selector_selects_all_pods(peer.get("podSelector")):
+        return False
+    if "namespaceSelector" in peer and _selector_selects_all_pods(
+        peer.get("namespaceSelector")
+    ):
+        return False
+    if "ipBlock" in peer:
+        ip_block = peer.get("ipBlock")
+        if not isinstance(ip_block, dict):
+            return False
+        cidr = ip_block.get("cidr")
+        if not isinstance(cidr, str) or not cidr.strip() or cidr in BROAD_CIDRS:
+            return False
+    return any(key in peer for key in ("podSelector", "namespaceSelector", "ipBlock"))
+
+
 def validate_network_policies(network_policies: list[dict[str, Any]]) -> list[str]:
     """Return isolation errors for a set of NetworkPolicy documents.
 
     Requires a default-deny policy (selects all pods, policyTypes
-    [Ingress, Egress], no rules) and rejects any rule permitting a broad
-    CIDR. Shared by the full-render preflight and the deploy job's live
+    [Ingress, Egress], no rules), rejects empty/allow-all rules and wildcard
+    peers (missing or empty from/to, empty podSelector/namespaceSelector,
+    empty matchLabels/matchExpressions) and rejects any rule permitting a
+    broad CIDR. Shared by the full-render preflight and the deploy job's live
     NetworkPolicy content check (--network-policies-only).
     """
     errors: list[str] = []
@@ -175,18 +208,40 @@ def validate_network_policies(network_policies: list[dict[str, Any]]) -> list[st
     for policy in network_policies:
         policy_name = _metadata(policy).get("name", "<unnamed>")
         spec = _as_dict(policy.get("spec"))
-        for direction in ("ingress", "egress"):
-            for rule_index, rule in enumerate(_as_list(spec.get(direction))):
-                rule = _as_dict(rule)
-                for peer_key in ("from", "to"):
-                    for peer in _as_list(rule.get(peer_key)):
-                        peer = _as_dict(peer)
-                        cidr = _as_dict(peer.get("ipBlock")).get("cidr")
-                        if cidr in BROAD_CIDRS:
-                            errors.append(
-                                f"NetworkPolicy/{policy_name}: {direction}[{rule_index}] "
-                                f"must not allow broad CIDR {cidr}"
-                            )
+        for direction, peer_key in (("ingress", "from"), ("egress", "to")):
+            raw_rules = spec.get(direction)
+            if raw_rules is not None and not isinstance(raw_rules, list):
+                errors.append(
+                    f"NetworkPolicy/{policy_name}: {direction} must be a list of rules"
+                )
+                continue
+            for rule_index, raw_rule in enumerate(_as_list(raw_rules)):
+                if not isinstance(raw_rule, dict) or not raw_rule:
+                    errors.append(
+                        f"NetworkPolicy/{policy_name}: {direction}[{rule_index}] "
+                        "must not be an empty rule (allows all peers)"
+                    )
+                    continue
+                peers = raw_rule.get(peer_key)
+                if not isinstance(peers, list) or not peers:
+                    errors.append(
+                        f"NetworkPolicy/{policy_name}: {direction}[{rule_index}] "
+                        f"must declare a non-empty '{peer_key}' peer list"
+                    )
+                    continue
+                for peer_index, peer in enumerate(peers):
+                    cidr = _as_dict(_as_dict(peer).get("ipBlock")).get("cidr")
+                    if cidr in BROAD_CIDRS:
+                        errors.append(
+                            f"NetworkPolicy/{policy_name}: {direction}[{rule_index}] "
+                            f"must not allow broad CIDR {cidr}"
+                        )
+                    elif not _peer_is_narrow(peer):
+                        errors.append(
+                            f"NetworkPolicy/{policy_name}: {direction}[{rule_index}]."
+                            f"{peer_key}[{peer_index}] must use a narrow podSelector, "
+                            "namespaceSelector or explicit non-broad ipBlock CIDR"
+                        )
     return errors
 
 

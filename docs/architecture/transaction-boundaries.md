@@ -7,17 +7,20 @@ current handler implementations rather than a proposed target architecture.
 ## Core rules
 
 1. **PostgreSQL is authoritative.** A single database transaction covers the business row
-   changes, tenant context, authorization check inside the transaction, idempotency claim and
-   completion, audit event and (where an integration event applies) the `integration_outbox`
-   row.
+   changes, tenant context, permission re-check against the pre-verified principal, idempotency
+   claim and completion, audit event and (where an integration event applies) the
+   `integration_outbox` row.
 2. **Tenant context is transaction-local.** Every pooled connection receives
    `SELECT set_config('app.tenant_id', $1, true)` after `pool.begin()`
    (`rust-api/src/domain.rs::set_tenant`, with local `begin` helpers in modules). It is never
    set session-wide, because pooled connections are reused across requests and tenants.
-3. **Authorization is re-checked in the transaction.** Sensitive handlers perform an outer
-   `domain::authorize` to fail fast, then `domain::authorize_in_transaction` after
-   `set_config`, so role/tenant changes are evaluated against the same transaction that writes
-   data.
+3. **Token verification precedes the transaction; permission checks are pure inside it.**
+   `domain::authorize` runs `auth::authenticate` (OIDC signature/claim validation, including any
+   JWKS fetch, then a short read-only query to load the principal and role permissions) before
+   the handler opens its write transaction. After `begin_tenant`/`set_tenant`, handlers re-check
+   the permission against that immutable `Principal` with `domain::authorize_principal` (and match
+   the principal's tenant/user where relevant). That check is CPU-only, so a pooled connection is
+   never held across network I/O and no token re-verification occurs inside an open transaction.
 4. **Idempotency is claimed and completed in the write transaction.** Mutating handlers require
    an `Idempotency-Key`, call `domain::claim_idempotency` (key trimmed, 8–200 bytes, request
    hash stored, conflicting reuse rejected), perform the mutation, call
@@ -45,7 +48,7 @@ current handler implementations rather than a proposed target architecture.
 | **Atomic (single transaction)** | Business mutation + tenant-local set + RBAC + idempotency + audit + optional outbox + stock functions, all committed or rolled back together | Finance accounts/periods/journals (`finance.rs`), invoice posting (`invoice_posting.rs`), settlements (`settlement.rs`), treasury (`treasury.rs`), inventory/stock (`inventory.rs`, `stock_ops.rs`), procurement (`procurement/`), commerce/fulfillment (`commerce.rs`, `fulfillment/`), POS (`pos.rs`, `pos_close.rs`), ERP extension mutations (`erp_extensions.rs`), supplier advances (`supplier_advances.rs`) |
 | **Outbox-propagated (eventually consistent)** | Source transaction commits the business row and outbox row; the separate outbox worker leases rows, delivers signed HTTP events, and records acknowledgement/failure through granted database functions | `rust-api/src/bin/outbox-worker.rs`; contracts in `docs/operations/outbox-worker.md` and `docs/integration/webhook-receiver-contract.md` |
 | **AI orchestration (multi-transaction)** | Run-start transaction inserts `ai_agent_runs(PROCESSING)` + audit + idempotency claim and commits before the external provider call. Provider output is parsed/validated without authoritative writes, then a finalization transaction stores result/status + audit + idempotency completion | `rust-api/src/ai_agent.rs` (`create_run`, `finalize_run`, `recover_stale_runs`) |
-| **Read-only / reporting** | Open transaction, set tenant, authorize in transaction, run bounded query/report, then end transaction without writes | `finance_integrity.rs`, `finance_reports.rs`, `finance_statement_reports.rs`, list endpoints across modules |
+| **Read-only / reporting** | Open transaction, set tenant, re-check permission with `authorize_principal`, run bounded query/report, then end transaction without writes | `finance_integrity.rs`, `finance_reports.rs`, `finance_statement_reports.rs`, list endpoints across modules |
 | **Operator maintenance (out-of-band)** | Not an API request path; runs as a controlled operator/admin database principal and is audited or bounded by design | `scripts/operations/requeue-outbox-dead-letter.sh`; `public.arima_prune_idempotency_keys(...)` documented in `docs/operations/idempotency-retention.md` |
 
 ### Atomic path shape
@@ -54,9 +57,9 @@ A typical mutating handler follows this shape (see `finance.rs::create_journal`,
 `invoice_posting.rs::post`, `pos_close.rs::close_session`, `fulfillment/returns.rs::post_return`):
 
 ```text
-authorize(headers, pool, permission)                  -- fast fail before opening tx
+authorize(headers, pool, permission)                  -- verify token/JWKS + load principal before tx
 tx = pool.begin(); set_tenant(tx, tenant_id)           -- transaction-local tenant
-authorize_in_transaction(headers, tx, permission)      -- authoritative RBAC inside tx
+authorize_principal(&principal, permission)            -- pure RBAC re-check inside tx
 claim_idempotency(tx, tenant, key, request_hash)       -- insert claim or lock replay row
 [replay] return stored response; rollback/end tx
 lock affected rows with SELECT ... FOR UPDATE
@@ -105,6 +108,11 @@ transaction:
   idempotency response in one transaction. Failure paths finalize with `FAILED` and a stable
   error code; if process death leaves a stale `PROCESSING` run, the next request for that
   tenant recovers it via `recover_stale_runs`.
+- **AI tool read/audit boundary:** the supplier-search tool runs its read and `domain::audit`
+  write in the same transaction on the main runtime pool. When `ARIMA_DB_AI_URL` is configured
+  the read runs on the separate least-privilege `arima_ai` pool (separate transaction); an audit
+  write/commit failure on that path is non-fatal, logged as a structured fallback record, and the
+  read result is returned rather than misreporting the read as unexecuted.
 - **No direct AI writes:** AI tools are read-only queries; business changes still flow through
   the normal authenticated, audited, idempotent write handlers.
 
@@ -123,7 +131,9 @@ transaction:
 ## Review checklist for new writes
 
 - [ ] Tenant is set with `set_config(..., true)` inside the transaction.
-- [ ] Permission is checked with `authorize_in_transaction` (and fast-fail `authorize`).
+- [ ] Permission is checked with `domain::authorize_principal` (after pre-transaction
+      `domain::authorize` token verification/principal load), never token verification inside an
+      open transaction.
 - [ ] `Idempotency-Key` is required on mutations and claimed/completed in the same transaction.
 - [ ] Business changes, audit row, optional outbox row and idempotency completion commit/rollback
       together.

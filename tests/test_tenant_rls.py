@@ -986,6 +986,128 @@ def test_rls_rejects_cross_tenant_insert(sync_engine) -> None:
         )
 
 
+def test_ai_agent_runs_guard_enforced_for_tenant_runtime_role(
+    sync_engine, runtime_engine
+) -> None:
+    _prepare_runtime_role(sync_engine)
+    tenant_id, user_id, idempotency_id = uuid4(), uuid4(), uuid4()
+    request_hash = "a" * 64
+    with sync_engine.begin() as admin:
+        admin.execute(
+            text("INSERT INTO tenants (id, name, slug) VALUES (:id, 'AI guard tenant', :slug)"),
+            {"id": tenant_id, "slug": f"ai-guard-{tenant_id.hex}"},
+        )
+        admin.execute(
+            text(
+                """
+                INSERT INTO users (id, tenant_id, email, password_hash, display_name)
+                VALUES (:id, :tenant_id, :email, 'test-only-hash', 'AI Guard User')
+                """
+            ),
+            {
+                "id": user_id,
+                "tenant_id": tenant_id,
+                "email": f"{user_id}@example.test",
+            },
+        )
+        admin.execute(
+            text(
+                """
+                INSERT INTO idempotency_keys (id, tenant_id, key, request_hash)
+                VALUES (:id, :tenant_id, :key, :request_hash)
+                """
+            ),
+            {
+                "id": idempotency_id,
+                "tenant_id": tenant_id,
+                "key": f"ai-guard-{tenant_id.hex}",
+                "request_hash": request_hash,
+            },
+        )
+
+    run_id = uuid4()
+    with runtime_engine.begin() as runtime:
+        runtime.execute(
+            text("SELECT set_config('app.tenant_id', :tenant_id, true)"),
+            {"tenant_id": str(tenant_id)},
+        )
+        runtime.execute(
+            text(
+                """
+                INSERT INTO ai_agent_runs
+                    (id, tenant_id, created_by, provider, model, status,
+                     request_hash, idempotency_key_id)
+                VALUES
+                    (:id, :tenant_id, :created_by, 'ollama', 'test-model',
+                     'PROCESSING', :request_hash, :idempotency_id)
+                """
+            ),
+            {
+                "id": run_id,
+                "tenant_id": tenant_id,
+                "created_by": user_id,
+                "request_hash": request_hash,
+                "idempotency_id": idempotency_id,
+            },
+        )
+
+    with (
+        pytest.raises(DBAPIError, match="AI runs must begin in PROCESSING state"),
+        runtime_engine.begin() as runtime,
+    ):
+        runtime.execute(
+            text("SELECT set_config('app.tenant_id', :tenant_id, true)"),
+            {"tenant_id": str(tenant_id)},
+        )
+        runtime.execute(
+            text(
+                """
+                INSERT INTO ai_agent_runs
+                    (id, tenant_id, created_by, provider, model, status,
+                     request_hash, idempotency_key_id)
+                VALUES
+                    (:id, :tenant_id, :created_by, 'ollama', 'test-model',
+                     'COMPLETED', :request_hash, :idempotency_id)
+                """
+            ),
+            {
+                "id": uuid4(),
+                "tenant_id": tenant_id,
+                "created_by": user_id,
+                "request_hash": request_hash,
+                "idempotency_id": idempotency_id,
+            },
+        )
+
+    with (
+        pytest.raises(DBAPIError, match="AI run identity is immutable"),
+        runtime_engine.begin() as runtime,
+    ):
+        runtime.execute(
+            text("SELECT set_config('app.tenant_id', :tenant_id, true)"),
+            {"tenant_id": str(tenant_id)},
+        )
+        runtime.execute(
+            text(
+                """
+                UPDATE ai_agent_runs SET provider = 'other'
+                WHERE tenant_id = :tenant_id AND id = :id
+                """
+            ),
+            {"tenant_id": tenant_id, "id": run_id},
+        )
+
+    with pytest.raises(DBAPIError), runtime_engine.begin() as runtime:
+        runtime.execute(
+            text("SELECT set_config('app.tenant_id', :tenant_id, true)"),
+            {"tenant_id": str(tenant_id)},
+        )
+        runtime.execute(
+            text("DELETE FROM ai_agent_runs WHERE tenant_id = :tenant_id AND id = :id"),
+            {"tenant_id": tenant_id, "id": run_id},
+        )
+
+
 def test_audit_events_reject_update_and_truncate(sync_engine) -> None:
     tenant_id, event_id = uuid4(), uuid4()
 

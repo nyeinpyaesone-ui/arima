@@ -71,17 +71,17 @@ privilege regression.
 | `0036_ai_least_privilege` | Conditional on the `arima_ai` role existing (created out-of-band by `scripts/db/bootstrap-roles.sql`): revokes all schema/table/sequence/function privileges, then grants schema `USAGE` and column `SELECT` on `suppliers(id, code, name, is_active)` | No-op when the role is absent (environments where bootstrap has not run); when present the AI tool path keeps only its least-privilege `procurement.search_suppliers` read |
 | `0037_ap_hold_segregation` | Adds `supplier_payments.hold_by` (`tenant_id`, `hold_by`) FK to `users`, splits `finance.supplier_payments.hold` (placement) from new `finance.supplier_payments.release_hold` permission so a different user releases a hold | Runtime records hold placer and refuses self-release; existing hold permission holders need the new release permission granted explicitly before release works |
 
-All eleven revisions are reversible (`alembic downgrade 0026_supplier_advances_force_rls`
-restores the prior grants). Prefer rolling forward; a downgrade drops the collections,
-budget, cycle-count and AP-payment tables/functions/permissions, repair and pruning
-functions, revocations and the audit chain columns/trigger. The `0036` downgrade is
-currently byte-identical to its upgrade: it re-applies the revoke-all plus least-privilege
-schema `USAGE` and `suppliers` column-`SELECT` grants rather than reconstructing any prior
-role grants (tracked as CODE-MIN-2), so rollback leaves `arima_ai` with that least-privilege
-read access rather than zero access. Downgrades must drop a table's
-policies with the table (or before it): `DROP POLICY ... ON <table>` after `DROP TABLE`
-fails with `UndefinedTable` because `IF EXISTS` covers the policy, not the table — the
-`0035` downgrade records this trap.
+Ten of the eleven revisions are reversible (`alembic downgrade
+0026_supplier_advances_force_rls` restores the prior grants). `0036_ai_least_privilege` is
+forward-only for AI role grants: its upgrade revoked an unknown prior grant set before
+granting only schema `USAGE` and `suppliers` column `SELECT`, so its downgrade is an
+explicit no-op and leaves `arima_ai` with that least-privilege read access (re-grant any
+environment-specific prior privileges out of band). Prefer rolling forward; a downgrade
+drops the collections, budget, cycle-count and AP-payment tables/functions/permissions,
+repair and pruning functions, revocations and the audit chain columns/trigger.
+Downgrades must drop a table's policies with the table (or before it): `DROP POLICY ...
+ON <table>` after `DROP TABLE` fails with `UndefinedTable` because `IF EXISTS` covers the
+policy, not the table — the `0035` downgrade records this trap.
 
 ## 3. Application rollout
 

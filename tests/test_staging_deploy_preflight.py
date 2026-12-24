@@ -299,3 +299,87 @@ def test_network_policies_only_rejects_empty_manifest(tmp_path: Path) -> None:
     result = _run_preflight_policies_only(manifest)
     assert result.returncode == 1
     assert "default-deny policy" in result.stderr
+
+
+def _exception_policy(name: str, **spec: object) -> dict:
+    return {
+        "apiVersion": "networking.k8s.io/v1",
+        "kind": "NetworkPolicy",
+        "metadata": {"name": name, "namespace": "arima-staging"},
+        "spec": {
+            "podSelector": {"matchLabels": {"app.kubernetes.io/name": "arima-api"}},
+            "policyTypes": ["Egress"],
+            **spec,
+        },
+    }
+
+
+def test_network_policies_only_accepts_narrow_peer_rule(tmp_path: Path) -> None:
+    narrow = _exception_policy(
+        "narrow-egress",
+        egress=[
+            {
+                "to": [
+                    {
+                        "podSelector": {
+                            "matchLabels": {"app.kubernetes.io/name": "arima-db"}
+                        }
+                    },
+                    {"ipBlock": {"cidr": "10.20.0.0/24"}},
+                ],
+                "ports": [{"protocol": "TCP", "port": 5432}],
+            }
+        ],
+    )
+    manifest = _write_manifest(tmp_path, [_default_deny(), narrow])
+    result = _run_preflight_policies_only(manifest)
+    assert result.returncode == 0, result.stderr
+
+
+def test_network_policies_only_rejects_empty_rule(tmp_path: Path) -> None:
+    for policy in (
+        _exception_policy("empty-egress-rule", egress=[{}]),
+        _exception_policy("empty-ingress-rule", policyTypes=["Ingress"], ingress=[{}]),
+    ):
+        manifest = _write_manifest(tmp_path, [_default_deny(), policy])
+        result = _run_preflight_policies_only(manifest)
+        assert result.returncode == 1
+        assert "empty rule" in result.stderr
+
+
+def test_network_policies_only_rejects_missing_or_empty_peer_list(
+    tmp_path: Path,
+) -> None:
+    for policy in (
+        _exception_policy("egress-no-to", egress=[{"ports": [{"port": 443}]}]),
+        _exception_policy("egress-empty-to", egress=[{"to": []}]),
+        _exception_policy(
+            "ingress-empty-from",
+            policyTypes=["Ingress"],
+            ingress=[{"from": []}],
+        ),
+    ):
+        manifest = _write_manifest(tmp_path, [_default_deny(), policy])
+        result = _run_preflight_policies_only(manifest)
+        assert result.returncode == 1
+        assert "non-empty 'to' peer list" in result.stderr or (
+            "non-empty 'from' peer list" in result.stderr
+        )
+
+
+def test_network_policies_only_rejects_wildcard_peers(tmp_path: Path) -> None:
+    wildcard_peers = (
+        {},
+        {"podSelector": {}},
+        {"podSelector": {"matchLabels": {}}},
+        {"podSelector": {"matchExpressions": []}},
+        {"namespaceSelector": {}},
+        {"namespaceSelector": {"matchLabels": {}}},
+        {"namespaceSelector": {"matchExpressions": []}},
+    )
+    for index, peer in enumerate(wildcard_peers):
+        policy = _exception_policy(f"wildcard-peer-{index}", egress=[{"to": [peer]}])
+        manifest = _write_manifest(tmp_path, [_default_deny(), policy])
+        result = _run_preflight_policies_only(manifest)
+        assert result.returncode == 1, f"wildcard peer {peer!r} was accepted"
+        assert "must use a narrow" in result.stderr

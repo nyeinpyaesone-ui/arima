@@ -2,9 +2,15 @@
 
 Revision ID: 0036_ai_least_privilege
 Revises: 0035_ap_payment_controls
+
+Forward-only for AI role grants: this revision revokes every prior schema,
+table, sequence and function privilege from the AI role before granting only
+schema USAGE and suppliers column SELECT. Prior grants are not captured, so
+the downgrade below is an explicit no-op rather than a lossy reconstruction.
 """
 
 import os
+import re
 
 from alembic import op
 
@@ -12,12 +18,18 @@ revision = "0036_ai_least_privilege"
 down_revision = "0035_ap_payment_controls"
 branch_labels = None
 depends_on = None
+AI_ROLE_IDENTIFIER = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 
 
 def _ai_identifier():
     ai_role = os.environ.get("ARIMA_DB_AI_USER", "arima_ai").strip()
     if not ai_role:
         ai_role = "arima_ai"
+    if AI_ROLE_IDENTIFIER.fullmatch(ai_role) is None:
+        raise ValueError(
+            "ARIMA_DB_AI_USER must match [A-Za-z_][A-Za-z0-9_]*; "
+            "refusing to interpolate an unsafe role identifier"
+        )
     return ai_role, op.get_bind().dialect.identifier_preparer.quote(ai_role)
 
 
@@ -76,24 +88,12 @@ def upgrade():
 
 
 def downgrade():
-    ai_role_raw, ai_role = _ai_identifier()
+    """Intentionally leave the post-0036 least-privilege AI grants in place.
 
-    # Revoke all schema-level privileges granted to the AI role, then restore
-    # the pre-0036 state (USAGE on schema + column-SELECT on suppliers), so a
-    # rollback leaves the role in its prior least-privilege state rather than
-    # with zero access (which would break procurement.search_suppliers).
-    op.execute(
-        _conditional_sql(
-            ai_role_raw,
-            ai_role,
-            [
-                f"REVOKE ALL ON SCHEMA public FROM {ai_role}",
-                f"REVOKE ALL ON ALL TABLES IN SCHEMA public FROM {ai_role}",
-                f"REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM {ai_role}",
-                f"REVOKE ALL ON ALL FUNCTIONS IN SCHEMA public FROM {ai_role}",
-                f"REVOKE ALL ON ALL ROUTINES IN SCHEMA public FROM {ai_role}",
-                f"GRANT USAGE ON SCHEMA public TO {ai_role}",
-                f"GRANT SELECT (id, code, name, is_active) ON TABLE public.suppliers TO {ai_role}",
-            ],
-        )
-    )
+    The upgrade revoked an unknown prior grant set before granting schema
+    USAGE and column SELECT on suppliers, so an exact pre-0036 restoration is
+    impossible. This downgrade is an explicit no-op: the AI role keeps its
+    least-privilege read access instead of being widened or stripped to zero
+    access. Re-grant any environment-specific prior privileges out of band.
+    """
+    return None

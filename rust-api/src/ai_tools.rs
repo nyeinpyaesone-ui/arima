@@ -221,7 +221,7 @@ pub async fn execute_read_tool(
         })
         .collect::<Vec<_>>();
     let result_count = suppliers.len();
-    domain::audit(
+    let audit_result = domain::audit(
         &mut tx,
         tenant,
         actor,
@@ -230,11 +230,49 @@ pub async fn execute_read_tool(
         audit.entity_id,
         json!({"tool":call.name,"result_count":result_count,"query_hash":query_hash}),
     )
-    .await
-    .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
-    tx.commit()
-        .await
-        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+    .await;
+    match audit_result {
+        Ok(()) => {
+            if tx.commit().await.is_err() {
+                if ai_pool.is_none() {
+                    return Err(StatusCode::SERVICE_UNAVAILABLE);
+                }
+                // On the separate ai_pool path the read-only SELECT has
+                // already committed on the AI connection. Treat the
+                // main-pool audit failure as non-fatal and emit a structured
+                // fallback log instead of discarding the read result.
+                tracing::error!(
+                    tenant = %tenant,
+                    actor = %actor,
+                    tool = %call.name,
+                    entity_type = audit.entity_type,
+                    entity_id = %audit.entity_id,
+                    action = audit.executed_action,
+                    result_count,
+                    query_hash = %query_hash,
+                    "AI tool audit commit failed after ai_pool read"
+                );
+            }
+        }
+        Err(error) => {
+            if ai_pool.is_none() {
+                return Err(StatusCode::SERVICE_UNAVAILABLE);
+            }
+            tracing::error!(
+                error = %error,
+                tenant = %tenant,
+                actor = %actor,
+                tool = %call.name,
+                entity_type = audit.entity_type,
+                entity_id = %audit.entity_id,
+                action = audit.executed_action,
+                result_count,
+                query_hash = %query_hash,
+                "AI tool audit write failed after ai_pool read"
+            );
+            let _ = tx.rollback().await;
+        }
+    }
     Ok(ToolExecution {
         result: json!({"suppliers":suppliers,"count":result_count}),
         tool_name: call.name.clone(),

@@ -3,14 +3,12 @@
 use axum::{
     Router,
     http::{HeaderMap, StatusCode},
-    response::Response,
     routing::get,
 };
 use serde::{Deserialize, Serialize};
-use sqlx::PgPool;
 use uuid::Uuid;
 
-use crate::{AppState, domain};
+use crate::AppState;
 
 mod returns;
 mod shipment;
@@ -39,10 +37,6 @@ struct ReturnInput {
     reason: String,
     lines: Vec<ReturnLine>,
 }
-fn error(status: StatusCode, detail: &'static str) -> Response {
-    domain::error_response(status, detail)
-}
-
 fn key(h: &HeaderMap) -> Result<&str, StatusCode> {
     h.get("idempotency-key")
         .and_then(|v| v.to_str().ok())
@@ -62,13 +56,6 @@ fn qty(v: &str) -> bool {
         && w.bytes().all(|b| b.is_ascii_digit())
         && f.is_none_or(|x| !x.is_empty() && x.len() <= 4 && x.bytes().all(|b| b.is_ascii_digit()))
         && (w.bytes().any(|b| b != b'0') || f.is_some_and(|x| x.bytes().any(|b| b != b'0')))
-}
-
-async fn begin(
-    pool: &PgPool,
-    t: Uuid,
-) -> Result<sqlx::Transaction<'_, sqlx::Postgres>, StatusCode> {
-    domain::begin_tenant(pool, t).await
 }
 
 pub(crate) fn routes() -> Router<AppState> {

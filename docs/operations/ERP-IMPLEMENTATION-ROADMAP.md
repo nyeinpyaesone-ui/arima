@@ -117,16 +117,16 @@ Verified findings from the 2026-12-23 expert QA re-run (`audits/verified.md`, HE
 Routed to Fix (phase 5):
 
 - [x] Wire `ARIMA_DB_AI_URL` into every deployment surface — Compose app-1/app-2, generated `.devcontainer/.env`, CI `rust-core-qualification` job env (`ARIMA_DB_AI_PASSWORD`/`ARIMA_DB_AI_URL`), and staging `arima-api-secrets`/`api.yaml` with the read-only `arima_ai` role and grants documented in `KUBERNETES-STAGING-PLAN.md` (CODE-MAJ-1 — static edits; CI qualification pending push).
-- [ ] Reject non-narrow NetworkPolicy exception rules (empty rules, empty `podSelector`/`namespaceSelector` peers) in `scripts/operations/staging-deploy-preflight.py` `validate_network_policies` and extend `tests/test_staging_deploy_preflight.py` (VDF-1 — allow-all without explicit CIDR passes the live content check).
+- [x] Reject non-narrow NetworkPolicy exception rules (empty rules, missing/empty `from`/`to` peers, empty `podSelector`/`namespaceSelector`/`matchLabels`/`matchExpressions` peers, broad CIDRs) in `scripts/operations/staging-deploy-preflight.py` `validate_network_policies` and extend `tests/test_staging_deploy_preflight.py` (VDF-1 — static edits and syntax/YAML checks only; CI qualification pending push).
 
 Next (minor):
 
-- [ ] AI tool execution: make read + audit one transaction on the `ai_pool` path, or treat audit-write failure as non-fatal there (CODE-MIN-1; a fix exists unmerged on an unmerged feature branch — not counted as closed).
-- [ ] Migration 0036: replace the byte-identical `downgrade()` with an explicit no-op + irreversibility note and corrected docstring, or genuinely reconstruct the prior grant set (CODE-MIN-2). Re-sync the `0036` reversibility wording in `docs/operations/pre-deployment-runbook.md` once the downgrade behavior is decided (currently documented as re-applying the least-privilege grants, not a prior-state restore).
-- [ ] Migration 0036: validate `ARIMA_DB_AI_USER` against `[A-Za-z_][A-Za-z0-9_]*` before dollar-quote interpolation (SEC-MIN-1 — fail-closed collision, not executable injection).
-- [ ] Remove the two pass-through wrappers in `rust-api/src/fulfillment/mod.rs` (CODE-MIN-3 — cleanup only).
+- [x] AI tool execution: kept the main-pool fallback read+audit in one transaction and made main-pool audit write/commit failure non-fatal (structured fallback log, result returned) on the separate `ai_pool` read path in `rust-api/src/ai_tools.rs`; documented the boundary in `docs/architecture/transaction-boundaries.md` (CODE-MIN-1 — static inspection only; CI qualification pending push).
+- [x] Migration 0036: `downgrade()` is now an explicit no-op with irreversibility docstring/note (no byte-identical grant replay); `docs/operations/pre-deployment-runbook.md` reversibility wording re-synced (CODE-MIN-2 — static inspection only).
+- [x] Migration 0036: `_ai_identifier()` validates `ARIMA_DB_AI_USER` against `[A-Za-z_][A-Za-z0-9_]*` and fails closed before dollar-quote interpolation (SEC-MIN-1 — static inspection only).
+- [x] Remove the two pass-through wrappers (`error`, `begin`) in `rust-api/src/fulfillment/mod.rs` and call `domain::error_response`/`domain::begin_tenant` directly in `shipment.rs`/`returns.rs` (CODE-MIN-3 — static inspection only).
 
-Verification gaps (not findings): add the posted-invoice immutability canary (`tests/test_finance.py::test_posted_invoice_lines_are_immutable_for_tenant_runtime_role`) to the qualification `--require` list and add runtime-role enforcement tests for the `ai_agent_runs`/`journal_lines` guards; exact-head `ARIMA Rust Core Qualification` at `0cc77c8` (PR #145) succeeded on 2026-12-23, but the added coverage gaps remain open.
+Verification gaps (not findings): the qualification `--require` list now includes the posted-invoice immutability canary (`tests/test_finance.py::test_posted_invoice_lines_are_immutable_for_tenant_runtime_role`) plus new runtime-role guard tests for `journal_lines` (`test_finance.py::test_posted_journal_lines_are_immutable_for_tenant_runtime_role`) and `ai_agent_runs` (`test_tenant_rls.py::test_ai_agent_runs_guard_enforced_for_tenant_runtime_role`). These edits were verified statically only (syntax/YAML/diff checks); exact-head CI qualification remains pending push. Historical: exact-head `ARIMA Rust Core Qualification` at `0cc77c8` (PR #145) succeeded on 2026-12-23.
 
 ## Deferred beyond v0.1.0
 

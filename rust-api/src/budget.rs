@@ -760,7 +760,8 @@ async fn create_encumbrance(
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "database unavailable").into_response(),
     };
-    let p = match domain::authorize_principal(&p, "finance.encumbrance.create") {
+    let p = match domain::authorize_principal(&p, "finance.encumbrance.create")
+    {
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "authorization failed").into_response(),
     };
@@ -875,7 +876,8 @@ async fn add_encumbrance_line(
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "database unavailable").into_response(),
     };
-    let p = match domain::authorize_principal(&p, "finance.encumbrance.create") {
+    let p = match domain::authorize_principal(&p, "finance.encumbrance.create")
+    {
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "authorization failed").into_response(),
     };

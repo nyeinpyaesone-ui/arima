@@ -225,10 +225,7 @@ async fn create_return(
         if ins.is_err() {
             let _ = table;
             let _ = idcol;
-            return domain::error_response(
-                StatusCode::CONFLICT,
-                "duplicate or invalid return line",
-            );
+            return domain::error_response(StatusCode::CONFLICT, "duplicate or invalid return line");
         }
     }
     let b = json!({"id":id,"return_number":i.return_number.trim(),"status":"DRAFT","line_count":i.lines.len()});
@@ -419,10 +416,7 @@ async fn post_return(
         let returned=sqlx::query_scalar::<_,String>(sqlx::AssertSqlSafe(format!("SELECT COALESCE(SUM(rl.quantity),0)::text FROM {} rl JOIN {} rh ON rh.tenant_id=rl.tenant_id AND rh.id=rl.return_id WHERE rl.tenant_id=$1 AND rl.{}=$2 AND rh.status='POSTED'",line_table,table,if is_sales{"shipment_line_id"}else{"goods_receipt_line_id"})))
     .bind(p.tenant_id).bind(source_line_id).fetch_one(&mut *tx).await;
         let Ok(returned) = returned else {
-            return domain::error_response(
-                StatusCode::SERVICE_UNAVAILABLE,
-                "prior returns unavailable",
-            );
+            return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "prior returns unavailable");
         };
         let allowed =
             sqlx::query_scalar::<_, bool>("SELECT $1::numeric <= $2::numeric-$3::numeric")

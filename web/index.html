@@ -22,7 +22,6 @@
         <button class="nav-item" data-view="people"><span>♟</span> People</button>
         <button class="nav-item" data-view="procurement"><span>⇣</span> Procurement</button>
         <button class="nav-item" data-view="finance"><span>◫</span> Finance</button>
-        <button class="nav-item" data-view="budgets"><span>◐</span> Budgets</button>
         <button class="nav-item" data-view="treasury"><span>▤</span> Treasury</button>
         <button class="nav-item" data-view="ai"><span>✧</span> AI Agent</button>
         <button class="nav-item" data-view="customers"><span>♙</span> Customers</button>
@@ -554,67 +553,6 @@
             </article>
           </div>
           <p class="procurement-footnote">Draft entry and controlled posting actions use existing tenant-authorized Rust endpoints. Settlement forms currently support one invoice allocation per posting; multi-invoice allocation and subledger-to-GL reconciliation still require qualification.</p>
-        </section>
-        <section id="budgets-view" class="procurement-view" hidden>
-          <div class="procurement-heading">
-            <div><div class="eyebrow">FISCAL PLANNING · BUDGET LINES · ENCUMBRANCES</div><h1>Budgets</h1><p>Create and manage tenant-scoped fiscal-year budgets, add account-level lines, approve and lock budgets for posting control.</p></div>
-            <button class="button secondary" id="budgets-refresh" type="button">↻ Refresh budgets</button>
-          </div>
-          <div class="panel procurement-connect">
-            <div class="panel-head"><div><h2>Secure API connection</h2><p>Sign in with OIDC, or use the same authorized ARIMA OIDC access token used by Finance. It remains in page memory only.</p></div><span id="budgets-auth-state" class="auth-state">Not connected</span></div>
-            <form id="budgets-connect-form" class="connect-form">
-              <label class="field grow">Bearer access token<input id="budgets-token" type="password" autocomplete="off" placeholder="Paste OIDC access token" required></label>
-              <button class="button secondary" type="button" data-oidc-login hidden>Sign in with OIDC</button>
-              <button class="button primary" type="submit">Connect</button>
-              <button class="button secondary" id="budgets-disconnect" type="button">Disconnect</button>
-            </form>
-            <p class="form-hint">Budget endpoints enforce <code>finance.budget.*</code> permissions, tenant scope, idempotency, and decimal-validated amounts. Approved and locked budgets can no longer be edited.</p>
-          </div>
-          <div id="budgets-message" class="procurement-message" role="status" aria-live="polite">Connect with an authorized user token to load tenant-scoped budgets.</div>
-          <div class="procurement-grid">
-            <article class="panel procurement-form-panel">
-              <div class="panel-head"><div><h2>Create budget</h2><p>Draft a new fiscal-year budget under the authenticated tenant. Status starts as DRAFT.</p></div></div>
-              <form id="budgets-create-form" class="procurement-form">
-                <label class="field">Budget number<input name="budget_number" maxlength="48" required placeholder="e.g. FY2027-OPERATIONS"></label>
-                <label class="field">Fiscal year<input name="fiscal_year" type="number" min="1900" max="2100" value="2027" required></label>
-                <button class="button primary" type="submit">Create budget</button>
-              </form>
-            </article>
-          </div>
-          <article class="panel procurement-table-panel">
-            <div class="panel-head"><div><h2>Budgets</h2><p>Tenant-scoped budget registers with status and posted encumbrance totals.</p></div></div>
-            <div class="table-wrap"><table><thead><tr><th>BUDGET NUMBER</th><th>FISCAL YEAR</th><th>STATUS</th><th>LINES</th><th>APPROVED</th><th>LOCKED</th><th>ACTIONS</th></tr></thead><tbody id="budgets-list"><tr><td colspan="7" class="empty-cell">Connect to load budgets.</td></tr></tbody></table></div>
-          </article>
-          <div class="procurement-grid">
-            <article class="panel procurement-form-panel">
-              <div class="panel-head"><div><h2>View budget detail &amp; lines</h2><p>Open a budget to review account-level lines, encumbered amounts, and lifecycle actions.</p></div></div>
-              <form id="budgets-view-form" class="procurement-form">
-                <label class="field">Budget ID<input name="budget_id" type="text" required placeholder="Budget UUID"></label>
-                <button class="button primary" type="submit">Load budget</button>
-              </form>
-              <div class="table-wrap" id="budgets-detail-wrap" hidden><table><thead><tr><th>LINE</th><th>ACCOUNT</th><th>AMOUNT</th><th>ENCUMBERED</th></tr></thead><tbody id="budgets-lines"><tr><td colspan="4" class="empty-cell">Load a budget to see its lines.</td></tr></tbody></table></div>
-              <div class="procurement-grid" id="budgets-actions" hidden>
-                <form id="budgets-approve-form" class="procurement-form" style="display:inline">
-                  <label class="field" style="margin:0">Budget ID<input name="budget_id" type="text" required placeholder="Budget UUID"></label>
-                  <button class="button primary" type="submit">Approve budget</button>
-                </form>
-                <form id="budgets-lock-form" class="procurement-form" style="display:inline">
-                  <label class="field" style="margin:0">Budget ID<input name="budget_id" type="text" required placeholder="Budget UUID"></label>
-                  <button class="button secondary" type="submit">Lock budget</button>
-                </form>
-              </div>
-            </article>
-            <article class="panel procurement-form-panel">
-              <div class="panel-head"><div><h2>Add budget line</h2><p>Append an account-level amount line to a DRAFT budget. Amounts are exact decimal strings.</p></div></div>
-              <form id="budgets-line-form" class="procurement-form">
-                <label class="field">Budget ID<input name="budget_id" type="text" required placeholder="Budget UUID"></label>
-                <label class="field">Account ID<input name="account_id" type="text" required placeholder="Account UUID"></label>
-                <label class="field">Amount<input name="amount" inputmode="decimal" pattern="[0-9]+(\.[0-9]{1,4})?" required placeholder="0.00"></label>
-                <button class="button primary" type="submit">Add budget line</button>
-              </form>
-            </article>
-          </div>
-          <p class="procurement-footnote">Budget lifecycle: DRAFT → APPROVED → LOCKED. Approved budgets can be locked to prevent further changes. Line amounts use exact NUMERIC end-to-end — never float.</p>
         </section>
         <section id="sales-view" class="procurement-view" hidden>
           <div class="procurement-heading">

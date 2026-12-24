@@ -27,7 +27,8 @@ pub(super) async fn list_shipments(State(s): State<AppState>, h: HeaderMap) -> R
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "database unavailable"),
     };
-    let p = match domain::authorize_principal(&p, "fulfillment.shipments.read") {
+    let p = match domain::authorize_principal(&p, "fulfillment.shipments.read")
+    {
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "authorization failed"),
     };
@@ -68,10 +69,11 @@ pub(super) async fn create_shipment(
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "database unavailable"),
     };
-    let p = match domain::authorize_principal(&p, "fulfillment.shipments.create") {
-        Ok(v) => v,
-        Err(c) => return domain::error_response(c, "authorization failed"),
-    };
+    let p =
+        match domain::authorize_principal(&p, "fulfillment.shipments.create") {
+            Ok(v) => v,
+            Err(c) => return domain::error_response(c, "authorization failed"),
+        };
     let claim = match domain::claim_idempotency(&mut tx, p.tenant_id, idem, &req).await {
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "idempotency conflict"),
@@ -162,10 +164,11 @@ pub(super) async fn post_shipment(
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "database unavailable"),
     };
-    let p = match domain::authorize_principal(&p, "fulfillment.shipments.create") {
-        Ok(v) => v,
-        Err(c) => return domain::error_response(c, "authorization failed"),
-    };
+    let p =
+        match domain::authorize_principal(&p, "fulfillment.shipments.create") {
+            Ok(v) => v,
+            Err(c) => return domain::error_response(c, "authorization failed"),
+        };
     let req = json!({"action":"post_shipment","id":id});
     let claim = match domain::claim_idempotency(&mut tx, p.tenant_id, idem, &req).await {
         Ok(v) => v,

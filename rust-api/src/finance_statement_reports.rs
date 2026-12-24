@@ -23,10 +23,15 @@ async fn authorized<'a>(
     headers: &HeaderMap,
 ) -> Result<(Uuid, Uuid, sqlx::Transaction<'a, sqlx::Postgres>), StatusCode> {
     let principal = domain::authorize(headers, pool, "accounting.journals.read").await?;
-    let tx = domain::begin_tenant(pool, principal.tenant_id)
+    let mut tx = pool
+        .begin()
         .await
         .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
-    let checked = domain::authorize_principal(&principal, "accounting.journals.read")?;
+    domain::set_tenant(&mut tx, principal.tenant_id)
+        .await
+        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+    let checked =
+        domain::authorize_principal(&principal, "accounting.journals.read")?;
     Ok((checked.tenant_id, checked.user_id, tx))
 }
 

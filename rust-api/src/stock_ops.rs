@@ -106,7 +106,8 @@ async fn list_transfers(State(state): State<AppState>, headers: HeaderMap) -> Re
         Ok(v) => v,
         Err(s) => return domain::error_response(s, "database unavailable"),
     };
-    let p = match domain::authorize_principal(&principal, "inventory.transfers.read") {
+    let p = match domain::authorize_principal(&principal, "inventory.transfers.read")
+    {
         Ok(v) => v,
         Err(s) => return domain::error_response(s, "authorization failed"),
     };
@@ -151,7 +152,8 @@ async fn create_transfer(
         Ok(v) => v,
         Err(s) => return domain::error_response(s, "database unavailable"),
     };
-    let p = match domain::authorize_principal(&principal, "inventory.transfers.create") {
+    let p = match domain::authorize_principal(&principal, "inventory.transfers.create")
+    {
         Ok(v) => v,
         Err(s) => return domain::error_response(s, "authorization failed"),
     };
@@ -254,7 +256,8 @@ async fn post_transfer(
         Ok(v) => v,
         Err(s) => return domain::error_response(s, "database unavailable"),
     };
-    let p = match domain::authorize_principal(&principal, "inventory.transfers.create") {
+    let p = match domain::authorize_principal(&principal, "inventory.transfers.create")
+    {
         Ok(v) => v,
         Err(s) => return domain::error_response(s, "authorization failed"),
     };
@@ -360,7 +363,8 @@ async fn list_adjustments(State(state): State<AppState>, headers: HeaderMap) -> 
         Ok(v) => v,
         Err(s) => return domain::error_response(s, "database unavailable"),
     };
-    let p = match domain::authorize_principal(&principal, "inventory.adjustments.read") {
+    let p = match domain::authorize_principal(&principal, "inventory.adjustments.read")
+    {
         Ok(v) => v,
         Err(s) => return domain::error_response(s, "authorization failed"),
     };
@@ -409,10 +413,12 @@ async fn create_adjustment(
         Ok(v) => v,
         Err(s) => return domain::error_response(s, "database unavailable"),
     };
-    let p = match domain::authorize_principal(&principal, "inventory.adjustments.create") {
-        Ok(v) => v,
-        Err(s) => return domain::error_response(s, "authorization failed"),
-    };
+    let p =
+        match domain::authorize_principal(&principal, "inventory.adjustments.create")
+        {
+            Ok(v) => v,
+            Err(s) => return domain::error_response(s, "authorization failed"),
+        };
     let claim = match domain::claim_idempotency(&mut tx, p.tenant_id, idem, &request).await {
         Ok(v) => v,
         Err(s) => return domain::error_response(s, "idempotency conflict"),
@@ -510,10 +516,12 @@ async fn post_adjustment(
         Ok(v) => v,
         Err(s) => return domain::error_response(s, "database unavailable"),
     };
-    let p = match domain::authorize_principal(&principal, "inventory.adjustments.create") {
-        Ok(v) => v,
-        Err(s) => return domain::error_response(s, "authorization failed"),
-    };
+    let p =
+        match domain::authorize_principal(&principal, "inventory.adjustments.create")
+        {
+            Ok(v) => v,
+            Err(s) => return domain::error_response(s, "authorization failed"),
+        };
     let claim = match domain::claim_idempotency(&mut tx, p.tenant_id, idem, &request).await {
         Ok(v) => v,
         Err(s) => return domain::error_response(s, "idempotency conflict"),

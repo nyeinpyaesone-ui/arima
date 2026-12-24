@@ -35,12 +35,14 @@ pub(super) async fn list_suppliers(
             return domain::error_response(status, "database unavailable").into_response();
         }
     };
-    let principal = match domain::authorize_principal(&principal, "procurement.suppliers.read") {
-        Ok(value) => value,
-        Err(status) => {
-            return domain::error_response(status, "authorization failed").into_response();
-        }
-    };
+    let principal =
+        match domain::authorize_principal(&principal, "procurement.suppliers.read")
+        {
+            Ok(value) => value,
+            Err(status) => {
+                return domain::error_response(status, "authorization failed").into_response();
+            }
+        };
     let rows = sqlx::query("SELECT id,code,name,email,tax_identifier,is_active FROM suppliers WHERE tenant_id=$1 ORDER BY code LIMIT 500")
         .bind(principal.tenant_id).fetch_all(&mut *tx).await;
     match rows {
@@ -109,12 +111,14 @@ pub(super) async fn create_supplier(
             return domain::error_response(status, "database unavailable").into_response();
         }
     };
-    let principal = match domain::authorize_principal(&principal, "procurement.suppliers.create") {
-        Ok(value) => value,
-        Err(status) => {
-            return domain::error_response(status, "authorization failed").into_response();
-        }
-    };
+    let principal =
+        match domain::authorize_principal(&principal, "procurement.suppliers.create")
+        {
+            Ok(value) => value,
+            Err(status) => {
+                return domain::error_response(status, "authorization failed").into_response();
+            }
+        };
     let claim = match domain::claim_idempotency(&mut tx, principal.tenant_id, key, &request).await {
         Ok(value) => value,
         Err(status) => {

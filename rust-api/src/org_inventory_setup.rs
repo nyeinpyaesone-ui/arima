@@ -79,7 +79,8 @@ async fn list_branches(State(s): State<AppState>, h: HeaderMap) -> Response {
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "database unavailable"),
     };
-    let p = match domain::authorize_principal(&p, "organization.branches.read") {
+    let p = match domain::authorize_principal(&p, "organization.branches.read")
+    {
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "authorization failed"),
     };
@@ -120,10 +121,11 @@ async fn create_branch(
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "database unavailable"),
     };
-    let p = match domain::authorize_principal(&p, "organization.branches.create") {
-        Ok(v) => v,
-        Err(c) => return domain::error_response(c, "authorization failed"),
-    };
+    let p =
+        match domain::authorize_principal(&p, "organization.branches.create") {
+            Ok(v) => v,
+            Err(c) => return domain::error_response(c, "authorization failed"),
+        };
     let claim = match domain::claim_idempotency(&mut tx, p.tenant_id, idem, &req).await {
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "idempotency conflict"),
@@ -196,10 +198,11 @@ async fn assign_warehouse(
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "database unavailable"),
     };
-    let p = match domain::authorize_principal(&p, "organization.branches.create") {
-        Ok(v) => v,
-        Err(c) => return domain::error_response(c, "authorization failed"),
-    };
+    let p =
+        match domain::authorize_principal(&p, "organization.branches.create") {
+            Ok(v) => v,
+            Err(c) => return domain::error_response(c, "authorization failed"),
+        };
     let req = json!({"branch_id":branch_id,"warehouse_id":warehouse_id});
     let claim = match domain::claim_idempotency(&mut tx, p.tenant_id, idem, &req).await {
         Ok(v) => v,

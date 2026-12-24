@@ -38,7 +38,9 @@ async fn posting_integrity(State(state): State<AppState>, headers: HeaderMap) ->
             "tenant context unavailable",
         );
     }
-    if let Err(status) = domain::authorize_principal(&principal, "accounting.journals.read") {
+    if let Err(status) =
+        domain::authorize_principal(&principal, "accounting.journals.read")
+    {
         return domain::error_response(status, "authorization failed");
     }
 

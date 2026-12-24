@@ -96,10 +96,11 @@ async fn close_session(
         Ok(value) => value,
         Err(status) => return domain::error_response(status, "database unavailable"),
     };
-    let actor = match domain::authorize_principal(&principal, "pos.sessions.close") {
-        Ok(value) => value,
-        Err(status) => return domain::error_response(status, "authorization failed"),
-    };
+    let actor =
+        match domain::authorize_principal(&principal, "pos.sessions.close") {
+            Ok(value) => value,
+            Err(status) => return domain::error_response(status, "authorization failed"),
+        };
     let claim = match domain::claim_idempotency(&mut tx, actor.tenant_id, key, &request).await {
         Ok(value) => value,
         Err(status) => return domain::error_response(status, "idempotency conflict"),
@@ -238,10 +239,11 @@ async fn accept_tender(
         Ok(value) => value,
         Err(status) => return domain::error_response(status, "database unavailable"),
     };
-    let actor = match domain::authorize_principal(&principal, "pos.tenders.accept") {
-        Ok(value) => value,
-        Err(status) => return domain::error_response(status, "authorization failed"),
-    };
+    let actor =
+        match domain::authorize_principal(&principal, "pos.tenders.accept") {
+            Ok(value) => value,
+            Err(status) => return domain::error_response(status, "authorization failed"),
+        };
     let claim = match domain::claim_idempotency(&mut tx, actor.tenant_id, key, &request).await {
         Ok(value) => value,
         Err(status) => return domain::error_response(status, "idempotency conflict"),
@@ -460,7 +462,8 @@ async fn create_cash_movement(
         Ok(value) => value,
         Err(status) => return domain::error_response(status, "database unavailable"),
     };
-    let actor = match domain::authorize_principal(&principal, "pos.cash_movements.create") {
+    let actor = match domain::authorize_principal(&principal, "pos.cash_movements.create")
+    {
         Ok(value) => value,
         Err(status) => return domain::error_response(status, "authorization failed"),
     };

@@ -66,13 +66,13 @@ pub(super) async fn create_purchase_order(
             return domain::error_response(status, "database unavailable").into_response();
         }
     };
-    let principal = match domain::authorize_principal(&principal, "procurement.purchase_orders.create")
-    {
-        Ok(value) => value,
-        Err(status) => {
-            return domain::error_response(status, "authorization failed").into_response();
-        }
-    };
+    let principal =
+        match domain::authorize_principal(&principal, "procurement.purchase_orders.create") {
+            Ok(value) => value,
+            Err(status) => {
+                return domain::error_response(status, "authorization failed").into_response();
+            }
+        };
     let claim = match domain::claim_idempotency(&mut tx, principal.tenant_id, key, &request).await {
         Ok(value) => value,
         Err(status) => {
@@ -186,13 +186,13 @@ pub(super) async fn list_purchase_orders(
             return domain::error_response(status, "database unavailable").into_response();
         }
     };
-    let principal = match domain::authorize_principal(&principal, "procurement.purchase_orders.read")
-    {
-        Ok(value) => value,
-        Err(status) => {
-            return domain::error_response(status, "authorization failed").into_response();
-        }
-    };
+    let principal =
+        match domain::authorize_principal(&principal, "procurement.purchase_orders.read") {
+            Ok(value) => value,
+            Err(status) => {
+                return domain::error_response(status, "authorization failed").into_response();
+            }
+        };
     let rows = sqlx::query("SELECT id,order_number,supplier_id,currency,status,created_at::text FROM purchase_orders WHERE tenant_id=$1 ORDER BY created_at DESC LIMIT 500")
         .bind(principal.tenant_id).fetch_all(&mut *tx).await;
     match rows {
@@ -227,13 +227,13 @@ pub(super) async fn get_purchase_order(
             return domain::error_response(status, "database unavailable").into_response();
         }
     };
-    let principal = match domain::authorize_principal(&principal, "procurement.purchase_orders.read")
-    {
-        Ok(value) => value,
-        Err(status) => {
-            return domain::error_response(status, "authorization failed").into_response();
-        }
-    };
+    let principal =
+        match domain::authorize_principal(&principal, "procurement.purchase_orders.read") {
+            Ok(value) => value,
+            Err(status) => {
+                return domain::error_response(status, "authorization failed").into_response();
+            }
+        };
     let order = sqlx::query(
         "SELECT id,order_number,supplier_id,currency,status,created_at::text
          FROM purchase_orders WHERE tenant_id=$1 AND id=$2",
@@ -320,13 +320,13 @@ pub(super) async fn approve_purchase_order(
             return domain::error_response(status, "database unavailable").into_response();
         }
     };
-    let principal = match domain::authorize_principal(&principal, "procurement.purchase_orders.approve")
-    {
-        Ok(value) => value,
-        Err(status) => {
-            return domain::error_response(status, "authorization failed").into_response();
-        }
-    };
+    let principal =
+        match domain::authorize_principal(&principal, "procurement.purchase_orders.approve") {
+            Ok(value) => value,
+            Err(status) => {
+                return domain::error_response(status, "authorization failed").into_response();
+            }
+        };
     let claim = match domain::claim_idempotency(&mut tx, principal.tenant_id, key, &request).await {
         Ok(value) => value,
         Err(status) => {

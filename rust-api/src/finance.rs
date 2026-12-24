@@ -193,8 +193,7 @@ async fn create_account(
         return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable")
             .into_response();
     }
-    let p = match domain::authorize_principal(&p, "accounting.accounts.create")
-    {
+    let p = match domain::authorize_principal(&p, "accounting.accounts.create") {
         Ok(p) => p,
         Err(status) => {
             return domain::error_response(status, "authorization failed").into_response();
@@ -562,8 +561,7 @@ async fn create_journal(
         return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable")
             .into_response();
     }
-    let p = match domain::authorize_principal(&p, "accounting.journals.create")
-    {
+    let p = match domain::authorize_principal(&p, "accounting.journals.create") {
         Ok(p) => p,
         Err(status) => {
             return domain::error_response(status, "authorization failed").into_response();

@@ -105,9 +105,7 @@ async fn list_advances(State(state): State<AppState>, headers: HeaderMap) -> Res
         Ok(t) => t,
         Err(s) => return domain::error_response(s, "database unavailable"),
     };
-    if let Err(s) =
-        domain::authorize_principal(&principal, "finance.supplier_advances.read")
-    {
+    if let Err(s) = domain::authorize_principal(&principal, "finance.supplier_advances.read") {
         return domain::error_response(s, "authorization failed");
     }
     let rows = sqlx::query("SELECT id,advance_number,supplier_id,currency,amount::text,status,requested_by,approved_by,paid_on::text,posted_journal_id FROM supplier_advances WHERE tenant_id=$1 ORDER BY created_at DESC LIMIT 500")
@@ -159,11 +157,11 @@ async fn create_advance(
         Ok(t) => t,
         Err(s) => return domain::error_response(s, "database unavailable"),
     };
-    let principal = match domain::authorize_principal(&principal, "finance.supplier_advances.create")
-    {
-        Ok(p) => p,
-        Err(s) => return domain::error_response(s, "authorization failed"),
-    };
+    let principal =
+        match domain::authorize_principal(&principal, "finance.supplier_advances.create") {
+            Ok(p) => p,
+            Err(s) => return domain::error_response(s, "authorization failed"),
+        };
     let request = json!({"operation":"create_supplier_advance","supplier_id":input.supplier_id,"advance_number":input.advance_number.trim(),"currency":currency,"amount":input.amount});
     let claim = match domain::claim_idempotency(&mut tx, principal.tenant_id, idem, &request).await
     {
@@ -234,11 +232,11 @@ async fn approve_advance(
         Ok(t) => t,
         Err(s) => return domain::error_response(s, "database unavailable"),
     };
-    let principal = match domain::authorize_principal(&principal, "finance.supplier_advances.approve")
-    {
-        Ok(p) => p,
-        Err(s) => return domain::error_response(s, "authorization failed"),
-    };
+    let principal =
+        match domain::authorize_principal(&principal, "finance.supplier_advances.approve") {
+            Ok(p) => p,
+            Err(s) => return domain::error_response(s, "authorization failed"),
+        };
     let req = json!({"operation":"approve_supplier_advance","advance_id":advance_id});
     let claim = match domain::claim_idempotency(&mut tx, principal.tenant_id, idem, &req).await {
         Ok(v) => v,
@@ -319,12 +317,10 @@ async fn pay_advance(
         Ok(t) => t,
         Err(s) => return domain::error_response(s, "database unavailable"),
     };
-    let principal =
-        match domain::authorize_principal(&principal, "finance.supplier_advances.pay")
-        {
-            Ok(p) => p,
-            Err(s) => return domain::error_response(s, "authorization failed"),
-        };
+    let principal = match domain::authorize_principal(&principal, "finance.supplier_advances.pay") {
+        Ok(p) => p,
+        Err(s) => return domain::error_response(s, "authorization failed"),
+    };
     let req = json!({"operation":"pay_supplier_advance","advance_id":advance_id,"bank_account_id":input.bank_account_id,"advance_account_id":input.advance_account_id,"period_id":input.period_id,"paid_on":input.paid_on});
     let claim = match domain::claim_idempotency(&mut tx, principal.tenant_id, idem, &req).await {
         Ok(v) => v,

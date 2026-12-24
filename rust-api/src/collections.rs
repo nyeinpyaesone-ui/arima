@@ -177,12 +177,10 @@ async fn worklist(
         Ok(value) => value,
         Err(status) => return domain::error_response(status, "database unavailable"),
     };
-    let principal =
-        match domain::authorize_principal(&principal, "finance.collections.read")
-        {
-            Ok(value) => value,
-            Err(status) => return domain::error_response(status, "authorization failed"),
-        };
+    let principal = match domain::authorize_principal(&principal, "finance.collections.read") {
+        Ok(value) => value,
+        Err(status) => return domain::error_response(status, "authorization failed"),
+    };
 
     let rows = match sqlx::query(
         "WITH open_invoices AS (
@@ -358,12 +356,10 @@ async fn list_dunning_levels(State(state): State<AppState>, headers: HeaderMap) 
         Ok(value) => value,
         Err(status) => return domain::error_response(status, "database unavailable"),
     };
-    let principal =
-        match domain::authorize_principal(&principal, "finance.collections.read")
-        {
-            Ok(value) => value,
-            Err(status) => return domain::error_response(status, "authorization failed"),
-        };
+    let principal = match domain::authorize_principal(&principal, "finance.collections.read") {
+        Ok(value) => value,
+        Err(status) => return domain::error_response(status, "authorization failed"),
+    };
     let rows = match sqlx::query(
         "SELECT id, level_number, name, days_overdue_min, is_active,
                 created_by, created_at::text AS created_at
@@ -432,12 +428,10 @@ async fn create_dunning_level(
         Ok(value) => value,
         Err(status) => return domain::error_response(status, "database unavailable"),
     };
-    let principal =
-        match domain::authorize_principal(&principal, "finance.collections.configure")
-        {
-            Ok(value) => value,
-            Err(status) => return domain::error_response(status, "authorization failed"),
-        };
+    let principal = match domain::authorize_principal(&principal, "finance.collections.configure") {
+        Ok(value) => value,
+        Err(status) => return domain::error_response(status, "authorization failed"),
+    };
     let request = json!({
         "operation": "create_dunning_level",
         "level_number": input.level_number,
@@ -539,12 +533,10 @@ async fn deactivate_dunning_level(
         Ok(value) => value,
         Err(status) => return domain::error_response(status, "database unavailable"),
     };
-    let principal =
-        match domain::authorize_principal(&principal, "finance.collections.configure")
-        {
-            Ok(value) => value,
-            Err(status) => return domain::error_response(status, "authorization failed"),
-        };
+    let principal = match domain::authorize_principal(&principal, "finance.collections.configure") {
+        Ok(value) => value,
+        Err(status) => return domain::error_response(status, "authorization failed"),
+    };
     let request = json!({"operation": "deactivate_dunning_level", "level_id": level_id});
     let claim = match domain::claim_idempotency(&mut tx, principal.tenant_id, idem, &request).await
     {
@@ -655,12 +647,10 @@ async fn list_dunning_actions(State(state): State<AppState>, headers: HeaderMap)
         Ok(value) => value,
         Err(status) => return domain::error_response(status, "database unavailable"),
     };
-    let principal =
-        match domain::authorize_principal(&principal, "finance.collections.read")
-        {
-            Ok(value) => value,
-            Err(status) => return domain::error_response(status, "authorization failed"),
-        };
+    let principal = match domain::authorize_principal(&principal, "finance.collections.read") {
+        Ok(value) => value,
+        Err(status) => return domain::error_response(status, "authorization failed"),
+    };
     let rows = match sqlx::query(
         "SELECT id, invoice_id, level_id, action_type, occurred_on::text AS occurred_on,
                 note, created_by, created_at::text AS created_at
@@ -728,12 +718,10 @@ async fn create_dunning_action(
         Ok(value) => value,
         Err(status) => return domain::error_response(status, "database unavailable"),
     };
-    let principal =
-        match domain::authorize_principal(&principal, "finance.collections.record")
-        {
-            Ok(value) => value,
-            Err(status) => return domain::error_response(status, "authorization failed"),
-        };
+    let principal = match domain::authorize_principal(&principal, "finance.collections.record") {
+        Ok(value) => value,
+        Err(status) => return domain::error_response(status, "authorization failed"),
+    };
     let request = json!({
         "operation": "record_dunning_action",
         "invoice_id": input.invoice_id,
@@ -918,12 +906,10 @@ async fn list_customer_promises(State(state): State<AppState>, headers: HeaderMa
         Ok(value) => value,
         Err(status) => return domain::error_response(status, "database unavailable"),
     };
-    let principal =
-        match domain::authorize_principal(&principal, "finance.collections.read")
-        {
-            Ok(value) => value,
-            Err(status) => return domain::error_response(status, "authorization failed"),
-        };
+    let principal = match domain::authorize_principal(&principal, "finance.collections.read") {
+        Ok(value) => value,
+        Err(status) => return domain::error_response(status, "authorization failed"),
+    };
     let rows = match sqlx::query(
         "SELECT id, invoice_id, promised_amount::text AS promised_amount,
                 promised_on::text AS promised_on, status, note, created_by,
@@ -999,11 +985,11 @@ async fn create_customer_promise(
         Ok(value) => value,
         Err(status) => return domain::error_response(status, "database unavailable"),
     };
-    let principal = match domain::authorize_principal(&principal, "finance.collections.promises.create")
-    {
-        Ok(value) => value,
-        Err(status) => return domain::error_response(status, "authorization failed"),
-    };
+    let principal =
+        match domain::authorize_principal(&principal, "finance.collections.promises.create") {
+            Ok(value) => value,
+            Err(status) => return domain::error_response(status, "authorization failed"),
+        };
     let request = json!({
         "operation": "create_customer_promise",
         "invoice_id": input.invoice_id,
@@ -1184,11 +1170,11 @@ async fn resolve_customer_promise(
         Ok(value) => value,
         Err(status) => return domain::error_response(status, "database unavailable"),
     };
-    let principal = match domain::authorize_principal(&principal, "finance.collections.promises.resolve")
-    {
-        Ok(value) => value,
-        Err(status) => return domain::error_response(status, "authorization failed"),
-    };
+    let principal =
+        match domain::authorize_principal(&principal, "finance.collections.promises.resolve") {
+            Ok(value) => value,
+            Err(status) => return domain::error_response(status, "authorization failed"),
+        };
     let request = json!({
         "operation": "resolve_customer_promise",
         "promise_id": promise_id,

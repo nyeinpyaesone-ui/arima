@@ -30,8 +30,7 @@ async fn authorized<'a>(
     domain::set_tenant(&mut tx, principal.tenant_id)
         .await
         .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
-    let checked =
-        domain::authorize_principal(&principal, "accounting.journals.read")?;
+    let checked = domain::authorize_principal(&principal, "accounting.journals.read")?;
     Ok((checked.tenant_id, checked.user_id, tx))
 }
 

@@ -12,6 +12,7 @@ Keep this file stable: volatile facts (migration head, toolchain/dependency vers
 - **`app/` is the Python/FastAPI parity runtime**; root `Dockerfile` builds it, `rust-api/Dockerfile` builds the Rust API image. Cutover is roadmap-gated, not source-gated.
 - **`integrations/php-client/`** is an independent PHP Composer package (version per its own `composer.json`), path-filtered `php-integration.yml`; no lockfile committed, so CI runs `composer update` then `composer install` in that directory.
 - **PostgreSQL is authoritative.** `migrations/` (Alembic) is the single app-schema lineage; head is the newest revision in `migrations/versions/` (`ls migrations/versions/ | sort | tail -1`). Downgrade SQL must use `ALTER TABLE ... DROP CONSTRAINT IF EXISTS` and `ALTER TABLE ... DROP COLUMN IF EXISTS` — PostgreSQL rejects bare `DROP CONSTRAINT ... ON table` / `DROP COLUMN ... ON table`.
+- **Database roles** (created by `scripts/db/bootstrap-roles.sql`, all NOSUPERUSER/NOCREATEDB/NOCREATEROLE/NOINHERIT/NOBYPASSRLS): `arima_admin` (bootstrap only), `arima_runtime` (API — DML on tenant tables via RLS), `arima_migrator` (owns schema objects, applies Alembic), `arima_outbox_worker` (EXECUTE-only on outbox SECURITY DEFINER functions), `arima_ai` (read-only `SELECT(id, code, name, is_active)` on `suppliers` via migration `0036`).
 - **Modular monolith only:** no new service, broker, frontend build tree, or second migration system without an accepted ADR.
 - **Kubernetes staging is the accepted deploy platform** (ADR-011, ADR-014; plan `docs/operations/KUBERNETES-STAGING-PLAN.md` authorizes staging qualification only, never prod changes). `k8s/staging/` holds digest-pinned kustomize manifests (namespace `arima-staging`); `kubernetes-staging-manifest-validation.yml` is path-filtered (manifests, outbox-worker sources, preflight script/tests, deploy scan scripts, plan/ADRs/deployment runbooks) and renders + kubeconform-validates + runs `scripts/operations/staging-deploy-preflight.py`. The checked-in template intentionally fails preflight (zero-digest placeholders); the default-deny NetworkPolicy manifest is checked in and required, while approved narrow exceptions and live validation remain operator-supplied. Deployment on `main` keeps `namespace.yaml` in the pinned validation render, validates and combines it with the live NetworkPolicies before running full preflight, injects `ARIMA_BUILD_REVISION` (resolved API digest) into the temporary API ConfigMap, and strips `namespace.yaml` only from the temporary apply set. Never `kubectl apply` by hand (deploy command: CI section below).
 - **SQLx is Postgres-only** (`default-features=false`, no `query!`). `sqlx::query` needs `SqlSafeStr`; dynamic SQL uses audited `AssertSqlSafe` with branch-selected identifiers and bound values.
@@ -19,6 +20,7 @@ Keep this file stable: volatile facts (migration head, toolchain/dependency vers
 - **`api/openapi.yaml` is the contract.** The coverage script textually matches Rust `.route(...)` method+path only; it never starts the server and does not validate schemas. `/api/v1/accounts` remains documented without a Rust route.
 - **Business routes omit `/api/v1`** in `.route(...)`; `main.rs` nests them under `/api/v1`. Service routes (`/`, `/health/*`, `/app/*`, `/api/v1/me`, `/metrics`) are top-level.
 - **`scripts/db/verify-runtime-security.sql`** is the runtime ACL contract (direct and SET-reachable privileges for the runtime, outbox-worker and read-only AI roles), run by local bootstrap and `tests/test_tenant_rls.py`; companion `scripts/db/grant-runtime-privileges.sql`.
+- **Database bootstrap order** (run once per database, via `scripts/dev-env-setup.sh` or `scripts/arima-rust.sh setup`): `bootstrap-roles.sql` creates the five roles → `alembic upgrade head` applies migrations → `grant-runtime-privileges.sql` applies DML grants → `verify-runtime-security.sql` asserts the ACL contract (run twice: after grants and after Rust tests). Never run migrations or grants against production.
 
 ## Implementation quick map (change type → mandatory follow-ups)
 
@@ -38,9 +40,10 @@ Keep this file stable: volatile facts (migration head, toolchain/dependency vers
 Do not run these locally when Docker/PostgreSQL is unavailable — use GitHub Actions instead.
 
 ```bash
-cargo fmt --manifest-path rust-api/Cargo.toml --all -- --check
+cargo fmt --manifest-path rust-api/Cargo.toml --all                # fix formatting
+cargo fmt --manifest-path rust-api/Cargo.toml --all -- --check     # verify formatting
 cargo clippy --manifest-path rust-api/Cargo.toml --locked --all-targets --all-features -- -D warnings
-cargo test --manifest-path rust-api/Cargo.toml --locked --all-targets --all-features
+cargo test --manifest-path rust-api/Cargo.toml --locked --all-targets --all-features   # needs ARIMA_DB_ADMIN_URL + RUST_DATABASE_URL; DB tests panic if unset
 cargo build --manifest-path rust-api/Cargo.toml --locked --release --bin arima-api
 cargo build --manifest-path rust-api/Cargo.toml --locked --release --bin outbox-worker
 cargo test --manifest-path rust-api/Cargo.toml --locked <name-substring>
@@ -48,7 +51,7 @@ cargo test --manifest-path rust-api/Cargo.toml --locked <name-substring>
 bash scripts/qualification/check-openapi-coverage.sh
 bash scripts/qualification/run-rust-qualification.sh             # needs RUST_DATABASE_URL as arima_runtime
 bash scripts/qualification/test-outbox-worker.sh                 # needs ARIMA_DB_ADMIN_URL + ARIMA_OUTBOX_DATABASE_URL
-MIGRATION_DATABASE_URL=... ARIMA_DB_RUNTIME_USER=arima_runtime .venv/bin/alembic upgrade head
+MIGRATION_DATABASE_URL=... ARIMA_DB_RUNTIME_USER=arima_runtime .venv/bin/alembic upgrade head   # run after bootstrap-roles.sql
 .venv/bin/ruff check app migrations tests
 .venv/bin/pytest
 ```

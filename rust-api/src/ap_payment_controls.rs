@@ -243,14 +243,12 @@ async fn create_approval_rule(
         return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable")
             .into_response();
     }
-    let p =
-        match domain::authorize_principal(&p, "finance.ap.approval_rules.configure")
-        {
-            Ok(p) => p,
-            Err(status) => {
-                return domain::error_response(status, "authorization failed").into_response();
-            }
-        };
+    let p = match domain::authorize_principal(&p, "finance.ap.approval_rules.configure") {
+        Ok(p) => p,
+        Err(status) => {
+            return domain::error_response(status, "authorization failed").into_response();
+        }
+    };
     let dual = input.requires_dual_approval.unwrap_or(false);
     let auto = input.auto_approve.unwrap_or(false);
     let req = json!({"min_amount":min,"max_amount":max,"requires_dual_approval":dual,"auto_approve":auto});
@@ -336,14 +334,12 @@ async fn list_approval_rules(State(s): State<AppState>, h: HeaderMap) -> Respons
         return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable")
             .into_response();
     }
-    let p =
-        match domain::authorize_principal(&p, "finance.ap.approval_rules.configure")
-        {
-            Ok(p) => p,
-            Err(status) => {
-                return domain::error_response(status, "authorization failed").into_response();
-            }
-        };
+    let p = match domain::authorize_principal(&p, "finance.ap.approval_rules.configure") {
+        Ok(p) => p,
+        Err(status) => {
+            return domain::error_response(status, "authorization failed").into_response();
+        }
+    };
     let rows = sqlx::query(
         "SELECT id,min_amount::text AS min_amount,max_amount::text AS max_amount,requires_dual_approval,auto_approve,is_active,created_at::text AS created_at
           FROM ap_payment_approval_rules
@@ -727,8 +723,7 @@ async fn hold_payment(
         return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable")
             .into_response();
     }
-    let p = match domain::authorize_principal(&p, "finance.supplier_payments.hold")
-    {
+    let p = match domain::authorize_principal(&p, "finance.supplier_payments.hold") {
         Ok(p) => p,
         Err(status) => {
             return domain::error_response(status, "authorization failed").into_response();
@@ -798,7 +793,8 @@ async fn hold_payment(
         return domain::error_response(StatusCode::CONFLICT, "payment hold could not be applied")
             .into_response();
     }
-    let response = json!({"id":payment_id,"approval_status":"HELD","hold_reason":reason,"hold_by":p.user_id});
+    let response =
+        json!({"id":payment_id,"approval_status":"HELD","hold_reason":reason,"hold_by":p.user_id});
     if audit(
         &mut tx,
         p.tenant_id,
@@ -929,7 +925,8 @@ async fn release_hold(
         return domain::error_response(StatusCode::CONFLICT, "payment hold could not be released")
             .into_response();
     }
-    let response = json!({"id":payment_id,"approval_status":"PENDING","hold_reason":null,"hold_by":null});
+    let response =
+        json!({"id":payment_id,"approval_status":"PENDING","hold_reason":null,"hold_by":null});
     if audit(
         &mut tx,
         p.tenant_id,
@@ -977,8 +974,7 @@ async fn list_vendor_bank_detail_changes(State(s): State<AppState>, h: HeaderMap
         return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable")
             .into_response();
     }
-    let p = match domain::authorize_principal(&p, "finance.ap.bank_details.verify")
-    {
+    let p = match domain::authorize_principal(&p, "finance.ap.bank_details.verify") {
         Ok(p) => p,
         Err(status) => {
             return domain::error_response(status, "authorization failed").into_response();
@@ -1062,8 +1058,7 @@ async fn verify_vendor_bank_detail_change(
         return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable")
             .into_response();
     }
-    let p = match domain::authorize_principal(&p, "finance.ap.bank_details.verify")
-    {
+    let p = match domain::authorize_principal(&p, "finance.ap.bank_details.verify") {
         Ok(p) => p,
         Err(status) => {
             return domain::error_response(status, "authorization failed").into_response();

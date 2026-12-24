@@ -98,7 +98,7 @@ jobs:
     name: Create GitHub Release
     runs-on: ubuntu-24.04
     timeout-minutes: 15
-    needs: [validate-version, qualification, docker-publish]
+    needs: [validate-version, qualification, docker-publish, dockerhub-publish]
     if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || github.event_name == 'workflow_dispatch'
     steps:
       - name: Download Rust binaries
@@ -124,6 +124,8 @@ jobs:
           COMMIT: ${{ github.sha }}
           API_DIGEST: ${{ needs.docker-publish.outputs.api_digest }}
           WORKER_DIGEST: ${{ needs.docker-publish.outputs.worker_digest }}
+          API_DOCKERHUB_DIGEST: ${{ needs.dockerhub-publish.outputs.api_digest }}
+          WORKER_DOCKERHUB_DIGEST: ${{ needs.dockerhub-publish.outputs.worker_digest }}
           ALEMBIC_REVISION: ${{ needs.validate-version.outputs.alembic-head }}
           WORKFLOW_RUN_ID: ${{ github.run_id }}
           WORKFLOW_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
@@ -133,6 +135,8 @@ jobs:
           set -Eeuo pipefail
           [[ "$API_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]
           [[ "$WORKER_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]
+          [[ "$API_DOCKERHUB_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]
+          [[ "$WORKER_DOCKERHUB_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]
           [[ -n "$ALEMBIC_REVISION" ]]
           jq -n \
             --arg version "$VERSION" \
@@ -140,6 +144,8 @@ jobs:
             --arg commit "$COMMIT" \
             --arg api_digest "$API_DIGEST" \
             --arg worker_digest "$WORKER_DIGEST" \
+            --arg api_dockerhub_digest "$API_DOCKERHUB_DIGEST" \
+            --arg worker_dockerhub_digest "$WORKER_DOCKERHUB_DIGEST" \
             --arg repository "$GITHUB_REPOSITORY" \
             --arg run_id "$WORKFLOW_RUN_ID" \
             --arg run_url "$WORKFLOW_RUN_URL" \
@@ -164,8 +170,14 @@ jobs:
                 exception_policy: ".github/security-exceptions.md"
               },
               images: {
-                api: {repository: ("ghcr.io/" + $repository + "/arima-rust-api"), tag: $version, digest: $api_digest},
-                outbox_worker: {repository: ("ghcr.io/" + $repository + "/arima-outbox-worker"), tag: $version, digest: $worker_digest}
+                ghcr: {
+                  api: {repository: ("ghcr.io/" + $repository + "/arima-rust-api"), tag: $version, digest: $api_digest},
+                  outbox_worker: {repository: ("ghcr.io/" + $repository + "/arima-outbox-worker"), tag: $version, digest: $worker_digest}
+                },
+                dockerhub: {
+                  api: {repository: ("docker.io/" + $repository + "/arima-rust-api"), tag: $version, digest: $api_dockerhub_digest},
+                  outbox_worker: {repository: ("docker.io/" + $repository + "/arima-outbox-worker"), tag: $version, digest: $worker_dockerhub_digest}
+                }
               },
               attestations: {
                 sbom: "docker/build-push-action sbom=true",
@@ -182,6 +194,8 @@ jobs:
           COMMIT: ${{ github.sha }}
           API_DIGEST: ${{ needs.docker-publish.outputs.api_digest }}
           WORKER_DIGEST: ${{ needs.docker-publish.outputs.worker_digest }}
+          API_DOCKERHUB_DIGEST: ${{ needs.dockerhub-publish.outputs.api_digest }}
+          WORKER_DOCKERHUB_DIGEST: ${{ needs.dockerhub-publish.outputs.worker_digest }}
           ALEMBIC_HEAD: ${{ needs.validate-version.outputs.alembic-head }}
         shell: bash
         run: |
@@ -206,8 +220,10 @@ jobs:
 
           ### Release identity
           - Commit: `@COMMIT@`
-          - Rust API digest: `@API_DIGEST@`
-          - Outbox worker digest: `@WORKER_DIGEST@`
+          - Rust API digest (GHCR): `@API_DIGEST@`
+          - Outbox worker digest (GHCR): `@WORKER_DIGEST@`
+          - Rust API digest (Docker Hub): `@API_DOCKERHUB_DIGEST@`
+          - Outbox worker digest (Docker Hub): `@WORKER_DOCKERHUB_DIGEST@`
           - Alembic head: `@ALEMBIC_HEAD@`
           - SBOM/provenance: attached by Buildx (`sbom: true`, `provenance: mode=max`)
 
@@ -236,6 +252,8 @@ jobs:
           sed -i -e "s/@TAG@/$TAG/g" -e "s/@VERSION@/$VERSION/g" \
             -e "s/@COMMIT@/$COMMIT/g" -e "s/@API_DIGEST@/$API_DIGEST/g" \
             -e "s/@WORKER_DIGEST@/$WORKER_DIGEST/g" \
+            -e "s/@API_DOCKERHUB_DIGEST@/$API_DOCKERHUB_DIGEST/g" \
+            -e "s/@WORKER_DOCKERHUB_DIGEST@/$WORKER_DOCKERHUB_DIGEST/g" \
             -e "s/@ALEMBIC_HEAD@/$ALEMBIC_HEAD/g" release-notes.md
 
       - name: Create GitHub Release
@@ -268,3 +286,22 @@ jobs:
         ghcr.io/${{ github.repository }}/arima-rust-api:${{ needs.validate-version.outputs.version }}
       worker-tags: |
         ghcr.io/${{ github.repository }}/arima-outbox-worker:${{ needs.validate-version.outputs.version }}
+
+  dockerhub-publish:
+    name: Publish Docker images to Docker Hub
+    needs: [validate-version, qualification]
+    if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || github.event_name == 'workflow_dispatch'
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/reusable-container-publish-dockerhub.yml
+    with:
+      version: ${{ needs.validate-version.outputs.version }}
+      api-tags: |
+        docker.io/${{ github.repository_owner }}/arima-rust-api:${{ needs.validate-version.outputs.version }}
+      worker-tags: |
+        docker.io/${{ github.repository_owner }}/arima-outbox-worker:${{ needs.validate-version.outputs.version }}
+      docker-user: ${{ secrets.DOCKER_USER }}
+      deployment-instructions: |
+        Images published to Docker Hub under user `${{ secrets.DOCKER_USER }}`.
+        Pull with: `docker pull docker.io/${{ secrets.DOCKER_USER }}/arima-rust-api:<tag>`

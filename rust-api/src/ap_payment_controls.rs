@@ -557,7 +557,7 @@ async fn vote_on_payment(
         .into_response();
     }
     // Recompute the payment's aggregate approval status.
-    let new_status = match recompute_approval_status(&mut tx, payment_id).await {
+    let new_status = match recompute_approval_status(&mut tx, payment_id, p.user_id).await {
         Ok(s) => s,
         Err(status) => return domain::error_response(status, "approval status recompute failed"),
     };
@@ -595,6 +595,7 @@ async fn vote_on_payment(
 async fn recompute_approval_status(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     payment_id: Uuid,
+    approved_by: Uuid,
 ) -> Result<String, StatusCode> {
     let row = sqlx::query(
         "SELECT tenant_id, amount::text AS amount, status FROM supplier_payments WHERE id=$1 FOR UPDATE",
@@ -615,10 +616,33 @@ async fn recompute_approval_status(
         None => (false, true),
     };
     if auto {
+        // An explicit rejection must never be overridden by auto-approval. Check for
+        // any recorded REJECTED decision before auto-approving; the non-auto path below
+        // already honors rejections, so this keeps both branches consistent.
+        let rejected_count: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM ap_payment_approvals
+              WHERE tenant_id=$1 AND payment_id=$2 AND decision='REJECTED'",
+        )
+        .bind(tenant)
+        .bind(payment_id)
+        .fetch_one(&mut **tx)
+        .await
+        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+        if rejected_count > 0 {
+            sqlx::query(
+                "UPDATE supplier_payments SET approval_status='REJECTED', approved_by=NULL, approved_at=NULL WHERE id=$1",
+            )
+            .bind(payment_id)
+            .execute(&mut **tx)
+            .await
+            .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+            return Ok("REJECTED".to_owned());
+        }
         sqlx::query(
-            "UPDATE supplier_payments SET approval_status='APPROVED', approved_by=NULL, approved_at=NULL WHERE id=$1",
+            "UPDATE supplier_payments SET approval_status='APPROVED', approved_by=$2, approved_at=NULL WHERE id=$1",
         )
         .bind(payment_id)
+        .bind(approved_by)
         .execute(&mut **tx)
         .await
         .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
@@ -652,9 +676,10 @@ async fn recompute_approval_status(
     };
     if new_status == "APPROVED" {
         sqlx::query(
-            "UPDATE supplier_payments SET approval_status='APPROVED', approved_at=now() WHERE id=$1",
+            "UPDATE supplier_payments SET approval_status='APPROVED', approved_by=$2, approved_at=now() WHERE id=$1",
         )
         .bind(payment_id)
+        .bind(approved_by)
         .execute(&mut **tx)
         .await
         .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;

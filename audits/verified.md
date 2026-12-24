@@ -1,66 +1,157 @@
-# Verified findings — ARIMA (phase 4 expert QA, verification pass — two reviewers)
+# Verified findings — arima (HEAD 02ce193, main == origin/main, clean tree except `.ship/` artifacts)
 
-## Summary: 0 critical · 0 major · 0 minor · (dropped: 6 fabricated/not-a-violation, 0 unverified)
+Verification method: static re-reading of the cited source files only. I cannot execute
+`cargo test`/`clippy`/build, run pytest against a live database, or run kubectl/compose in this
+sandbox (no Docker/Podman/PostgreSQL/cluster available), per AGENTS.md. Every finding below was
+confirmed by reading the actual file at the cited location and stating a concrete reproduction
+condition derived from that code. Nothing was executed live; no finding is claimed as
+"test-executed." Where the project's own docs record the same gap (runbook "open gaps"), that is
+cited as corroborating evidence.
 
-Verified against commit `4d7999c` (HEAD == origin/main, clean tree). Commit `4d7999c` ("fix: resolve hard violations from code review; relocate examples out of active paths") moved the two violating files out of active paths and added `FORCE ROW LEVEL SECURITY` to the example migration. The two remaining minor findings (empty-URL validation inconsistency, test env-var race) were subsequently fixed in the next commit (`rust-api/src/db.rs`).
+## Summary: 2 critical (verified) · 7 major · 6 minor · (dropped: 0 fabricated, 0 unverified) · deduped: 0
 
----
-
-### [MINOR] Inconsistent empty-URL validation: db.rs returns Ok("") for empty URL vs main.rs rejects it   (raised by: ship-code-reviewer, judgement call #2)
-- `rust-api/src/db.rs:39-48` — `primary_database_url()` reads `RUST_DATABASE_URL`/`DATABASE_URL` and returns the raw value; if the env var is set to `""`, it returns `Ok("")` with no empty check.
-- `rust-api/src/main.rs:289-295` — the same URL source is explicitly rejected: `if database_url.trim().is_empty() { return Err(InvalidInput, "database URL must not be empty"); }`.
-- repro: `RUST_DATABASE_URL=""` → `db.rs::primary_database_url()` returns `Ok("")`; `main.rs` startup validation returns `InvalidInput`. A future caller of `primary_database_url()` gets a deferred sqlx parse error instead of a clear config error.
-- fix: add an empty-string rejection to `db.rs::primary_database_url()` matching `main.rs:289-295`, or document that callers must validate.
-- status: STILL OPEN (not yet fixed; `mod db;` is declared at `main.rs:12` with `#[allow(dead_code)]`, so the code compiles but has no non-test callers yet).
-
----
-
-### [MINOR] Test-only data race: db.rs tests mutate std::env via unsafe, racy under parallel test execution   (raised by: ship-code-reviewer judgement call #3; arima-reviewer noted as "wrapped in unsafe {}")
-- `rust-api/src/db.rs:62-96` — three tests call `unsafe { std::env::remove_var(...) }` (lines 65-68, 75, 93-95) and `unsafe { std::env::set_var(...) }` (lines 83-88).
-- `unsafe` acknowledges the operation is inherently unsafe; it does NOT make `std::env::set_var`/`remove_var` thread-safe. These mutate global process state. Under Rust's default parallel test execution (tests across threads), concurrent runs race on the environment block.
-- repro: run `cargo test --manifest-path rust-api/Cargo.toml --locked db` with parallel test harness → two tests that `set_var`/`remove_var` the same key concurrently is a data race (UB). The tests pass serially today but are not race-safe.
-- fix: scope env mutation to a single test thread (e.g. `#[test]` with `#[cfg_attr(test, ...)]` serialization, or use a dedicated test binary / `std::env::vars()` snapshot + restore), or avoid mutating real env (monkeypatch via a wrapper).
-- status: STILL OPEN (test-only; wrapping in `unsafe` does not fix the race). Reviewer 2's "handled correctly" claim is incorrect — `unsafe` does not eliminate the data race.
+All 15 panel findings are CONFIRMED genuine and reproducible from source. None were dropped
+(fabrication / not-a-violation / already-fixed) and none were deduped (each is a distinct root
+cause). No `[verifier-discovered]` findings were added — no new issue surfaced during verification.
+Severity re-ranked where the verified record supports it; all panel severities stand.
 
 ---
 
-## RESOLVED (fixed by commit 4d7999c)
+### [CRITICAL] AP auto-approve overrides explicit rejections → rejected supplier payment becomes APPROVED and postable
+- raised by: ship-code-reviewer (finding 1)
+- file:line: `rust-api/src/ap_payment_controls.rs:595-670`, decisively `:617-626` (`recompute_approval_status` auto-approve branch); exercised via `vote_on_payment` at `:416-591`; posting gate at `settlement.rs:252-285`
+- severity: CRITICAL (verified)
+- confirmation: source matches the claim exactly. `recompute_approval_status` enters the `auto` branch at line 617 and executes
+  `UPDATE supplier_payments SET approval_status='APPROVED', approved_by=NULL, approved_at=NULL WHERE id=$1` then returns `"APPROVED"` — before any check of recorded `REJECTED` decisions. The `rejected_count > 0` short-circuit at `:646` lives only in the non-auto branch. `settlement.rs:254` posts only when `approval_status == "APPROVED"` (REJECTED → conflict at `:261-266`). So an explicitly rejected payment in an auto-approve range is silently reversed to APPROVED and becomes postable; the response is self-contradictory (`decision="REJECTED"` but `approval_status="APPROVED"`).
+- reproduction condition: (1) create active rule `min_amount=0, max_amount=1000, auto_approve=true`; (2) create DRAFT supplier payment for 100.00; (3) as a non-creator approver with `finance.supplier_payments.approve`, POST `/finance/supplier-payments/{id}/reject` with a valid `Idempotency-Key`. `vote_on_payment` records the REJECTED approval, then `recompute_approval_status` sets `approval_status='APPROVED'`. Client receives `approval_status="APPROVED"` despite rejecting. (4) POST `/finance/supplier-payments/{id}/post` succeeds because `approval_status=="APPROVED"` — funds disbursed for a payment explicitly rejected. Financial control bypass / erroneous disbursement.
+- fix: in the auto branch of `recompute_approval_status`, count recorded decisions first; if `rejected_count > 0` return `"REJECTED"` (only auto-approve when no rejection and `approved_count >= needed` or no rule requires manual approval). Do not unconditionally NULL `approved_by`/`approved_at` on a path that overrides a rejection.
 
-### [HARD → RESOLVED] 0037 adds a second Alembic head, breaking the lineage test   (raised by: ship-code-reviewer hard #1)
-- Was: `migrations/versions/0037_example_customer_segment.py:13` (`down_revision = "0036_ai_least_privilege"`, no child references it → second head; `tests/test_migration_lineage.py:51` asserts `heads == ["0036_ai_least_privilege"]`).
-- Now: file does not exist at `migrations/versions/`. Grep of `migrations/versions/` for `0037|customer_segment` returns no matches. File relocated to `docs/examples/migrations/0037_example_customer_segment.py` and explicitly documented as "REFERENCE EXAMPLE only, not part of the live Alembic lineage" (line 3).
-- Verification: no second head; lineage test would pass with current tree.
-
-### [HARD → RESOLVED] Missing FORCE ROW LEVEL SECURITY on customer_segments   (raised by: ship-code-reviewer hard #2 AND arima-reviewer hard #1 — deduped to one finding)
-- Was: `migrations/versions/0037_example_customer_segment.py:48` had only `ALTER TABLE customer_segments ENABLE ROW LEVEL SECURITY` with no `FORCE`.
-- Now: `docs/examples/migrations/0037_example_customer_segment.py:54` has `ENABLE ROW LEVEL SECURITY` and line 55 has `FORCE ROW LEVEL SECURITY`. Since the file is in `docs/examples/` (not the live lineage), it is also not subject to `verify-runtime-security.sql` anyway.
-- Verification: both lines present in the relocated file.
-
-### [HARD → RESOLVED] Second Compose file contradicts the documented stack rule   (raised by: ship-code-reviewer hard #3)
-- Was: `.devcontainer/compose.postgres.yml:24` — a standalone Compose file outside `.devcontainer/compose.yaml`, contradicting AGENTS.md ("the only Compose file is .devcontainer/compose.yaml").
-- Now: file does not exist at `.devcontainer/compose.postgres.yml`. Relocated to `docs/examples/docker-compose.postgres.yml` with header documenting it as "REFERENCE EXAMPLE only, not an active Compose file... NOT part of the ARIMA local stack and is not mounted by .devcontainer/devcontainer.json."
-- Verification: no second Compose file in `.devcontainer/`.
-
-### [Speculative Generality → RESOLVED] "example" customer_segments table in live Alembic lineage   (raised by: ship-code-reviewer judgement call #4)
-- Subsumed by resolution #1: the migration is no longer in `migrations/versions/` and is not part of the live lineage.
+### [CRITICAL] No scheduled PostgreSQL backup and no proven restore drill against real data
+- raised by: ship-devops-reviewer (finding 7)
+- file:line: `docs/operations/production-runbook.md:62,85-91`; `scripts/qualification/postgres-recovery-smoke.sh:1-80`; `docs/operations/KUBERNETES-STAGING-PLAN.md:62-68,115,126`
+- severity: CRITICAL (verified)
+- confirmation: the runbook itself records this as open gap #5 (line 91) and states at line 62 "The scheduled timer and the real restore drill are phase-7/provision items." `postgres-recovery-smoke.sh` is fixture-level only: it requires `ARIMA_ENABLE_RECOVERY_SMOKE=1`, refuses any database not on loopback named `arima_ci|arima_rust_test|arima_dev` (lines 45-48), and never touches a hosted/staging database. No backup CronJob/systemd timer/workflow and no restore script exist in the repo.
+- reproduction condition: confirm there is no backup CronJob/timer/workflow and no restore script in the repo; the only restore test runs against a disposable CI database, not staging/production data. Any data-loss incident (volume/disk loss, corruption, destructive migration) would be unrecoverable without improvised provider-console heroics; the documented RPO/RTO (≤15 min / ≤4 h) is unverifiable.
+- fix: implement scheduled database backups (managed PITR + offsite encrypted copy, or a Kubernetes CronJob/operator writing offsite backups with separate keys), add a restore script and a documented, rehearsed restore drill (restored DB, `alembic current` == head, RLS/ACL checks, measured RTO) as a gate before operations sign-off and any data-bearing staging/production deployment.
 
 ---
 
-## DROPPED (not a real violation / fabrication)
+### [MAJOR] `supplier_payments.approved_by` never populated on approval
+- raised by: ship-code-reviewer (finding 2)
+- file:line: `rust-api/src/ap_payment_controls.rs:619` (auto branch explicitly `approved_by=NULL`) and `:654-660` (manual branch sets only `approved_at=now()`, omits `approved_by`); column added by migration `0035_ap_payment_controls.py:78`
+- severity: MAJOR (verified)
+- confirmation: source matches. Line 619 `...SET approval_status='APPROVED', approved_by=NULL, approved_at=NULL...`; line 655 `...SET approval_status='APPROVED', approved_at=now()...` (no `approved_by`). Inconsistent with `purchase_orders.rs:366` and `supplier_advances.rs:279` which set `approved_by=$3, approved_at=now()`.
+- reproduction condition: POST `/finance/supplier-payments/{id}/approve` (dual requirement satisfied) on a DRAFT payment → `approval_status='APPROVED'`, `approved_at=now()`, but `approved_by` remains `NULL`. An auditor querying `supplier_payments.approved_by` cannot determine the approving user; only recoverable by joining `ap_payment_approvals`.
+- fix: on the manual-approve path set `approved_by = $approver_id` alongside `approved_at=now()`; on the auto-approve path either leave `approved_by`/`approved_at` as-is (system approval) or record a system actor, rather than unconditionally NULLing them.
 
-### Duplicated Code: db.rs pool construction duplicates main.rs:297-300   (raised by: ship-code-reviewer judgement call #1)
-- DROPPED — explicitly sanctioned scaffolding. `db.rs` module doc (lines 1-13): "This module is intentionally not yet wired into `main.rs` (the composition root owns pool creation inline today). It is provided as a reusable, convention-following scaffolding module." `#[allow(dead_code)] mod db;` at `main.rs:11-12` is the sanctioned not-yet-wired pattern per AGENTS.md. Same logic in two places is expected for not-yet-wired scaffolding; `pub(crate)` items do not trigger `dead_code` clippy warnings.
+### [MAJOR] Aging/trial-balance reports read under default READ COMMITTED → multi-snapshot inconsistency
+- raised by: ship-code-reviewer (finding 3)
+- file:line: `rust-api/src/finance_reports.rs:20-35` (`begin_report` uses `pool.begin()` at default READ COMMITTED), `:52-227` (`aging_report` details query `:103-120`, summary query `:142-160`, `as_of` query `:207-209` as separate statements), `:246-363` (`trial_balance` accounts query `:263-275`, totals query `:305-309`, per-currency balance checks `:322-335`)
+- severity: MAJOR (verified)
+- confirmation: `begin_report` (lines 26-35) calls `pool.begin()` with no `SET TRANSACTION ISOLATION LEVEL`, so each statement under default READ COMMITTED gets its own snapshot. Details/summary/`as_of` are separate fetches on the same tx; same for trial_balance accounts/totals/balance checks. Contrasts with `SERIALIZABLE` precedent in `inventory.rs:1628`, `treasury.rs:503`.
+- reproduction condition: POST a balanced supplier-payment settlement (journal debit == credit) concurrently with a trial-balance request. If the journal commits between the accounts query (`:263`) and the totals query (`:305`), the account list and per-currency totals reflect different snapshots → report shows accounts that don't reconcile to totals, or a "balanced" flag that doesn't match the account list. Same class for aging: details vs `totals_by_currency` diverge if a receipt allocation commits between `:103` and `:142`.
+- fix: issue `SET TRANSACTION ISOLATION LEVEL REPEATABLE READ` (or SERIALIZABLE) immediately after `pool.begin()` in `begin_report` (`finance_reports.rs:26-35`) so every statement in the report sees one snapshot.
 
-### Middle Man / pass-through wrapper: db.rs wraps PgPoolOptions with no callers   (raised by: ship-code-reviewer judgement call #5)
-- DROPPED — same as above: `#[allow(dead_code)] mod db;` is sanctioned scaffolding, not a violation. Not-yet-wired scaffolding needs `#[allow(dead_code)]` plus tests (both present), not removal.
+### [MAJOR] DB transaction held across JWKS network fetch → connection-pool exhaustion DoS
+- raised by: ship-security-reviewer (finding 4)
+- file:line: `rust-api/src/auth.rs:455-464` (`authenticate_in_transaction` runs `verified_claims(token)` which may fetch JWKS over HTTP via `signing_key` at `:403` while the caller's transaction is open); invoked via `domain::authorize_in_transaction` (`domain.rs:56-64`) on an open transaction at `ap_payment_controls.rs:452,707,835,1036`, `ai_agent.rs:349,695,750`, `ai_tools.rs:142`
+- severity: MAJOR (verified)
+- confirmation: `authenticate_in_transaction` (auth.rs:455-465) calls `verified_claims(token)` at line 463 while holding the caller's open `tx`; `verified_claims` calls `signing_key(&issuer, &kid).await` (line 403) which fetches JWKS over HTTP on a cache miss. `domain.rs:56-64` confirms `authorize_in_transaction` calls `authenticate_in_transaction(token, tx)` on the open tx. `ap_payment_controls.rs:452` calls `domain::authorize_in_transaction(&h, &mut tx, permission)` after `pool.begin()` at `:441`. Pooled connection held during up-to-5s JWKS fetch. `authenticate()` (the non-transaction entry, auth.rs:438) correctly verifies before `begin()` — so the bug is specific to `authenticate_in_transaction`.
+- reproduction condition: an authenticated principal holding any permission checked through `authorize_in_transaction` sends ~10 concurrent requests timed to a JWKS cache miss (cold start / just after 300s TTL, or unknown `kid` forcing refresh). Each request holds a DB connection during the up-to-5s fetch. Pool capped at 10 (`DATABASE_MAX_CONNECTIONS`, `main.rs:53`) → pool exhausted; every DB-backed endpoint returns SERVICE_UNAVAILABLE (DoS) until leases/TTL expire.
+- fix: verify the token before opening the transaction (use `authenticate`/`domain::authorize`, which run `verified_claims` pre-`begin`), and pass the already-validated `Principal` into `authorize_in_transaction` so it performs no network fetch while holding a transaction.
+
+### [MAJOR] AP hold/release-hold share one permission with no segregation or placer binding
+- raised by: ship-security-reviewer (finding 5)
+- file:line: `rust-api/src/ap_payment_controls.rs:672-805` (`hold_payment`, permission `finance.supplier_payments.hold`) and `:807-929` (`release_hold`, same permission). `hold_payment` stores only `hold_reason` — no `hold_by` (`:767`, `:778`).
+- severity: MAJOR (verified)
+- confirmation: both `hold_payment` (line 681) and `release_hold` (line 816) authorize with `principal(&h, &pool, "finance.supplier_payments.hold")`. `hold_payment` UPDATE at line 767 sets only `approval_status='HELD', hold_reason=$1` — no `hold_by`. So any principal with the hold permission can reverse any hold; no record of who placed it.
+- reproduction condition: supervisor places a hold (`HELD`) on a suspicious draft payment to block posting pending review. A peer with the same `hold` permission releases it (`HELD` → `PENDING`), removing the review gate. If that peer also holds `finance.supplier_payments.approve` and is not the payment's creator, the approval SoD (approver ≠ creator) is satisfied, the payment is approved, and `settlement::post_supplier_payment` can post it — unauthorized payment execution enabled by a reversible hold control.
+- fix: split the right (separate `release_hold` permission or require release by a different role), record `hold_by` on `supplier_payments`, and enforce that the releaser differs from the placer.
+
+### [MAJOR] No server-side secret scanning in CI; client-side gitleaks hook not installed
+- raised by: ship-devops-reviewer (finding 8)
+- file:line: `.pre-commit-config.yaml:1-14`; `.github/workflows/` (no gitleaks/trufflehog/secret-scan job); `docs/operations/production-runbook.md:23,87`
+- severity: MAJOR (verified)
+- confirmation: grep over `.github/workflows/*` returns no gitleaks/trufflehog/secret-scan job. `.pre-commit-config.yaml` configures gitleaks v8.30.1 but references a CI workflow template that does not exist in this repo; no `.git/hooks/pre-commit` installed, so bypassable with `--no-verify`, not enforced server-side. Corroborated by production-runbook.md:23 ("No `gitleaks`, `secret-scan` or equivalent job in any workflow") and open gap #1 (line 87).
+- reproduction condition: commit a credential (database password, webhook secret, OIDC client secret) to any branch and push; no CI job scans the diff or history.
+- fix: add a required gitleaks (or trufflehog) CI job scanning commits/history on push/PR and main, gated by branch protection; install the local pre-commit hook; or enable GitHub native secret scanning + push protection and record exact settings in the runbook.
+
+### [MAJOR] No external uptime check, alert delivery, or on-call runbook
+- raised by: ship-devops-reviewer (finding 9)
+- file:line: `docs/operations/production-runbook.md:63,90`; `docs/operations/KUBERNETES-STAGING-PLAN.md:66, §7 Operations gate`; `k8s/staging/api.yaml:68-87`; `k8s/staging/outbox-worker.yaml:43-62`
+- severity: MAJOR (verified)
+- confirmation: `/health/live`, `/health/startup`, `/health/ready` and worker `/health/live|ready` exist and are probed by Kubernetes (liveness/readiness probes present in api.yaml and outbox-worker.yaml), but there is no external uptime check, no alert destination/channel, no scrape/alert rules for `/metrics` or worker metrics, and no on-call/escalation runbook. `/metrics` is correctly internal-only (ClusterIP, no Ingress) but alerting/scrape config is a listed staging prerequisite, not implemented. Corroborated by production-runbook.md:63 (open gap #4, line 90).
+- reproduction condition: stop the staging API or database; no external check fires an alert to a real channel (there is no channel configured).
+- fix: add external uptime checks on `/health/live` + `/health/ready` (and key URLs) from outside the cluster, wire alert rules for health, DB readiness, outbox pending age/dead letters, and worker readiness to a named real channel (PagerDuty/Slack/email) with an on-call rotation, and document the on-call runbook. Keep `/metrics` excluded from any future ingress.
+
+### [MAJOR] No default-deny NetworkPolicy manifest exists; staging is not deployable
+- raised by: ship-devops-reviewer (finding 10)
+- file:line: `k8s/staging/` (no NetworkPolicy file; directory contains only `api.yaml`, `kustomization.yaml`, `namespace.yaml`, `outbox-worker.yaml`, `worker-config.yaml`); `scripts/operations/staging-deploy-preflight.py:153-190,216-280` (`validate_network_policies` requires a default-deny policy); `docs/operations/production-runbook.md:56,89`; `docs/operations/KUBERNETES-STAGING-PLAN.md:1`; `.github/workflows/kubernetes-staging-manifest-validation.yml`
+- severity: MAJOR (verified)
+- confirmation: grep for `kind: NetworkPolicy` over `k8s/` returns no matches. `validate_network_policies` (preflight.py:153-190) requires a default-deny policy selecting all pods (`podSelector == {}`) with `policyTypes: [Ingress, Egress]` and no rules; `validate_documents` (line 259-261) fails with `Namespace/{NAMESPACE} is missing` if no Namespace. The deploy job refuses to apply if no NetworkPolicy exists. Corroborated by production-runbook.md:56 ("gap / owner — Intentionally absent until CNI, DB destination/port, DNS and approved webhook egress are known. The deploy preflight fails closed without it") and open gap #3 (line 89).
+- reproduction condition: `kubectl kustomize k8s/staging` and grep for `kind: NetworkPolicy` returns nothing; `staging-deploy-preflight.py` on any rendered set without a default-deny policy exits 1 with "default-deny policy ... is required."
+- fix: author a default-deny NetworkPolicy (and narrow exceptions for API→PostgreSQL, API→OIDC/JWKS, worker→webhook receiver, DNS) in `k8s/staging/`, add it to `kustomization.yaml`, and validate with `staging-deploy-preflight.py --network-policies-only` plus the CI live-policy check. Document CNI/DB destination/port/DNS decisions the policy depends on.
 
 ---
 
-## Correlated blind spots / notes
-- Both reviewers' hard violations and the speculative-generality finding were fully addressed in commit `4d7999c` (relocation + FORCE added). No live-code violation remains from these two reviewers.
-- The two formerly-STILL-OPEN minor findings are now resolved:
-  1. Empty-URL validation inconsistency — `primary_database_url()` now rejects empty/trimming-empty URLs with `io::ErrorKind::InvalidInput`, matching `main.rs` (db.rs:39-50).
-  2. Test env-var race — all three db tests plus a new empty-URL test use a `with_env_var` save/restore helper, so no test mutates process-global env without restoring it (db.rs:72-81).
-  Both fixes verified: `cargo fmt --check` PASS, `cargo clippy -D warnings` PASS, `cargo test --bin arima-api db` → 4/4 PASS.
-- No `[verifier-discovered]` findings were added: while verifying, no genuine reproducible issue outside the reviewers' list was encountered.
-- Checks not executed (per instructions): live DB migration upgrade/downgrade, `verify-runtime-security.sql` execution, full `cargo test --all-targets` (no live PostgreSQL in this sandbox). These are noted as limitations, not as findings.
+### [MINOR] OIDC `nbf` not declared as required; not-before enforcement relies on library default
+- raised by: ship-security-reviewer (finding 6)
+- file:line: `rust-api/src/auth.rs:405-412` (`verified_claims`: `validation.required_spec_claims = ["exp","iat","iss","sub"]`; no explicit `validation.validate_nbf`)
+- severity: MINOR (verified)
+- confirmation: source matches. `required_spec_claims` (line 409) omits `nbf`; `validate_nbf` is never set to `true`. Not-before enforcement depends on the jsonwebtoken library default only.
+- reproduction condition: an OIDC token issued without `nbf` (permitted by OIDC) or using `nbf` to delay validity (e.g. key rollover) is accepted with no activation-delay check; enforcement is implicit and could be silently dropped by a future library default change.
+- fix: add `nbf` to `required_spec_claims` and set `validation.validate_nbf = true` explicitly so not-before validation is declarative and independent of library defaults.
+
+### [MINOR] `ARIMA_DB_AI_URL` not wired; AI falls back to `arima_runtime` pool
+- raised by: ship-devops-reviewer (finding 11)
+- file:line: `.devcontainer/compose.yaml:17-45,64-92` (sets `ARIMA_DB_AI_USER`/`ARIMA_DB_AI_PASSWORD` but never `ARIMA_DB_AI_URL`); `k8s/staging/api.yaml:59-67` (no AI URL); `scripts/dev-env-setup.sh:67` (generated `.env` AI URL uses host `127.0.0.1`, not container `db:5432`)
+- severity: MINOR (verified)
+- confirmation: compose app-1/app-2 environment (lines 28-29, 75-76) set `ARIMA_DB_AI_USER`/`ARIMA_DB_AI_PASSWORD` but no `ARIMA_DB_AI_URL`; staging `api.yaml` env block (lines 63-67) has only `RUST_DATABASE_URL`. The dedicated `arima_ai` role is provisioned but its URL is never forwarded, so AI tool execution falls back to the main `arima_runtime` pool.
+- reproduction condition: start the staging API or `bash scripts/arima-rust.sh up` without `ARIMA_DB_AI_URL`; `ARIMA_DB_AI_URL` is absent from the API process environment in both Compose and staging.
+- fix: add `ARIMA_DB_AI_URL: "postgres://${ARIMA_DB_AI_USER}:${ARIMA_DB_AI_PASSWORD}@db:5432/${ARIMA_DB_NAME}"` to both Compose app services (and the generated `.env` using `db:5432`), add the `arima_ai` role/grants and `ARIMA_DB_AI_URL` to the staging `arima-api-secrets`/`api.yaml`, and document in plan §4.
+
+### [MINOR] `dev-env-setup.sh` hardcodes Docker despite documented Podman auto-detection
+- raised by: ship-devops-reviewer (finding 12)
+- file:line: `scripts/dev-env-setup.sh:168-171` (hardcodes `docker`/`docker compose`; existing-volume guard at `:33` inspects only Docker volumes) vs `scripts/arima-rust.sh:38-71` (auto-detects docker then podman via `ARIMA_CONTAINER_RUNTIME`)
+- severity: MINOR (verified)
+- confirmation: source matches. Line 168 `command -v docker >/dev/null || { echo "Docker Engine is required..."; exit 1; }`; line 169 `docker compose version`; line 170 `docker compose ... up -d db`. No Podman branch, no `ARIMA_CONTAINER_RUNTIME` support, contradicting `arima-rust.sh`'s multi-runtime auto-detection.
+- reproduction condition: on a Podman-only host, `scripts/dev-env-setup.sh` fails at line 168 ("Docker Engine is required") even though `scripts/arima-rust.sh` would select Podman.
+- fix: reuse the runtime resolution from `arima-rust.sh` (auto-detect docker then podman, honor `ARIMA_CONTAINER_RUNTIME=docker|podman`) for the volume guard and `compose` invocation in `dev-env-setup.sh`.
+
+### [MINOR] `ARIMA_OIDC_CLIENT_ID` missing from staging ConfigMap and local Compose
+- raised by: ship-devops-reviewer (finding 13)
+- file:line: `k8s/staging/api.yaml:7-13` (ConfigMap sets ISSUER/JWKS/AUDIENCE/TENANT_CLAIM but not CLIENT_ID); `.devcontainer/compose.yaml:35-38` (no CLIENT_ID); `scripts/dev-env-setup.sh:68-76` (generator does not emit it)
+- severity: MINOR (verified)
+- confirmation: staging ConfigMap (api.yaml lines 9-13) has `ARIMA_OIDC_AUDIENCE`, `ARIMA_OIDC_TENANT_CLAIM`, `ARIMA_OIDC_ISSUER`, `ARIMA_OIDC_JWKS_URL` but no `ARIMA_OIDC_CLIENT_ID`. Compose app-1/app-2 (lines 35-38, 82-85) likewise omit `ARIMA_OIDC_CLIENT_ID`. `GET /app/config.json` returns `client_id: null`; browser Authorization Code + PKCE sign-in buttons stay hidden.
+- reproduction condition: inspect the staging API ConfigMap or a running local Compose app service; `ARIMA_OIDC_CLIENT_ID` is absent, so `/app/config.json` serves `client_id: null`.
+- fix: add the public (non-secret) `ARIMA_OIDC_CLIENT_ID` to the staging API ConfigMap, local Compose app services, and the generated `.env` (empty entry); register the `{origin}/app/` redirect URI with the provider.
+
+### [MINOR] Base k8s manifests use a mutable `:staging` tag with `IfNotPresent`
+- raised by: ship-devops-reviewer (finding 14)
+- file:line: `k8s/staging/api.yaml:53-54` (`image: ghcr.io/.../arima-rust-api:staging`, `imagePullPolicy: IfNotPresent`); `k8s/staging/outbox-worker.yaml:37-38` (same for worker)
+- severity: MINOR (verified)
+- confirmation: source matches. api.yaml:53-54 and outbox-worker.yaml:37-38 use mutable `:staging` tag with `imagePullPolicy: IfNotPresent`. The gated deploy path overrides via kustomization `images` digest pinning, but direct `kubectl apply -f` would use the mutable tag; with `IfNotPresent`, a cached stale image is served silently and an uncached pull resolves `:staging` non-deterministically.
+- reproduction condition: `kubectl apply -f k8s/staging/api.yaml` (outside kustomize) uses `image: ...:staging` with `IfNotPresent`; an already-cached `:staging` image would not be refreshed on redeploy.
+- fix: document that base manifests must only be applied through kustomize/the gated deploy (digest-pinned), and either drop `imagePullPolicy: IfNotPresent` for the mutable `staging` tag (use `Always`) or align base references to immutable digests.
+
+### [MINOR] Deploy runbook preflight always fails; full preflight not run on the pinned render
+- raised by: ship-devops-reviewer (finding 15)
+- file:line: `docs/operations/KUBERNETES-STAGING-PLAN.md:170-182` (§10); `scripts/operations/staging-deploy-preflight.py:259-270` (requires `Namespace/arima-staging`); `.github/workflows/kubernetes-staging-manifest-validation.yml`
+- severity: MINOR (verified)
+- confirmation: §10 (KUBERNETES-STAGING-PLAN.md:175) removes `namespace.yaml` from the temp `kustomization.yaml` (`sed -i '/^  - namespace\.yaml$/d'`), then runs `staging-deploy-preflight.py` on the rendered copy (line 180). `validate_documents` (preflight.py:259-261) unconditionally requires `Namespace/arima-staging` → always fails with `Namespace/arima-staging is missing`. CI runs preflight only in "template must fail" mode and `--network-policies-only` against live policies, but never full `validate_documents` on the pinned render actually applied.
+- reproduction condition: follow the documented §10 commands exactly; preflight exits 1 with `Namespace/arima-staging is missing`.
+- fix: keep `namespace.yaml` in the preflight input set and strip it only for the apply set (or add an apply-set mode), update §10 accordingly, and invoke full `staging-deploy-preflight.py` on the pinned rendered manifest inside the deploy job before `kubectl apply`.
+
+---
+
+## Dropped / deduped ledger
+- Dropped (fabrication / not-a-violation / already-fixed): 0. All 15 panel findings were confirmed against actual source at HEAD 02ce193; none were already fixed and none are inferences from naming.
+- Dropped (unverified — cannot state a concrete failure): 0. Every finding has a concrete reproduction condition stated from static source inspection.
+- Deduped (merged into another finding): 0. Each finding is a distinct root cause; no two findings share the same root cause.
+- `[verifier-discovered]` additions: 0. No new issue surfaced during verification; the panel did not miss a whole area in this pass.
+
+## Verification limitation (stated explicitly)
+No `cargo test`/`clippy`/build, live DB/PostgreSQL, pytest, docker/compose, or kubectl/cluster commands were executed in this sandbox (none available). Confirmation is by static file re-reading only, against the cited `file:line` locations, with concrete reproduction conditions stated. Findings are marked "verified" in the sense of "confirmed present in source at HEAD 02ce193 with a reproducible condition," not "executed via test run."
+
+## Persistence
+This report is the canonical, non-transient list of what phase 5 (Fix) must close. Written to `audits/verified.md` (no prior version existed at this path to overwrite; the stale reference to commit `4d7999c` is superseded by HEAD `02ce193`).

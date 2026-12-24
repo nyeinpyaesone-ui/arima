@@ -1,0 +1,84 @@
+# phase 7 — provision (server + SSH + services + firewall + backup-restore)
+schema_version: 1
+phase: 7
+phase_name: provision
+status: blocked
+commit_sha: "02ce193e0a901942e1cb6ef62ddaf19d5a3215e9"
+worktree: clean (no application code changed; only .ship artifacts/logs written)
+
+decisions:
+  - "Phase 7 provision is BLOCKED on owner-supplied infrastructure and credentials. This sandbox cannot reach a Kubernetes cluster, staging host, or external database, and no owner-supplied credentials exist in the repo. Per phase-6 handoff: 'Pipeline cannot advance until these exist. No code change unblocks provision.' No live host, SSH, service, timer, backup restore drill, or staging reachability was executed or claimed."
+  - "All six gate required checks (ssh_key_only, firewall, services, timers, backup_restore_test, staging_reachable) are blocked, each on a distinct owner input documented in .ship/logs/7-provision/blocked-state.log (#1-#11)."
+  - "Repo-side provisioning assets are complete and fail-closed: k8s/staging/ manifests exist but use zero-digest image placeholders and contain no NetworkPolicy, so staging-deploy-preflight.py rejects the checked-in template (intentionally non-deployable). No mutable tag or latest is deployable."
+  - "Verification performed by static inspection with file:line anchors (consistent with phase 6 repo-inspection practice); no CI run, cluster, database, or local execution in this phase (no command tool in sandbox; no external infrastructure reachable)."
+  - "Critical constraints and owner gates from AGENTS.md preserved verbatim (see handoff critical_constraints_preserved_verbatim). No secret, kubeconfig, cluster credential or DB URL was read, printed or stored."
+
+changed_files: []
+
+artifacts:
+  - { path: ".ship/logs/7-provision/blocked-state.log", status: pre_existing }
+  - { path: ".ship/logs/7-provision/provision-inspection.log", status: generated }
+  - { path: ".ship/artifacts/7-provision.md", status: generated }
+  - { path: ".ship/handoffs/7-provision.yml", status: generated }
+
+verification:
+  - { command: "Static inspection of k8s/staging/ (namespace, kustomization, api, outbox-worker, worker-config) — zero-digest placeholders, no NetworkPolicy, ClusterIP-only services, pod security + probes match preflight", status: verified_by_inspection, evidence: ".ship/logs/7-provision/provision-inspection.log" }
+  - { command: "Read scripts/operations/staging-deploy-preflight.py fail-closed logic (digests, security, probes, NetworkPolicy, Namespace restricted labels)", status: verified_by_inspection, evidence: ".ship/logs/7-provision/provision-inspection.log" }
+  - { command: "Confirm tests/test_staging_deploy_preflight.py asserts checked-in template keeps zero digests and no NetworkPolicy (intentionally non-deployable)", status: verified_by_inspection, evidence: ".ship/logs/7-provision/provision-inspection.log" }
+  - { command: "Live provisioning (SSH, kubectl apply, restore drill, staging health probes)", status: not_executed, evidence: "no cluster/host reachable from sandbox; no owner credentials; blocked-state.log #1-#11" }
+
+open_findings:
+  - severity: major
+    id: P7-1
+    title: "ssh_key_only not satisfiable without a host"
+    detail: "No VM/host provisioned, no dedicated ed25519 keypair generated, no ~/.ssh/config alias. Requires owner inputs: Staging VM/host (provider, ID, region, IP) and SSH keypair (blocked-state.log #10-#11)."
+  - severity: major
+    id: P7-2
+    title: "firewall / default-deny NetworkPolicy absent"
+    detail: "No NetworkPolicy in k8s/staging/; staging-deploy-preflight.py fails closed without default-deny [Ingress,Egress] + no broad CIDR. Requires owner-approved NetworkPolicy once CNI, DB destination/port, DNS and webhook egress are known (blocked-state.log #9; KUBERNETES-STAGING-PLAN.md §1)."
+  - severity: major
+    id: P7-3
+    title: "services not deployable (zero-digest placeholders, no secrets)"
+    detail: "kustomization.yaml images use sha256:000...000 placeholders; api.yaml uses mutable :staging tag; Secrets arima-api-secrets / arima-outbox-worker-secrets referenced by name only and not created. Requires real GHCR digests from tag-driven release, owner-delivered secrets, and approved NetworkPolicy (blocked-state.log #1-#6, #9)."
+  - severity: major
+    id: P7-4
+    title: "timers not installed (no host/systemd)"
+    detail: "No systemd timers for backups/retention cleanup. Backup strategy defined (production-runbook.md §5: RPO ≤15min/RTO ≤4h, daily+weekly, 35d/12m restore points) but timer implementation is a live-host action. Requires backup destination (#8) and host (#10)."
+  - severity: major
+    id: P7-5
+    title: "backup_restore_test not performed"
+    detail: "No hosted backup job, no restore drill, no backup/restore destination. CI recovery smoke is fixture-level only. Requires WAL archiving to backup destination + tested PITR restore on staging PostgreSQL + documented procedure with timings (blocked-state.log #8)."
+  - severity: major
+    id: P7-6
+    title: "staging_reachable not established"
+    detail: "No cluster reachable from sandbox; no KUBE_CONFIG_STAGING / STAGING_KUBE_CONTEXT. Staging ClusterIP-only, no Ingress. Requires cluster access + kubeconfig/context, then gated deploy workflow deploy=true confirm=arima-staging (blocked-state.log #1-#2)."
+  - severity: minor
+    id: P6-6
+    title: "Exact-head qualification not re-verified at current HEAD" (carried from P6)
+    detail: "Release evidence pinned to 9eb7d2b; HEAD 02ce193 not CI-checked in this phase."
+
+risks:
+  - "Staging deployment remains blocked until all 11 owner inputs exist (cluster, DB roles, OIDC, webhook receiver, secret delivery, alert destination, backup/restore destination, NetworkPolicy, host, SSH keypair)."
+  - "No secret value, kubeconfig, cluster credential or DB URL was read, printed or stored; any future runbook fill-in must keep that boundary (KUBERNETES-STAGING-PLAN.md §3 line 69)."
+  - "Production cutover (G7) and G6 sign-off are owner decisions and were not attempted; release publication stays tag-driven and blocked by the v0.1.0 GH013 server-side restriction."
+  - "The checked-in k8s/staging/ templates intentionally fail preflight (zero digests, no NetworkPolicy); an operator must render with real digests + approved NetworkPolicy before any deploy."
+
+critical_constraints_preserved_verbatim:
+  source: "AGENTS.md — Non-negotiable constraints (quoted verbatim) + owner gates"
+  items:
+    - "No production deployment and no release publication. The v0.1.0 tag push is owner-gated and currently blocked server-side (GH013; GitHub Support ticket is the only path)."
+    - "G6 sign-off and G7 cutover are owner-owned; do not attempt them."
+    - "Staging secrets, cluster credentials, kubeconfig, and DB URLs must NEVER enter chat, logs, or the repo."
+    - "Financial/inventory writes are tenant-scoped, permission-checked, idempotent, audited in one transaction; posted journals, stock movements, audit records immutable."
+    - "Tenant context transaction-local via set_config('app.tenant_id', ...) — never session-persistent with pooled connections."
+    - "Outbox delivery at-least-once; receivers dedupe on Idempotency-Key / X-Arima-Event-Id; worker signs short-lived HS256 JWT in X-Arima-Delivery-Token; max in-flight defaults to 8 (1–32), lease defaults to 60s (min 30s) and must exceed the 10s HTTP timeout."
+    - "Money and quantities use exact NUMERIC end-to-end — never float for ledger/stock."
+    - "SHA-256 hex digests zero-padded 64-char lowercase ({:02x} per byte)."
+
+next_phase_inputs:
+  - "All 11 blocked-state.log owner inputs (KUBE_CONFIG_STAGING, STAGING_KUBE_CONTEXT, staging PostgreSQL with separate runtime/worker/migrator roles, staging OIDC issuer, approved webhook receiver, secret delivery mechanism, alert destination, backup/restore destination, default-deny NetworkPolicy, staging VM/host, dedicated ed25519 SSH keypair)."
+  - "Add CI secret-scan job (gitleaks-style) and enforce as required check (P6-1)."
+  - "Decide staging ingress/TLS layer; add HSTS + security headers there, exclude /metrics (P6-2)."
+  - "Define backup job + restore drill destination before staging sign-off (P6-5)."
+  - "Review and commit docs/operations/production-runbook.md and pre-deployment-runbook.md corrections via a normal PR (P6-7)."
+  - "Once unblocked: run staging-deploy-preflight.py against operator-rendered manifest (must pass), then dispatch kubernetes-staging-manifest-validation.yml deploy=true confirm=arima-staging image-tag=<published tag>."

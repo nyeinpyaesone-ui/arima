@@ -1,0 +1,114 @@
+name: development
+
+on:
+  push:
+    branches:
+      - main
+      - devcontainer-qa
+    tags:
+      - 'v*.*.*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Existing release tag to build and publish (e.g., v0.1.0)'
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  resolve-tags:
+    name: Resolve Docker Hub tags
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      api-tags: ${{ steps.tags.outputs.api-tags }}
+      worker-tags: ${{ steps.tags.outputs.worker-tags }}
+      version: ${{ steps.tags.outputs.version }}
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Resolve tags from ref
+        id: tags
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          REF_NAME: ${{ github.ref_name }}
+          INPUT_TAG: ${{ github.event.inputs.tag || '' }}
+          DOCKER_USER: ${{ secrets.DOCKER_USER }}
+          GITHUB_SHA: ${{ github.sha }}
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+
+          if [[ -z "$DOCKER_USER" ]]; then
+            echo "::error::secrets.DOCKER_USER is not configured"
+            exit 1
+          fi
+
+          SHORT_SHA="${GITHUB_SHA:0:7}"
+          VERSION=""
+          API_TAG="docker.io/${DOCKER_USER}/arima-rust-api"
+          WORKER_TAG="docker.io/${DOCKER_USER}/arima-outbox-worker"
+
+          if [[ "$EVENT_NAME" = "push" && "$REF" = "refs/heads/main" ]]; then
+            # Push to main: short-sha + latest
+            API_TAGS="${API_TAG}:${SHORT_SHA}"$'\n'"${API_TAG}:latest"
+            WORKER_TAGS="${WORKER_TAG}:${SHORT_SHA}"$'\n'"${WORKER_TAG}:latest"
+          elif [[ "$EVENT_NAME" = "push" && "$REF" =~ ^refs/tags/v ]]; then
+            # Release tag
+            VERSION="${REF_NAME#v}"
+            API_TAGS="${API_TAG}:${VERSION}"
+            WORKER_TAGS="${WORKER_TAG}:${VERSION}"
+          elif [[ "$EVENT_NAME" = "workflow_dispatch" && -n "$INPUT_TAG" ]]; then
+            if [[ ! "$INPUT_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+              echo "::error::tag must use vMAJOR.MINOR.PATCH (received: $INPUT_TAG)"
+              exit 1
+            fi
+            # Verify the tag exists and HEAD matches it
+            git rev-parse --verify "refs/tags/${INPUT_TAG}^{commit}" >/dev/null
+            test "$(git rev-parse HEAD)" = "$(git rev-parse "refs/tags/${INPUT_TAG}^{commit}")"
+            VERSION="${INPUT_TAG#v}"
+            API_TAGS="${API_TAG}:${VERSION}"
+            WORKER_TAGS="${WORKER_TAG}:${VERSION}"
+          else
+            echo "::error::Unsupported trigger: ${EVENT_NAME} ${REF}"
+            exit 1
+          fi
+
+          # Write multi-line outputs safely using $'\n' (avoids YAML literal-block issues)
+          {
+            echo "api-tags<<'EOF'"
+            printf '%s\n' ${API_TAGS}
+            echo "EOF"
+            echo "worker-tags<<'EOF'"
+            printf '%s\n' ${WORKER_TAGS}
+            echo "EOF"
+            echo "version=${VERSION}"
+          } >> "$GITHUB_OUTPUT"
+
+  docker-publish:
+    name: Build and push to Docker Hub
+    needs: resolve-tags
+    if: needs.resolve-tags.outputs.version != '' || github.event_name == 'push'
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/reusable-container-publish-dockerhub.yml
+    with:
+      version: ${{ needs.resolve-tags.outputs.version }}
+      api-tags: ${{ needs.resolve-tags.outputs.api-tags }}
+      worker-tags: ${{ needs.resolve-tags.outputs.worker-tags }}
+      docker-user: ${{ secrets.DOCKER_USER }}
+      deployment-instructions: |
+        Images published to Docker Hub under user `${{ secrets.DOCKER_USER }}`.
+        Pull with: `docker pull docker.io/${{ secrets.DOCKER_USER }}/arima-rust-api:<tag>`

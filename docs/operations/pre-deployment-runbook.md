@@ -18,7 +18,7 @@ root Python `Dockerfile`) still requires explicit owner approval per
 - Merge order matters when two branches touch the same files. Land dependency/CI PRs first,
   then feature PRs, rebasing each one onto the new `main`.
 - Record the Alembic head the merge introduces (`migrations/versions/`, currently
-  `0036_ai_least_privilege`).
+  `0037_ap_hold_segregation`).
 
 ## 2. Schema rollout (hosted database)
 
@@ -69,8 +69,9 @@ privilege regression.
 | `0034_budget_cycle_mediators` | Adds least-privilege `SECURITY DEFINER` functions (`arima_budget_approve`, `arima_budget_lock`, `arima_budget_line_encumber`, `arima_cycle_count_start/approve/reject`) with pinned `search_path` and runtime `EXECUTE`; no table privilege changes | Runtime state transitions succeed only through the mediators; direct UPDATE/DELETE remains impossible |
 | `0035_ap_payment_controls` | Adds `ap_payment_approval_rules`, `ap_payment_approvals`, `ap_vendor_bank_detail_changes` with forced RLS, supplier-payment approval/hold columns and `finance.supplier_payments.*` / `finance.ap.*` permissions | Runtime reads/inserts approvals and bank-detail changes, updates rules and bank-detail rows, never deletes; supplier-payment approval columns are updated through the approved payment path |
 | `0036_ai_least_privilege` | Conditional on the `arima_ai` role existing (created out-of-band by `scripts/db/bootstrap-roles.sql`): revokes all schema/table/sequence/function privileges, then grants schema `USAGE` and column `SELECT` on `suppliers(id, code, name, is_active)` | No-op when the role is absent (environments where bootstrap has not run); when present the AI tool path keeps only its least-privilege `procurement.search_suppliers` read |
+| `0037_ap_hold_segregation` | Adds `supplier_payments.hold_by` (`tenant_id`, `hold_by`) FK to `users`, splits `finance.supplier_payments.hold` (placement) from new `finance.supplier_payments.release_hold` permission so a different user releases a hold | Runtime records hold placer and refuses self-release; existing hold permission holders need the new release permission granted explicitly before release works |
 
-All ten revisions are reversible (`alembic downgrade 0026_supplier_advances_force_rls`
+All eleven revisions are reversible (`alembic downgrade 0026_supplier_advances_force_rls`
 restores the prior grants). Prefer rolling forward; a downgrade drops the collections,
 budget, cycle-count and AP-payment tables/functions/permissions, repair and pruning
 functions, revocations and the audit chain columns/trigger. The `0036` downgrade is

@@ -47,7 +47,7 @@ Rust outbox worker (1 replica)
 - `docs/architecture/adr/ADR-011-kubernetes-staging-platform.md`: accepted staging decision and boundaries.
 - `docs/architecture/adr/ADR-014-release-container-staging-policy.md`: container, release and staging hardening policy.
 
-The image digests in the checked-in Kustomize file are deliberately invalid zero-digest placeholders. This makes the manifests non-deployable until an operator replaces both with the exact GHCR image digests produced by the approved build. Do not deploy a mutable tag. The deploy preflight also rejects missing default-deny NetworkPolicy or broad egress; it must fail against the checked-in template and pass only against the operator-rendered deployment manifest after the NetworkPolicy prerequisite is approved and supplied.
+The image digests in the checked-in Kustomize file are deliberately invalid zero-digest placeholders. This makes the manifests non-deployable until an operator replaces both with the exact GHCR image digests produced by the approved build. Do not deploy a mutable tag. Base workloads use mutable `:staging` tags with `imagePullPolicy: Always` as a template only; apply exclusively through the digest-pinned Kustomize/deploy path, never `kubectl apply -f`. The deploy preflight also rejects missing default-deny NetworkPolicy or broad egress; it must fail against the checked-in template and pass only against the operator-rendered deployment manifest after the NetworkPolicy prerequisite is approved and supplied.
 
 ## 3. Required staging inputs
 
@@ -59,8 +59,8 @@ These are environment prerequisites, not values to invent or commit:
 | Namespace | `arima-staging` |
 | GHCR | Published API and worker images, pinned by digest; pull access configured if packages are private |
 | PostgreSQL | Dedicated staging database on a supported PostgreSQL version; TLS required |
-| Database identities | Separate API runtime, outbox worker and Alembic migration roles; runtime/worker are non-owner, non-superuser, NOBYPASSRLS |
-| OIDC | Staging issuer, JWKS URL, audience and tenant claim; staging-only users/tenants |
+| Database identities | Separate API runtime, outbox worker, Alembic migration and read-only `arima_ai` roles; runtime/worker/AI are non-owner, non-superuser, NOBYPASSRLS |
+| OIDC | Staging issuer, JWKS URL, audience, tenant claim and public PKCE client_id (redirect URI `{origin}/app/` registered); staging-only users/tenants |
 | Webhook receiver | Staging HTTPS endpoint, receiver verification key/secret and deduplication store |
 | Secret delivery | Approved external secret manager or out-of-band Kubernetes Secret creation |
 | Observability | Centralized structured logs, metrics collection, alert destination and retention policy |
@@ -73,6 +73,7 @@ Do not send cluster credentials, kubeconfig contents, database URLs or secret va
 Create Kubernetes Secret `arima-api-secrets` in `arima-staging` with:
 
 - `RUST_DATABASE_URL`: staging PostgreSQL URL using the API runtime role.
+- `ARIMA_DB_AI_URL`: staging PostgreSQL URL using the dedicated read-only `arima_ai` role (schema `USAGE` plus column `SELECT` on `suppliers(id, code, name, is_active)` per migration `0036_ai_least_privilege`); never admin, migration or runtime credentials.
 - Do not include admin or migration credentials.
 
 Create Kubernetes Secret `arima-outbox-worker-secrets` with:
@@ -81,7 +82,7 @@ Create Kubernetes Secret `arima-outbox-worker-secrets` with:
 - `ARIMA_OUTBOX_WEBHOOK_URL`: staging-only HTTPS receiver URL; no credentials, query string or fragment.
 - `ARIMA_OUTBOX_WEBHOOK_SECRET`: at least 32 characters, unique to staging and shared only with the staging receiver.
 
-The API ConfigMap contains non-secret settings: `PORT=10000`, `RUST_LOG=info`, staging `ARIMA_OIDC_ISSUER`, `ARIMA_OIDC_JWKS_URL`, `ARIMA_OIDC_AUDIENCE=authenticated`, and `ARIMA_OIDC_TENANT_CLAIM=tenant_id`. Confirm the issuer matches the staging token's exact `iss`. `ARIMA_BUILD_REVISION` is not checked in: the staging deploy workflow injects it into the temporary API ConfigMap copy as the resolved immutable API image digest, so health and metrics expose a non-secret build revision without a per-release committed value.
+The API ConfigMap contains non-secret settings: `PORT=10000`, `RUST_LOG=info`, staging `ARIMA_OIDC_ISSUER`, `ARIMA_OIDC_JWKS_URL`, `ARIMA_OIDC_AUDIENCE=authenticated`, `ARIMA_OIDC_TENANT_CLAIM=tenant_id`, and the public `ARIMA_OIDC_CLIENT_ID` (checked-in empty so browser Authorization Code + PKCE sign-in buttons stay hidden until the approved public client_id is set; never a client secret). Register the exact redirect URI `{origin}/app/` with the provider for that client. Confirm the issuer matches the staging token's exact `iss`. `ARIMA_BUILD_REVISION` is not checked in: the staging deploy workflow injects it into the temporary API ConfigMap copy as the resolved immutable API image digest, so health and metrics expose a non-secret build revision without a per-release committed value.
 
 API health contract: Kubernetes startup, liveness and readiness probes target `/health/startup`, `/health/live` and `/health/ready` respectively. Liveness and startup do not query PostgreSQL; readiness uses a bounded `SELECT 1`. `/metrics` is an internal Prometheus scrape target reachable only inside the cluster/service network and must never be exposed through a public Ingress or LoadBalancer; alerting and scrape configuration are staging prerequisites.
 
@@ -102,7 +103,7 @@ The deployment manifests intentionally reference Secrets and ConfigMaps by name;
    - environment secret `KUBE_CONFIG_STAGING`: base64-encoded kubeconfig for a staging-only identity;
    - environment variable `STAGING_KUBE_CONTEXT`: the exact expected context name (case-insensitive refusal of `prod`/`production`);
    - an existing `arima-staging` namespace with at least one NetworkPolicy configured. The job refuses cluster-wide identities and does not create or patch the Namespace object.
-5. The deploy job consumes the publisher-provided digests (or resolves the manual-dispatch `image-tag`), re-scans those exact digests, pins them in a temporary copy of `k8s/staging`, renders and server-side dry-runs the allowlisted namespaced resources, records the current deployment revisions, applies them, and waits for both rollouts. On failure or cancellation it rolls back to the captured prior revisions (or removes first-deployment Deployments) and verifies API liveness. It never applies the zero-digest placeholders in version control and never deploys `latest` or a mutable branch tag.
+5. The deploy job consumes the publisher-provided digests (or resolves the manual-dispatch `image-tag`), re-scans those exact digests, pins them in a temporary copy of `k8s/staging`, and renders the validation manifest including `namespace.yaml`. It combines that render with the live NetworkPolicies read from `arima-staging` (flattening `List`/`NetworkPolicyList` wrappers), runs the full `staging-deploy-preflight.py` on the combined manifest, then strips `namespace.yaml` from a separate temporary apply set and server-side dry-runs and applies only the allowlisted namespaced resources. It records the current deployment revisions, waits for both rollouts, and on failure or cancellation rolls back to the captured prior revisions (or removes first-deployment Deployments) and verifies API liveness. It never applies the zero-digest placeholders in version control and never deploys `latest` or a mutable branch tag. Base manifests carry `imagePullPolicy: Always` and mutable `:staging` tags only as a template; they must never be applied directly with `kubectl apply -f` — always deploy the digest-pinned render through this gated path.
 6. The job does not create Secrets/ConfigMaps, run Alembic, or provision PostgreSQL, OIDC or the webhook receiver; complete those out-of-band prerequisites first. Core qualification scans locally built images, the reusable publisher scans candidate images before pushing tags, and the deploy job scans exact digests before applying; all use checksum-pinned Trivy and fail on fixable critical vulnerabilities (unfixed base advisories are ignored). The remaining gates in §7 stay release requirements, and a successful rollout is not ERP acceptance.
 7. Production remains excluded: the workflow has no production environment, credential or kube context. `environment: staging` must not be repointed at a production cluster.
 
@@ -111,14 +112,14 @@ The deployment manifests intentionally reference Secrets and ConfigMaps by name;
 1. Verify the selected kube context and cluster identity with the platform owner; stop if the context is production.
 2. Confirm namespace `arima-staging` is isolated and the deployment identity cannot access production namespaces or secrets.
 3. Create/verify the ConfigMap and the two Secrets out-of-band.
-4. Provision the staging PostgreSQL database, TLS, roles and grants. Verify the API and worker roles are NOBYPASSRLS, not table owners and not members of the migration role.
-5. Take a staging database snapshot. Run the existing Alembic upgrade using a one-off migration job or controlled operator session with `MIGRATION_DATABASE_URL`; verify the expected Alembic head and runtime ACL scripts. Do not run migrations from API startup.
-6. Render and validate manifests; inspect image digests, namespaces, Secret references, resource limits and service exposure. The gated deploy job repeats these checks after pinning registry digests. Render the template only to inspect resources; after pinning both digests and the default-deny NetworkPolicy in a temporary copy (§10), run the deploy preflight and stop on any failure:
+4. Provision the staging PostgreSQL database, TLS, roles and grants. Verify the API runtime, worker and read-only AI roles (`arima_ai`) are NOBYPASSRLS, not table owners and not members of the migration role.
+5. Take a staging database snapshot. Run the existing Alembic upgrade using a one-off migration job or controlled operator session with `MIGRATION_DATABASE_URL`; verify the expected Alembic head and runtime ACL scripts (`scripts/db/grant-runtime-privileges.sql` and `verify-runtime-security.sql`, with `ARIMA_DB_AI_USER` set for the AI role). Do not run migrations from API startup.
+6. Render and validate manifests; inspect image digests, namespaces, Secret references, resource limits and service exposure. The gated deploy job repeats these checks after pinning registry digests. Render the template only to inspect resources; after pinning both digests in a temporary copy and supplying the live approved default-deny NetworkPolicy and narrow exceptions in `arima-staging`, run the full deploy preflight on a validation manifest that keeps `namespace.yaml` and combines live NetworkPolicies with the pinned render (§10), and stop on any failure:
    ```bash
    kubectl kustomize "$TEMP_STAGING_DIR" > /tmp/arima-staging-rendered.yaml
-   python3 scripts/operations/staging-deploy-preflight.py /tmp/arima-staging-rendered.yaml
+   python3 scripts/operations/staging-deploy-preflight.py /tmp/arima-staging-preflight.yaml
    ```
-7. Apply the namespaced resources to staging only, through the gated workflow or the reviewed commands in §10. Provision the `arima-staging` namespace separately; the deploy identity is namespace-scoped and the workflow does not create cluster-scoped resources. Do not apply the zero-digest template directly.
+7. Apply the namespaced resources to staging only, through the gated workflow or the reviewed commands in §10. Provision the `arima-staging` namespace separately; the deploy identity is namespace-scoped and the workflow does not create cluster-scoped resources. Strip `namespace.yaml` only from the temporary apply-set kustomization; never apply the zero-digest template directly.
 8. Verify rollout, API liveness/readiness, database readiness, auth fail-closed behavior and internal Service connectivity.
 9. Run tenant-isolation, RBAC, accounting/inventory invariants, procurement/receiving, sales/fulfillment, POS/payment and treasury workflows against staging fixtures.
 10. Verify webhook signature, expiry, replay rejection, idempotent receiver behavior, retry/backoff, lease expiry, dead-letter and worker restart recovery.
@@ -168,18 +169,43 @@ kubectl auth can-i create deployments -n arima-staging
 kubectl kustomize k8s/staging
 
 # For a reviewed manual deploy, copy the manifests to a temporary directory
-# outside the repository, remove the cluster-scoped Namespace resource, and
-# replace both digest placeholders with the published release digests.
+# outside the repository and replace both digest placeholders in the copy's
+# kustomization.yaml with the published release digests. Keep namespace.yaml
+# in the validation copy: fetch the live approved NetworkPolicies, combine
+# them with the pinned render (flattening List wrappers), and run the full
+# deploy preflight. Fail closed on any error.
 TEMP_STAGING_DIR="$(mktemp -d)/staging"
 cp -R k8s/staging/. "$TEMP_STAGING_DIR/"
-sed -i '/^  - namespace\.yaml$/d' "$TEMP_STAGING_DIR/kustomization.yaml"
-# After pinning both digests, fail closed on the deploy preflight, render the
-# copy and server-side dry-run it. Never edit the checked-in digests and never
-# apply the unmodified template.
+# Pin both digests in "$TEMP_STAGING_DIR/kustomization.yaml" (never the checked-in file).
 kubectl kustomize "$TEMP_STAGING_DIR" > /tmp/arima-staging-rendered.yaml
-python3 scripts/operations/staging-deploy-preflight.py /tmp/arima-staging-rendered.yaml
-kubectl apply --dry-run=server -k "$TEMP_STAGING_DIR"
-kubectl apply -k "$TEMP_STAGING_DIR"
+kubectl get networkpolicy -n arima-staging -o yaml > /tmp/arima-staging-live-networkpolicies.yaml
+python3 - <<'PY'
+import yaml
+
+def load(path):
+    with open(path, encoding="utf-8") as handle:
+        return list(yaml.safe_load_all(handle))
+
+docs = [doc for doc in load("/tmp/arima-staging-rendered.yaml") if doc is not None]
+for doc in load("/tmp/arima-staging-live-networkpolicies.yaml"):
+    if not isinstance(doc, dict):
+        continue
+    items = doc.get("items")
+    if isinstance(items, list):
+        docs.extend(item for item in items if isinstance(item, dict) and item.get("kind") == "NetworkPolicy")
+    elif doc.get("kind") == "NetworkPolicy":
+        docs.append(doc)
+with open("/tmp/arima-staging-preflight.yaml", "w", encoding="utf-8") as handle:
+    yaml.safe_dump_all(docs, handle, sort_keys=False)
+PY
+python3 scripts/operations/staging-deploy-preflight.py /tmp/arima-staging-preflight.yaml
+
+# Strip namespace.yaml only from the temporary apply set, then dry-run and apply.
+TEMP_APPLY_DIR="$(mktemp -d)/staging-apply"
+cp -R "$TEMP_STAGING_DIR"/. "$TEMP_APPLY_DIR"/
+sed -i '/^  - namespace\.yaml$/d' "$TEMP_APPLY_DIR/kustomization.yaml"
+kubectl apply --dry-run=server -k "$TEMP_APPLY_DIR"
+kubectl apply -k "$TEMP_APPLY_DIR"
 kubectl rollout status deployment/arima-api -n arima-staging --timeout=5m
 kubectl rollout status deployment/arima-outbox-worker -n arima-staging --timeout=5m
 kubectl get pods,svc,pdb -n arima-staging

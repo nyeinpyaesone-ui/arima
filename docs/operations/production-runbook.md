@@ -20,7 +20,7 @@ Status legend: **done** = present and verified in repo; **N/A** = not applicable
 | Item | Status | Evidence / reason |
 |---|---|---|
 | CI has real build/test/lint jobs, no placeholders | done | `.github/workflows/arima-core-qualification.yml` — jobs `Rust compile and release build`, `Rust and PostgreSQL qualification`, `Trusted qualification gate`; actionlint, fmt, clippy `-D warnings`, PG-backed tests, Python parity, image builds. No `.github/workflows/ci.yml` exists; this workflow is the equivalent and is the required-check source. |
-| Server-side secret scanning (gitleaks-style) in CI | **gap** | No `gitleaks`, `secret-scan` or equivalent job in any workflow (`.github/workflows/*`). Local `.pre-commit-config.yaml` exists (gitleaks v8.30.1, client-side) but the hook is not installed (no `.git/hooks/pre-commit`), and no workflow runs `gitleaks` or an equivalent, so there is no enforced secret-scan backstop at all. Owner action: add a hosted secret-scan job, or record reliance on GitHub native secret scanning with its exact settings. |
+| Server-side secret scanning (gitleaks history scan) in CI | done (static review; CI run pending) | `.github/workflows/secret-scan.yml` installs checksum-pinned gitleaks v8.30.1 and runs `gitleaks git --redact --verbose --exit-code 1` over full fetched history (`fetch-depth: 0`) on push/PR to `main` and manual dispatch. Requires branch protection to make it a required check (see row below). Local `.pre-commit-config.yaml` remains client-side convenience only; no `.git/hooks/pre-commit` is installed. |
 | Secret-scan enforced via required branch protection | owner | Branch protection/rulesets are repository settings, not repo files; cannot be verified from source. `docs/operations/github-actions.md` instructs re-checking ruleset enforcement via API before relying on a merge gate. |
 | Provisioning/deploy config as code | done | `k8s/staging/` (namespace, kustomization, API, worker, worker config), `scripts/operations/staging-deploy-preflight.py`, `release.yml`, `reusable-container-publish.yml`, `kubernetes-staging-manifest-validation.yml`. |
 | Security scans wired | done | `dependency-security.yml` (cargo-deny advisories, PR dependency review, weekly cron) and `security-scans.yml` (cargo-audit + Trivy HIGH/CRITICAL on image-relevant changes). |
@@ -32,7 +32,7 @@ Status legend: **done** = present and verified in repo; **N/A** = not applicable
 | Required services listed with start commands | done | Staging topology in `docs/operations/KUBERNETES-STAGING-PLAN.md` §1: Rust API (2 replicas, `rust-api/Dockerfile`), outbox worker (1 replica, `Dockerfile.outbox-worker`), external PostgreSQL, staging OIDC issuer. No Redis/cache in staging — Redis is optional and never durable state. Local: `bash scripts/arima-rust.sh up`. |
 | Prod/staging env vars enumerated | done | `docs/operations/environment-variables.md` (config inventory) and `KUBERNETES-STAGING-PLAN.md` §4 (API ConfigMap, `arima-api-secrets`, `arima-outbox-worker-secrets`). |
 | Live keys set server-side only, perms `600` | owner | Staging values are created out-of-band (external secret manager or K8s Secret); the repo must never hold them. K8s Secret file-mode is not applicable; local `.devcontainer/.env` is written `0600` (`scripts/dev-env-setup.sh`). |
-| Persistence chosen + migration path | done | PostgreSQL is authoritative; Alembic lineage head `0036_ai_least_privilege`. Procedure: `docs/operations/pre-deployment-runbook.md` §2 (`MIGRATION_DATABASE_URL` + `ARIMA_DB_RUNTIME_USER`, then `grant-runtime-privileges.sql`, `rls-audit.sql`). No API-startup migrations. |
+| Persistence chosen + migration path | done | PostgreSQL is authoritative; Alembic lineage head `0037_ap_hold_segregation`. Procedure: `docs/operations/pre-deployment-runbook.md` §2 (`MIGRATION_DATABASE_URL` + `ARIMA_DB_RUNTIME_USER`, then `grant-runtime-privileges.sql`, `rls-audit.sql`). No API-startup migrations. |
 
 ## 3. Network and domain
 
@@ -84,8 +84,7 @@ Status legend: **done** = present and verified in repo; **N/A** = not applicable
 
 ## Open gaps recorded by this runbook
 
-1. No secret-scanning job in CI and no working pre-commit backstop (highest-priority security gap).
-2. No HSTS and no proxy-level security headers for staging; headers exist only in dev nginx.
-3. No default-deny NetworkPolicy, so staging cannot deploy (by design, preflight fails closed).
-4. No external uptime check, alert channel or on-call runbook.
-5. Backup strategy is specified but no hosted backup job or restore drill exists yet.
+1. No HSTS and no proxy-level security headers for staging; headers exist only in dev nginx.
+2. No default-deny NetworkPolicy, so staging cannot deploy (by design, preflight fails closed).
+3. No external uptime check, alert channel or on-call runbook.
+4. Backup strategy is specified but no hosted backup job or restore drill exists yet.

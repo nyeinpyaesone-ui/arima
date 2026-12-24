@@ -54,7 +54,11 @@ qualification compares the migrated database revision against the single
 `alembic heads` value rather than a hardcoded revision. A fixable
 critical vulnerability fails the job and blocks publish/deploy (unfixed base
 advisories are ignored so pinned base images with `will_not_fix` entries do not
-block the pipeline forever). CodeQL is not enabled. Pin
+block the pipeline forever). `secret-scan.yml` installs checksum-pinned gitleaks
+v8.30.1 and scans the full fetched git history (`gitleaks git --redact --verbose
+--exit-code 1`) on `main` pushes, pull requests and manual dispatch; the local
+pre-commit hook remains convenience only and must not be treated as the
+enforcement point. CodeQL is not enabled. Pin
 third-party actions to full commit SHAs and hoist `${{ }}` expressions out of
 `run:` into `env:`; grant `security-events: write` only if a CodeQL job is added
 later.

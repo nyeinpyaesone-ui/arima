@@ -6,7 +6,70 @@ cd "$ROOT_DIR"
 ENV_FILE="$ROOT_DIR/.devcontainer/.env"
 LEGACY_ENV_FILE="$ROOT_DIR/.env"
 REQUESTED_DB_HOST_PORT="${ARIMA_DB_HOST_PORT:-}"
+CONTAINER_RUNTIME="${ARIMA_CONTAINER_RUNTIME:-}"
+COMPOSE_CMD=()
 mkdir -p "$ROOT_DIR/.devcontainer"
+
+case "$CONTAINER_RUNTIME" in
+  ""|docker|podman) ;;
+  *)
+    echo "ARIMA_CONTAINER_RUNTIME must be 'docker' or 'podman'." >&2
+    exit 2
+    ;;
+esac
+
+detect_runtime() {
+  [[ -n "$CONTAINER_RUNTIME" ]] && return 0
+  if command -v docker >/dev/null 2>&1 && docker compose version >/dev/null 2>&1; then
+    CONTAINER_RUNTIME=docker
+  elif command -v podman >/dev/null 2>&1; then
+    CONTAINER_RUNTIME=podman
+  fi
+}
+
+resolve_runtime() {
+  [[ -n "${COMPOSE_CMD[0]:-}" ]] && return 0
+  detect_runtime
+  case "${CONTAINER_RUNTIME:-}" in
+    docker)
+      command -v docker >/dev/null 2>&1 || { echo "Docker Engine is required." >&2; exit 1; }
+      docker compose version >/dev/null 2>&1 || { echo "Docker Compose v2 is required." >&2; exit 1; }
+      docker info >/dev/null 2>&1 || { echo "Docker daemon is not reachable." >&2; exit 1; }
+      COMPOSE_CMD=(docker compose)
+      ;;
+    podman)
+      command -v podman >/dev/null 2>&1 || { echo "Podman is required." >&2; exit 1; }
+      podman info >/dev/null 2>&1 || { echo "Podman is not usable (rootless user namespaces/daemon unavailable)." >&2; exit 1; }
+      if podman compose version >/dev/null 2>&1; then
+        COMPOSE_CMD=(podman compose)
+      elif command -v podman-compose >/dev/null 2>&1 && podman-compose --version >/dev/null 2>&1; then
+        COMPOSE_CMD=(podman-compose)
+      else
+        echo "Podman Compose provider (podman compose or podman-compose) is required." >&2
+        exit 1
+      fi
+      ;;
+    *)
+      echo "Docker Engine with Compose v2 or Podman with a Compose provider is required." >&2
+      exit 1
+      ;;
+  esac
+}
+
+has_existing_database_volume() {
+  detect_runtime
+  case "${CONTAINER_RUNTIME:-}" in
+    docker)
+      command -v docker >/dev/null 2>&1 || return 1
+      [[ -n "$(docker volume ls --quiet --filter label=com.docker.compose.volume=arima-postgres-data 2>/dev/null || true)" ]]
+      ;;
+    podman)
+      command -v podman >/dev/null 2>&1 || return 1
+      [[ -n "$(podman volume ls --quiet --filter label=com.docker.compose.volume=arima-postgres-data 2>/dev/null || true)" ]]
+      ;;
+    *) return 1 ;;
+  esac
+}
 
 SKIP_RUST_CHECKS=0
 GENERATE_ENV_ONLY=0
@@ -30,7 +93,7 @@ if [[ "${ARIMA_DEVCONTAINER:-0}" != "1" ]]; then
       cp -- "$LEGACY_ENV_FILE" "$ENV_FILE"
       chmod 600 "$ENV_FILE"
       echo "Migrated existing local credentials from .env to .devcontainer/.env."
-    elif command -v docker >/dev/null && docker volume ls --quiet --filter label=com.docker.compose.volume=arima-postgres-data | grep -q .; then
+    elif has_existing_database_volume; then
       echo "An existing ARIMA PostgreSQL volume was found but its credentials file is missing. Restore the original .env or .devcontainer/.env; refusing to generate credentials that cannot authenticate to the existing database." >&2
       exit 1
     else
@@ -64,9 +127,10 @@ MIGRATION_DATABASE_URL=postgresql+psycopg://arima_migrator:{migrator}@127.0.0.1:
 ARIMA_OUTBOX_DATABASE_URL=postgres://arima_outbox_worker:{outbox}@127.0.0.1:{host_port}/arima_dev
 ARIMA_DB_AI_USER=arima_ai
 ARIMA_DB_AI_PASSWORD={ai_password}
-ARIMA_DB_AI_URL=postgres://arima_ai:{ai_password}@127.0.0.1:{host_port}/arima_dev
+ARIMA_DB_AI_URL=postgres://arima_ai:{ai_password}@db:5432/arima_dev
 ARIMA_OIDC_ISSUER=
 ARIMA_OIDC_AUDIENCE=
+ARIMA_OIDC_CLIENT_ID=
 ARIMA_OIDC_TENANT_CLAIM=tenant_id
 ARIMA_LLM_PROVIDER=ollama
 ARIMA_LLM_BASE_URL=http://host.docker.internal:11434/v1
@@ -165,9 +229,8 @@ if [[ "$GENERATE_ENV_ONLY" -eq 1 ]]; then
 fi
 
 if [[ "${ARIMA_DEVCONTAINER:-0}" != "1" ]]; then
-  command -v docker >/dev/null || { echo "Docker Engine is required. Start Docker/Podman with Compose v2." >&2; exit 1; }
-  docker compose version >/dev/null
-  docker compose --env-file "$ENV_FILE" --file .devcontainer/compose.yaml up -d db
+  resolve_runtime
+  "${COMPOSE_CMD[@]}" --env-file "$ENV_FILE" --file .devcontainer/compose.yaml up -d db
 fi
 
 if [[ "${ARIMA_DEVCONTAINER:-0}" == "1" ]]; then
@@ -185,14 +248,14 @@ if [[ "${ARIMA_DEVCONTAINER:-0}" == "1" ]]; then
   }
 else
   for attempt in $(seq 1 40); do
-    if docker compose --env-file "$ENV_FILE" --file .devcontainer/compose.yaml exec -T db pg_isready -U "$ARIMA_DB_ADMIN_USER" -d "$ARIMA_DB_NAME" >/dev/null 2>&1; then
+    if "${COMPOSE_CMD[@]}" --env-file "$ENV_FILE" --file .devcontainer/compose.yaml exec -T db pg_isready -U "$ARIMA_DB_ADMIN_USER" -d "$ARIMA_DB_NAME" >/dev/null 2>&1; then
       break
     fi
     [[ "$attempt" -lt 40 ]] || { echo "PostgreSQL did not become ready." >&2; exit 1; }
     sleep 2
   done
   run_admin_sql() {
-    docker compose --env-file "$ENV_FILE" --file .devcontainer/compose.yaml exec -T db sh -lc \
+    "${COMPOSE_CMD[@]}" --env-file "$ENV_FILE" --file .devcontainer/compose.yaml exec -T db sh -lc \
       'PGPASSWORD="$POSTGRES_PASSWORD" psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1 --set ai_user="$ARIMA_DB_AI_USER" --set ai_password="$ARIMA_DB_AI_PASSWORD" -f -' < "$1"
   }
 fi

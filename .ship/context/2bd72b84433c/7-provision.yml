@@ -16,8 +16,8 @@ owner_signoffs: []
 phase_inputs: []
 state:
   current_phase: 7
-  commit_sha: 02ce193e0a901942e1cb6ef62ddaf19d5a3215e9
-  worktree_status: clean
+  commit_sha: f4a2c4fe86a0eeec8cc69c7cb9bcba3ea58dc71f
+  worktree_status: dirty
   is_git: true
 prior_handoff:
   phase: 6
@@ -29,18 +29,18 @@ changed_files:
 - .github/fixtures/supabase-platform-foreign-table.sql
 - .github/fixtures/supabase-platform-rls-auto-enable.sql
 - .github/fixtures/verify-supabase-rls-auto-enable.sql
+- app/auth.py
 - docs/examples/migrations/0037_example_customer_segment.py
 - migrations/versions/0036_ai_least_privilege.py
+- migrations/versions/0037_ap_hold_segregation.py
 - rust-api/src/ai_agent.rs
-- rust-api/src/ai_tools.rs
-- rust-api/src/ap_payment_controls.rs
-- (+106 more)
+- (+117 more)
 file_hashes:
+  app/auth.py: e5eafb184eae176ba02c7188769d01f6ea680305d84ab2b3f931e74aa5a32e0b
   docs/examples/migrations/0037_example_customer_segment.py: a5c26b218ef0d2c8ad6b41948960cb4175864836b7663fb3803b36c13dc4f208
   migrations/versions/0036_ai_least_privilege.py: 1a3d448f99c67c8dc532ed46c147929802751f07c9810a2ea13a6813552f478d
-  rust-api/src/ai_agent.rs: 10a976e4b808394e1aae58e41bdbb12b89eeadc52925d946f5e451fe839ec4a3
-  rust-api/src/ai_tools.rs: e0cde117e8247b6375d8e131f090a7dd37e96cf7c38202a0280cd4b3246f5847
-  rust-api/src/ap_payment_controls.rs: cf657a25f849b91c779f7e35780b4f9f601390c7af28ff94e20875721f660a1a
+  migrations/versions/0037_ap_hold_segregation.py: 74fab653dbecc55f69295a6c63bc0e0ed81f4d5ad60f3347b89250e9e5be9511
+  rust-api/src/ai_agent.rs: 872686fa15e5b7c23c48900c258ad7056344967e408b2f4ea62026bb7fcdc8ed
 repo_map:
 - file: .github/fixtures/bootstrap-arima-migration-roles.sql
   symbols: []
@@ -51,7 +51,7 @@ repo_map:
 - file: .github/fixtures/supabase-platform-foreign-table.sql
   symbols: []
   related_files: []
-- file: (+113 more changed files — omitted for budget)
+- file: (+124 more changed files — omitted for budget)
   symbols: []
   related_files: []
 acceptance: []

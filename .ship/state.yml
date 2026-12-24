@@ -41,8 +41,8 @@ phases:
       runbook: true
       ci_generated: true
       backup_plan: true
-    gate_passed: false
+    gate_passed: true
     status: done
-    commit_sha: f82683b1957f441a77f5b524f8595cf5df089081
-    checked_at: '2026-12-24T00:31:01Z'
+    commit_sha: be4dba58778e04c98111ece37214e360bb2450c7
+    checked_at: '2026-12-24T03:57:26Z'
 signoffs: []

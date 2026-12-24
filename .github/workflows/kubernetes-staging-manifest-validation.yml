@@ -373,7 +373,6 @@ jobs:
           for manifest in "$workdir"/*.yaml; do
             sed -i "s|ghcr.io/nyeinpyaesone-ui/arima/|${image_repository}/|g" "$manifest"
           done
-          sed -i '/^  - namespace\.yaml$/d' "$workdir/kustomization.yaml"
           python3 - "$workdir/kustomization.yaml" "$API_IMAGE" "$API_DIGEST" "$WORKER_IMAGE" "$WORKER_DIGEST" <<'PY'
           import sys
 
@@ -440,9 +439,10 @@ jobs:
           import sys
 
           text = open(sys.argv[1], encoding="utf-8").read()
-          allowed_namespaced_kinds = {
+          allowed_validation_kinds = {
               "ConfigMap",
               "Deployment",
+              "Namespace",
               "Service",
               "PodDisruptionBudget",
               "NetworkPolicy",
@@ -450,10 +450,10 @@ jobs:
           kinds = re.findall(r"(?m)^kind:\s*([A-Za-z][A-Za-z0-9]*)\s*$", text)
           if not kinds:
               raise SystemExit("rendered manifest contains no resources")
-          unexpected = sorted(set(kinds) - allowed_namespaced_kinds)
+          unexpected = sorted(set(kinds) - allowed_validation_kinds)
           if unexpected:
               raise SystemExit(
-                  "Refusing cluster-scoped or unexpected resource kinds in deploy render: "
+                  "Refusing unexpected resource kinds in validation render: "
                   + ", ".join(unexpected)
               )
           PY
@@ -463,12 +463,53 @@ jobs:
             echo "::error::A zero digest placeholder survived rendering."
             exit 1
           fi
+          # Keep namespace.yaml in the validation render/preflight input above;
+          # strip it only from a separate temporary apply set so the
+          # namespace-scoped deploy identity never applies cluster-scoped objects.
+          applydir="${RUNNER_TEMP}/k8s-staging-apply"
+          rm -rf "$applydir"
+          mkdir -p "$applydir"
+          cp -R "$workdir"/. "$applydir"/
+          sed -i '/^  - namespace\.yaml$/d' "$applydir/kustomization.yaml"
+          if grep -Fq 'kind: Namespace' <(kubectl kustomize "$applydir"); then
+            echo "::error::The apply set unexpectedly contains a cluster-scoped Namespace."
+            exit 1
+          fi
+
+      - name: Run full deploy preflight on the pinned render and live NetworkPolicy
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          python3 - "${RUNNER_TEMP}/arima-staging-rendered.yaml" "${RUNNER_TEMP}/live-networkpolicies.yaml" "${RUNNER_TEMP}/arima-staging-preflight.yaml" <<'PY'
+          import sys
+          import yaml
+
+          render_path, live_policies_path, combined_path = sys.argv[1:4]
+          with open(render_path, encoding="utf-8") as handle:
+              documents = [doc for doc in yaml.safe_load_all(handle) if doc is not None]
+          with open(live_policies_path, encoding="utf-8") as handle:
+              live_documents = yaml.safe_load_all(handle)
+              for document in live_documents:
+                  if not isinstance(document, dict):
+                      continue
+                  items = document.get("items")
+                  if isinstance(items, list):
+                      documents.extend(
+                          item for item in items
+                          if isinstance(item, dict) and item.get("kind") == "NetworkPolicy"
+                      )
+                  elif document.get("kind") == "NetworkPolicy":
+                      documents.append(document)
+          with open(combined_path, "w", encoding="utf-8") as handle:
+              yaml.safe_dump_all(documents, handle, sort_keys=False)
+          PY
+          python3 scripts/operations/staging-deploy-preflight.py "${RUNNER_TEMP}/arima-staging-preflight.yaml"
 
       - name: Validate against the staging API server
         shell: bash
         run: |
           set -Eeuo pipefail
-          kubectl apply --dry-run=server -k "${RUNNER_TEMP}/k8s-staging"
+          kubectl apply --dry-run=server -k "${RUNNER_TEMP}/k8s-staging-apply"
 
       - name: Record pre-deploy deployment revisions
         id: previous
@@ -499,7 +540,7 @@ jobs:
         shell: bash
         run: |
           set -Eeuo pipefail
-          kubectl apply -k "${RUNNER_TEMP}/k8s-staging"
+          kubectl apply -k "${RUNNER_TEMP}/k8s-staging-apply"
           kubectl rollout status deployment/arima-api -n "$KUBE_NAMESPACE" --timeout=5m
           kubectl rollout status deployment/arima-outbox-worker -n "$KUBE_NAMESPACE" --timeout=5m
           kubectl get pods -n "$KUBE_NAMESPACE" -o wide

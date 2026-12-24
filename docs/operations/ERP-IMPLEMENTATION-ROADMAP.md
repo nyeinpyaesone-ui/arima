@@ -116,7 +116,7 @@ Verified findings from the 2026-12-23 expert QA re-run (`audits/verified.md`, HE
 
 Routed to Fix (phase 5):
 
-- [ ] Wire `ARIMA_DB_AI_URL` into every deployment surface (compose app-1/app-2, CI API step, staging manifests) or derive the AI pool URL from `ARIMA_DB_AI_USER`/`ARIMA_DB_AI_PASSWORD`, with a fail/log when the AI role is provisioned but the pool is `None` (CODE-MAJ-1 — least-privilege AI role inert at runtime).
+- [x] Wire `ARIMA_DB_AI_URL` into every deployment surface — Compose app-1/app-2, generated `.devcontainer/.env`, CI `rust-core-qualification` job env (`ARIMA_DB_AI_PASSWORD`/`ARIMA_DB_AI_URL`), and staging `arima-api-secrets`/`api.yaml` with the read-only `arima_ai` role and grants documented in `KUBERNETES-STAGING-PLAN.md` (CODE-MAJ-1 — static edits; CI qualification pending push).
 - [ ] Reject non-narrow NetworkPolicy exception rules (empty rules, empty `podSelector`/`namespaceSelector` peers) in `scripts/operations/staging-deploy-preflight.py` `validate_network_policies` and extend `tests/test_staging_deploy_preflight.py` (VDF-1 — allow-all without explicit CIDR passes the live content check).
 
 Next (minor):

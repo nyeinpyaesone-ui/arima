@@ -167,6 +167,8 @@ jobs:
           grep -q "ghcr.io/${REPOSITORY}/arima-rust-api@sha256:" "$rendered"
           grep -q "ghcr.io/${REPOSITORY}/arima-outbox-worker@sha256:" "$rendered"
           grep -q 'minAvailable: 1' "$rendered"
+          grep -q 'kind: CronJob' "$rendered"
+          grep -q 'name: arima-db-backup' "$rendered"
           grep -q 'containerPort: 10001' "$rendered"
           grep -q 'path: /health/live' "$rendered"
           grep -q 'path: /health/startup' "$rendered"
@@ -441,6 +443,7 @@ jobs:
           text = open(sys.argv[1], encoding="utf-8").read()
           allowed_validation_kinds = {
               "ConfigMap",
+              "CronJob",
               "Deployment",
               "Namespace",
               "Service",

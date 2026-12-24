@@ -40,10 +40,11 @@ push and owner action.
 - raised by: ship-devops-reviewer (finding 7)
 - file:line: `docs/operations/production-runbook.md:62,85-91`; `scripts/qualification/postgres-recovery-smoke.sh:1-80`; `docs/operations/KUBERNETES-STAGING-PLAN.md:62-68,115,126`
 - severity: CRITICAL (verified)
-- status: BLOCKED (owner/infra) — not repo-code-fixable. No scheduled backup job/timer or restore
-  drill exists; `docs/operations/production-runbook.md` records this as open gap #4 (lines 62, 90)
-  and defers it to phase-7 provision. Owner must supply a backup/restore destination and hosting
-  infrastructure before any data-bearing staging/production sign-off.
+- status: BLOCKED (owner/infra) — follow-up `73c03fa` adds the scheduled
+  `k8s/staging/backup-cronjob.yaml` manifest (daily `pg_dump`, digest-pinned image), but
+  backup/restore validation remains blocked: owner must supply `BACKUP_DESTINATION`,
+  `arima-api-secrets`, offsite storage and a rehearsed live restore drill.
+  `postgres-recovery-smoke.sh` remains fixture-level only.
 - confirmation: the runbook itself records this as open gap #5 (line 91) and states at line 62 "The scheduled timer and the real restore drill are phase-7/provision items." `postgres-recovery-smoke.sh` is fixture-level only: it requires `ARIMA_ENABLE_RECOVERY_SMOKE=1`, refuses any database not on loopback named `arima_ci|arima_rust_test|arima_dev` (lines 45-48), and never touches a hosted/staging database. No backup CronJob/systemd timer/workflow and no restore script exist in the repo.
 - reproduction condition: confirm there is no backup CronJob/timer/workflow and no restore script in the repo; the only restore test runs against a disposable CI database, not staging/production data. Any data-loss incident (volume/disk loss, corruption, destructive migration) would be unrecoverable without improvised provider-console heroics; the documented RPO/RTO (≤15 min / ≤4 h) is unverifiable.
 - fix: implement scheduled database backups (managed PITR + offsite encrypted copy, or a Kubernetes CronJob/operator writing offsite backups with separate keys), add a restore script and a documented, rehearsed restore drill (restored DB, `alembic current` == head, RLS/ACL checks, measured RTO) as a gate before operations sign-off and any data-bearing staging/production deployment.
@@ -128,10 +129,11 @@ push and owner action.
 - raised by: ship-devops-reviewer (finding 10)
 - file:line: `k8s/staging/` (no NetworkPolicy file; directory contains only `api.yaml`, `kustomization.yaml`, `namespace.yaml`, `outbox-worker.yaml`, `worker-config.yaml`); `scripts/operations/staging-deploy-preflight.py:153-190,216-280` (`validate_network_policies` requires a default-deny policy); `docs/operations/production-runbook.md:56,89`; `docs/operations/KUBERNETES-STAGING-PLAN.md:1`; `.github/workflows/kubernetes-staging-manifest-validation.yml`
 - severity: MAJOR (verified)
-- status: BLOCKED (owner/infra) — not repo-code-fixable. The default-deny NetworkPolicy is
-  intentionally absent until owner supplies CNI, DB destination/port, DNS, and approved webhook
-  egress decisions; `docs/operations/production-runbook.md` records this as open gap #2 (lines 56,
-  88), and `staging-deploy-preflight.py` fails closed without it.
+- status: BLOCKED (owner/infra) — follow-up `73c03fa` adds the default-deny
+  `k8s/staging/network-policy.yaml` manifest and wires it into `kustomization.yaml`, and
+  `staging-deploy-preflight.py` validates it while rejecting empty/wildcard/broad rules.
+  Narrow CNI, DB destination/port, DNS and approved webhook egress exceptions and live-cluster
+  policy validation remain owner-gated, so staging cannot deploy yet.
 - confirmation: grep for `kind: NetworkPolicy` over `k8s/` returns no matches. `validate_network_policies` (preflight.py:153-190) requires a default-deny policy selecting all pods (`podSelector == {}`) with `policyTypes: [Ingress, Egress]` and no rules; `validate_documents` (line 259-261) fails with `Namespace/{NAMESPACE} is missing` if no Namespace. The deploy job refuses to apply if no NetworkPolicy exists. Corroborated by production-runbook.md:56 ("gap / owner — Intentionally absent until CNI, DB destination/port, DNS and approved webhook egress are known. The deploy preflight fails closed without it") and open gap #3 (line 89).
 - reproduction condition: `kubectl kustomize k8s/staging` and grep for `kind: NetworkPolicy` returns nothing; `staging-deploy-preflight.py` on any rendered set without a default-deny policy exits 1 with "default-deny policy ... is required."
 - fix: author a default-deny NetworkPolicy (and narrow exceptions for API→PostgreSQL, API→OIDC/JWKS, worker→webhook receiver, DNS) in `k8s/staging/`, add it to `kustomization.yaml`, and validate with `staging-deploy-preflight.py --network-policies-only` plus the CI live-policy check. Document CNI/DB destination/port/DNS decisions the policy depends on.

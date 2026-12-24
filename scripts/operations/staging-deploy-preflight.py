@@ -2,9 +2,11 @@
 """Reject non-deployable or unsafe rendered Kubernetes staging manifests.
 
 The checked-in Kustomize template intentionally contains zero-digest image
-placeholders and no NetworkPolicy. An operator must render the template with
-real immutable GHCR digests, an approved default-deny NetworkPolicy and narrow
-exceptions. This preflight fails closed before deployment.
+placeholders. An operator must render the template with real immutable GHCR
+digests and approved narrow NetworkPolicy exceptions. The default-deny
+NetworkPolicy manifest is checked in; this preflight enforces it along with
+CronJob workload hardening and rejects empty, wildcard or broad exception
+rules before deployment.
 """
 from __future__ import annotations
 
@@ -24,11 +26,14 @@ NAMESPACED_KINDS = WORKLOAD_KINDS | {
     "PodDisruptionBudget",
     "NetworkPolicy",
     "Ingress",
+    "CronJob",
 }
 ZERO_DIGEST = "sha256:" + ("0" * 64)
 DIGEST_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
 REPO_DIGEST_RE = re.compile(r"^[A-Za-z0-9._/-]+@sha256:[0-9a-f]{64}$")
 BROAD_CIDRS = {"0.0.0.0/0", "::/0"}
+
+EXPECTED_CRONJOBS = ("arima-db-backup",)
 
 EXPECTED_DEPLOYMENTS = {
     "arima-api": {
@@ -87,16 +92,12 @@ def _validate_image(image: Any, context: str, errors: list[str]) -> None:
         errors.append(f"{context}: mutable tag is not allowed alongside digest: {image}")
 
 
-def _validate_pod_security(
-    deployment: dict[str, Any],
-    name: str,
+def _validate_pod_spec(
+    pod_spec: dict[str, Any],
+    context: str,
     expected_probes: dict[str, str],
     errors: list[str],
 ) -> None:
-    spec = _as_dict(deployment.get("spec"))
-    template = _as_dict(spec.get("template"))
-    pod_spec = _as_dict(template.get("spec"))
-    context = f"Deployment/{name}"
     if not pod_spec:
         errors.append(f"{context}: pod template spec is missing")
         return
@@ -148,6 +149,35 @@ def _validate_pod_security(
             errors.append(
                 f"{context}: {probe_name} must target HTTP GET {expected_path}"
             )
+
+
+def _validate_pod_security(
+    deployment: dict[str, Any],
+    name: str,
+    expected_probes: dict[str, str],
+    errors: list[str],
+) -> None:
+    spec = _as_dict(deployment.get("spec"))
+    template = _as_dict(spec.get("template"))
+    pod_spec = _as_dict(template.get("spec"))
+    _validate_pod_spec(pod_spec, f"Deployment/{name}", expected_probes, errors)
+
+
+def _validate_cronjob(
+    cronjob: dict[str, Any],
+    name: str,
+    errors: list[str],
+) -> None:
+    context = f"CronJob/{name}"
+    spec = _as_dict(cronjob.get("spec"))
+    schedule = spec.get("schedule")
+    if not isinstance(schedule, str) or not schedule.strip():
+        errors.append(f"{context}: schedule is required")
+    job_template = _as_dict(spec.get("jobTemplate"))
+    job_spec = _as_dict(job_template.get("spec"))
+    template = _as_dict(job_spec.get("template"))
+    pod_spec = _as_dict(template.get("spec"))
+    _validate_pod_spec(pod_spec, context, {}, errors)
 
 
 def _selector_selects_all_pods(selector: Any) -> bool:
@@ -284,6 +314,7 @@ def validate_documents(documents: list[Any]) -> list[str]:
 
     namespaces: dict[str, dict[str, Any]] = {}
     deployments: dict[str, dict[str, Any]] = {}
+    cronjobs: dict[str, dict[str, Any]] = {}
     network_policies: list[dict[str, Any]] = []
     for document in docs:
         kind = document.get("kind")
@@ -300,6 +331,8 @@ def validate_documents(documents: list[Any]) -> list[str]:
             )
         if kind == "Deployment" and isinstance(name, str):
             deployments[name] = document
+        if kind == "CronJob" and isinstance(name, str):
+            cronjobs[name] = document
         if kind == "Ingress":
             errors.append(f"Ingress/{name}: public ingress is not allowed in staging foundation")
         if kind == "Service":
@@ -330,6 +363,12 @@ def validate_documents(documents: list[Any]) -> list[str]:
             errors.append(f"Deployment/{name} is missing")
             continue
         _validate_pod_security(deployment, name, expected["probes"], errors)
+
+    for name in EXPECTED_CRONJOBS:
+        if name not in cronjobs:
+            errors.append(f"CronJob/{name} is missing")
+    for name, cronjob in cronjobs.items():
+        _validate_cronjob(cronjob, name, errors)
 
     errors.extend(validate_network_policies(network_policies))
     return errors
@@ -375,7 +414,7 @@ def main(argv: list[str]) -> int:
         return 1
     print(
         "PASS: staging deploy preflight satisfied (immutable digests, restricted "
-        "workload security, probes, default-deny NetworkPolicy)."
+        "workload security, probes, backup CronJob, default-deny NetworkPolicy)."
     )
     return 0
 

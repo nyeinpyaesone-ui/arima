@@ -22,7 +22,7 @@ Status legend: **done** = present and verified in repo; **N/A** = not applicable
 | CI has real build/test/lint jobs, no placeholders | done | `.github/workflows/arima-core-qualification.yml` — jobs `Rust compile and release build`, `Rust and PostgreSQL qualification`, `Trusted qualification gate`; actionlint, fmt, clippy `-D warnings`, PG-backed tests, Python parity, image builds. No `.github/workflows/ci.yml` exists; this workflow is the equivalent and is the required-check source. |
 | Server-side secret scanning (gitleaks history scan) in CI | done (static review; CI run pending) | `.github/workflows/secret-scan.yml` installs checksum-pinned gitleaks v8.30.1 and runs `gitleaks git --redact --verbose --exit-code 1` over full fetched history (`fetch-depth: 0`) on push/PR to `main` and manual dispatch. Requires branch protection to make it a required check (see row below). Local `.pre-commit-config.yaml` remains client-side convenience only; no `.git/hooks/pre-commit` is installed. |
 | Secret-scan enforced via required branch protection | owner | Branch protection/rulesets are repository settings, not repo files; cannot be verified from source. `docs/operations/github-actions.md` instructs re-checking ruleset enforcement via API before relying on a merge gate. |
-| Provisioning/deploy config as code | done | `k8s/staging/` (namespace, kustomization, API, worker, worker config), `scripts/operations/staging-deploy-preflight.py`, `release.yml`, `reusable-container-publish.yml`, `kubernetes-staging-manifest-validation.yml`. |
+| Provisioning/deploy config as code | done | `k8s/staging/` (namespace, kustomization, API, worker, worker config, default-deny NetworkPolicy, backup CronJob), `scripts/operations/staging-deploy-preflight.py`, `release.yml`, `reusable-container-publish.yml`, `kubernetes-staging-manifest-validation.yml`. |
 | Security scans wired | done | `dependency-security.yml` (cargo-deny advisories, PR dependency review, weekly cron) and `security-scans.yml` (cargo-audit + Trivy HIGH/CRITICAL on image-relevant changes). |
 
 ## 2. Services and configuration
@@ -50,10 +50,10 @@ Status legend: **done** = present and verified in repo; **N/A** = not applicable
 |---|---|---|
 | Security headers (X-Frame-Options, X-Content-Type-Options, Referrer-Policy, HSTS) | **gap** | Only the dev nginx sets `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy` (`nginx/default.conf`); no HSTS anywhere, and staging has no proxy layer yet. Must be set at the ingress when selected. |
 | Internal/private services not exposed | done | ClusterIP only, no Ingress/LoadBalancer; `automountServiceAccountToken: false`; API and worker ports are container-internal. |
-| Cloud metadata endpoint blocked (169.254.169.254) | owner | Applies only on a cloud VM/cluster with an IMDS. Staging NetworkPolicy is a documented blocker (default-deny egress not yet supplied); metadata blocking belongs in that policy. |
+| Cloud metadata endpoint blocked (169.254.169.254) | owner | Applies only on a cloud VM/cluster with an IMDS. Default-deny egress manifest is checked in (`k8s/staging/network-policy.yaml`); blocking 169.254.169.254 and owner-approved narrow exceptions remain open in the live NetworkPolicy. |
 | Webhook endpoints signature-verified | done for outbound / N/A inbound | Outbound worker signs a short-lived HS256 JWT in `X-Arima-Delivery-Token`; receivers dedupe on `Idempotency-Key`/`X-Arima-Event-Id` (`docs/operations/outbox-worker.md`). No inbound payment webhook route exists — provider settlement webhook/replay/reversal was deferred for v0.1.0 (2026-12-07 decision). |
 | Pod hardening | done | `restricted`-profile settings in `k8s/staging/api.yaml` and `outbox-worker.yaml`: non-root 10001, RuntimeDefault seccomp, no privilege escalation, read-only root filesystem (API), dropped capabilities, resource requests/limits, PDB. Enforced by `staging-deploy-preflight.py`. |
-| NetworkPolicy (default-deny + narrow exceptions) | **gap / owner** | Intentionally absent until CNI, DB destination/port, DNS and approved webhook egress are known. The deploy preflight fails closed without it, so no deployment can slip through. |
+| NetworkPolicy (default-deny + narrow exceptions) | **gap / owner** | Default-deny manifest checked in (`k8s/staging/network-policy.yaml`); preflight requires it and rejects empty/wildcard/broad rules. Approved narrow egress/ingress exceptions (CNI, DB destination/port, DNS, webhook egress) and live cluster policy validation remain owner-gated, so staging cannot deploy yet. |
 
 ## 5. Backups and operations
 
@@ -77,7 +77,7 @@ Status legend: **done** = present and verified in repo; **N/A** = not applicable
 - Staging deployment remains blocked until the owner supplies: kubeconfig (`KUBE_CONFIG_STAGING`),
   `STAGING_KUBE_CONTEXT`, staging PostgreSQL with separate runtime/worker/migration roles, staging OIDC
   issuer, approved webhook receiver, secret delivery, observability/alert destination, backup/restore
-  destination, and an approved default-deny NetworkPolicy.
+  destination, and approved NetworkPolicy configuration (live default-deny policy plus narrow exceptions).
 - Production: no cluster, credential, domain or cutover action is authorized. G6 sign-off and G7
   cutover are owner decisions; release publication stays tag-driven and currently blocked by the
   `v0.1.0` GH013 server-side restriction.
@@ -106,4 +106,4 @@ Status legend: **done** = present and verified in repo; **N/A** = not applicable
 | Firewall: 80/443 + SSH only | owner | All other ports closed; private services on `127.0.0.1` |
 | Fail2ban / SSH rate limiting | owner | If internet-facing |
 
-These items map to the phase-7 gate checks: `ssh key-only`, `firewall`, `services + timers`, `backup restore test`, `staging_reachable`. All remain BLOCKED until the owner supplies the 11 inputs listed in `AGENTS.md` (cluster access/KUBE_CONFIG_STAGING secret, `STAGING_KUBE_CONTEXT` variable, real GHCR image digests, approved staging OIDC issuer, `ARIMA_OIDC_CLIENT_ID`, `arima-api-secrets` Secret, `arima-outbox-worker-secrets` Secret, default-deny NetworkPolicy, backup destination, alert channel, external uptime target).
+These items map to the phase-7 gate checks: `ssh key-only`, `firewall`, `services + timers`, `backup restore test`, `staging_reachable`. All remain BLOCKED until the owner supplies the 11 inputs listed in `AGENTS.md` (cluster access/KUBE_CONFIG_STAGING secret, `STAGING_KUBE_CONTEXT` variable, real GHCR image digests, approved staging OIDC issuer, `ARIMA_OIDC_CLIENT_ID`, `arima-api-secrets` Secret, `arima-outbox-worker-secrets` Secret, approved NetworkPolicy configuration, backup destination, alert channel, external uptime target).

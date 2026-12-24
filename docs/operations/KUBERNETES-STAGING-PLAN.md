@@ -33,7 +33,7 @@ Rust outbox worker (1 replica)
 - Migration: the existing Alembic lineage remains authoritative. Run migrations as a controlled one-off task using the migration identity; never give migration credentials to the API or worker.
 - Network exposure: internal ClusterIP only. Add Ingress/TLS only after the staging hostname, ingress controller and certificate management are selected.
 - Pod admission: `arima-staging` enforces, audits and warns on the Kubernetes Pod Security `restricted` profile via namespace labels. Keep workloads compatible with non-root execution, RuntimeDefault seccomp, no privilege escalation and dropped capabilities.
-- Network isolation: a NetworkPolicy is intentionally not fabricated before the staging CNI, PostgreSQL destination/port, DNS path and approved webhook egress are known. This is a deployment blocker: before applying workloads, define and validate default-deny ingress/egress plus narrowly scoped API/worker and DNS/database/webhook exceptions. Do not use broad `0.0.0.0/0` egress as a substitute.
+- Network isolation: `k8s/staging/network-policy.yaml` provides default-deny ingress/egress; narrow exceptions are intentionally not fabricated before the staging CNI, PostgreSQL destination/port, DNS path and approved webhook egress are known. This remains a deployment blocker: before applying workloads, the live `arima-staging` namespace must carry a validated default-deny policy plus approved narrowly scoped API/worker and DNS/database/webhook exceptions. Do not use broad `0.0.0.0/0` egress as a substitute.
 - Worker: one replica until receiver-side idempotency and multi-worker fencing/recovery have passed staging tests.
 
 ## 2. Repository artifacts
@@ -42,12 +42,15 @@ Rust outbox worker (1 replica)
 - `k8s/staging/kustomization.yaml`: staging resource composition and image references.
 - `k8s/staging/api.yaml`: API Deployment, ClusterIP Service and PodDisruptionBudget.
 - `k8s/staging/outbox-worker.yaml`: separate worker Deployment.
+- `k8s/staging/worker-config.yaml`: worker ConfigMap with non-secret outbox tuning.
+- `k8s/staging/network-policy.yaml`: default-deny ingress/egress NetworkPolicy; approved narrow exceptions remain owner-supplied.
+- `k8s/staging/backup-cronjob.yaml`: daily `pg_dump` CronJob with a digest-pinned PostgreSQL image; owner supplies `BACKUP_DESTINATION` and `arima-api-secrets`, and a live restore drill remains open.
 - `scripts/operations/staging-deploy-preflight.py`: fail-closed operator preflight for rendered staging manifests.
-- `tests/test_staging_deploy_preflight.py`: regression tests for placeholder, digest, security, probe and NetworkPolicy rejection.
+- `tests/test_staging_deploy_preflight.py`: regression tests for placeholder, digest, security, probe, CronJob and NetworkPolicy rejection.
 - `docs/architecture/adr/ADR-011-kubernetes-staging-platform.md`: accepted staging decision and boundaries.
 - `docs/architecture/adr/ADR-014-release-container-staging-policy.md`: container, release and staging hardening policy.
 
-The image digests in the checked-in Kustomize file are deliberately invalid zero-digest placeholders. This makes the manifests non-deployable until an operator replaces both with the exact GHCR image digests produced by the approved build. Do not deploy a mutable tag. Base workloads use mutable `:staging` tags with `imagePullPolicy: Always` as a template only; apply exclusively through the digest-pinned Kustomize/deploy path, never `kubectl apply -f`. The deploy preflight also rejects missing default-deny NetworkPolicy or broad egress; it must fail against the checked-in template and pass only against the operator-rendered deployment manifest after the NetworkPolicy prerequisite is approved and supplied.
+The image digests in the checked-in Kustomize file are deliberately invalid zero-digest placeholders. This makes the manifests non-deployable until an operator replaces both with the exact GHCR image digests produced by the approved build. Do not deploy a mutable tag. Base workloads use mutable `:staging` tags with `imagePullPolicy: Always` as a template only; apply exclusively through the digest-pinned Kustomize/deploy path, never `kubectl apply -f`. The deploy preflight requires a default-deny NetworkPolicy and rejects empty/wildcard/broad exception rules; it must fail against the checked-in template because of the zero-digest placeholders and pass against the operator-rendered manifest once digests are pinned. The deploy workflow additionally validates the live default-deny NetworkPolicy in `arima-staging`; owner-approved narrow exceptions remain a required input before workloads can reach PostgreSQL, DNS, OIDC and the webhook receiver.
 
 ## 3. Required staging inputs
 
@@ -114,7 +117,7 @@ The deployment manifests intentionally reference Secrets and ConfigMaps by name;
 3. Create/verify the ConfigMap and the two Secrets out-of-band.
 4. Provision the staging PostgreSQL database, TLS, roles and grants. Verify the API runtime, worker and read-only AI roles (`arima_ai`) are NOBYPASSRLS, not table owners and not members of the migration role.
 5. Take a staging database snapshot. Run the existing Alembic upgrade using a one-off migration job or controlled operator session with `MIGRATION_DATABASE_URL`; verify the expected Alembic head and runtime ACL scripts (`scripts/db/grant-runtime-privileges.sql` and `verify-runtime-security.sql`, with `ARIMA_DB_AI_USER` set for the AI role). Do not run migrations from API startup.
-6. Render and validate manifests; inspect image digests, namespaces, Secret references, resource limits and service exposure. The gated deploy job repeats these checks after pinning registry digests. Render the template only to inspect resources; after pinning both digests in a temporary copy and supplying the live approved default-deny NetworkPolicy and narrow exceptions in `arima-staging`, run the full deploy preflight on a validation manifest that keeps `namespace.yaml` and combines live NetworkPolicies with the pinned render (§10), and stop on any failure:
+6. Render and validate manifests; inspect image digests, namespaces, Secret references, resource limits and service exposure. The gated deploy job repeats these checks after pinning registry digests. Render the template only to inspect resources; after pinning both digests in a temporary copy and ensuring the live approved default-deny NetworkPolicy (same selectors/policyTypes as `k8s/staging/network-policy.yaml`) and narrow exceptions exist in `arima-staging`, run the full deploy preflight on a validation manifest that keeps `namespace.yaml` and combines live NetworkPolicies with the pinned render (§10), and stop on any failure:
    ```bash
    kubectl kustomize "$TEMP_STAGING_DIR" > /tmp/arima-staging-rendered.yaml
    python3 scripts/operations/staging-deploy-preflight.py /tmp/arima-staging-preflight.yaml

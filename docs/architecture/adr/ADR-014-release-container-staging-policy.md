@@ -10,7 +10,8 @@ The Rust API and outbox worker images currently use Debian slim runtime bases, r
 UID/GID `10001:10001`, and are built from locked Cargo inputs. Release publishing still tags
 `:latest`, marks GitHub releases as latest, does not capture digests in a machine-readable
 manifest, and does not run vulnerability scans or emit SBOM/provenance attestations. Staging
-manifests intentionally contain zero-digest placeholders and have no NetworkPolicy yet.
+manifests intentionally contain zero-digest placeholders; a default-deny NetworkPolicy
+manifest is checked in, while approved narrow staging exceptions remain owner-supplied.
 
 ## Decision
 
@@ -39,7 +40,8 @@ manifests intentionally contain zero-digest placeholders and have no NetworkPoli
 5. **Staging preflight:** the checked-in Kustomize manifests remain intentionally
    non-deployable templates with zero-digest placeholders. A dedicated preflight rejects zero
    or missing digests, mutable tags/non-digest refs, missing restricted security settings/probes,
-   and a missing default-deny NetworkPolicy. Defining and qualifying the staging CNI,
+   missing or unsafe CronJob workloads, and a missing default-deny NetworkPolicy; it also
+   rejects empty, wildcard or broad NetworkPolicy exception rules. Defining and qualifying the staging CNI,
    PostgreSQL/DNS/webhook destinations, and narrow NetworkPolicy exceptions remains a hard
    deployment prerequisite; no broad `0.0.0.0/0` egress is permitted.
 6. **Production boundary:** this policy authorizes repository artifacts and isolated staging
@@ -52,4 +54,6 @@ manifests intentionally contain zero-digest placeholders and have no NetworkPoli
   the release manifest or registry digest for deployment.
 - Scan failures block CI/release unless a time-bound documented exception exists.
 - Staging cannot be applied blindly from the repository; `scripts/operations/staging-deploy-preflight.py`
-  must pass against an operator-rendered manifest with real digests and an approved NetworkPolicy.
+  must pass against an operator-rendered manifest with real digests and the checked-in
+  default-deny NetworkPolicy, while the live cluster requires an approved default-deny policy
+  and narrow exceptions.

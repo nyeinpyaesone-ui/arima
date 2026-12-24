@@ -102,6 +102,50 @@ def _worker_deployment(digest: str = VALID_DIGEST) -> dict:
     }
 
 
+def _backup_cronjob(image: str = "postgres@" + VALID_DIGEST) -> dict:
+    return {
+        "apiVersion": "batch/v1",
+        "kind": "CronJob",
+        "metadata": {"name": "arima-db-backup", "namespace": "arima-staging"},
+        "spec": {
+            "schedule": "0 2 * * *",
+            "concurrencyPolicy": "Forbid",
+            "suspend": False,
+            "jobTemplate": {
+                "spec": {
+                    "template": {
+                        "spec": {
+                            "restartPolicy": "OnFailure",
+                            "automountServiceAccountToken": False,
+                            "securityContext": {
+                                "runAsNonRoot": True,
+                                "runAsUser": 10001,
+                                "runAsGroup": 10001,
+                                "seccompProfile": {"type": "RuntimeDefault"},
+                            },
+                            "containers": [
+                                {
+                                    "name": "backup",
+                                    "image": image,
+                                    "securityContext": {
+                                        "allowPrivilegeEscalation": False,
+                                        "readOnlyRootFilesystem": True,
+                                        "capabilities": {"drop": ["ALL"]},
+                                    },
+                                    "resources": {
+                                        "requests": {"cpu": "50m", "memory": "96Mi"},
+                                        "limits": {"cpu": "500m", "memory": "256Mi"},
+                                    },
+                                }
+                            ],
+                        }
+                    }
+                }
+            },
+        },
+    }
+
+
 def _default_deny() -> dict:
     return {
         "apiVersion": "networking.k8s.io/v1",
@@ -130,6 +174,7 @@ def _valid_documents() -> list[dict]:
         },
         _api_deployment(),
         _worker_deployment(),
+        _backup_cronjob(),
         _default_deny(),
     ]
 
@@ -233,7 +278,14 @@ def test_checked_in_template_keeps_zero_digests() -> None:
 
 def test_checked_in_template_has_default_deny_network_policy() -> None:
     found = False
-    for name in ("namespace.yaml", "network-policy.yaml", "api.yaml", "outbox-worker.yaml", "worker-config.yaml"):
+    for name in (
+        "namespace.yaml",
+        "network-policy.yaml",
+        "api.yaml",
+        "outbox-worker.yaml",
+        "worker-config.yaml",
+        "backup-cronjob.yaml",
+    ):
         docs = yaml.safe_load_all(
             (ROOT / "k8s/staging" / name).read_text(encoding="utf-8")
         )
@@ -246,6 +298,50 @@ def test_checked_in_template_has_default_deny_network_policy() -> None:
                 assert not spec.get("egress")
                 found = True
     assert found, "default-deny NetworkPolicy not found in k8s/staging/"
+
+
+def test_checked_in_template_has_digest_pinned_backup_cronjob() -> None:
+    kustomization = yaml.safe_load(
+        (ROOT / "k8s/staging/kustomization.yaml").read_text(encoding="utf-8")
+    )
+    assert "backup-cronjob.yaml" in kustomization["resources"]
+    assert "network-policy.yaml" in kustomization["resources"]
+    cronjob = yaml.safe_load(
+        (ROOT / "k8s/staging/backup-cronjob.yaml").read_text(encoding="utf-8")
+    )
+    assert cronjob["kind"] == "CronJob"
+    assert cronjob["metadata"]["namespace"] == "arima-staging"
+    container = cronjob["spec"]["jobTemplate"]["spec"]["template"]["spec"][
+        "containers"
+    ][0]
+    assert "@sha256:" in container["image"]
+    assert not container["image"].endswith(ZERO_DIGEST)
+
+
+def test_missing_backup_cronjob_is_rejected(tmp_path: Path) -> None:
+    documents = [
+        document for document in _valid_documents() if document["kind"] != "CronJob"
+    ]
+    result = _run_preflight(_write_manifest(tmp_path, documents))
+    assert result.returncode == 1
+    assert "CronJob/arima-db-backup is missing" in result.stderr
+
+
+def test_backup_cronjob_namespace_and_security_are_rejected(tmp_path: Path) -> None:
+    documents = _valid_documents()
+    cronjob = next(doc for doc in documents if doc["kind"] == "CronJob")
+    cronjob["metadata"]["namespace"] = "default"
+    pod_spec = cronjob["spec"]["jobTemplate"]["spec"]["template"]["spec"]
+    pod_spec["securityContext"]["runAsUser"] = 0
+    container = pod_spec["containers"][0]
+    container["image"] = f"postgres@{ZERO_DIGEST}"
+    container["securityContext"]["readOnlyRootFilesystem"] = False
+    result = _run_preflight(_write_manifest(tmp_path, documents))
+    assert result.returncode == 1
+    assert "namespace must be arima-staging" in result.stderr
+    assert "runAsUser must be 10001" in result.stderr
+    assert "zero digest placeholder is not deployable" in result.stderr
+    assert "readOnlyRootFilesystem must be true" in result.stderr
 
 
 def test_network_policies_only_accepts_typed_list_default_deny(tmp_path: Path) -> None:

@@ -21,7 +21,8 @@ spec:
               type: RuntimeDefault
           containers:
             - name: backup
-              image: postgres:17-alpine@sha256:af0fdbc877fc571fd90e131fc083cd84b6ab35e2123a34192592c016cffb8428
+              # Digest-pinned PostgreSQL 17 Alpine; never deploy by mutable tag.
+              image: postgres@sha256:af0fdbc877fc571fd90e131fc083cd84b6ab35e2123a34192592c016cffb8428
               env:
                 - name: RUST_DATABASE_URL
                   valueFrom:

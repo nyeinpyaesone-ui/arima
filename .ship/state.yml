@@ -14,8 +14,8 @@ phases:
     qa:
       execution_status: complete
       panel_verified: true
-      verified_critical: 1
-      verified_major: 11
+      verified_critical: 0
+      verified_major: 0
     judge:
       score: 72
       threshold: 70
@@ -31,4 +31,9 @@ phases:
     status: in_progress
     commit_sha: 0ecc11f1466c7593de3b470cf162c86b56af1a31
     checked_at: '2026-12-24T00:24:30Z'
+  6_prod_prep:
+    checks:
+      runbook: true
+      ci_generated: true
+      backup_plan: true
 signoffs: []

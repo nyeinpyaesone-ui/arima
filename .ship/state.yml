@@ -32,16 +32,16 @@ phases:
       verified_critical: 0
       verified_major: 0
       required_tests_green: true
-    gate_passed: false
-    status: in_progress
-    commit_sha: 0ecc11f1466c7593de3b470cf162c86b56af1a31
-    checked_at: '2026-12-24T00:24:30Z'
+    gate_passed: true
+    status: done
+    commit_sha: a3e8fb24efe9de5dbf931f9a70769f5e6b66d334
+    checked_at: '2026-12-24T03:40:28Z'
   6_prod_prep:
     checks:
       runbook: true
       ci_generated: true
       backup_plan: true
-    gate_passed: true
+    gate_passed: false
     status: done
     commit_sha: f82683b1957f441a77f5b524f8595cf5df089081
     checked_at: '2026-12-24T00:31:01Z'

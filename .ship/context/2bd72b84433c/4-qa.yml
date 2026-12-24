@@ -18,8 +18,8 @@ phase_inputs:
   sha256: f7bf1ccbdfe914e12f5be27daa8ddc598c93a271609bedb5ff9b15aefbac4265
 state:
   current_phase: 7
-  commit_sha: 6b7b69d2eb64d249b86313d66b2d1724c9afe050
-  worktree_status: dirty
+  commit_sha: 73c03fac3c2519b4005620f4b59c72b9ef923cbc
+  worktree_status: clean
   is_git: true
 prior_handoff:
   phase: 6
@@ -36,11 +36,11 @@ changed_files:
 - migrations/versions/0036_ai_least_privilege.py
 - migrations/versions/0037_ap_hold_segregation.py
 - rust-api/src/ai_agent.rs
-- (+117 more)
+- (+124 more)
 file_hashes:
   app/auth.py: e5eafb184eae176ba02c7188769d01f6ea680305d84ab2b3f931e74aa5a32e0b
   docs/examples/migrations/0037_example_customer_segment.py: a5c26b218ef0d2c8ad6b41948960cb4175864836b7663fb3803b36c13dc4f208
-  migrations/versions/0036_ai_least_privilege.py: 1a3d448f99c67c8dc532ed46c147929802751f07c9810a2ea13a6813552f478d
+  migrations/versions/0036_ai_least_privilege.py: 431b6c85ab3dcf94a1100777a0eefd6cd6ba13afde5d4f7835da66f2737e917a
   migrations/versions/0037_ap_hold_segregation.py: 74fab653dbecc55f69295a6c63bc0e0ed81f4d5ad60f3347b89250e9e5be9511
   rust-api/src/ai_agent.rs: 872686fa15e5b7c23c48900c258ad7056344967e408b2f4ea62026bb7fcdc8ed
 repo_map:
@@ -53,7 +53,7 @@ repo_map:
 - file: .github/fixtures/supabase-platform-foreign-table.sql
   symbols: []
   related_files: []
-- file: (+124 more changed files — omitted for budget)
+- file: (+131 more changed files — omitted for budget)
   symbols: []
   related_files: []
 acceptance: []

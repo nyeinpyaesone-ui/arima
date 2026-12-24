@@ -1,0 +1,67 @@
+# phase 5 — fix (verification/wrap-up; hard violations resolved in commit 4d7999c)
+schema_version: 1
+phase: 5
+phase_name: fix
+status: completed
+commit_sha: 4d7999c1ad291e12a46e49fd1457b626ed3cad91
+worktree: clean (no uncommitted changes; verification/wrap-up only, no new code)
+
+decisions:
+  - "All 3 hard violations resolved in commit 4d7999c and verified in phase 5: (1) 0037_example_customer_segment.py relocated out of migrations/versions/ to docs/examples/migrations/ (single Alembic head 0036 restored); (2) FORCE ROW LEVEL SECURITY added to the relocated example migration; (3) .devcontainer/compose.postgres.yml relocated to docs/examples/docker-compose.postgres.yml (.devcontainer/ now only has compose.yaml)."
+  - "Judgement-call findings: Duplicated Code and Middle Man dropped (sanctioned #[allow(dead_code)] db.rs scaffolding); Speculative Generality resolved (subsumed by relocation #1)."
+  - "Two minor findings left STILL OPEN (preventive, no production impact — db.rs has no non-test callers): inconsistent empty-URL validation in db.rs::primary_database_url(); test-only data race in db.rs tests (unsafe std::env mutation). Tracked in audits/verified.md."
+  - "No new code change in phase 5, so no eval/calibration regression risk and no cargo fmt/clippy state change; cargo fmt/clippy delegated to CI (not executable in this sandbox)."
+  - "audits/verified.md already reflects all resolutions (3 HARD → RESOLVED, 2 minor STILL OPEN); no audit edit required in this phase."
+
+changed_files: []
+
+artifacts:
+  - { path: ".ship/logs/5-fix/verification.log", status: generated }
+  - { path: ".ship/artifacts/5-fix.md", status: generated }
+  - { path: ".ship/handoffs/5-fix.yml", status: generated }
+
+verification:
+  - { command: "CHECK 1 — no second Alembic head in migrations/versions/ (0001–0036 only)", status: passed, evidence: ".ship/logs/5-fix/verification.log" }
+  - { command: "CHECK 2 — FORCE ROW LEVEL SECURITY in relocated example migration", status: passed, evidence: ".ship/logs/5-fix/verification.log; docs/examples/migrations/0037_example_customer_segment.py:54-55" }
+  - { command: "CHECK 3 — no second Compose file in .devcontainer/", status: passed, evidence: ".ship/logs/5-fix/verification.log" }
+  - { command: "CHECK 4 — audits/verified.md reflects resolutions", status: passed, evidence: "audits/verified.md (updated in 4d7999c)" }
+  - { command: "cargo fmt / cargo clippy", status: not_executed, evidence: "delegated to CI arima-core-qualification.yml; no command tool in sandbox; no source changed in phase 5" }
+  - { command: "eval/calibration matrix re-run", status: not_applicable, evidence: "no logic/engine change in phase 5" }
+
+open_findings:
+  - severity: minor
+    id: P5-1
+    title: "Inconsistent empty-URL validation (db.rs vs main.rs)"
+    detail: "db.rs::primary_database_url() returns Ok('') for RUST_DATABASE_URL='' with no empty check; main.rs explicitly rejects empty URLs. Fix: add empty-string rejection matching main.rs:289-295, or document caller validation. db.rs not yet wired (no non-test callers), so no production impact."
+  - severity: minor
+    id: P5-2
+    title: "Test-only data race in db.rs tests (unsafe std::env mutation)"
+    detail: "db.rs tests mutate global env via unsafe std::env::set_var/remove_var; unsafe does not make it thread-safe under parallel test execution. Fix: serialize env mutation or avoid mutating real env. Test-only; passes serially today."
+  - severity: note
+    id: P5-3
+    title: "origin/main push status unverified"
+    detail: "Local main = 4d7999c; origin/main per packed-refs = 8ef78e715bc39eb0412e9fefcaa8414aba967aba0 (differs). No git fetch/CLI available in sandbox to confirm push. Owner should confirm origin/main == 4d7999c before phase-6 gating."
+
+risks:
+  - "cargo fmt/clippy not locally executed; relies on CI qualification. If CI fmt/clippy fails at 4d7999c, phase 5 is not the cause (no source changed here)."
+  - "origin/main != local main per packed-refs; push of 4d7999c unconfirmed. May block phase 6 if the gate requires origin/main == 4d7999c."
+  - "The 2 STILL OPEN minor findings should be addressed before db.rs is wired into production callers."
+
+critical_constraints_preserved_verbatim:
+  source: "AGENTS.md — Non-negotiable constraints (quoted verbatim)"
+  items:
+    - "Financial/inventory writes are tenant-scoped, permission-checked, idempotent, and audited in the same transaction; posted journals, stock movements, and audit records are immutable."
+    - "Tenant context is transaction-local via `set_config('app.tenant_id', ...)` — never session-persistent with pooled connections."
+    - "Outbox delivery is at-least-once; receivers dedupe on `Idempotency-Key` / `X-Arima-Event-Id`. The worker signs a short-lived HS256 JWT in `X-Arima-Delivery-Token`; max in-flight defaults to 8 (1–32), lease defaults to 60s (min 30s) and must exceed the 10s HTTP timeout."
+    - "Money and quantities use exact `NUMERIC` end-to-end — never float for ledger/stock."
+    - "SHA-256 hex digests are zero-padded 64-char lowercase (`{:02x}` per byte); encoding changes silently break replay and signed claims."
+  owner_gates_verbatim:
+    - "No production deployment and no release publication. The v0.1.0 tag push is owner-gated and currently blocked server-side (GH013; GitHub Support ticket is the only path)."
+    - "G6 sign-off and G7 cutover are owner-owned; do not attempt them."
+    - "Staging secrets, cluster credentials, kubeconfig, and DB URLs must NEVER enter chat, logs, or the repo."
+
+next_phase_inputs:
+  - "Confirm origin/main == 4d7999c (push) before phase 6."
+  - "Run cargo fmt/clippy via CI qualification (arima-core-qualification.yml)."
+  - "Address P5-1 and P5-2 before db.rs is wired into callers."
+  - "Phase 6 when QA (phase 4) is clean and the above are resolved."

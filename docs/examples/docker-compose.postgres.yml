@@ -1,13 +1,14 @@
-# PostgreSQL service definition for the ARIMA local stack.
+# Reference example: standalone PostgreSQL Compose service definition.
 #
-# This is a standalone Compose file (not merged into .devcontainer/compose.yaml by default)
-# because PostgreSQL is the authoritative store and the ARIMA stack already brings its own
-# `db` service via .devcontainer/compose.yaml. Use this file when you need an *isolated* or
-# *additional* PostgreSQL instance (e.g. a scratch/test database separate from the app DB).
+# This is a REFERENCE EXAMPLE only, not an active Compose file. AGENTS.md states
+# "the only Compose file is .devcontainer/compose.yaml" and prohibits new services
+# without an accepted ADR. This file lives in docs/examples/ for documentation
+# purposes; it is NOT part of the ARIMA local stack and is not mounted by
+# .devcontainer/devcontainer.json.
 #
-# Usage (Docker or Podman):
-#   ARIMA_CONTAINER_RUNTIME=docker  docker compose -f .devcontainer/compose.postgres.yml up -d
-#   ARIMA_CONTAINER_RUNTIME=podman  podman compose -f .devcontainer/compose.postgres.yml up -d
+# To use on a host that can run containers:
+#   ARIMA_CONTAINER_RUNTIME=docker  docker compose -f docs/examples/docker-compose.postgres.yml up -d
+#   ARIMA_CONTAINER_RUNTIME=podman  podman compose -f docs/examples/docker-compose.postgres.yml up -d
 #
 # Connection (from inside the app container): postgres://arima_runtime:<pw>@postgres:5432/arima_dev
 # Connection (from the host):         postgres://arima_runtime:<pw>@localhost:5433/arima_dev
@@ -17,9 +18,9 @@
 #   - Port 5433 is bound on loopback only (127.0.0.1) — not exposed to the host network.
 #   - /var/lib/postgresql/data is a named volume; do not `docker compose down -v` unless you
 #     intend to destroy the database.
-#   - This container is ephemeral-coordination only for cache-like use cases; ARIMA financial,
-#     inventory, audit, idempotency, outbox, approvals, and authorization state remain on the
-#     authoritative PostgreSQL (the main `db` service in .devcontainer/compose.yaml).
+#   - ARIMA financial, inventory, audit, idempotency, outbox, approvals, and authorization
+#     state remain on the authoritative PostgreSQL (the main `db` service in
+#     .devcontainer/compose.yaml). This scratch instance is ephemeral-coordination only.
 
 services:
   postgres:

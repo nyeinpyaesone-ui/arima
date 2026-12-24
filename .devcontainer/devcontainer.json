@@ -11,6 +11,10 @@
     "8000": { "label": "ARIMA API (direct)", "onAutoForward": "notify" },
     "8080": { "label": "ARIMA API (Nginx)", "onAutoForward": "notify" }
   },
+  "containerEnv": {
+    "ARIMA_CONTAINER_RUNTIME": "docker",
+    "ARIMA_REQUIRE_DB_TESTS": "1"
+  },
   "customizations": {
     "vscode": {
       "extensions": [
@@ -18,12 +22,18 @@
         "ms-python.vscode-pylance",
         "charliermarsh.ruff",
         "rust-lang.rust-analyzer",
+        "tap:taplo",
+        "serayuzgur.crates",
         "redhat.vscode-yaml"
       ],
       "settings": {
         "python.defaultInterpreterPath": "${workspaceFolder}/.venv/bin/python",
         "python.testing.pytestEnabled": true,
-        "python.testing.pytestArgs": ["tests"]
+        "python.testing.pytestArgs": ["tests"],
+        "rust-analyzer.check.command": "clippy",
+        "rust-analyzer.check.extraArgs": ["--locked", "--all-targets", "--all-features", "--", "-D warnings"],
+        "rust-analyzer.check.allTargets": true,
+        "taplo.format.enable": true
       }
     }
   },

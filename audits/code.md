@@ -181,3 +181,45 @@ insert error as an overlapping-range conflict; `idempotency_key()` (`:106-111`) 
 shorter than the 8-character minimum enforced by `domain::claim_idempotency`, returning 400
 labelled "idempotency conflict"; `ai_tools.rs:114` validates `query.len()` in bytes while the
 MCP descriptor advertises `maxLength: 120` characters.
+
+
+## Standards — Standards-axis review of uncommitted changes vs origin/main (0afb535)
+
+Changes reviewed: `rust-api/src/main.rs` (`#[allow(dead_code)] mod db;`), new `rust-api/src/db.rs`, new `.devcontainer/compose.postgres.yml`, new `migrations/versions/0037_example_customer_segment.py`, `.ship/state.yml` (pipeline state, not code).
+
+### Triage summary (this axis only)
+- Hard violations (documented-standard breaches): 3
+- Judgement calls (baseline Fowler smells / risks): 5
+- Tooling (fmt/clippy): not re-run — skipped per instructions (already enforced). `#[allow(dead_code)] mod db;` is the sanctioned not-yet-wired pattern (AGENTS.md), so clippy `-D warnings` should pass.
+- Spec axis: not merged — no spec was available for these changes (per task scope); this review covers documented standards only.
+
+### [HARD] 0037 adds a second Alembic head, breaking the lineage test
+- Where: `migrations/versions/0037_example_customer_segment.py:13` (`down_revision = "0036_ai_least_privilege"`); enforced by `tests/test_migration_lineage.py:51`.
+- Standard breached: AGENTS.md implementation quick map — "add a new Alembic revision (single parent…)"; `tests/test_migration_lineage.py:51` asserts `heads == ["0036_ai_least_privilege"]`.
+- Bug: `0037` points its `down_revision` at `0036` and nothing references `0037`, so `0037` becomes a second head.
+- Failure scenario: `pytest tests/test_migration_lineage.py` → `assert heads == ["0036_ai_least_privilege"]` fails with `unexpected Alembic heads: ['0036_ai_least_privilege', '0037_example_customer_segment']`.
+- Fix: remove `0037` from the authoritative lineage, or advance the expected head (a product decision; an "example" table in prod schema is itself questionable — see speculative generality below).
+
+### [HARD] 0037 enables RLS but does not FORCE it
+- Where: `migrations/versions/0037_example_customer_segment.py:48`.
+- Standard breached: AGENTS.md quick map — "Tenant-owned tables require tenant keys, forced RLS…"; every sibling migration pairs `ENABLE ROW LEVEL SECURITY` with `FORCE ROW LEVEL SECURITY` (e.g. `0035_ap_payment_controls.py:147-148`, `0024_ai_agent_runs.py:68-69`); `scripts/db/verify-runtime-security.sql:15-39` raises when `relforcerowsecurity` is false.
+- Bug: only `ALTER TABLE customer_segments ENABLE ROW LEVEL SECURITY`; no `FORCE`.
+- Failure scenario: `scripts/db/verify-runtime-security.sql` (run via `tests/test_tenant_rls.py`) raises `tenant-owned table customer_segments must ENABLE and FORCE ROW LEVEL SECURITY`; the table owner can bypass RLS.
+- Fix: add `op.execute("ALTER TABLE public.customer_segments FORCE ROW LEVEL SECURITY")` after line 48.
+
+### [HARD] Second Compose file contradicts the documented stack rule
+- Where: `.devcontainer/compose.postgres.yml:24` (`services:`).
+- Standard breached: AGENTS.md:60 — "the only Compose file is `.devcontainer/compose.yaml`"; AGENTS.md:15 — "no new service, broker, frontend build tree, or second migration system without an accepted ADR."
+- Bug: a new standalone Compose file (a second PostgreSQL service) is added outside `.devcontainer/compose.yaml`.
+- Fix: fold into the existing `.devcontainer/compose.yaml`, or remove it / obtain an accepted ADR.
+
+### Judgement calls (baseline smells — not hard violations)
+1. **Duplicated Code** — `rust-api/src/db.rs:30-35` `connect_pool` duplicates `rust-api/src/main.rs:297-300` pool construction (`max_connections(10)`, `acquire_timeout(Duration::from_secs(5))`, `connect_lazy`); `db.rs:19` `DEFAULT_MAX_CONNECTIONS = 10` duplicates `main.rs:53` `DATABASE_MAX_CONNECTIONS = 10`. Acknowledged scaffolding (`db.rs` module doc: "the composition root owns pool creation inline today"), and `#[allow(dead_code)]` + tests is the sanctioned not-yet-wired pattern — but the same logic now lives in two places.
+2. **Inconsistent empty-URL validation** — `db.rs:39-48` `primary_database_url()` returns `Ok("")` when the env var is set but empty; `main.rs:289-295` rejects an empty URL with `InvalidInput`. Callers using the helper get a deferred sqlx parse error instead of a clear config error.
+3. **Test-only data race (env mutation)** — `db.rs:62-96` tests mutate `std::env` via `unsafe` (`remove_var`/`set_var`), a global-process race under Rust's default parallel test execution.
+4. **Speculative Generality** — `0037` adds an "example" `customer_segments` table to the authoritative migration lineage (schema for an unneeded feature); captured concretely in hard violation #1.
+5. **Middle Man / pass-through wrapper** — `db.rs` is a thin wrapper around `PgPoolOptions` with no callers; registered via `#[allow(dead_code)] mod db;` at `main.rs:11-12`. Sanctioned scaffolding, not a violation.
+
+### Notes
+- `.ship/state.yml` is pipeline state (AGENTS.md: `.ship/` holds pipeline artifacts, not application code) — out of scope for coding standards.
+- No spec axis merged: no spec was available for these changes (per task scope).

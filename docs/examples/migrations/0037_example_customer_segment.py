@@ -1,7 +1,13 @@
-"""Example customer-segment table for PostgreSQL.
+"""Reference example: customer-segment Alembic migration.
 
-Revision ID: 0037_example_customer_segment
-Revises: 0036_ai_least_privilege
+This is a REFERENCE EXAMPLE only, not part of the live Alembic lineage.
+tests/test_migration_lineage.py:51 asserts a single head (`0036_ai_least_privilege`),
+so this migration must NOT be placed in migrations/versions/. It is kept here
+as documentation of the forced-RLS + tenant-scoped grant pattern.
+
+To use as a real migration, copy to migrations/versions/ with a new revision ID
+and a single parent (e.g. down_revision = "0036_ai_least_privilege"), export
+ARIMA_DB_RUNTIME_USER before upgrading, and test the downgrade.
 """
 
 import os
@@ -46,6 +52,7 @@ def upgrade():
 
     # Forced RLS + tenant-scoped grants, mirroring the ARIMA RLS contract.
     op.execute("ALTER TABLE customer_segments ENABLE ROW LEVEL SECURITY")
+    op.execute("ALTER TABLE customer_segments FORCE ROW LEVEL SECURITY")
     op.execute(
         "CREATE POLICY customer_segments_tenant_isolation ON customer_segments "
         "USING (tenant_id = current_setting('app.tenant_id', true)::uuid)"
@@ -55,7 +62,7 @@ def upgrade():
 
 
 def downgrade():
-    runtime_role, runtime_role_q = _runtime_identifier()
+    _runtime_role, runtime_role_q = _runtime_identifier()
     op.execute(f"REVOKE ALL ON TABLE customer_segments FROM {runtime_role_q}")
     op.execute("DROP POLICY IF EXISTS customer_segments_tenant_isolation ON customer_segments")
     op.drop_table("customer_segments")

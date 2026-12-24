@@ -80,29 +80,6 @@ async fn principal(
     Ok(p)
 }
 
-async fn set_tenant(
-    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
-    tenant: Uuid,
-) -> Result<(), sqlx::Error> {
-    sqlx::query("SELECT set_config('app.tenant_id', $1, true)")
-        .bind(tenant.to_string())
-        .execute(&mut **tx)
-        .await?;
-    Ok(())
-}
-
-async fn audit(
-    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
-    tenant: Uuid,
-    actor: Uuid,
-    action: &str,
-    entity: &str,
-    id: Uuid,
-    data: Value,
-) -> Result<(), sqlx::Error> {
-    domain::audit(tx, tenant, actor, action, entity, id, data).await
-}
-
 fn idempotency_key(h: &HeaderMap) -> Result<&str, StatusCode> {
     h.get("idempotency-key")
         .and_then(|v| v.to_str().ok())
@@ -232,25 +209,19 @@ async fn create_approval_rule(
     let min = input.min_amount.trim();
     let max = input.max_amount.trim();
     let id = Uuid::new_v4();
-    let mut tx = match pool.begin().await {
+    let mut tx = match domain::begin_tenant(&pool, p.tenant_id).await {
         Ok(t) => t,
         Err(_) => {
             return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable")
                 .into_response();
         }
     };
-    if set_tenant(&mut tx, p.tenant_id).await.is_err() {
-        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable")
-            .into_response();
-    }
-    let p =
-        match domain::authorize_principal(&p, "finance.ap.approval_rules.configure")
-        {
-            Ok(p) => p,
-            Err(status) => {
-                return domain::error_response(status, "authorization failed").into_response();
-            }
-        };
+    let p = match domain::authorize_principal(&p, "finance.ap.approval_rules.configure") {
+        Ok(p) => p,
+        Err(status) => {
+            return domain::error_response(status, "authorization failed").into_response();
+        }
+    };
     let dual = input.requires_dual_approval.unwrap_or(false);
     let auto = input.auto_approve.unwrap_or(false);
     let req = json!({"min_amount":min,"max_amount":max,"requires_dual_approval":dual,"auto_approve":auto});
@@ -289,7 +260,7 @@ async fn create_approval_rule(
         .into_response();
     }
     let response = json!({"id":id,"min_amount":min,"max_amount":max,"requires_dual_approval":dual,"auto_approve":auto,"is_active":true});
-    if audit(
+    if domain::audit(
         &mut tx,
         p.tenant_id,
         p.user_id,
@@ -325,25 +296,19 @@ async fn list_approval_rules(State(s): State<AppState>, h: HeaderMap) -> Respons
         Ok(p) => p,
         Err(e) => return e.into_response(),
     };
-    let mut tx = match pool.begin().await {
+    let mut tx = match domain::begin_tenant(&pool, p.tenant_id).await {
         Ok(t) => t,
         Err(_) => {
             return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable")
                 .into_response();
         }
     };
-    if set_tenant(&mut tx, p.tenant_id).await.is_err() {
-        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable")
-            .into_response();
-    }
-    let p =
-        match domain::authorize_principal(&p, "finance.ap.approval_rules.configure")
-        {
-            Ok(p) => p,
-            Err(status) => {
-                return domain::error_response(status, "authorization failed").into_response();
-            }
-        };
+    let p = match domain::authorize_principal(&p, "finance.ap.approval_rules.configure") {
+        Ok(p) => p,
+        Err(status) => {
+            return domain::error_response(status, "authorization failed").into_response();
+        }
+    };
     let rows = sqlx::query(
         "SELECT id,min_amount::text AS min_amount,max_amount::text AS max_amount,requires_dual_approval,auto_approve,is_active,created_at::text AS created_at
           FROM ap_payment_approval_rules
@@ -436,17 +401,13 @@ async fn vote_on_payment(
     if comment.len() > 1000 {
         return domain::error_response(StatusCode::BAD_REQUEST, "comment is too long");
     }
-    let mut tx = match pool.begin().await {
+    let mut tx = match domain::begin_tenant(&pool, p.tenant_id).await {
         Ok(t) => t,
         Err(_) => {
             return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable")
                 .into_response();
         }
     };
-    if set_tenant(&mut tx, p.tenant_id).await.is_err() {
-        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable")
-            .into_response();
-    }
     let p = match domain::authorize_principal(&p, permission) {
         Ok(p) => p,
         Err(status) => {
@@ -560,7 +521,7 @@ async fn vote_on_payment(
         Err(status) => return domain::error_response(status, "approval status recompute failed"),
     };
     let response = json!({"id":payment_id,"decision":decision,"approval_status":new_status});
-    if audit(
+    if domain::audit(
         &mut tx,
         p.tenant_id,
         p.user_id,
@@ -716,19 +677,14 @@ async fn hold_payment(
             "hold reason is required (1-1000 chars)",
         );
     }
-    let mut tx = match pool.begin().await {
+    let mut tx = match domain::begin_tenant(&pool, p.tenant_id).await {
         Ok(t) => t,
         Err(_) => {
             return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable")
                 .into_response();
         }
     };
-    if set_tenant(&mut tx, p.tenant_id).await.is_err() {
-        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable")
-            .into_response();
-    }
-    let p = match domain::authorize_principal(&p, "finance.supplier_payments.hold")
-    {
+    let p = match domain::authorize_principal(&p, "finance.supplier_payments.hold") {
         Ok(p) => p,
         Err(status) => {
             return domain::error_response(status, "authorization failed").into_response();
@@ -798,8 +754,9 @@ async fn hold_payment(
         return domain::error_response(StatusCode::CONFLICT, "payment hold could not be applied")
             .into_response();
     }
-    let response = json!({"id":payment_id,"approval_status":"HELD","hold_reason":reason,"hold_by":p.user_id});
-    if audit(
+    let response =
+        json!({"id":payment_id,"approval_status":"HELD","hold_reason":reason,"hold_by":p.user_id});
+    if domain::audit(
         &mut tx,
         p.tenant_id,
         p.user_id,
@@ -844,17 +801,13 @@ async fn release_hold(
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "Idempotency-Key required").into_response(),
     };
-    let mut tx = match pool.begin().await {
+    let mut tx = match domain::begin_tenant(&pool, p.tenant_id).await {
         Ok(t) => t,
         Err(_) => {
             return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable")
                 .into_response();
         }
     };
-    if set_tenant(&mut tx, p.tenant_id).await.is_err() {
-        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable")
-            .into_response();
-    }
     let p = match domain::authorize_principal(&p, "finance.supplier_payments.release_hold") {
         Ok(p) => p,
         Err(status) => {
@@ -929,8 +882,9 @@ async fn release_hold(
         return domain::error_response(StatusCode::CONFLICT, "payment hold could not be released")
             .into_response();
     }
-    let response = json!({"id":payment_id,"approval_status":"PENDING","hold_reason":null,"hold_by":null});
-    if audit(
+    let response =
+        json!({"id":payment_id,"approval_status":"PENDING","hold_reason":null,"hold_by":null});
+    if domain::audit(
         &mut tx,
         p.tenant_id,
         p.user_id,
@@ -966,19 +920,14 @@ async fn list_vendor_bank_detail_changes(State(s): State<AppState>, h: HeaderMap
         Ok(p) => p,
         Err(e) => return e.into_response(),
     };
-    let mut tx = match pool.begin().await {
+    let mut tx = match domain::begin_tenant(&pool, p.tenant_id).await {
         Ok(t) => t,
         Err(_) => {
             return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable")
                 .into_response();
         }
     };
-    if set_tenant(&mut tx, p.tenant_id).await.is_err() {
-        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable")
-            .into_response();
-    }
-    let p = match domain::authorize_principal(&p, "finance.ap.bank_details.verify")
-    {
+    let p = match domain::authorize_principal(&p, "finance.ap.bank_details.verify") {
         Ok(p) => p,
         Err(status) => {
             return domain::error_response(status, "authorization failed").into_response();
@@ -1051,19 +1000,14 @@ async fn verify_vendor_bank_detail_change(
     if comment.len() > 1000 {
         return domain::error_response(StatusCode::BAD_REQUEST, "comment is too long");
     }
-    let mut tx = match pool.begin().await {
+    let mut tx = match domain::begin_tenant(&pool, p.tenant_id).await {
         Ok(t) => t,
         Err(_) => {
             return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable")
                 .into_response();
         }
     };
-    if set_tenant(&mut tx, p.tenant_id).await.is_err() {
-        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable")
-            .into_response();
-    }
-    let p = match domain::authorize_principal(&p, "finance.ap.bank_details.verify")
-    {
+    let p = match domain::authorize_principal(&p, "finance.ap.bank_details.verify") {
         Ok(p) => p,
         Err(status) => {
             return domain::error_response(status, "authorization failed").into_response();
@@ -1140,7 +1084,7 @@ async fn verify_vendor_bank_detail_change(
         .into_response();
     }
     let response = json!({"id":change_id,"status":new_status,"verified_by":p.user_id.to_string()});
-    if audit(
+    if domain::audit(
         &mut tx,
         p.tenant_id,
         p.user_id,

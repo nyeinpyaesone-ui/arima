@@ -162,8 +162,7 @@ async fn create_customer(
         Ok(v) => v,
         Err(s) => return domain::error_response(s, "database unavailable"),
     };
-    let p = match domain::authorize_principal(&principal, "crm.customers.create")
-    {
+    let p = match domain::authorize_principal(&principal, "crm.customers.create") {
         Ok(v) => v,
         Err(s) => return domain::error_response(s, "authorization failed"),
     };
@@ -415,8 +414,7 @@ async fn confirm_sales_order(
         Ok(v) => v,
         Err(s) => return domain::error_response(s, "database unavailable"),
     };
-    let p = match domain::authorize_principal(&principal, "sales.orders.confirm")
-    {
+    let p = match domain::authorize_principal(&principal, "sales.orders.confirm") {
         Ok(v) => v,
         Err(s) => return domain::error_response(s, "authorization failed"),
     };

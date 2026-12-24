@@ -1,6 +1,6 @@
 (() => {
   const $ = (selector) => document.querySelector(selector);
-  const authScreenIds = ["overview", "sales", "pos", "procurement", "finance", "treasury", "inventory", "manufacturing", "people", "customers", "integrations", "reports", "settings", "ai"];
+  const authScreenIds = ["overview", "sales", "pos", "procurement", "finance", "budgets", "treasury", "inventory", "manufacturing", "people", "customers", "integrations", "reports", "settings", "ai"];
   const syncAuthState = (text) => {
     authStateLabel = text;
     authScreenIds.forEach((screen) => {
@@ -33,6 +33,7 @@
     people: ["People", "Employee directory and attendance records · connected ERP workflow."],
     procurement: ["Procurement", "Purchase orders, supplier activity and goods receiving."],
     finance: ["Finance", "Invoices, settlements and ledger posting · authenticated accounting workflows."],
+    budgets: ["Budgets", "Fiscal-year budget registers, account-level lines, approve and lock lifecycle · tenant-scoped."],
     treasury: ["Treasury", "Bank accounts, statements and reconciliation · authenticated treasury workflows."],
     ai: ["AI Agent", "Controlled ERP assistant · tenant-scoped read-only context and review-only proposals."],
     customers: ["Customers", "Customer directory and account activity."],
@@ -53,8 +54,8 @@
     $("#page-subtitle").textContent = copy[1];
     $("#crumb").textContent = copy[0];
     document.querySelectorAll(".nav-item").forEach((item) => item.classList.toggle("active", item.dataset.view === view));
-    const activeScreen = ["overview", "procurement", "sales", "pos", "finance", "treasury", "ai", "inventory", "manufacturing", "people", "customers", "integrations", "reports", "settings"].includes(view) ? view + "-view" : null;
-    const viewIds = ["overview-view", "procurement-view", "sales-view", "pos-view", "finance-view", "treasury-view", "ai-view", "inventory-view", "manufacturing-view", "people-view", "customers-view", "integrations-view", "reports-view", "settings-view"];
+    const activeScreen = ["overview", "procurement", "sales", "pos", "finance", "budgets", "treasury", "ai", "inventory", "manufacturing", "people", "customers", "integrations", "reports", "settings"].includes(view) ? view + "-view" : null;
+    const viewIds = ["overview-view", "procurement-view", "sales-view", "pos-view", "finance-view", "budgets-view", "treasury-view", "ai-view", "inventory-view", "manufacturing-view", "people-view", "customers-view", "integrations-view", "reports-view", "settings-view"];
     document.querySelectorAll(".content > *").forEach((child) => {
       if (viewIds.includes(child.id)) child.hidden = child.id !== activeScreen;
       else if (child.classList.contains("page-heading") || child.classList.contains("preview-notice") || child.tagName === "FOOTER") child.hidden = view !== "overview";
@@ -66,6 +67,7 @@
     if (view === "pos" && accessToken) void refreshPos();
     if (view === "procurement" && accessToken) void refreshProcurement();
     if (view === "finance" && accessToken) void refreshFinance();
+    if (view === "budgets" && accessToken) void refreshBudgets();
     if (view === "treasury" && accessToken) void refreshTreasury();
     if (view === "inventory" && accessToken) void refreshInventory();
     if (view === "manufacturing" && accessToken) void refreshManufacturing();
@@ -171,6 +173,11 @@
   };
   const financeMessage = (message, kind = "info") => {
     const el = $("#finance-message");
+    el.textContent = message;
+    el.className = "procurement-message " + kind;
+  };
+  const budgetsMessage = (message, kind = "info") => {
+    const el = $("#budgets-message");
     el.textContent = message;
     el.className = "procurement-message " + kind;
   };
@@ -604,6 +611,33 @@
     setOptions("#finance-advance-invoice-id", (data.supplierInvoices || []).filter((row) => row.status === "POSTED").map((row) => ({ id: row.id, label: documentLabel(row, "invoice_number", "total_amount") })), "Select posted supplier invoice");
     if (errors.length) financeMessage("Finance data loaded with permission or endpoint limitations: " + errors.join(" · "), "error");
     else financeMessage("Connected. Loaded " + (data.salesInvoices || []).length + " customer invoices, " + (data.supplierInvoices || []).length + " supplier invoices, " + (data.customerReceipts || []).length + " customer receipts and " + (data.supplierPayments || []).length + " supplier payments.", "success");
+  }
+  async function refreshBudgets() {
+    if (!accessToken) return;
+    const generation = sessionGeneration;
+    budgetsMessage("Loading tenant-scoped budgets and lines…");
+    try {
+      const rows = await procurementRequest("/finance/budgets");
+      if (generation !== sessionGeneration || !accessToken) return;
+      const budgets = Array.isArray(rows) ? rows : [];
+      const statusLabel = (s) => ({ DRAFT: "DRAFT", APPROVED: "APPROVED", LOCKED: "LOCKED" }[s] || s);
+      const statusClass = (s) => (s === "APPROVED" ? "paid" : s === "LOCKED" ? "review" : "pending");
+      $("#budgets-list").innerHTML = budgets.length ? budgets.map((row) =>
+        '<tr><td><b>' + escapeHtml(row.budget_number) + '</b></td><td>' + escapeHtml(row.fiscal_year) +
+        '</td><td><span class="status ' + statusClass(row.status) + '">' + escapeHtml(statusLabel(row.status)) + '</span></td>' +
+        '<td class="amount">—</td><td>' + (row.approved_at ? escapeHtml(String(row.approved_at).slice(0, 10)) : "—") +
+        '</td><td>' + (row.locked_at ? escapeHtml(String(row.locked_at).slice(0, 10)) : "—") +
+        '</td><td><button class="table-action" type="button" data-budget-id="' + escapeHtml(row.id) + '">Open</button>' +
+        (row.status === "DRAFT" ? ' <button class="table-action" type="button" data-approve-budget="' + escapeHtml(row.id) + '">Approve</button>' : "") +
+        (row.status === "APPROVED" ? ' <button class="table-action" type="button" data-lock-budget="' + escapeHtml(row.id) + '">Lock</button>' : "") +
+        '</td></tr>'
+      ).join("") : '<tr><td colspan="7" class="empty-cell">No budgets found.</td></tr>';
+      budgetsMessage("Connected. Loaded " + budgets.length + " budget(s).", "success");
+    } catch (error) {
+      if (generation !== sessionGeneration || !accessToken) return;
+      $("#budgets-list").innerHTML = '<tr><td colspan="7" class="empty-cell">Budget access unavailable for this session.</td></tr>';
+      budgetsMessage(error.message, "error");
+    }
   }
   async function refreshInventory() {
     if (!accessToken) return;
@@ -1489,6 +1523,30 @@
     }
   });
   $("#finance-disconnect").addEventListener("click", () => $("#procurement-disconnect").click());
+  $("#budgets-connect-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const candidate = $("#budgets-token").value.trim();
+    if (!candidate) return;
+    $("#procurement-disconnect").click();
+    const generation = ++sessionGeneration;
+    accessToken = candidate;
+    budgetsMessage("Verifying token and tenant authorization…");
+    try {
+      const me = await procurementRequest("/me");
+      if (generation !== sessionGeneration || accessToken !== candidate) return;
+      syncAuthState("Connected · " + String(me.user_id).slice(0, 8));
+      clearTokenInputs();
+      await refreshBudgets();
+    } catch (error) {
+      if (generation !== sessionGeneration || accessToken !== candidate) return;
+      accessToken = "";
+      clearTokenInputs();
+      syncAuthState("Not connected");
+      clearAiSession();
+      budgetsMessage(error.message, "error");
+    }
+  });
+  $("#budgets-disconnect").addEventListener("click", () => $("#procurement-disconnect").click());
   $("#sales-connect-form").addEventListener("submit", async (event) => {
     event.preventDefault();
     const candidate = $("#sales-token").value.trim();
@@ -1742,6 +1800,7 @@
   $("#integrations-refresh").addEventListener("click", refreshIntegrations);
   $("#sales-refresh").addEventListener("click", refreshSales);
   $("#finance-refresh").addEventListener("click", refreshFinance);
+  $("#budgets-refresh").addEventListener("click", refreshBudgets);
   $("#inventory-refresh").addEventListener("click", refreshInventory);
   $("#customers-refresh").addEventListener("click", refreshCustomers);
   $("#reports-refresh").addEventListener("click", refreshReports);
@@ -1796,6 +1855,7 @@
     $("#people-token").value = "";
     $("#treasury-token").value = "";
     $("#integrations-token").value = "";
+    $("#budgets-token").value = "";
     syncAuthState("Not connected");
     $("#people-employees").innerHTML = '<tr><td colspan="7" class="empty-cell">Connect to load employees.</td></tr>';
     $("#people-attendance").innerHTML = '<tr><td colspan="5" class="empty-cell">Connect to load attendance entries.</td></tr>';
@@ -1845,6 +1905,11 @@
     $("#finance-customer-receipts").innerHTML = '<tr><td colspan="5" class="empty-cell">Connect to load receipts.</td></tr>';
     $("#finance-supplier-payments").innerHTML = '<tr><td colspan="5" class="empty-cell">Connect to load payments.</td></tr>';
     $("#finance-advances").innerHTML = '<tr><td colspan="5" class="empty-cell">Connect to load supplier advances.</td></tr>';
+    $("#budgets-list").innerHTML = '<tr><td colspan="7" class="empty-cell">Connect to load budgets.</td></tr>';
+    $("#budgets-lines").innerHTML = '<tr><td colspan="4" class="empty-cell">Load a budget to see its lines.</td></tr>';
+    $("#budgets-detail-wrap").hidden = true;
+    $("#budgets-actions").hidden = true;
+    ["#budgets-create-form", "#budgets-view-form", "#budgets-line-form", "#budgets-approve-form", "#budgets-lock-form"].forEach((selector) => { const form = $(selector); form.reset(); clearRequestKey(form); });
     ["#finance-sales-invoice-form", "#finance-supplier-invoice-form", "#finance-customer-receipt-form", "#finance-supplier-payment-form", "#finance-sales-invoice-post-form", "#finance-supplier-invoice-post-form", "#finance-customer-receipt-post-form", "#finance-supplier-payment-post-form", "#finance-advance-request-form", "#finance-advance-pay-form", "#finance-advance-apply-form"].forEach((selector) => { const form = $(selector); form.reset(); clearRequestKey(form); });
     document.querySelectorAll("[data-finance-period], [data-finance-account], [data-finance-bank], [data-finance-document], [data-finance-invoice], #finance-advance-supplier, #finance-advance-pay-id, #finance-advance-apply-id, #finance-advance-invoice-id").forEach((select) => { select.innerHTML = '<option value="">Reconnect to load tenant options</option>'; });
     $("#suppliers").innerHTML = '<tr><td colspan="4" class="empty-cell">Connect to load tenant records.</td></tr>';
@@ -2625,6 +2690,92 @@
     applied_on: financeFormValue(form, "applied_on")
   }), "Supplier advance application");
 
+  // --- Budgets ---
+  const bindBudgetForm = (selector, endpoint, buildBody, successText) => {
+    $(selector).addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const formElement = event.currentTarget, form = new FormData(formElement), submit = formElement.querySelector('[type="submit"]');
+      const body = buildBody(form);
+      const target = typeof endpoint === "function" ? endpoint(form) : endpoint;
+      submit.disabled = true;
+      try {
+        const result = await procurementRequest(target, { method: "POST", mutate: true, body, idempotencyKey: requestKeyFor(formElement, body) });
+        clearRequestKey(formElement); formElement.reset();
+        budgetsMessage(successText + " " + (result.budget_number || result.id || "") + ".", "success");
+        await refreshBudgets();
+      } catch (error) { budgetsMessage(error.message, "error"); }
+      finally { submit.disabled = false; }
+    });
+  };
+  const budgetFormValue = (form, key) => String(form.get(key) || "").trim();
+  bindBudgetForm("#budgets-create-form", "/finance/budgets", (form) => ({
+    budget_number: budgetFormValue(form, "budget_number"),
+    fiscal_year: parseInt(budgetFormValue(form, "fiscal_year"), 10) || 0
+  }), "Budget created");
+
+  bindBudgetForm("#budgets-line-form", (form) => "/finance/budgets/" + encodeURIComponent(budgetFormValue(form, "budget_id")) + "/lines", (form) => ({
+    account_id: budgetFormValue(form, "account_id"),
+    amount: budgetFormValue(form, "amount")
+  }), "Budget line added");
+
+  bindBudgetForm("#budgets-approve-form", (form) => "/finance/budgets/" + encodeURIComponent(budgetFormValue(form, "budget_id")) + "/approve", (form) => ({}), "Budget approved");
+
+  bindBudgetForm("#budgets-lock-form", (form) => "/finance/budgets/" + encodeURIComponent(budgetFormValue(form, "budget_id")) + "/lock", (form) => ({}), "Budget locked");
+
+  // View budget detail (GET)
+  $("#budgets-view-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const formElement = event.currentTarget, form = new FormData(formElement), submit = formElement.querySelector('[type="submit"]');
+    const budgetId = budgetFormValue(form, "budget_id");
+    submit.disabled = true;
+    try {
+      const result = await procurementRequest("/finance/budgets/" + encodeURIComponent(budgetId));
+      clearRequestKey(formElement);
+      const lines = Array.isArray(result.lines) ? result.lines : [];
+      $("#budgets-detail-wrap").hidden = false;
+      $("#budgets-actions").hidden = false;
+      $("#budgets-lines").innerHTML = lines.length ? lines.map((row) =>
+        '<tr><td>' + escapeHtml(row.line_number) + '</td><td>' + escapeHtml(row.account_id) +
+        '</td><td class="amount">' + escapeHtml(row.amount) + '</td><td class="amount">' + escapeHtml(row.encumbered_amount || "0") + '</td></tr>'
+      ).join("") : '<tr><td colspan="4" class="empty-cell">No budget lines found.</td></tr>';
+      budgetsMessage("Budget " + escapeHtml(result.budget_number) + " loaded · status " + escapeHtml(result.status) + ".", "success");
+    } catch (error) { budgetsMessage(error.message, "error"); }
+    finally { submit.disabled = false; }
+  });
+
+  // Budget table row actions: open / approve / lock
+  $("#budgets-list").addEventListener("click", async (event) => {
+    const openButton = event.target.closest("[data-budget-id]");
+    if (openButton) {
+      $("#budgets-view-form").querySelector('[name="budget_id"]').value = openButton.dataset.budgetId;
+      $("#budgets-view-form").dispatchEvent(new Event("submit"));
+      return;
+    }
+    const approveButton = event.target.closest("[data-approve-budget]");
+    if (approveButton) {
+      approveButton.disabled = true;
+      approveButton.dataset.requestKey ||= idempotencyKey();
+      try {
+        await procurementRequest("/finance/budgets/" + encodeURIComponent(approveButton.dataset.approveBudget) + "/approve", { method: "POST", mutate: true, idempotencyKey: approveButton.dataset.requestKey });
+        delete approveButton.dataset.requestKey;
+        budgetsMessage("Budget approved.", "success");
+        await refreshBudgets();
+      } catch (error) { budgetsMessage(error.message, "error"); approveButton.disabled = false; }
+      return;
+    }
+    const lockButton = event.target.closest("[data-lock-budget]");
+    if (lockButton) {
+      lockButton.disabled = true;
+      lockButton.dataset.requestKey ||= idempotencyKey();
+      try {
+        await procurementRequest("/finance/budgets/" + encodeURIComponent(lockButton.dataset.lockBudget) + "/lock", { method: "POST", mutate: true, idempotencyKey: lockButton.dataset.requestKey });
+        delete lockButton.dataset.requestKey;
+        budgetsMessage("Budget locked.", "success");
+        await refreshBudgets();
+      } catch (error) { budgetsMessage(error.message, "error"); lockButton.disabled = false; }
+      return;
+    }
+  });
 
   const bindInventoryCreateForm = (selector, endpoint, buildBody, successText) => {
     $(selector).addEventListener("submit", async (event) => {

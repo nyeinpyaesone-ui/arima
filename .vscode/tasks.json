@@ -21,23 +21,8 @@
       "group": {
         "kind": "build",
         "isDefault": true
-      }
-    },
-    {
-      "label": "ARIMA: Build Rust API",
-      "type": "shell",
-      "command": "cargo",
-      "args": [
-        "build",
-        "--manifest-path",
-        "rust-api/Cargo.toml",
-        "--all-targets"
-      ],
-      "options": {
-        "cwd": "${workspaceFolder}"
       },
-      "problemMatcher": [],
-      "group": "build"
+      "detail": "Bootstraps the dev container environment. Runs inside the container per scripts/dev-env-setup.sh."
     },
     {
       "label": "ARIMA: Rust format check",
@@ -47,13 +32,15 @@
         "fmt",
         "--manifest-path",
         "rust-api/Cargo.toml",
+        "--all",
         "--",
         "--check"
       ],
       "options": {
         "cwd": "${workspaceFolder}"
       },
-      "problemMatcher": []
+      "problemMatcher": [],
+      "detail": "cargo fmt --manifest-path rust-api/Cargo.toml --all -- --check"
     },
     {
       "label": "ARIMA: Rust Clippy",
@@ -63,6 +50,7 @@
         "clippy",
         "--manifest-path",
         "rust-api/Cargo.toml",
+        "--locked",
         "--all-targets",
         "--all-features",
         "--",
@@ -72,7 +60,8 @@
       "options": {
         "cwd": "${workspaceFolder}"
       },
-      "problemMatcher": []
+      "problemMatcher": [],
+      "detail": "cargo clippy --manifest-path rust-api/Cargo.toml --locked --all-targets --all-features -- -D warnings"
     },
     {
       "label": "ARIMA: Rust tests",
@@ -82,13 +71,56 @@
         "test",
         "--manifest-path",
         "rust-api/Cargo.toml",
+        "--locked",
         "--all-targets",
         "--all-features"
       ],
       "options": {
         "cwd": "${workspaceFolder}"
       },
-      "problemMatcher": []
+      "problemMatcher": [],
+      "detail": "cargo test --manifest-path rust-api/Cargo.toml --locked --all-targets --all-features (DB-backed tests skip without ARIMA_DB_ADMIN_URL / RUST_DATABASE_URL)"
+    },
+    {
+      "label": "ARIMA: Build Rust API (release)",
+      "type": "shell",
+      "command": "cargo",
+      "args": [
+        "build",
+        "--manifest-path",
+        "rust-api/Cargo.toml",
+        "--locked",
+        "--release",
+        "--bin",
+        "arima-api"
+      ],
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
+      "problemMatcher": [],
+      "group": {
+        "kind": "build"
+      },
+      "detail": "cargo build --manifest-path rust-api/Cargo.toml --locked --release --bin arima-api"
+    },
+    {
+      "label": "ARIMA: Build outbox worker (release)",
+      "type": "shell",
+      "command": "cargo",
+      "args": [
+        "build",
+        "--manifest-path",
+        "rust-api/Cargo.toml",
+        "--locked",
+        "--release",
+        "--bin",
+        "outbox-worker"
+      ],
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
+      "problemMatcher": [],
+      "detail": "cargo build --manifest-path rust-api/Cargo.toml --locked --release --bin outbox-worker (needs ARIMA_OUTBOX_DATABASE_URL etc. at runtime)"
     },
     {
       "label": "ARIMA: Run Rust API",
@@ -97,7 +129,11 @@
       "args": [
         "run",
         "--manifest-path",
-        "rust-api/Cargo.toml"
+        "rust-api/Cargo.toml",
+        "--locked",
+        "--release",
+        "--bin",
+        "arima-api"
       ],
       "options": {
         "cwd": "${workspaceFolder}"
@@ -109,9 +145,104 @@
         "panel": "dedicated"
       },
       "dependsOn": [
-        "ARIMA: Build Rust API"
+        "ARIMA: Build Rust API (release)"
       ],
-      "dependsOrder": "sequence"
+      "dependsOrder": "sequence",
+      "detail": "Binds PORT (default 10000); requires RUST_DATABASE_URL or DATABASE_URL. Direct 127.0.0.1:8000 when run outside the container stack."
+    },
+    {
+      "label": "ARIMA: Run outbox worker",
+      "type": "shell",
+      "command": "cargo",
+      "args": [
+        "run",
+        "--manifest-path",
+        "rust-api/Cargo.toml",
+        "--locked",
+        "--release",
+        "--bin",
+        "outbox-worker"
+      ],
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
+      "problemMatcher": [],
+      "isBackground": true,
+      "presentation": {
+        "reveal": "always",
+        "panel": "dedicated"
+      },
+      "dependsOn": [
+        "ARIMA: Build outbox worker (release)"
+      ],
+      "dependsOrder": "sequence",
+      "detail": "Opt-in worker; needs ARIMA_OUTBOX_DATABASE_URL, ARIMA_OUTBOX_WEBHOOK_URL, ARIMA_OUTBOX_WEBHOOK_SECRET. Health on ARIMA_OUTBOX_HEALTH_PORT (default 10001)."
+    },
+    {
+      "label": "ARIMA: Python lint (ruff)",
+      "type": "shell",
+      "command": ".venv/bin/ruff",
+      "args": [
+        "check",
+        "app",
+        "migrations",
+        "tests"
+      ],
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
+      "problemMatcher": [],
+      "detail": ".venv/bin/ruff check app migrations tests"
+    },
+    {
+      "label": "ARIMA: Python tests (pytest)",
+      "type": "shell",
+      "command": ".venv/bin/pytest",
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
+      "problemMatcher": [],
+      "detail": ".venv/bin/pytest (testpaths = tests/; DB integration tests skip unless DATABASE_URL/RUST_DATABASE_URL are set)"
+    },
+    {
+      "label": "ARIMA: Alembic upgrade head",
+      "type": "shell",
+      "command": ".venv/bin/alembic",
+      "args": [
+        "upgrade",
+        "head"
+      ],
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
+      "problemMatcher": [],
+      "detail": "Requires MIGRATION_DATABASE_URL and ARIMA_DB_RUNTIME_USER=arima_runtime (0027/0029 fail closed without it). Never run from CI/developer bootstrap."
+    },
+    {
+      "label": "ARIMA: OpenAPI coverage check",
+      "type": "shell",
+      "command": "bash",
+      "args": [
+        "scripts/qualification/check-openapi-coverage.sh"
+      ],
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
+      "problemMatcher": [],
+      "detail": "bash scripts/qualification/check-openapi-coverage.sh — textually matches Rust .route(...) method+path against api/openapi.yaml"
+    },
+    {
+      "label": "ARIMA: Rust qualification",
+      "type": "shell",
+      "command": "bash",
+      "args": [
+        "scripts/qualification/run-rust-qualification.sh"
+      ],
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
+      "problemMatcher": [],
+      "detail": "bash scripts/qualification/run-rust-qualification.sh — needs RUST_DATABASE_URL as arima_runtime"
     }
   ]
 }

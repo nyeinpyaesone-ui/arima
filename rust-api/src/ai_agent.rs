@@ -692,9 +692,7 @@ async fn list_runs(State(state): State<AppState>, headers: HeaderMap) -> Respons
         Ok(value) => value,
         Err(status) => return domain::error_response(status, "database unavailable"),
     };
-    if domain::authorize_principal(&principal, "ai.agent.read")
-        .is_err()
-    {
+    if domain::authorize_principal(&principal, "ai.agent.read").is_err() {
         return domain::error_response(StatusCode::FORBIDDEN, "authorization failed");
     }
     if recover_stale_runs(&mut tx, principal.tenant_id)
@@ -746,9 +744,7 @@ async fn get_run(
         Ok(value) => value,
         Err(status) => return domain::error_response(status, "database unavailable"),
     };
-    if domain::authorize_principal(&principal, "ai.agent.read")
-        .is_err()
-    {
+    if domain::authorize_principal(&principal, "ai.agent.read").is_err() {
         return domain::error_response(StatusCode::FORBIDDEN, "authorization failed");
     }
     if recover_stale_runs(&mut tx, principal.tenant_id)

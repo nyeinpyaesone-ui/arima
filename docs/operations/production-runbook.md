@@ -88,3 +88,20 @@ Status legend: **done** = present and verified in repo; **N/A** = not applicable
 2. No default-deny NetworkPolicy, so staging cannot deploy (by design, preflight fails closed).
 3. No external uptime check, alert channel or on-call runbook.
 4. Backup strategy is specified but no hosted backup job or restore drill exists yet.
+
+## Phase 7 provisioning progress (in-progress, owner-gated)
+
+| Step | Status | Evidence / owner action |
+|------|--------|------------------------|
+| Dedicated host SSH keypair (`ed25519`) | done | `~/.ssh/id_ed25519_arima_host` + `.pub` (mode `600`, never commit the private key) |
+| `~/.ssh/config` host alias (`arima-host`) | done | Entry added with placeholder `HostName <STAGING_HOST_IP>`, `User <DEPLOY_USER>`; owner fills real values |
+| Install public key on target host | owner | `ssh-copy-id -i ~/.ssh/id_ed25519_arima_host.pub <DEPLOY_USER>@<STAGING_HOST_IP>` |
+| Disable password auth on host | owner | `sshd_config`: `PasswordAuthentication no`, `PubkeyAuthentication yes` |
+| systemd units for API + worker | owner | `restart: unless-stopped`; `enable --now` |
+| Backup timer installed + live restore test | owner | PITR/RPO ≤ 15 min / RTO ≤ 4 h; verify with `systemctl list-timers` and a real restore |
+| Staging slot (prod-like target) | owner | Separate compose/port or small VM for build-once → staging → prod |
+| Reverse proxy (Caddy/nginx) → app port | owner | Exclude `/metrics` from any public ingress |
+| Firewall: 80/443 + SSH only | owner | All other ports closed; private services on `127.0.0.1` |
+| Fail2ban / SSH rate limiting | owner | If internet-facing |
+
+These items map to the phase-7 gate checks: `ssh key-only`, `firewall`, `services + timers`, `backup restore test`, `staging_reachable`. All remain BLOCKED until the owner supplies the 11 inputs listed in `AGENTS.md` (cluster access/KUBE_CONFIG_STAGING secret, `STAGING_KUBE_CONTEXT` variable, real GHCR image digests, approved staging OIDC issuer, `ARIMA_OIDC_CLIENT_ID`, `arima-api-secrets` Secret, `arima-outbox-worker-secrets` Secret, default-deny NetworkPolicy, backup destination, alert channel, external uptime target).

@@ -15,34 +15,34 @@ protected_context:
 owner_signoffs: []
 phase_inputs:
 - path: audits/verified.md
-  sha256: 6f2ddc33d8d5e5fbfa415c7c39fe3b0c1756ac2a18eac70f200bb39c41178d6b
+  sha256: f7bf1ccbdfe914e12f5be27daa8ddc598c93a271609bedb5ff9b15aefbac4265
 state:
-  current_phase: 6
-  commit_sha: 4d7999c1ad291e12a46e49fd1457b626ed3cad91
+  current_phase: 7
+  commit_sha: 6b7b69d2eb64d249b86313d66b2d1724c9afe050
   worktree_status: dirty
   is_git: true
 prior_handoff:
-  phase: 4
-  path: .ship/handoffs/4-qa.yml
-  sha256: d233b9bdd9f012e5a71a28e3cccd8874d25cb14e459a5249f35593134360ad56
+  phase: 6
+  path: .ship/handoffs/6-prod_prep.yml
+  sha256: 6c058d59c80fadbafc50c375b4b9d4a6c2a757b7fe69f709885f0c490a83fd02
 changed_files:
 - .github/fixtures/bootstrap-arima-migration-roles.sql
 - .github/fixtures/bootstrap-arima-outbox-role.sql
 - .github/fixtures/supabase-platform-foreign-table.sql
 - .github/fixtures/supabase-platform-rls-auto-enable.sql
 - .github/fixtures/verify-supabase-rls-auto-enable.sql
+- app/auth.py
 - docs/examples/migrations/0037_example_customer_segment.py
 - migrations/versions/0036_ai_least_privilege.py
+- migrations/versions/0037_ap_hold_segregation.py
 - rust-api/src/ai_agent.rs
-- rust-api/src/ai_tools.rs
-- rust-api/src/ap_payment_controls.rs
-- (+106 more)
+- (+117 more)
 file_hashes:
+  app/auth.py: e5eafb184eae176ba02c7188769d01f6ea680305d84ab2b3f931e74aa5a32e0b
   docs/examples/migrations/0037_example_customer_segment.py: a5c26b218ef0d2c8ad6b41948960cb4175864836b7663fb3803b36c13dc4f208
   migrations/versions/0036_ai_least_privilege.py: 1a3d448f99c67c8dc532ed46c147929802751f07c9810a2ea13a6813552f478d
-  rust-api/src/ai_agent.rs: 10a976e4b808394e1aae58e41bdbb12b89eeadc52925d946f5e451fe839ec4a3
-  rust-api/src/ai_tools.rs: e0cde117e8247b6375d8e131f090a7dd37e96cf7c38202a0280cd4b3246f5847
-  rust-api/src/ap_payment_controls.rs: cf657a25f849b91c779f7e35780b4f9f601390c7af28ff94e20875721f660a1a
+  migrations/versions/0037_ap_hold_segregation.py: 74fab653dbecc55f69295a6c63bc0e0ed81f4d5ad60f3347b89250e9e5be9511
+  rust-api/src/ai_agent.rs: 872686fa15e5b7c23c48900c258ad7056344967e408b2f4ea62026bb7fcdc8ed
 repo_map:
 - file: .github/fixtures/bootstrap-arima-migration-roles.sql
   symbols: []
@@ -53,7 +53,7 @@ repo_map:
 - file: .github/fixtures/supabase-platform-foreign-table.sql
   symbols: []
   related_files: []
-- file: (+113 more changed files — omitted for budget)
+- file: (+124 more changed files — omitted for budget)
   symbols: []
   related_files: []
 acceptance: []
@@ -61,7 +61,7 @@ required_checks:
 - re-run the failing tests
 - re-run eval/calibration
 context_policy:
-  estimated_tokens: 820
+  estimated_tokens: 821
   maximum_tokens: 2500
   token_method: chars/3.5 heuristic (no tokenizer dependency; conservative — over-counts vs real BPE)
   excluded_paths:

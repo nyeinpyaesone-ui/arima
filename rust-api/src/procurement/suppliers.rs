@@ -36,8 +36,7 @@ pub(super) async fn list_suppliers(
         }
     };
     let principal =
-        match domain::authorize_in_transaction(&headers, &mut tx, "procurement.suppliers.read")
-            .await
+        match domain::authorize_principal(&principal, "procurement.suppliers.read")
         {
             Ok(value) => value,
             Err(status) => {
@@ -113,8 +112,7 @@ pub(super) async fn create_supplier(
         }
     };
     let principal =
-        match domain::authorize_in_transaction(&headers, &mut tx, "procurement.suppliers.create")
-            .await
+        match domain::authorize_principal(&principal, "procurement.suppliers.create")
         {
             Ok(value) => value,
             Err(status) => {

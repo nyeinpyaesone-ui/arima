@@ -79,7 +79,7 @@ async fn list_branches(State(s): State<AppState>, h: HeaderMap) -> Response {
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "database unavailable"),
     };
-    let p = match domain::authorize_in_transaction(&h, &mut tx, "organization.branches.read").await
+    let p = match domain::authorize_principal(&p, "organization.branches.read")
     {
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "authorization failed"),
@@ -122,7 +122,7 @@ async fn create_branch(
         Err(c) => return domain::error_response(c, "database unavailable"),
     };
     let p =
-        match domain::authorize_in_transaction(&h, &mut tx, "organization.branches.create").await {
+        match domain::authorize_principal(&p, "organization.branches.create") {
             Ok(v) => v,
             Err(c) => return domain::error_response(c, "authorization failed"),
         };
@@ -199,7 +199,7 @@ async fn assign_warehouse(
         Err(c) => return domain::error_response(c, "database unavailable"),
     };
     let p =
-        match domain::authorize_in_transaction(&h, &mut tx, "organization.branches.create").await {
+        match domain::authorize_principal(&p, "organization.branches.create") {
             Ok(v) => v,
             Err(c) => return domain::error_response(c, "authorization failed"),
         };
@@ -275,7 +275,7 @@ async fn list_uom(State(s): State<AppState>, h: HeaderMap) -> Response {
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "database unavailable"),
     };
-    let p = match domain::authorize_in_transaction(&h, &mut tx, "inventory.uom.read").await {
+    let p = match domain::authorize_principal(&p, "inventory.uom.read") {
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "authorization failed"),
     };
@@ -313,7 +313,7 @@ async fn create_uom(State(s): State<AppState>, h: HeaderMap, Json(i): Json<UomIn
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "database unavailable"),
     };
-    let p = match domain::authorize_in_transaction(&h, &mut tx, "inventory.uom.create").await {
+    let p = match domain::authorize_principal(&p, "inventory.uom.create") {
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "authorization failed"),
     };
@@ -383,7 +383,7 @@ async fn list_conversions(State(s): State<AppState>, h: HeaderMap) -> Response {
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "database unavailable"),
     };
-    let p = match domain::authorize_in_transaction(&h, &mut tx, "inventory.uom.read").await {
+    let p = match domain::authorize_principal(&p, "inventory.uom.read") {
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "authorization failed"),
     };
@@ -420,7 +420,7 @@ async fn create_conversion(
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "database unavailable"),
     };
-    let p = match domain::authorize_in_transaction(&h, &mut tx, "inventory.uom.create").await {
+    let p = match domain::authorize_principal(&p, "inventory.uom.create") {
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "authorization failed"),
     };

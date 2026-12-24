@@ -244,8 +244,7 @@ async fn create_approval_rule(
             .into_response();
     }
     let p =
-        match domain::authorize_in_transaction(&h, &mut tx, "finance.ap.approval_rules.configure")
-            .await
+        match domain::authorize_principal(&p, "finance.ap.approval_rules.configure")
         {
             Ok(p) => p,
             Err(status) => {
@@ -338,8 +337,7 @@ async fn list_approval_rules(State(s): State<AppState>, h: HeaderMap) -> Respons
             .into_response();
     }
     let p =
-        match domain::authorize_in_transaction(&h, &mut tx, "finance.ap.approval_rules.configure")
-            .await
+        match domain::authorize_principal(&p, "finance.ap.approval_rules.configure")
         {
             Ok(p) => p,
             Err(status) => {
@@ -449,7 +447,7 @@ async fn vote_on_payment(
         return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable")
             .into_response();
     }
-    let p = match domain::authorize_in_transaction(&h, &mut tx, permission).await {
+    let p = match domain::authorize_principal(&p, permission) {
         Ok(p) => p,
         Err(status) => {
             return domain::error_response(status, "authorization failed").into_response();
@@ -729,8 +727,7 @@ async fn hold_payment(
         return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable")
             .into_response();
     }
-    let p = match domain::authorize_in_transaction(&h, &mut tx, "finance.supplier_payments.hold")
-        .await
+    let p = match domain::authorize_principal(&p, "finance.supplier_payments.hold")
     {
         Ok(p) => p,
         Err(status) => {
@@ -857,8 +854,7 @@ async fn release_hold(
         return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable")
             .into_response();
     }
-    let p = match domain::authorize_in_transaction(&h, &mut tx, "finance.supplier_payments.hold")
-        .await
+    let p = match domain::authorize_principal(&p, "finance.supplier_payments.hold")
     {
         Ok(p) => p,
         Err(status) => {
@@ -972,8 +968,7 @@ async fn list_vendor_bank_detail_changes(State(s): State<AppState>, h: HeaderMap
         return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable")
             .into_response();
     }
-    let p = match domain::authorize_in_transaction(&h, &mut tx, "finance.ap.bank_details.verify")
-        .await
+    let p = match domain::authorize_principal(&p, "finance.ap.bank_details.verify")
     {
         Ok(p) => p,
         Err(status) => {
@@ -1058,8 +1053,7 @@ async fn verify_vendor_bank_detail_change(
         return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable")
             .into_response();
     }
-    let p = match domain::authorize_in_transaction(&h, &mut tx, "finance.ap.bank_details.verify")
-        .await
+    let p = match domain::authorize_principal(&p, "finance.ap.bank_details.verify")
     {
         Ok(p) => p,
         Err(status) => {

@@ -346,7 +346,7 @@ async fn create_run(
         Ok(value) => value,
         Err(status) => return domain::error_response(status, "database unavailable"),
     };
-    let actor = match domain::authorize_in_transaction(&headers, &mut tx, "ai.agent.use").await {
+    let actor = match domain::authorize_principal(&principal, "ai.agent.use") {
         Ok(value) => value,
         Err(status) => return domain::error_response(status, "authorization failed"),
     };
@@ -539,7 +539,7 @@ async fn create_run(
             ai_pool.as_ref(),
             actor.tenant_id,
             actor.user_id,
-            &headers,
+            &actor,
             call,
             ai_tools::ToolAuditContext::ai_agent_run(run_id),
         )
@@ -692,8 +692,7 @@ async fn list_runs(State(state): State<AppState>, headers: HeaderMap) -> Respons
         Ok(value) => value,
         Err(status) => return domain::error_response(status, "database unavailable"),
     };
-    if domain::authorize_in_transaction(&headers, &mut tx, "ai.agent.read")
-        .await
+    if domain::authorize_principal(&principal, "ai.agent.read")
         .is_err()
     {
         return domain::error_response(StatusCode::FORBIDDEN, "authorization failed");
@@ -747,8 +746,7 @@ async fn get_run(
         Ok(value) => value,
         Err(status) => return domain::error_response(status, "database unavailable"),
     };
-    if domain::authorize_in_transaction(&headers, &mut tx, "ai.agent.read")
-        .await
+    if domain::authorize_principal(&principal, "ai.agent.read")
         .is_err()
     {
         return domain::error_response(StatusCode::FORBIDDEN, "authorization failed");

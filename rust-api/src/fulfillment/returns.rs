@@ -38,7 +38,7 @@ async fn list_return_headers(
         Ok(v) => v,
         Err(c) => return error(c, "database unavailable"),
     };
-    let p = match domain::authorize_in_transaction(&h, &mut tx, permission).await {
+    let p = match domain::authorize_principal(&p, permission) {
         Ok(v) => v,
         Err(c) => return error(c, "authorization failed"),
     };
@@ -117,7 +117,7 @@ async fn create_return(
         Ok(v) => v,
         Err(c) => return error(c, "database unavailable"),
     };
-    let p = match domain::authorize_in_transaction(&h, &mut tx, permission).await {
+    let p = match domain::authorize_principal(&p, permission) {
         Ok(v) => v,
         Err(c) => return error(c, "authorization failed"),
     };
@@ -318,7 +318,7 @@ async fn post_return(
         Ok(v) => v,
         Err(c) => return error(c, "database unavailable"),
     };
-    let p = match domain::authorize_in_transaction(&h, &mut tx, permission).await {
+    let p = match domain::authorize_principal(&p, permission) {
         Ok(v) => v,
         Err(c) => return error(c, "authorization failed"),
     };

@@ -103,7 +103,7 @@ async fn list_customers(State(state): State<AppState>, headers: HeaderMap) -> Re
         Ok(v) => v,
         Err(s) => return domain::error_response(s, "database unavailable"),
     };
-    let p = match domain::authorize_in_transaction(&headers, &mut tx, "crm.customers.read").await {
+    let p = match domain::authorize_principal(&principal, "crm.customers.read") {
         Ok(v) => v,
         Err(s) => return domain::error_response(s, "authorization failed"),
     };
@@ -162,7 +162,7 @@ async fn create_customer(
         Ok(v) => v,
         Err(s) => return domain::error_response(s, "database unavailable"),
     };
-    let p = match domain::authorize_in_transaction(&headers, &mut tx, "crm.customers.create").await
+    let p = match domain::authorize_principal(&principal, "crm.customers.create")
     {
         Ok(v) => v,
         Err(s) => return domain::error_response(s, "authorization failed"),
@@ -231,7 +231,7 @@ async fn list_sales_orders(State(state): State<AppState>, headers: HeaderMap) ->
         Ok(v) => v,
         Err(s) => return domain::error_response(s, "database unavailable"),
     };
-    let p = match domain::authorize_in_transaction(&headers, &mut tx, "sales.orders.read").await {
+    let p = match domain::authorize_principal(&principal, "sales.orders.read") {
         Ok(v) => v,
         Err(s) => return domain::error_response(s, "authorization failed"),
     };
@@ -301,7 +301,7 @@ async fn create_sales_order(
         Ok(v) => v,
         Err(s) => return domain::error_response(s, "database unavailable"),
     };
-    let p = match domain::authorize_in_transaction(&headers, &mut tx, "sales.orders.create").await {
+    let p = match domain::authorize_principal(&principal, "sales.orders.create") {
         Ok(v) => v,
         Err(s) => return domain::error_response(s, "authorization failed"),
     };
@@ -415,7 +415,7 @@ async fn confirm_sales_order(
         Ok(v) => v,
         Err(s) => return domain::error_response(s, "database unavailable"),
     };
-    let p = match domain::authorize_in_transaction(&headers, &mut tx, "sales.orders.confirm").await
+    let p = match domain::authorize_principal(&principal, "sales.orders.confirm")
     {
         Ok(v) => v,
         Err(s) => return domain::error_response(s, "authorization failed"),

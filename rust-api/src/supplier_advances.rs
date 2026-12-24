@@ -106,7 +106,7 @@ async fn list_advances(State(state): State<AppState>, headers: HeaderMap) -> Res
         Err(s) => return domain::error_response(s, "database unavailable"),
     };
     if let Err(s) =
-        domain::authorize_in_transaction(&headers, &mut tx, "finance.supplier_advances.read").await
+        domain::authorize_principal(&principal, "finance.supplier_advances.read")
     {
         return domain::error_response(s, "authorization failed");
     }
@@ -159,12 +159,7 @@ async fn create_advance(
         Ok(t) => t,
         Err(s) => return domain::error_response(s, "database unavailable"),
     };
-    let principal = match domain::authorize_in_transaction(
-        &headers,
-        &mut tx,
-        "finance.supplier_advances.create",
-    )
-    .await
+    let principal = match domain::authorize_principal(&principal, "finance.supplier_advances.create")
     {
         Ok(p) => p,
         Err(s) => return domain::error_response(s, "authorization failed"),
@@ -239,12 +234,7 @@ async fn approve_advance(
         Ok(t) => t,
         Err(s) => return domain::error_response(s, "database unavailable"),
     };
-    let principal = match domain::authorize_in_transaction(
-        &headers,
-        &mut tx,
-        "finance.supplier_advances.approve",
-    )
-    .await
+    let principal = match domain::authorize_principal(&principal, "finance.supplier_advances.approve")
     {
         Ok(p) => p,
         Err(s) => return domain::error_response(s, "authorization failed"),
@@ -330,8 +320,7 @@ async fn pay_advance(
         Err(s) => return domain::error_response(s, "database unavailable"),
     };
     let principal =
-        match domain::authorize_in_transaction(&headers, &mut tx, "finance.supplier_advances.pay")
-            .await
+        match domain::authorize_principal(&principal, "finance.supplier_advances.pay")
         {
             Ok(p) => p,
             Err(s) => return domain::error_response(s, "authorization failed"),
@@ -481,12 +470,7 @@ async fn apply_advance(
         Ok(t) => t,
         Err(s) => return domain::error_response(s, "database unavailable"),
     };
-    let principal = match domain::authorize_in_transaction(
-        &headers,
-        &mut tx,
-        "finance.supplier_advances.apply",
-    )
-    .await
+    let principal = match domain::authorize_principal(&principal, "finance.supplier_advances.apply")
     {
         Ok(p) => p,
         Err(s) => return domain::error_response(s, "authorization failed"),

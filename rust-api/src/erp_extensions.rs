@@ -56,13 +56,11 @@ async fn actor(
         .map_err(|status| domain::error_response(status, "authorization failed"))
 }
 
-async fn actor_in_tx(
-    headers: &HeaderMap,
-    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+fn actor_in_tx(
+    principal: &crate::auth::Principal,
     permission: &str,
 ) -> Result<crate::auth::Principal, Response> {
-    domain::authorize_in_transaction(headers, tx, permission)
-        .await
+    domain::authorize_principal(principal, permission)
         .map_err(|status| domain::error_response(status, "authorization failed"))
 }
 
@@ -199,7 +197,7 @@ async fn list_employees(State(state): State<AppState>, headers: HeaderMap) -> Re
         Ok(v) => v,
         Err(e) => return e,
     };
-    let p = match actor_in_tx(&headers, &mut tx, "people.employees.read").await {
+    let p = match actor_in_tx(&principal, "people.employees.read") {
         Ok(v) => v,
         Err(e) => return e,
     };
@@ -258,7 +256,7 @@ async fn create_employee(
         Ok(v) => v,
         Err(e) => return e,
     };
-    let p = match actor_in_tx(&headers, &mut tx, "people.employees.create").await {
+    let p = match actor_in_tx(&principal, "people.employees.create") {
         Ok(v) => v,
         Err(e) => return e,
     };
@@ -331,7 +329,7 @@ async fn list_attendance(State(state): State<AppState>, headers: HeaderMap) -> R
         Ok(v) => v,
         Err(e) => return e,
     };
-    let p = match actor_in_tx(&headers, &mut tx, "people.attendance.read").await {
+    let p = match actor_in_tx(&principal, "people.attendance.read") {
         Ok(v) => v,
         Err(e) => return e,
     };
@@ -391,7 +389,7 @@ async fn record_attendance(
         Ok(v) => v,
         Err(e) => return e,
     };
-    let p = match actor_in_tx(&headers, &mut tx, "people.attendance.create").await {
+    let p = match actor_in_tx(&principal, "people.attendance.create") {
         Ok(v) => v,
         Err(e) => return e,
     };
@@ -463,7 +461,7 @@ async fn list_boms(State(state): State<AppState>, headers: HeaderMap) -> Respons
         Ok(v) => v,
         Err(e) => return e,
     };
-    let p = match actor_in_tx(&headers, &mut tx, "manufacturing.boms.read").await {
+    let p = match actor_in_tx(&principal, "manufacturing.boms.read") {
         Ok(v) => v,
         Err(e) => return e,
     };
@@ -530,7 +528,7 @@ async fn create_bom(
         Ok(v) => v,
         Err(e) => return e,
     };
-    let p = match actor_in_tx(&headers, &mut tx, "manufacturing.boms.create").await {
+    let p = match actor_in_tx(&principal, "manufacturing.boms.create") {
         Ok(v) => v,
         Err(e) => return e,
     };
@@ -644,7 +642,7 @@ async fn activate_bom(
         Ok(v) => v,
         Err(e) => return e,
     };
-    let p = match actor_in_tx(&headers, &mut tx, "manufacturing.boms.activate").await {
+    let p = match actor_in_tx(&principal, "manufacturing.boms.activate") {
         Ok(v) => v,
         Err(e) => return e,
     };
@@ -778,7 +776,7 @@ async fn list_work_orders(State(state): State<AppState>, headers: HeaderMap) -> 
         Ok(v) => v,
         Err(e) => return e,
     };
-    let p = match actor_in_tx(&headers, &mut tx, "manufacturing.work_orders.read").await {
+    let p = match actor_in_tx(&principal, "manufacturing.work_orders.read") {
         Ok(v) => v,
         Err(e) => return e,
     };
@@ -833,7 +831,7 @@ async fn create_work_order(
         Ok(v) => v,
         Err(e) => return e,
     };
-    let p = match actor_in_tx(&headers, &mut tx, "manufacturing.work_orders.create").await {
+    let p = match actor_in_tx(&principal, "manufacturing.work_orders.create") {
         Ok(v) => v,
         Err(e) => return e,
     };
@@ -932,7 +930,7 @@ async fn release_work_order(
         Ok(v) => v,
         Err(e) => return e,
     };
-    let p = match actor_in_tx(&headers, &mut tx, "manufacturing.work_orders.release").await {
+    let p = match actor_in_tx(&principal, "manufacturing.work_orders.release") {
         Ok(v) => v,
         Err(e) => return e,
     };
@@ -1020,7 +1018,7 @@ async fn list_outbox(State(state): State<AppState>, headers: HeaderMap) -> Respo
         Ok(v) => v,
         Err(e) => return e,
     };
-    let p = match actor_in_tx(&headers, &mut tx, "integrations.outbox.read").await {
+    let p = match actor_in_tx(&principal, "integrations.outbox.read") {
         Ok(v) => v,
         Err(e) => return e,
     };

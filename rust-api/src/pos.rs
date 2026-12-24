@@ -102,7 +102,7 @@ async fn list_registers(State(s): State<AppState>, h: HeaderMap) -> Response {
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "database unavailable"),
     };
-    let p = match domain::authorize_in_transaction(&h, &mut tx, "pos.registers.read").await {
+    let p = match domain::authorize_principal(&p, "pos.registers.read") {
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "authorization failed"),
     };
@@ -139,7 +139,7 @@ async fn create_register(
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "database unavailable"),
     };
-    let p = match domain::authorize_in_transaction(&h, &mut tx, "pos.registers.create").await {
+    let p = match domain::authorize_principal(&p, "pos.registers.create") {
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "authorization failed"),
     };
@@ -200,7 +200,7 @@ async fn list_sessions(State(s): State<AppState>, h: HeaderMap) -> Response {
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "database unavailable"),
     };
-    let p = match domain::authorize_in_transaction(&h, &mut tx, "pos.sessions.read").await {
+    let p = match domain::authorize_principal(&p, "pos.sessions.read") {
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "authorization failed"),
     };
@@ -237,7 +237,7 @@ async fn open_session(
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "database unavailable"),
     };
-    let p = match domain::authorize_in_transaction(&h, &mut tx, "pos.sessions.create").await {
+    let p = match domain::authorize_principal(&p, "pos.sessions.create") {
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "authorization failed"),
     };
@@ -301,7 +301,7 @@ async fn list_sales(State(s): State<AppState>, h: HeaderMap) -> Response {
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "database unavailable"),
     };
-    let p = match domain::authorize_in_transaction(&h, &mut tx, "pos.sales.read").await {
+    let p = match domain::authorize_principal(&p, "pos.sales.read") {
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "authorization failed"),
     };
@@ -348,7 +348,7 @@ async fn create_sale(
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "database unavailable"),
     };
-    let p = match domain::authorize_in_transaction(&h, &mut tx, "pos.sales.create").await {
+    let p = match domain::authorize_principal(&p, "pos.sales.create") {
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "authorization failed"),
     };
@@ -477,7 +477,7 @@ async fn add_tender(
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "database unavailable"),
     };
-    let p = match domain::authorize_in_transaction(&h, &mut tx, "pos.tenders.create").await {
+    let p = match domain::authorize_principal(&p, "pos.tenders.create") {
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "authorization failed"),
     };

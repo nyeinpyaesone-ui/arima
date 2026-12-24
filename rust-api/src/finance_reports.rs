@@ -19,18 +19,22 @@ struct AsOfQuery {
 
 async fn begin_report<'a>(
     pool: &'a PgPool,
-    headers: &HeaderMap,
     tenant_id: Uuid,
-    permission: &str,
 ) -> Result<sqlx::Transaction<'a, sqlx::Postgres>, StatusCode> {
     let mut tx = pool
         .begin()
         .await
         .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+    // Reports run multiple aggregate queries on the same transaction; a single
+    // repeatable-read snapshot keeps details, totals and balance checks
+    // consistent with one another. Must run before any query in the transaction.
+    sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
+        .execute(&mut *tx)
+        .await
+        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
     domain::set_tenant(&mut tx, tenant_id)
         .await
         .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
-    domain::authorize_in_transaction(headers, &mut tx, permission).await?;
     Ok(tx)
 }
 
@@ -67,7 +71,7 @@ async fn aging_report(
         Ok(value) => value,
         Err(status) => return domain::error_response(status, "authorization failed"),
     };
-    let mut tx = match begin_report(&pool, &headers, principal.tenant_id, permission).await {
+    let mut tx = match begin_report(&pool, principal.tenant_id).await {
         Ok(value) => value,
         Err(status) => return domain::error_response(status, "authorization or database failure"),
     };
@@ -256,7 +260,7 @@ async fn trial_balance(
         Ok(value) => value,
         Err(status) => return domain::error_response(status, "authorization failed"),
     };
-    let mut tx = match begin_report(&pool, &headers, principal.tenant_id, permission).await {
+    let mut tx = match begin_report(&pool, principal.tenant_id).await {
         Ok(value) => value,
         Err(status) => return domain::error_response(status, "authorization or database failure"),
     };

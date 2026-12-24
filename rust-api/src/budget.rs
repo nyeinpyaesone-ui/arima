@@ -93,7 +93,7 @@ async fn list_budgets(State(s): State<AppState>, h: HeaderMap) -> impl IntoRespo
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "database unavailable").into_response(),
     };
-    let p = match domain::authorize_in_transaction(&h, &mut tx, "finance.budget.read").await {
+    let p = match domain::authorize_principal(&p, "finance.budget.read") {
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "authorization failed").into_response(),
     };
@@ -144,7 +144,7 @@ async fn get_budget(
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "database unavailable").into_response(),
     };
-    let p = match domain::authorize_in_transaction(&h, &mut tx, "finance.budget.read").await {
+    let p = match domain::authorize_principal(&p, "finance.budget.read") {
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "authorization failed").into_response(),
     };
@@ -228,7 +228,7 @@ async fn create_budget(
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "database unavailable").into_response(),
     };
-    let p = match domain::authorize_in_transaction(&h, &mut tx, "finance.budget.create").await {
+    let p = match domain::authorize_principal(&p, "finance.budget.create") {
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "authorization failed").into_response(),
     };
@@ -318,7 +318,7 @@ async fn add_budget_line(
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "database unavailable").into_response(),
     };
-    let p = match domain::authorize_in_transaction(&h, &mut tx, "finance.budget.create").await {
+    let p = match domain::authorize_principal(&p, "finance.budget.create") {
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "authorization failed").into_response(),
     };
@@ -433,7 +433,7 @@ async fn approve_budget(
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "database unavailable").into_response(),
     };
-    let p = match domain::authorize_in_transaction(&h, &mut tx, "finance.budget.approve").await {
+    let p = match domain::authorize_principal(&p, "finance.budget.approve") {
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "authorization failed").into_response(),
     };
@@ -541,7 +541,7 @@ async fn lock_budget(
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "database unavailable").into_response(),
     };
-    let p = match domain::authorize_in_transaction(&h, &mut tx, "finance.budget.lock").await {
+    let p = match domain::authorize_principal(&p, "finance.budget.lock") {
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "authorization failed").into_response(),
     };
@@ -640,7 +640,7 @@ async fn list_encumbrances(State(s): State<AppState>, h: HeaderMap) -> impl Into
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "database unavailable").into_response(),
     };
-    let p = match domain::authorize_in_transaction(&h, &mut tx, "finance.encumbrance.read").await {
+    let p = match domain::authorize_principal(&p, "finance.encumbrance.read") {
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "authorization failed").into_response(),
     };
@@ -687,7 +687,7 @@ async fn get_encumbrance(
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "database unavailable").into_response(),
     };
-    let p = match domain::authorize_in_transaction(&h, &mut tx, "finance.encumbrance.read").await {
+    let p = match domain::authorize_principal(&p, "finance.encumbrance.read") {
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "authorization failed").into_response(),
     };
@@ -760,7 +760,7 @@ async fn create_encumbrance(
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "database unavailable").into_response(),
     };
-    let p = match domain::authorize_in_transaction(&h, &mut tx, "finance.encumbrance.create").await
+    let p = match domain::authorize_principal(&p, "finance.encumbrance.create")
     {
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "authorization failed").into_response(),
@@ -876,7 +876,7 @@ async fn add_encumbrance_line(
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "database unavailable").into_response(),
     };
-    let p = match domain::authorize_in_transaction(&h, &mut tx, "finance.encumbrance.create").await
+    let p = match domain::authorize_principal(&p, "finance.encumbrance.create")
     {
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "authorization failed").into_response(),

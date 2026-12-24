@@ -39,7 +39,7 @@ async fn posting_integrity(State(state): State<AppState>, headers: HeaderMap) ->
         );
     }
     if let Err(status) =
-        domain::authorize_in_transaction(&headers, &mut tx, "accounting.journals.read").await
+        domain::authorize_principal(&principal, "accounting.journals.read")
     {
         return domain::error_response(status, "authorization failed");
     }

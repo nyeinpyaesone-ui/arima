@@ -107,8 +107,7 @@ async fn map_ledger_account(
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "database unavailable"),
     };
-    let p = match domain::authorize_in_transaction(&h, &mut tx, "treasury.bank_accounts.map_ledger")
-        .await
+    let p = match domain::authorize_principal(&p, "treasury.bank_accounts.map_ledger")
     {
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "authorization failed"),
@@ -188,7 +187,7 @@ async fn list_accounts(State(s): State<AppState>, h: HeaderMap) -> Response {
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "database unavailable"),
     };
-    let p = match domain::authorize_in_transaction(&h, &mut tx, "treasury.bank_accounts.read").await
+    let p = match domain::authorize_principal(&p, "treasury.bank_accounts.read")
     {
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "authorization failed"),
@@ -233,8 +232,7 @@ async fn create_account(
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "database unavailable"),
     };
-    let p = match domain::authorize_in_transaction(&h, &mut tx, "treasury.bank_accounts.create")
-        .await
+    let p = match domain::authorize_principal(&p, "treasury.bank_accounts.create")
     {
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "authorization failed"),
@@ -295,8 +293,7 @@ async fn list_statement_lines(State(s): State<AppState>, h: HeaderMap) -> Respon
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "database unavailable"),
     };
-    let p = match domain::authorize_in_transaction(&h, &mut tx, "treasury.bank_statements.read")
-        .await
+    let p = match domain::authorize_principal(&p, "treasury.bank_statements.read")
     {
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "authorization failed"),
@@ -343,8 +340,7 @@ async fn import_statement_lines(
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "database unavailable"),
     };
-    let p = match domain::authorize_in_transaction(&h, &mut tx, "treasury.bank_statements.create")
-        .await
+    let p = match domain::authorize_principal(&p, "treasury.bank_statements.create")
     {
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "authorization failed"),
@@ -514,12 +510,7 @@ async fn create_reconciliation(
         );
     }
 
-    let principal = match domain::authorize_in_transaction(
-        &headers,
-        &mut tx,
-        "treasury.bank_reconciliations.create",
-    )
-    .await
+    let principal = match domain::authorize_principal(&principal, "treasury.bank_reconciliations.create")
     {
         Ok(value) => value,
         Err(status) => return domain::error_response(status, "authorization failed"),

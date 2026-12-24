@@ -226,8 +226,7 @@ async fn credit_exposure(
     {
         return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
     }
-    let p = match domain::authorize_in_transaction(&headers, &mut tx, "finance.receivables.read")
-        .await
+    let p = match domain::authorize_principal(&principal, "finance.receivables.read")
     {
         Ok(value) => value,
         Err(status) => return domain::error_response(status, "authorization failed"),

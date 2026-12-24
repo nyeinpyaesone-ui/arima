@@ -97,7 +97,7 @@ async fn close_session(
         Err(status) => return domain::error_response(status, "database unavailable"),
     };
     let actor =
-        match domain::authorize_in_transaction(&headers, &mut tx, "pos.sessions.close").await {
+        match domain::authorize_principal(&principal, "pos.sessions.close") {
             Ok(value) => value,
             Err(status) => return domain::error_response(status, "authorization failed"),
         };
@@ -240,7 +240,7 @@ async fn accept_tender(
         Err(status) => return domain::error_response(status, "database unavailable"),
     };
     let actor =
-        match domain::authorize_in_transaction(&headers, &mut tx, "pos.tenders.accept").await {
+        match domain::authorize_principal(&principal, "pos.tenders.accept") {
             Ok(value) => value,
             Err(status) => return domain::error_response(status, "authorization failed"),
         };
@@ -462,12 +462,7 @@ async fn create_cash_movement(
         Ok(value) => value,
         Err(status) => return domain::error_response(status, "database unavailable"),
     };
-    let actor = match domain::authorize_in_transaction(
-        &headers,
-        &mut tx,
-        "pos.cash_movements.create",
-    )
-    .await
+    let actor = match domain::authorize_principal(&principal, "pos.cash_movements.create")
     {
         Ok(value) => value,
         Err(status) => return domain::error_response(status, "authorization failed"),

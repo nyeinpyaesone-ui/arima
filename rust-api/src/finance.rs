@@ -146,7 +146,7 @@ async fn list_accounts(State(s): State<AppState>, h: HeaderMap) -> impl IntoResp
         return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable")
             .into_response();
     }
-    let p = match domain::authorize_in_transaction(&h, &mut tx, "accounting.accounts.read").await {
+    let p = match domain::authorize_principal(&p, "accounting.accounts.read") {
         Ok(p) => p,
         Err(status) => {
             return domain::error_response(status, "authorization failed").into_response();
@@ -193,7 +193,7 @@ async fn create_account(
         return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable")
             .into_response();
     }
-    let p = match domain::authorize_in_transaction(&h, &mut tx, "accounting.accounts.create").await
+    let p = match domain::authorize_principal(&p, "accounting.accounts.create")
     {
         Ok(p) => p,
         Err(status) => {
@@ -273,7 +273,7 @@ async fn list_periods(State(s): State<AppState>, h: HeaderMap) -> impl IntoRespo
         return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable")
             .into_response();
     }
-    let p = match domain::authorize_in_transaction(&h, &mut tx, "accounting.periods.read").await {
+    let p = match domain::authorize_principal(&p, "accounting.periods.read") {
         Ok(p) => p,
         Err(status) => {
             return domain::error_response(status, "authorization failed").into_response();
@@ -313,7 +313,7 @@ async fn create_period(
         return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable")
             .into_response();
     }
-    let p = match domain::authorize_in_transaction(&h, &mut tx, "accounting.periods.create").await {
+    let p = match domain::authorize_principal(&p, "accounting.periods.create") {
         Ok(p) => p,
         Err(status) => {
             return domain::error_response(status, "authorization failed").into_response();
@@ -397,7 +397,7 @@ async fn close_period(
         return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable")
             .into_response();
     }
-    let p = match domain::authorize_in_transaction(&h, &mut tx, "accounting.periods.close").await {
+    let p = match domain::authorize_principal(&p, "accounting.periods.close") {
         Ok(p) => p,
         Err(status) => {
             return domain::error_response(status, "authorization failed").into_response();
@@ -513,7 +513,7 @@ async fn list_journals(State(s): State<AppState>, h: HeaderMap) -> impl IntoResp
         return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable")
             .into_response();
     }
-    let p = match domain::authorize_in_transaction(&h, &mut tx, "accounting.journals.read").await {
+    let p = match domain::authorize_principal(&p, "accounting.journals.read") {
         Ok(p) => p,
         Err(status) => {
             return domain::error_response(status, "authorization failed").into_response();
@@ -562,7 +562,7 @@ async fn create_journal(
         return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable")
             .into_response();
     }
-    let p = match domain::authorize_in_transaction(&h, &mut tx, "accounting.journals.create").await
+    let p = match domain::authorize_principal(&p, "accounting.journals.create")
     {
         Ok(p) => p,
         Err(status) => {
@@ -695,7 +695,7 @@ async fn get_journal(
         return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable")
             .into_response();
     }
-    let p = match domain::authorize_in_transaction(&h, &mut tx, "accounting.journals.read").await {
+    let p = match domain::authorize_principal(&p, "accounting.journals.read") {
         Ok(p) => p,
         Err(status) => {
             return domain::error_response(status, "authorization failed").into_response();
@@ -745,7 +745,7 @@ async fn post_journal(
         return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable")
             .into_response();
     }
-    let p = match domain::authorize_in_transaction(&h, &mut tx, "accounting.journals.post").await {
+    let p = match domain::authorize_principal(&p, "accounting.journals.post") {
         Ok(p) => p,
         Err(status) => {
             return domain::error_response(status, "authorization failed").into_response();

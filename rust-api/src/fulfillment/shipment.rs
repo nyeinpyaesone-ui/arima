@@ -27,7 +27,7 @@ pub(super) async fn list_shipments(State(s): State<AppState>, h: HeaderMap) -> R
         Ok(v) => v,
         Err(c) => return error(c, "database unavailable"),
     };
-    let p = match domain::authorize_in_transaction(&h, &mut tx, "fulfillment.shipments.read").await
+    let p = match domain::authorize_principal(&p, "fulfillment.shipments.read")
     {
         Ok(v) => v,
         Err(c) => return error(c, "authorization failed"),
@@ -70,7 +70,7 @@ pub(super) async fn create_shipment(
         Err(c) => return error(c, "database unavailable"),
     };
     let p =
-        match domain::authorize_in_transaction(&h, &mut tx, "fulfillment.shipments.create").await {
+        match domain::authorize_principal(&p, "fulfillment.shipments.create") {
             Ok(v) => v,
             Err(c) => return error(c, "authorization failed"),
         };
@@ -165,7 +165,7 @@ pub(super) async fn post_shipment(
         Err(c) => return error(c, "database unavailable"),
     };
     let p =
-        match domain::authorize_in_transaction(&h, &mut tx, "fulfillment.shipments.create").await {
+        match domain::authorize_principal(&p, "fulfillment.shipments.create") {
             Ok(v) => v,
             Err(c) => return error(c, "authorization failed"),
         };

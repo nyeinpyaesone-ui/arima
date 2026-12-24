@@ -13,7 +13,7 @@ use sqlx::{PgPool, Row};
 use tokio::sync::RwLock;
 use uuid::Uuid;
 
-const JWKS_TTL: Duration = Duration::from_secs(300);
+const JWKS_TTL: Duration = Duration::from_secs(10800); // 3h
 const JWKS_REFRESH_COOLDOWN: Duration = Duration::from_secs(30);
 const MAX_TOKEN_BYTES: usize = 16_384;
 #[cfg(test)]
@@ -216,7 +216,7 @@ struct Discovery {
     jwks_uri: String,
 }
 
-#[derive(serde::Serialize)]
+#[derive(Clone, serde::Serialize)]
 pub struct Principal {
     pub user_id: Uuid,
     pub tenant_id: Uuid,
@@ -452,21 +452,9 @@ pub async fn authenticate(
     Ok(principal)
 }
 
-pub async fn authenticate_in_transaction(
-    authorization: Option<&str>,
-    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
-) -> Result<Principal, AuthError> {
-    let token = authorization
-        .and_then(|value| value.strip_prefix("Bearer "))
-        .ok_or(AuthError::InvalidToken)?;
-    let issuer = configured_issuer()?;
-    let (subject, tenant_id) = verified_claims(token).await?;
-    load_principal_in_transaction(&issuer, subject, tenant_id, tx).await
-}
-
-// The DB-side half of authentication, shared by both entry points. Kept
-// separate so authenticate() can complete token verification (and any JWKS
-// fetch) before a transaction exists.
+// The DB-side half of authentication. Kept separate from the HTTP entry point
+// so token verification (and any JWKS fetch) completes before a transaction
+// exists; callers must never persist this check inside an open transaction.
 async fn load_principal_in_transaction(
     issuer: &str,
     subject: String,

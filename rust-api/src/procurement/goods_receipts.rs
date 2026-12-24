@@ -75,12 +75,7 @@ pub(super) async fn post_goods_receipt(
             return domain::error_response(status, "database unavailable").into_response();
         }
     };
-    let principal = match domain::authorize_in_transaction(
-        &headers,
-        &mut tx,
-        "procurement.goods_receipts.post",
-    )
-    .await
+    let principal = match domain::authorize_principal(&principal, "procurement.goods_receipts.post")
     {
         Ok(value) => value,
         Err(status) => {
@@ -248,12 +243,7 @@ pub(super) async fn list_goods_receipts(
             return domain::error_response(status, "database unavailable").into_response();
         }
     };
-    let principal = match domain::authorize_in_transaction(
-        &headers,
-        &mut tx,
-        "procurement.goods_receipts.read",
-    )
-    .await
+    let principal = match domain::authorize_principal(&principal, "procurement.goods_receipts.read")
     {
         Ok(value) => value,
         Err(status) => {

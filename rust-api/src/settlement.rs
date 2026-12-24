@@ -183,7 +183,7 @@ async fn post_settlement(
         Ok(tx) => tx,
         Err(status) => return domain::error_response(status, "database unavailable"),
     };
-    let principal = match domain::authorize_in_transaction(&headers, &mut tx, permission).await {
+    let principal = match domain::authorize_principal(&principal, permission) {
         Ok(p) => p,
         Err(status) => return domain::error_response(status, "authorization failed"),
     };

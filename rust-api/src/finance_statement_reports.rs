@@ -31,7 +31,7 @@ async fn authorized<'a>(
         .await
         .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
     let checked =
-        domain::authorize_in_transaction(headers, &mut tx, "accounting.journals.read").await?;
+        domain::authorize_principal(&principal, "accounting.journals.read")?;
     Ok((checked.tenant_id, checked.user_id, tx))
 }
 

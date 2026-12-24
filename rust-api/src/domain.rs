@@ -53,27 +53,22 @@ pub async fn authorize(
     }
 }
 
-pub async fn authorize_in_transaction(
-    headers: &HeaderMap,
-    tx: &mut Transaction<'_, Postgres>,
+/// Check a permission against an already-authenticated principal.
+///
+/// Token verification (including any OIDC JWKS network fetch) and identity
+/// loading must happen before a caller opens a database transaction or request
+/// handler gate; this helper is pure CPU so re-checking inside an open
+/// transaction can never hold a pooled connection across network I/O.
+pub fn authorize_principal(
+    principal: &Principal,
     permission: &str,
 ) -> Result<Principal, StatusCode> {
-    let token = headers
-        .get(axum::http::header::AUTHORIZATION)
-        .and_then(|v| v.to_str().ok());
-    let p = auth::authenticate_in_transaction(token, tx)
-        .await
-        .map_err(|e| match e {
-            auth::AuthError::Configuration | auth::AuthError::Database => {
-                StatusCode::SERVICE_UNAVAILABLE
-            }
-            auth::AuthError::InvalidToken => StatusCode::UNAUTHORIZED,
-        })?;
-    if p.permissions
+    if principal
+        .permissions
         .iter()
         .any(|v| v == permission || v == "admin:*")
     {
-        Ok(p)
+        Ok(principal.clone())
     } else {
         Err(StatusCode::FORBIDDEN)
     }

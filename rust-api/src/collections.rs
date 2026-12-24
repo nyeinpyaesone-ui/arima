@@ -178,7 +178,7 @@ async fn worklist(
         Err(status) => return domain::error_response(status, "database unavailable"),
     };
     let principal =
-        match domain::authorize_in_transaction(&headers, &mut tx, "finance.collections.read").await
+        match domain::authorize_principal(&principal, "finance.collections.read")
         {
             Ok(value) => value,
             Err(status) => return domain::error_response(status, "authorization failed"),
@@ -359,7 +359,7 @@ async fn list_dunning_levels(State(state): State<AppState>, headers: HeaderMap) 
         Err(status) => return domain::error_response(status, "database unavailable"),
     };
     let principal =
-        match domain::authorize_in_transaction(&headers, &mut tx, "finance.collections.read").await
+        match domain::authorize_principal(&principal, "finance.collections.read")
         {
             Ok(value) => value,
             Err(status) => return domain::error_response(status, "authorization failed"),
@@ -433,8 +433,7 @@ async fn create_dunning_level(
         Err(status) => return domain::error_response(status, "database unavailable"),
     };
     let principal =
-        match domain::authorize_in_transaction(&headers, &mut tx, "finance.collections.configure")
-            .await
+        match domain::authorize_principal(&principal, "finance.collections.configure")
         {
             Ok(value) => value,
             Err(status) => return domain::error_response(status, "authorization failed"),
@@ -541,8 +540,7 @@ async fn deactivate_dunning_level(
         Err(status) => return domain::error_response(status, "database unavailable"),
     };
     let principal =
-        match domain::authorize_in_transaction(&headers, &mut tx, "finance.collections.configure")
-            .await
+        match domain::authorize_principal(&principal, "finance.collections.configure")
         {
             Ok(value) => value,
             Err(status) => return domain::error_response(status, "authorization failed"),
@@ -658,7 +656,7 @@ async fn list_dunning_actions(State(state): State<AppState>, headers: HeaderMap)
         Err(status) => return domain::error_response(status, "database unavailable"),
     };
     let principal =
-        match domain::authorize_in_transaction(&headers, &mut tx, "finance.collections.read").await
+        match domain::authorize_principal(&principal, "finance.collections.read")
         {
             Ok(value) => value,
             Err(status) => return domain::error_response(status, "authorization failed"),
@@ -731,8 +729,7 @@ async fn create_dunning_action(
         Err(status) => return domain::error_response(status, "database unavailable"),
     };
     let principal =
-        match domain::authorize_in_transaction(&headers, &mut tx, "finance.collections.record")
-            .await
+        match domain::authorize_principal(&principal, "finance.collections.record")
         {
             Ok(value) => value,
             Err(status) => return domain::error_response(status, "authorization failed"),
@@ -922,7 +919,7 @@ async fn list_customer_promises(State(state): State<AppState>, headers: HeaderMa
         Err(status) => return domain::error_response(status, "database unavailable"),
     };
     let principal =
-        match domain::authorize_in_transaction(&headers, &mut tx, "finance.collections.read").await
+        match domain::authorize_principal(&principal, "finance.collections.read")
         {
             Ok(value) => value,
             Err(status) => return domain::error_response(status, "authorization failed"),
@@ -1002,12 +999,7 @@ async fn create_customer_promise(
         Ok(value) => value,
         Err(status) => return domain::error_response(status, "database unavailable"),
     };
-    let principal = match domain::authorize_in_transaction(
-        &headers,
-        &mut tx,
-        "finance.collections.promises.create",
-    )
-    .await
+    let principal = match domain::authorize_principal(&principal, "finance.collections.promises.create")
     {
         Ok(value) => value,
         Err(status) => return domain::error_response(status, "authorization failed"),
@@ -1192,12 +1184,7 @@ async fn resolve_customer_promise(
         Ok(value) => value,
         Err(status) => return domain::error_response(status, "database unavailable"),
     };
-    let principal = match domain::authorize_in_transaction(
-        &headers,
-        &mut tx,
-        "finance.collections.promises.resolve",
-    )
-    .await
+    let principal = match domain::authorize_principal(&principal, "finance.collections.promises.resolve")
     {
         Ok(value) => value,
         Err(status) => return domain::error_response(status, "authorization failed"),

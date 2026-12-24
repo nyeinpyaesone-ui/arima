@@ -141,7 +141,7 @@ async fn list_warehouses(State(s): State<AppState>, h: HeaderMap) -> impl IntoRe
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "database unavailable").into_response(),
     };
-    let p = match domain::authorize_in_transaction(&h, &mut tx, "inventory.warehouses.read").await {
+    let p = match domain::authorize_principal(&p, "inventory.warehouses.read") {
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "authorization failed").into_response(),
     };
@@ -176,7 +176,7 @@ async fn create_warehouse(
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "database unavailable").into_response(),
     };
-    let p = match domain::authorize_in_transaction(&h, &mut tx, "inventory.warehouses.create").await
+    let p = match domain::authorize_principal(&p, "inventory.warehouses.create")
     {
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "authorization failed").into_response(),
@@ -255,7 +255,7 @@ async fn list_items(State(s): State<AppState>, h: HeaderMap) -> impl IntoRespons
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "database unavailable").into_response(),
     };
-    let p = match domain::authorize_in_transaction(&h, &mut tx, "inventory.items.read").await {
+    let p = match domain::authorize_principal(&p, "inventory.items.read") {
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "authorization failed").into_response(),
     };
@@ -285,7 +285,7 @@ async fn create_item(
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "database unavailable").into_response(),
     };
-    let p = match domain::authorize_in_transaction(&h, &mut tx, "inventory.items.create").await {
+    let p = match domain::authorize_principal(&p, "inventory.items.create") {
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "authorization failed").into_response(),
     };
@@ -375,16 +375,11 @@ async fn movement(
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "database unavailable").into_response(),
     };
-    let p = match domain::authorize_in_transaction(
-        &h,
-        &mut tx,
-        if kind == "RECEIPT" {
+    let p = match domain::authorize_principal(&p, if kind == "RECEIPT" {
             "inventory.stock.receive"
         } else {
             "inventory.stock.issue"
-        },
-    )
-    .await
+        })
     {
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "authorization failed").into_response(),
@@ -497,7 +492,7 @@ async fn reserve_stock(
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "database unavailable").into_response(),
     };
-    let p = match domain::authorize_in_transaction(&h, &mut tx, "inventory.stock.reserve").await {
+    let p = match domain::authorize_principal(&p, "inventory.stock.reserve") {
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "authorization failed").into_response(),
     };
@@ -596,16 +591,11 @@ async fn change_reservation(
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "database unavailable").into_response(),
     };
-    let p = match domain::authorize_in_transaction(
-        &h,
-        &mut tx,
-        if action == "release" {
+    let p = match domain::authorize_principal(&p, if action == "release" {
             "inventory.stock.release"
         } else {
             "inventory.stock.consume"
-        },
-    )
-    .await
+        })
     {
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "authorization failed").into_response(),
@@ -713,7 +703,7 @@ async fn list_balances(State(s): State<AppState>, h: HeaderMap) -> impl IntoResp
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "database unavailable").into_response(),
     };
-    let p = match domain::authorize_in_transaction(&h, &mut tx, "inventory.stock.read").await {
+    let p = match domain::authorize_principal(&p, "inventory.stock.read") {
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "authorization failed").into_response(),
     };
@@ -733,7 +723,7 @@ async fn list_movements(State(s): State<AppState>, h: HeaderMap) -> impl IntoRes
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "database unavailable").into_response(),
     };
-    let p = match domain::authorize_in_transaction(&h, &mut tx, "inventory.stock.read").await {
+    let p = match domain::authorize_principal(&p, "inventory.stock.read") {
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "authorization failed").into_response(),
     };
@@ -754,7 +744,7 @@ async fn list_cycle_counts(State(s): State<AppState>, h: HeaderMap) -> impl Into
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "database unavailable").into_response(),
     };
-    let p = match domain::authorize_in_transaction(&h, &mut tx, "inventory.cycle_counts.read").await
+    let p = match domain::authorize_principal(&p, "inventory.cycle_counts.read")
     {
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "authorization failed").into_response(),
@@ -805,7 +795,7 @@ async fn get_cycle_count(
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "database unavailable").into_response(),
     };
-    let p = match domain::authorize_in_transaction(&h, &mut tx, "inventory.cycle_counts.read").await
+    let p = match domain::authorize_principal(&p, "inventory.cycle_counts.read")
     {
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "authorization failed").into_response(),
@@ -885,8 +875,7 @@ async fn create_cycle_count(
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "database unavailable").into_response(),
     };
-    let p = match domain::authorize_in_transaction(&h, &mut tx, "inventory.cycle_counts.create")
-        .await
+    let p = match domain::authorize_principal(&p, "inventory.cycle_counts.create")
     {
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "authorization failed").into_response(),
@@ -988,8 +977,7 @@ async fn add_cycle_count_line(
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "database unavailable").into_response(),
     };
-    let p = match domain::authorize_in_transaction(&h, &mut tx, "inventory.cycle_counts.create")
-        .await
+    let p = match domain::authorize_principal(&p, "inventory.cycle_counts.create")
     {
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "authorization failed").into_response(),
@@ -1140,7 +1128,7 @@ async fn post_cycle_count(
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "database unavailable").into_response(),
     };
-    let p = match domain::authorize_in_transaction(&h, &mut tx, "inventory.cycle_counts.post").await
+    let p = match domain::authorize_principal(&p, "inventory.cycle_counts.post")
     {
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "authorization failed").into_response(),
@@ -1302,8 +1290,7 @@ async fn approve_cycle_count(
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "database unavailable").into_response(),
     };
-    let p = match domain::authorize_in_transaction(&h, &mut tx, "inventory.cycle_counts.approve")
-        .await
+    let p = match domain::authorize_principal(&p, "inventory.cycle_counts.approve")
     {
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "authorization failed").into_response(),
@@ -1418,8 +1405,7 @@ async fn reject_cycle_count(
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "database unavailable").into_response(),
     };
-    let p = match domain::authorize_in_transaction(&h, &mut tx, "inventory.cycle_counts.reject")
-        .await
+    let p = match domain::authorize_principal(&p, "inventory.cycle_counts.reject")
     {
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "authorization failed").into_response(),
@@ -1528,7 +1514,7 @@ async fn reconcile_stock_balances(State(s): State<AppState>, h: HeaderMap) -> im
             return domain::error_response(status, "database unavailable").into_response();
         }
     };
-    if let Err(status) = domain::authorize_in_transaction(&h, &mut tx, "inventory.stock.read").await
+    if let Err(status) = domain::authorize_principal(&principal, "inventory.stock.read")
     {
         return domain::error_response(status, "authorization failed").into_response();
     }
@@ -1638,7 +1624,7 @@ async fn repair_stock_balances(
             "database transaction could not be initialized",
         );
     }
-    let p = match domain::authorize_in_transaction(&h, &mut tx, "inventory.stock.reconcile").await {
+    let p = match domain::authorize_principal(&principal, "inventory.stock.reconcile") {
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "authorization failed"),
     };

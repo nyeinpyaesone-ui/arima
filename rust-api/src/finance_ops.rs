@@ -119,7 +119,7 @@ pub(crate) fn routes() -> Router<AppState> {
 
 struct InvoiceCreate<'a> {
     pool: &'a PgPool,
-    headers: &'a HeaderMap,
+    principal: &'a crate::auth::Principal,
     tenant: Uuid,
     permission: &'a str,
     idempotency_key: &'a str,
@@ -139,7 +139,7 @@ struct InvoiceCreate<'a> {
 async fn create_invoice(input: InvoiceCreate<'_>) -> Result<(u16, Value), StatusCode> {
     let InvoiceCreate {
         pool,
-        headers: h,
+        principal,
         tenant,
         permission,
         idempotency_key: idem,
@@ -155,8 +155,8 @@ async fn create_invoice(input: InvoiceCreate<'_>) -> Result<(u16, Value), Status
         due,
         lines,
     } = input;
+    let p = domain::authorize_principal(principal, permission)?;
     let mut tx = domain::begin_tenant(pool, tenant).await?;
-    let p = domain::authorize_in_transaction(h, &mut tx, permission).await?;
     let req = json!({"table":table,"party":party,"source":source,"number":number,"currency":curr,"subtotal":subtotal,"tax":tax,"due":due,"lines":lines});
     let claim = domain::claim_idempotency(&mut tx, tenant, idem, &req).await?;
     if let IdempotencyResult::Replay(s, b) = claim {
@@ -444,7 +444,7 @@ async fn create_sales_invoice(
     }
     match create_invoice(InvoiceCreate {
         pool: &pool,
-        headers: &h,
+        principal: &p,
         tenant: p.tenant_id,
         permission: "sales.invoices.create",
         idempotency_key: idem,
@@ -517,7 +517,7 @@ async fn create_supplier_invoice(
     }
     match create_invoice(InvoiceCreate {
         pool: &pool,
-        headers: &h,
+        principal: &p,
         tenant: p.tenant_id,
         permission: "finance.supplier_invoices.create",
         idempotency_key: idem,
@@ -644,7 +644,7 @@ async fn create_payment(s: AppState, h: HeaderMap, input: PaymentCreate<'_>) -> 
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "database unavailable"),
     };
-    let principal = match domain::authorize_in_transaction(&h, &mut tx, permission).await {
+    let principal = match domain::authorize_principal(&p, permission) {
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "authorization failed"),
     };
@@ -726,7 +726,7 @@ async fn list_table(
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "database unavailable"),
     };
-    let p = match domain::authorize_in_transaction(&h, &mut tx, permission).await {
+    let p = match domain::authorize_principal(&p, permission) {
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "authorization failed"),
     };

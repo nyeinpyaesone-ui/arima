@@ -1,4 +1,4 @@
-use axum::http::{HeaderMap, StatusCode};
+use axum::http::StatusCode;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sqlx::{PgPool, Row};
@@ -119,7 +119,7 @@ pub async fn execute_read_tool(
     ai_pool: Option<&PgPool>,
     tenant: Uuid,
     actor: Uuid,
-    headers: &HeaderMap,
+    principal: &crate::auth::Principal,
     call: &ToolCall,
     audit: ToolAuditContext,
 ) -> Result<ToolExecution, StatusCode> {
@@ -139,8 +139,8 @@ pub async fn execute_read_tool(
     domain::set_tenant(&mut tx, tenant)
         .await
         .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
-    match domain::authorize_in_transaction(headers, &mut tx, SUPPLIERS_READ_PERMISSION).await {
-        Ok(principal) if principal.tenant_id == tenant && principal.user_id == actor => {}
+    match domain::authorize_principal(principal, SUPPLIERS_READ_PERMISSION) {
+        Ok(checked) if checked.tenant_id == tenant && checked.user_id == actor => {}
         Ok(_) => return Err(StatusCode::FORBIDDEN),
         Err(StatusCode::FORBIDDEN) => {
             domain::audit(

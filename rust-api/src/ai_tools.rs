@@ -212,6 +212,47 @@ pub async fn execute_read_tool(
                        AND a.attnum > 0 AND NOT a.attisdropped
                        AND a.attname NOT IN ('id','code','name','is_active')
                        AND has_column_privilege(current_user, 'public.suppliers', a.attname, 'SELECT')
+                 )
+                 AND NOT EXISTS (
+                     SELECT 1
+                     FROM pg_class c
+                     JOIN pg_namespace n ON n.oid = c.relnamespace
+                     WHERE n.nspname = 'public'
+                       AND c.relkind IN ('r','p')
+                       AND c.relname <> 'suppliers'
+                       AND (
+                           has_table_privilege(current_user, c.oid, 'SELECT')
+                           OR has_table_privilege(current_user, c.oid, 'INSERT')
+                           OR has_table_privilege(current_user, c.oid, 'UPDATE')
+                           OR has_table_privilege(current_user, c.oid, 'DELETE')
+                           OR has_table_privilege(current_user, c.oid, 'TRUNCATE')
+                           OR has_table_privilege(current_user, c.oid, 'REFERENCES')
+                           OR has_table_privilege(current_user, c.oid, 'TRIGGER')
+                           OR has_any_column_privilege(current_user, c.oid, 'SELECT')
+                           OR has_any_column_privilege(current_user, c.oid, 'INSERT')
+                           OR has_any_column_privilege(current_user, c.oid, 'UPDATE')
+                           OR has_any_column_privilege(current_user, c.oid, 'REFERENCES')
+                       )
+                 )
+                 AND NOT EXISTS (
+                     SELECT 1 FROM pg_class c
+                     JOIN pg_namespace n ON n.oid = c.relnamespace
+                     WHERE n.nspname = 'public' AND c.relkind = 'S'
+                       AND (
+                           has_sequence_privilege(current_user, c.oid, 'USAGE')
+                           OR has_sequence_privilege(current_user, c.oid, 'SELECT')
+                           OR has_sequence_privilege(current_user, c.oid, 'UPDATE')
+                       )
+                 )
+                 AND NOT EXISTS (
+                     SELECT 1 FROM pg_proc p
+                     JOIN pg_namespace n ON n.oid = p.pronamespace
+                     WHERE n.nspname = 'public'
+                       AND has_function_privilege(current_user, p.oid, 'EXECUTE')
+                 )
+                 AND NOT EXISTS (
+                     SELECT 1 FROM pg_auth_members m
+                     WHERE m.member = (SELECT oid FROM pg_roles WHERE rolname = current_user)
                  ) AS supplier_grants_are_narrow
          FROM pg_roles
          WHERE rolname = current_user",

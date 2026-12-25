@@ -244,6 +244,12 @@ jobs:
         shell: bash
         run: |
           set -Eeuo pipefail
+          # Compose interpolation prefers shell env over --env-file. The job-level
+          # ARIMA_DB_AI_PASSWORD (service-container credential, intentionally below
+          # the dev-container 32-char policy) would shadow the generated
+          # .devcontainer/.env credential and trip the fail-closed AI password
+          # validation inside app-1. Scope it out for this step only.
+          unset ARIMA_DB_AI_PASSWORD
           export ARIMA_DB_HOST_PORT=5433
           bash scripts/dev-env-setup.sh --generate-env-only
           python3 -m json.tool .devcontainer/devcontainer.json >/dev/null

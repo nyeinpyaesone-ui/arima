@@ -197,10 +197,7 @@ pub async fn execute_read_tool(
         .commit()
         .await
         .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
-        domain::set_tenant(&mut ai_tx, tenant)
-            .await
-            .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
-    };
+
     let suppliers = rows
         .iter()
         .map(|row| {

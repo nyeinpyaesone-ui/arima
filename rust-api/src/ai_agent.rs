@@ -537,6 +537,7 @@ async fn create_run(
         let execution = match ai_tools::execute_read_tool(
             &pool,
             ai_pool.as_ref(),
+            &std::env::var("ARIMA_DB_AI_USER").unwrap_or_else(|_| "arima_ai".to_owned()),
             actor.tenant_id,
             actor.user_id,
             &actor,

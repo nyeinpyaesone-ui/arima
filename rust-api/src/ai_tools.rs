@@ -121,6 +121,7 @@ fn require_ai_pool(ai_pool: Option<&PgPool>) -> Result<&PgPool, StatusCode> {
 pub async fn execute_read_tool(
     pool: &PgPool,
     ai_pool: Option<&PgPool>,
+    expected_ai_role: &str,
     tenant: Uuid,
     actor: Uuid,
     principal: &crate::auth::Principal,
@@ -181,6 +182,52 @@ pub async fn execute_read_tool(
     domain::set_tenant(&mut ai_tx, tenant)
         .await
         .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+
+    // A configured URL is not proof of isolation: refuse to run if it points
+    // at the main runtime role or a role with elevated PostgreSQL attributes.
+    let role = sqlx::query(
+        "SELECT
+             current_user::text = $1 AS role_matches,
+             NOT rolsuper AND NOT rolbypassrls AND rolcanlogin
+                 AND NOT rolcreatedb AND NOT rolcreaterole AND NOT rolinherit AS role_is_restricted,
+             has_schema_privilege(current_user, 'public', 'USAGE')
+                 AND NOT has_schema_privilege(current_user, 'public', 'CREATE') AS schema_is_restricted,
+             has_column_privilege(current_user, 'public.suppliers', 'id', 'SELECT')
+                 AND has_column_privilege(current_user, 'public.suppliers', 'code', 'SELECT')
+                 AND has_column_privilege(current_user, 'public.suppliers', 'name', 'SELECT')
+                 AND has_column_privilege(current_user, 'public.suppliers', 'is_active', 'SELECT')
+                 AND NOT has_table_privilege(current_user, 'public.suppliers', 'SELECT')
+                 AND NOT has_table_privilege(current_user, 'public.suppliers', 'INSERT')
+                 AND NOT has_table_privilege(current_user, 'public.suppliers', 'UPDATE')
+                 AND NOT has_table_privilege(current_user, 'public.suppliers', 'DELETE')
+                 AND NOT has_table_privilege(current_user, 'public.suppliers', 'TRUNCATE')
+                 AND NOT has_table_privilege(current_user, 'public.suppliers', 'REFERENCES')
+                 AND NOT has_table_privilege(current_user, 'public.suppliers', 'TRIGGER')
+                 AND NOT has_any_column_privilege(current_user, 'public.suppliers', 'INSERT')
+                 AND NOT has_any_column_privilege(current_user, 'public.suppliers', 'UPDATE')
+                 AND NOT has_any_column_privilege(current_user, 'public.suppliers', 'REFERENCES')
+                 AND NOT EXISTS (
+                     SELECT 1 FROM pg_attribute a
+                     WHERE a.attrelid = 'public.suppliers'::regclass
+                       AND a.attnum > 0 AND NOT a.attisdropped
+                       AND a.attname NOT IN ('id','code','name','is_active')
+                       AND has_column_privilege(current_user, 'public.suppliers', a.attname, 'SELECT')
+                 ) AS supplier_grants_are_narrow
+         FROM pg_roles
+         WHERE rolname = current_user",
+    )
+    .bind(expected_ai_role)
+    .fetch_one(&mut *ai_tx)
+    .await
+    .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+    if !role.get::<bool, _>("role_matches")
+        || !role.get::<bool, _>("role_is_restricted")
+        || !role.get::<bool, _>("schema_is_restricted")
+        || !role.get::<bool, _>("supplier_grants_are_narrow")
+    {
+        return Err(StatusCode::SERVICE_UNAVAILABLE);
+    }
+
     let rows = sqlx::query(
         "SELECT id,code,name,is_active
          FROM suppliers

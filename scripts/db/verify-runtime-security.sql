@@ -967,6 +967,11 @@ BEGIN
            OR has_table_privilege(current_setting('arima.ai_user'), c.oid, 'TRUNCATE')
            OR has_table_privilege(current_setting('arima.ai_user'), c.oid, 'REFERENCES')
            OR has_table_privilege(current_setting('arima.ai_user'), c.oid, 'TRIGGER')
+           -- Table-level REVOKE does not remove separately granted column ACLs.
+           OR has_any_column_privilege(current_setting('arima.ai_user'), c.oid, 'SELECT')
+           OR has_any_column_privilege(current_setting('arima.ai_user'), c.oid, 'INSERT')
+           OR has_any_column_privilege(current_setting('arima.ai_user'), c.oid, 'UPDATE')
+           OR has_any_column_privilege(current_setting('arima.ai_user'), c.oid, 'REFERENCES')
        )
      ORDER BY c.relname
      LIMIT 1;

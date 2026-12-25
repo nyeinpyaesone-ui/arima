@@ -551,7 +551,12 @@ async fn create_run(
         .await
         {
             Ok(value) => value,
-            Err(_) => {
+            Err(tool_status) => {
+                let response_status = match tool_status {
+                    StatusCode::SERVICE_UNAVAILABLE => StatusCode::SERVICE_UNAVAILABLE,
+                    StatusCode::FORBIDDEN => StatusCode::FORBIDDEN,
+                    _ => StatusCode::BAD_GATEWAY,
+                };
                 let body = json!({"id":run_id,"provenance":AI_PROVENANCE,"status":"FAILED","provider":&provider.provider,"model":&provider.model,"proposals":[],"tools_used":[],"error_code":"tool_execution_failed"});
                 if finalize_run(
                     &pool,
@@ -564,7 +569,7 @@ async fn create_run(
                     json!([]),
                     json!([]),
                     Some("tool_execution_failed"),
-                    502,
+                    response_status.as_u16(),
                     body.clone(),
                 )
                 .await
@@ -575,7 +580,7 @@ async fn create_run(
                         "AI run could not be finalized",
                     );
                 }
-                return (StatusCode::BAD_GATEWAY, Json(body)).into_response();
+                return (response_status, Json(body)).into_response();
             }
         };
         let tool_prompt = format!(

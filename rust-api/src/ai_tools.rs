@@ -229,7 +229,7 @@ pub async fn execute_read_tool(
                      FROM pg_class c
                      JOIN pg_namespace n ON n.oid = c.relnamespace
                      WHERE n.nspname = 'public'
-                       AND c.relkind IN ('r','p')
+                       AND c.relkind IN ('r','p','v','m','f')
                        AND c.relname <> 'suppliers'
                        AND (
                            has_table_privilege(current_user, c.oid, 'SELECT')

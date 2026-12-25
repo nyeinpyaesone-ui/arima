@@ -123,7 +123,7 @@ Routed to Fix (phase 5):
 
 Next (minor):
 
-- [x] AI tool execution: kept the main-pool fallback read+audit in one transaction and made main-pool audit write/commit failure non-fatal (structured fallback log, result returned) on the separate `ai_pool` read path in `rust-api/src/ai_tools.rs`; documented the boundary in `docs/software/architecture/transaction-boundaries.md` (CODE-MIN-1 — static inspection only; CI qualification pending push).
+- [x] Historical CODE-MIN-1 behavior (main-pool fallback and non-fatal audit failure) was superseded on the current QA branch: tool reads now require the attested dedicated read-only role, and the result is withheld unless audit commits. Current exact-head CI and hosted-role grant verification remain pending.
 - [x] Migration 0036: `downgrade()` is now an explicit no-op with irreversibility docstring/note (no byte-identical grant replay); `docs/software/operations/pre-deployment-runbook.md` reversibility wording re-synced (CODE-MIN-2 — static inspection only).
 - [x] Migration 0036: `_ai_identifier()` validates `ARIMA_DB_AI_USER` against `[A-Za-z_][A-Za-z0-9_]*` and fails closed before dollar-quote interpolation (SEC-MIN-1 — static inspection only).
 - [x] Remove the two pass-through wrappers (`error`, `begin`) in `rust-api/src/fulfillment/mod.rs` and call `domain::error_response`/`domain::begin_tenant` directly in `shipment.rs`/`returns.rs` (CODE-MIN-3 — static inspection only).

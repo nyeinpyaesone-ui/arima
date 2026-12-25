@@ -73,7 +73,8 @@ publishing is centralized in `reusable-container-publish.yml`, and GitHub
 Release creation waits for `docker-publish` to finish scanning and publishing.
 Do not add a second release path. Release `workflow_dispatch` runs on the
 validated tag ref still pass through hosted qualification and `trusted-gate`.
-`main` pushes do not publish or auto-deploy. Tag-driven `release.yml` calls
+`main` pushes do not auto-deploy; the only `main`-triggered publishing is the
+Docker Hub dev channel (`dockerhub-publish.yml`). Tag-driven `release.yml` calls
 `reusable-container-publish.yml`, which scans locally built candidates,
 pushes the immutable version tag with SBOM/provenance attestations, and verifies
 and reports registry digests. Staging deployment is a manual dispatch of
@@ -88,9 +89,14 @@ Called reusable workflows do not receive caller secrets implicitly, so the
 staging deploy caller passes `KUBE_CONFIG_STAGING` explicitly and the called
 workflow declares it as a required `workflow_call` secret.
 
-Docker Hub publishing (`dockerhub-publish.yml`) needs the `DOCKER_USER` and
-`DOCKER_PASSWORD` repository secrets; never pass `-p` on `docker login` —
-pipe the password via `--password-stdin`.
+Docker Hub publishing (`dockerhub-publish.yml`, workflow name `Docker Hub
+Publish`) needs the `DOCKER_USER` and `DOCKER_PASSWORD` repository secrets;
+never pass `-p` on `docker login` — pipe the password via `--password-stdin`.
+It publishes Docker Hub dev tags on `main` pushes (`:<short-sha>`, `:latest`)
+and version tags on release-tag pushes or dispatch with an existing tag, via
+`reusable-container-publish-dockerhub.yml`; as a publish path it keeps
+`cancel-in-progress: false`. The GHCR release path (`release.yml` →
+`reusable-container-publish.yml`) remains the only release path.
 
 ### GitHub-hosted runners
 

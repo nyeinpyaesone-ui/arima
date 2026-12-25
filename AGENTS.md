@@ -40,7 +40,7 @@ Env contracts: `docs/software/operations/environment-variables.md`. Rust/Python 
 
 ## CI and git discipline
 
-CI workflow inventory: `docs/software/operations/github-actions.md`. Process rules: `docs/agents/ENGINEERING-PLAYBOOK.md` (§13 CI/CD, §14 Release management). Staging deploy: `docs/software/operations/KUBERNETES-STAGING-PLAN.md`.
+CI workflow inventory: `docs/software/operations/github-actions.md`. End-to-end delivery procedure (dev → qualify → release → staging; production gated on phase 7 provisioning): `docs/software/operations/delivery-pipeline.md`. Process rules: `docs/agents/ENGINEERING-PLAYBOOK.md` (§13 CI/CD, §14 Release management). Staging deploy: `docs/software/operations/KUBERNETES-STAGING-PLAN.md`.
 
 ## Non-negotiable constraints
 

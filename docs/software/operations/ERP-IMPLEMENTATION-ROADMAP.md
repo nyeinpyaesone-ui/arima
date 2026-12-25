@@ -110,7 +110,7 @@ The user has explicitly requested a bounded AI coordinator as part of the curren
 
 **Current limitation:** the first implementation can search supplier code/name only. It does not read other ERP records, create ERP drafts, or execute approvals. The configured LLM endpoint is an optional external dependency; the ERP API remains usable when it is unavailable.
 
-**Security follow-up (open):** `ARIMA_DB_AI_URL` is currently optional; when unset, `rust-api/src/ai_tools.rs` executes the fixed supplier-search SELECT on the main application pool. The query is allowlisted and read-only in application logic, but this fallback does not provide database-role isolation. Before enabling AI tool execution in a shared or hosted environment, either require the dedicated least-privilege `arima_ai` pool and fail closed when it is unavailable, or disable the tool. Acceptance: a negative test proves the tool cannot execute without the dedicated pool, and DB grants prove the AI identity has only the intended column-level SELECT.
+**Security follow-up (implementation changed; qualification still open):** `ARIMA_DB_AI_URL` remains optional for the AI planner, but `rust-api/src/ai_tools.rs` now returns `503 SERVICE_UNAVAILABLE` before supplier-query execution whenever the dedicated `arima_ai` pool is absent; the main application pool is never a fallback for the tool SELECT. A negative unit test covers the missing-pool rejection. Hosted tool enablement remains blocked until exact-head PostgreSQL qualification passes and the deployed `arima_ai` identity is independently verified to have only the intended column-level SELECT (including no write, schema, role, or RLS-bypass privileges).
 
 ## QA follow-ups — phase-4 panel re-run (2026-12-23)
 

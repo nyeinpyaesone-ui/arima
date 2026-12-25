@@ -1,9 +1,14 @@
 # RLS and runtime role audit
 
 - Audit date: 2026-12-15
-- Scope: canonical `public` PostgreSQL schema in the single Alembic lineage (head
-  `0028_ai_provenance`) and the `arima_runtime` / `arima_outbox_worker` / `arima_migrator`
-  database roles
+- Scope: historical baseline for the canonical `public` PostgreSQL schema at Alembic head
+  `0028_ai_provenance`, covering `arima_runtime`, `arima_outbox_worker`, and
+  `arima_migrator`. This dated snapshot is not current-head qualification evidence.
+- Current AI-role extension: migration `0036_ai_least_privilege` adds `arima_ai`; the current
+  `scripts/db/verify-runtime-security.sql` now verifies the AI role's exact supplier-column
+  grants, no other table/column/sequence/function access, and no activatable role memberships.
+  Runtime tool execution independently attests the connected role and fails closed. Exact-head
+  CI evidence is pending; do not treat this historical snapshot as proof of hosted DB grants.
 - Related decision: [ADR-013: single `public` schema](adr/ADR-013-schema-per-domain.md)
 - Artifacts:
   - `scripts/db/bootstrap-roles.sql` (role provisioning requirements)

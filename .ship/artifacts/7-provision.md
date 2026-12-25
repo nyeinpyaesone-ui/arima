@@ -1,5 +1,7 @@
 # Phase 7 — Provision artifact (ARIMA ship pipeline, run 2bd72b84433c)
 
+> **Historical snapshot — superseded for current staging architecture.** This artifact contains stale VM/SSH/systemd tasks and an obsolete claim that `k8s/staging/network-policy.yaml` is absent. ADR-011 selects Kubernetes staging; the current repository contains a default-deny NetworkPolicy and a backup CronJob. Their presence does not mean a cluster is provisioned or qualified. Use `docs/software/architecture/adr/ADR-011-kubernetes-staging-platform.md`, `docs/software/operations/KUBERNETES-STAGING-PLAN.md`, `docs/software/operations/pre-deployment-runbook.md` and the current `production-runbook.md` Phase 7 table for active requirements. Retain the observations below as history only; do not execute the VM/SSH/systemd checklist or report the old missing-policy finding as current.
+
 **Phase:** 7 provision  
 **Date:** 2026-12-24  
 **Commit:** 02ce193e0a901942e1cb6ef62ddaf19d5a3215e9 (worktree clean, main == origin/main)  

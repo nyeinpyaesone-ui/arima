@@ -534,15 +534,19 @@ async fn create_run(
         }
     };
     let (output, tools_used) = if let Some(call) = first_output.tool_call.as_ref() {
+        let expected_ai_role =
+            std::env::var("ARIMA_DB_AI_USER").unwrap_or_else(|_| "arima_ai".to_owned());
         let execution = match ai_tools::execute_read_tool(
             &pool,
             ai_pool.as_ref(),
-            &std::env::var("ARIMA_DB_AI_USER").unwrap_or_else(|_| "arima_ai".to_owned()),
-            actor.tenant_id,
-            actor.user_id,
-            &actor,
+            ai_tools::ToolExecutionContext {
+                expected_ai_role: &expected_ai_role,
+                tenant_id: actor.tenant_id,
+                actor_id: actor.user_id,
+                principal: &actor,
+                audit: ai_tools::ToolAuditContext::ai_agent_run(run_id),
+            },
             call,
-            ai_tools::ToolAuditContext::ai_agent_run(run_id),
         )
         .await
         {

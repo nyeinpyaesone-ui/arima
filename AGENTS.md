@@ -4,6 +4,12 @@ Compact engineering instructions for agents working in this repo. `README.md` is
 
 Keep this file stable: volatile facts (migration head, toolchain/dependency versions) are referenced or derived, never duplicated here, so routine changes don't churn the instructions.
 
+## Execution sequence (v0.1.0)
+
+- The maintained execution plan is `docs/software/operations/ERP-IMPLEMENTATION-ROADMAP.md`: phase checklist (0–6), exit gates, AI coordinator boundary, and live readiness status. Work business slices in its dependency order; a passing unit test alone does not complete a capability.
+- `docs/software/operations/history/` holds retired plan snapshots (master/remaining implementation plans) — never use them as current truth.
+- Ship-pipeline state lives in `.ship/` (`.ship/state.yml`, artifacts, gates). Gate fields (`gate_passed`, `commit_sha`, phase pointer) are owned by the gate script; never hand-edit them.
+
 ## Architecture at a glance
 
 Index of the main components; each entry points to the structured doc that owns the rules.

@@ -7,7 +7,7 @@
 
 ## Context
 
-ARIMA's canonical backend is Rust/Axum with PostgreSQL as the authoritative business and financial store. The existing production runtime remains on the Python/FastAPI compatibility path. The repository has Rust API and outbox-worker container build definitions, but no Kubernetes manifests or qualified Kubernetes environment. The project owner has explicitly selected Kubernetes as the authoritative hosting platform and limited this authorization to staging.
+ARIMA's canonical backend is Rust/Axum with PostgreSQL as the authoritative business and financial store. The existing production runtime remains on the Python/FastAPI compatibility path. At the time this decision was made, the repository had Rust API and outbox-worker container build definitions but no Kubernetes manifests or qualified Kubernetes environment. The repository now contains staging manifests under `k8s/staging/`, including a default-deny NetworkPolicy and backup CronJob; their presence is not evidence of a provisioned or qualified cluster. The project owner selected Kubernetes as the authoritative hosting platform for isolated staging only.
 
 ## Decision
 

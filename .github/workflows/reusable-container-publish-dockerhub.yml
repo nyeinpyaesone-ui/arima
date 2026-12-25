@@ -26,6 +26,13 @@ on:
         required: false
         type: string
         default: ""
+    secrets:
+      DOCKER_USER:
+        description: "Docker Hub username/org"
+        required: true
+      DOCKER_PASSWORD:
+        description: "Docker Hub password or access token"
+        required: true
     outputs:
       api-digest:
         description: "Registry-reported digest for the published Rust API image"

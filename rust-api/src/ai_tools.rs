@@ -359,8 +359,8 @@ mod tests {
 
     #[tokio::test]
     async fn main_runtime_role_cannot_be_used_as_the_ai_pool() {
-        let url = std::env::var("RUST_DATABASE_URL")
-            .expect("isolated runtime database URL is required");
+        let url =
+            std::env::var("RUST_DATABASE_URL").expect("isolated runtime database URL is required");
         let pool = sqlx::postgres::PgPoolOptions::new()
             .max_connections(2)
             .connect(&url)

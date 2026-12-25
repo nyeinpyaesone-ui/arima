@@ -301,10 +301,9 @@ jobs:
         docker.io/${{ github.repository_owner }}/arima-rust-api:${{ needs.validate-version.outputs.version }}
       worker-tags: |
         docker.io/${{ github.repository_owner }}/arima-outbox-worker:${{ needs.validate-version.outputs.version }}
-      docker-user: ${{ secrets.DOCKER_USER }}
       deployment-instructions: |
-        Images published to Docker Hub under user `${{ secrets.DOCKER_USER }}`.
-        Pull with: `docker pull docker.io/${{ secrets.DOCKER_USER }}/arima-rust-api:<tag>`
+        Images published to the repository's configured Docker Hub account.
+        Pull with the configured Docker Hub namespace and release tag.
     secrets:
       DOCKER_USER: ${{ secrets.DOCKER_USER }}
       DOCKER_PASSWORD: ${{ secrets.DOCKER_PASSWORD }}

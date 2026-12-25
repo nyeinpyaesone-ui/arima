@@ -1,5 +1,7 @@
 # ARIMA MVP v0.1.0 — Release Evidence
 
+> **Historical qualification record.** This file records evidence for the exact artifact SHA named below; it is not qualification evidence for the current branch head or any later commit. Re-run the required exact-head checks and obtain the outstanding G6/G7 approvals before making a release or deployment decision. Historical green runs must not be copied forward.
+
 **Artifact:** commit `9eb7d2bcae93d7851b921becf94bdb4ac2ddd1ae` (code-qualified head; docs/CI-only follow-up commits on this branch change no application code)
 **Branch:** `feat/mvp-v0.1.0` (pushed to origin)
 **CI runs:** `50778755838` (`arima-core-qualification.yml`, `workflow_dispatch`) and `50783730913` (`pull_request`) — both `success` on exact head `9eb7d2b`

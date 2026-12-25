@@ -88,10 +88,10 @@ jobs:
           # Write multi-line outputs safely using $'\n' (avoids YAML literal-block issues)
           {
             echo "api-tags<<'EOF'"
-            printf '%s\n' ${API_TAGS}
+            printf '%s\n' "$API_TAGS"
             echo "EOF"
             echo "worker-tags<<'EOF'"
-            printf '%s\n' ${WORKER_TAGS}
+            printf '%s\n' "$WORKER_TAGS"
             echo "EOF"
             echo "version=${VERSION}"
           } >> "$GITHUB_OUTPUT"

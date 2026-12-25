@@ -357,6 +357,44 @@ mod tests {
         );
     }
 
+    #[tokio::test]
+    async fn main_runtime_role_cannot_be_used_as_the_ai_pool() {
+        let url = std::env::var("RUST_DATABASE_URL")
+            .expect("isolated runtime database URL is required");
+        let pool = sqlx::postgres::PgPoolOptions::new()
+            .max_connections(2)
+            .connect(&url)
+            .await
+            .expect("isolated runtime database must accept connections");
+        let tenant_id = Uuid::new_v4();
+        let actor_id = Uuid::new_v4();
+        let principal = crate::auth::Principal {
+            user_id: actor_id,
+            tenant_id,
+            permissions: vec![SUPPLIERS_READ_PERMISSION.to_owned()],
+        };
+        let call = ToolCall {
+            name: SEARCH_SUPPLIERS_TOOL.to_owned(),
+            arguments: json!({"query":"Acme"}),
+        };
+
+        let result = execute_read_tool(
+            &pool,
+            Some(&pool),
+            ToolExecutionContext {
+                expected_ai_role: "arima_ai",
+                tenant_id,
+                actor_id,
+                principal: &principal,
+                audit: ToolAuditContext::ai_agent_run(Uuid::new_v4()),
+            },
+            &call,
+        )
+        .await;
+
+        assert_eq!(result.err(), Some(StatusCode::SERVICE_UNAVAILABLE));
+    }
+
     #[test]
     fn registry_accepts_only_tenant_scoped_supplier_search() {
         let valid = ToolCall {

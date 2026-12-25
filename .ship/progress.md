@@ -25,3 +25,10 @@ Artifacts: .ship/logs/5-fix/verification.log, .ship/artifacts/5-fix.md, .ship/ha
 ## Next
 
 - Phase 6 — prod_prep (gated on origin/main == 4d7999c and CI fmt/clippy green).
+
+## 2026-12-25 · Stage/status correction (systematic)
+
+- **Source of truth:** `.ship/state.yml` (current_phase=7 provision, last_completed_phase=6; phases 4_qa/5_fix/6_prod_prep all `done` + `gate_passed: true`).
+- **Stale note corrected:** the previous "Next: Phase 6 — prod_prep..." entry is outdated; phase 6 is already gated/done per state. Actual next work is **Phase 7 — provision** (per state), subject to its gate/checks.
+- **Git reality (verified now):** `main` is ahead 1 of `origin/main` (`6a8f7de` lint fix on top of `d2b264b`; `origin/main` = `d2b264b`). The earlier "origin/main differs from 4d7999c" note is stale.
+- **Untracked-in-ship follow-up:** `6a8f7de` (migration 0036 ruff RET501 lint fix) is a post-gate local commit not recorded in ship gate/state; it is behavior-preserving and ruff/pytest verified locally (DB-backed cargo tests not re-run).

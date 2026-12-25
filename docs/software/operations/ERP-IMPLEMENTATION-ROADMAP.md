@@ -110,6 +110,8 @@ The user has explicitly requested a bounded AI coordinator as part of the curren
 
 **Current limitation:** the first implementation can search supplier code/name only. It does not read other ERP records, create ERP drafts, or execute approvals. The configured LLM endpoint is an optional external dependency; the ERP API remains usable when it is unavailable.
 
+**Security follow-up (open):** `ARIMA_DB_AI_URL` is currently optional; when unset, `rust-api/src/ai_tools.rs` executes the fixed supplier-search SELECT on the main application pool. The query is allowlisted and read-only in application logic, but this fallback does not provide database-role isolation. Before enabling AI tool execution in a shared or hosted environment, either require the dedicated least-privilege `arima_ai` pool and fail closed when it is unavailable, or disable the tool. Acceptance: a negative test proves the tool cannot execute without the dedicated pool, and DB grants prove the AI identity has only the intended column-level SELECT.
+
 ## QA follow-ups — phase-4 panel re-run (2026-12-23)
 
 Verified findings from the 2026-12-23 expert QA re-run (`audits/verified.md`, HEAD `0cc77c8` on `fix/devops-audit-remediation`). Majors route to the Fix phase (ship pipeline phase 5); minors are Next items here.

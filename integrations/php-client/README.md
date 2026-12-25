@@ -73,7 +73,7 @@ Identity is currently exposed at `/api/v1/me`; ERP business routes such as
 `/api/v1/procurement/suppliers`, `/api/v1/sales/orders`, and
 `/api/v1/finance/receivables` are mounted beneath `/api/v1`. The client
 preserves those paths exactly. See
-[`docs/integration/API-CONTRACT.md`](../../docs/integration/API-CONTRACT.md).
+[`docs/software/integration/API-CONTRACT.md`](../../docs/software/integration/API-CONTRACT.md).
 
 ## Safety behavior
 

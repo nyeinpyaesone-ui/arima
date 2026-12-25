@@ -7,14 +7,14 @@ on:
       - "integrations/php-client/**"
       - "api/openapi.yaml"
       - ".github/workflows/php-integration.yml"
-      - "docs/integration/API-CONTRACT.md"
+      - "docs/software/integration/API-CONTRACT.md"
   push:
     branches: [main]
     paths:
       - "integrations/php-client/**"
       - "api/openapi.yaml"
       - ".github/workflows/php-integration.yml"
-      - "docs/integration/API-CONTRACT.md"
+      - "docs/software/integration/API-CONTRACT.md"
 
 permissions:
   contents: read

@@ -8,12 +8,12 @@ This page is the short orientation and entry point. Detailed user instructions, 
 
 | If you are... | Start here |
 | --- | --- |
-| An end user or evaluator | [ARIMA user guide](docs/user/USER-GUIDE.md) |
+| An end user or evaluator | [ARIMA user guide](docs/software/user/USER-GUIDE.md) |
 | Evaluating the browser experience | [Browser preview guide](web/README.md) |
-| Setting up or changing the code | [Developer guide](docs/development/DEVELOPER-GUIDE.md) and [AGENTS.md](AGENTS.md) |
-| Reviewing architecture or integration boundaries | [Documentation index](docs/README.md) and accepted [architecture decisions](docs/README.md#architecture-and-decisions) |
+| Setting up or changing the code | [Developer guide](docs/agents/DEVELOPER-GUIDE.md) and [AGENTS.md](AGENTS.md) |
+| Reviewing architecture or integration boundaries | [Documentation index](docs/README.md) and accepted [architecture decisions](docs/README.md#architecture-and-technical-decisions) |
 | Operating an environment | [Operations documentation](docs/README.md#operations-and-support) |
-| Tracking delivery and future goals | [ERP implementation roadmap](docs/operations/ERP-IMPLEMENTATION-ROADMAP.md) |
+| Tracking delivery and future goals | [ERP implementation roadmap](docs/software/operations/ERP-IMPLEMENTATION-ROADMAP.md) |
 
 ## Product scope
 
@@ -34,7 +34,7 @@ The repository includes a dependency-free browser preview served by the Rust API
 
 The preview currently uses a user-supplied OIDC access token held in page memory; it does not yet provide a production-grade login and session lifecycle. Use only an approved test environment and test data. A successful readiness check confirms API/database availability, not authentication or business-workflow qualification.
 
-Read the [user guide](docs/user/USER-GUIDE.md) before evaluating the preview. It explains safe access, supported behavior, limitations and support boundaries.
+Read the [user guide](docs/software/user/USER-GUIDE.md) before evaluating the preview. It explains safe access, supported behavior, limitations and support boundaries.
 
 ## Architecture at a glance
 
@@ -47,9 +47,9 @@ Read the [user guide](docs/user/USER-GUIDE.md) before evaluating the preview. It
 | Identity and authorization | OIDC/JWKS identity validation combines with server-side identity, membership and permission records, tenant-scoped transactions and PostgreSQL RLS. |
 | Browser client | `web/` is a vanilla HTML/CSS/JavaScript preview embedded and served at `/app/`; it is not a separate React/Vite production frontend. |
 | Background delivery | A Rust outbox worker delivers PostgreSQL outbox events at least once; receivers must deduplicate using stable event identity. |
-| Optional cache | Redis is optional, cache/coordination-only and non-authoritative; see [Redis cache and streams policy](docs/operations/redis-best-practices.md). It must not own financial or inventory truth, idempotency or durable outbox delivery. |
+| Optional cache | Redis is optional, cache/coordination-only and non-authoritative; see [Redis cache and streams policy](docs/software/operations/redis-best-practices.md). It must not own financial or inventory truth, idempotency or durable outbox delivery. |
 
-Keep the modular-monolith boundary. New services, brokers, mandatory infrastructure dependencies, frontend build systems or alternative schema-migration systems require demonstrated need and an accepted architecture decision. See the [target architecture](docs/architecture/ARIMA-TARGET-ARCHITECTURE.md).
+Keep the modular-monolith boundary. New services, brokers, mandatory infrastructure dependencies, frontend build systems or alternative schema-migration systems require demonstrated need and an accepted architecture decision. See the [target architecture](docs/software/architecture/ARIMA-TARGET-ARCHITECTURE.md).
 
 ## Developer quickstart
 
@@ -79,17 +79,17 @@ Stop the API and Nginx services while preserving the local PostgreSQL volume:
 bash scripts/arima-rust.sh down
 ```
 
-For setup details, build/test commands and prerequisites, use the [developer guide](docs/development/DEVELOPER-GUIDE.md) and [AGENTS.md](AGENTS.md). Local credentials are created in the ignored `.devcontainer/.env`; never commit that file or replace credentials for an existing database volume.
+For setup details, build/test commands and prerequisites, use the [developer guide](docs/agents/DEVELOPER-GUIDE.md) and [AGENTS.md](AGENTS.md). Local credentials are created in the ignored `.devcontainer/.env`; never commit that file or replace credentials for an existing database volume.
 
 ## Configuration and security
 
-The complete environment-variable inventory and secret-handling contract live in [environment variables and secrets](docs/operations/environment-variables.md). Do not duplicate the variable inventory here.
+The complete environment-variable inventory and secret-handling contract live in [environment variables and secrets](docs/software/operations/environment-variables.md). Do not duplicate the variable inventory here.
 
 Keep credentials in approved secret stores or ignored local development files. Never commit secrets, local credential files, database dumps, tokens or production configuration. API and outbox worker processes must use dedicated least-privilege database identities; migration credentials must not be exposed to runtime processes.
 
 ## Development and verification
 
-Use the committed `rust-api/Cargo.lock` and `--locked` for Cargo build, test and qualification commands. Canonical commands and prerequisites are maintained in [AGENTS.md](AGENTS.md) and the [developer guide](docs/development/DEVELOPER-GUIDE.md).
+Use the committed `rust-api/Cargo.lock` and `--locked` for Cargo build, test and qualification commands. Canonical commands and prerequisites are maintained in [AGENTS.md](AGENTS.md) and the [developer guide](docs/agents/DEVELOPER-GUIDE.md).
 
 A check proves only the behavior it actually executes:
 
@@ -98,7 +98,7 @@ A check proves only the behavior it actually executes:
 - A successful build, health check, migration or deployment does not by itself qualify an ERP business lifecycle.
 - Qualification evidence must apply to the exact commit being reviewed; an earlier green run does not qualify a later commit.
 
-Follow the [Engineering Playbook](docs/development/ENGINEERING-PLAYBOOK.md) for change, review and verification discipline.
+Follow the [Engineering Playbook](docs/agents/ENGINEERING-PLAYBOOK.md) for change, review and verification discipline.
 
 ## Product direction and release goals
 
@@ -106,7 +106,7 @@ The future target is a secure, tenant-isolated ERP platform with qualified end-t
 
 The MVP sequence is dependency-driven: platform and CI qualification; security and database controls; procurement and inventory; sales and fulfillment; POS and finance; integration and recovery; staging and release evidence; then a separately approved production cutover.
 
-The [ERP implementation roadmap](docs/operations/ERP-IMPLEMENTATION-ROADMAP.md) is the single source for current status, blockers, priorities, acceptance criteria and release gates. Do not infer completion from this summary or from source-code presence.
+The [ERP implementation roadmap](docs/software/operations/ERP-IMPLEMENTATION-ROADMAP.md) is the single source for current status, blockers, priorities, acceptance criteria and release gates. Do not infer completion from this summary or from source-code presence.
 
 ## Documentation and contribution
 

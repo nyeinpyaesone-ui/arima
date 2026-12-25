@@ -247,7 +247,7 @@ jobs:
           - PostgreSQL backup/restore recovery
 
           ### Environment Variables
-          See [environment-variables.md](docs/operations/environment-variables.md) for configuration.
+          See [environment-variables.md](docs/software/operations/environment-variables.md) for configuration.
           EOF
           sed -i -e "s/@TAG@/$TAG/g" -e "s/@VERSION@/$VERSION/g" \
             -e "s/@COMMIT@/$COMMIT/g" -e "s/@API_DIGEST@/$API_DIGEST/g" \

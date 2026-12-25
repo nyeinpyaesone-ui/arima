@@ -1,9 +1,9 @@
 <!--
 Thank you for contributing to ARIMA. Before opening this PR:
 
-1. Read docs/development/ENGINEERING-PLAYBOOK.md and docs/development/CODING-STANDARDS.md
+1. Read docs/agents/ENGINEERING-PLAYBOOK.md and docs/agents/CODING-STANDARDS.md
 2. Ensure the change is on a clean branch off origin/main
-3. Run the applicable qualification chain (see AGENTS.md "Commands")
+3. Run the applicable qualification chain (see `docs/agents/DEVELOPER-GUIDE.md` — Commands)
 4. Never commit secrets, tokens, or production DB URLs
 
 Replace each [bracketed] placeholder. Remove empty sections if not applicable.
@@ -100,7 +100,7 @@ List anything this PR deliberately leaves out, with a reference (issue/ADR) if t
 ## Checklist
 
 - [ ] Branch is off `origin/main`, clean tree
-- [ ] Relevant AGENTS.md quick-map follow-ups completed
+- [ ] Relevant change-type follow-ups completed (see `docs/agents/DEVELOPER-GUIDE.md` — Change-type follow-ups)
 - [ ] `cargo fmt` / `cargo clippy -D warnings` clean
 - [ ] `cargo test --all-targets --all-features` green (or skips documented)
 - [ ] OpenAPI + coverage script updated
@@ -112,4 +112,4 @@ List anything this PR deliberately leaves out, with a reference (issue/ADR) if t
 
 ---
 
-**Reviewer note:** This PR touches [business route / service route / outbox worker / migration / k8s manifest / CI workflow]. Apply the corresponding AGENTS.md quick-map rules.
+**Reviewer note:** This PR touches [business route / service route / outbox worker / migration / k8s manifest / CI workflow]. Apply the corresponding change-type follow-ups (see `docs/agents/DEVELOPER-GUIDE.md` — Change-type follow-ups).

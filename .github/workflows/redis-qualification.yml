@@ -8,7 +8,7 @@ on:
       - ".devcontainer/**"
       - ".github/workflows/arima-core-qualification.yml"
       - ".github/workflows/redis-qualification.yml"
-      - "docs/operations/redis-best-practices.md"
+      - "docs/software/operations/redis-best-practices.md"
       - "scripts/qualification/redis-cache-qualification.sh"
       - "scripts/qualification/redis-container-smoke.sh"
   pull_request:
@@ -17,7 +17,7 @@ on:
       - ".devcontainer/**"
       - ".github/workflows/arima-core-qualification.yml"
       - ".github/workflows/redis-qualification.yml"
-      - "docs/operations/redis-best-practices.md"
+      - "docs/software/operations/redis-best-practices.md"
       - "scripts/qualification/redis-cache-qualification.sh"
       - "scripts/qualification/redis-container-smoke.sh"
   workflow_dispatch:

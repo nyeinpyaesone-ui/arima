@@ -35,6 +35,14 @@ pub struct ToolAuditContext {
     pub denied_action: &'static str,
 }
 
+pub struct ToolExecutionContext<'a> {
+    pub expected_ai_role: &'a str,
+    pub tenant_id: Uuid,
+    pub actor_id: Uuid,
+    pub principal: &'a crate::auth::Principal,
+    pub audit: ToolAuditContext,
+}
+
 impl ToolAuditContext {
     pub fn ai_agent_run(run_id: Uuid) -> Self {
         Self {
@@ -121,13 +129,16 @@ fn require_ai_pool(ai_pool: Option<&PgPool>) -> Result<&PgPool, StatusCode> {
 pub async fn execute_read_tool(
     pool: &PgPool,
     ai_pool: Option<&PgPool>,
-    expected_ai_role: &str,
-    tenant: Uuid,
-    actor: Uuid,
-    principal: &crate::auth::Principal,
+    context: ToolExecutionContext<'_>,
     call: &ToolCall,
-    audit: ToolAuditContext,
 ) -> Result<ToolExecution, StatusCode> {
+    let ToolExecutionContext {
+        expected_ai_role,
+        tenant_id: tenant,
+        actor_id: actor,
+        principal,
+        audit,
+    } = context;
     if !validate_tool_call(call) {
         return Err(StatusCode::BAD_REQUEST);
     }

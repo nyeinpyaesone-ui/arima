@@ -205,7 +205,7 @@ jobs:
           RUNTIME_PASSWORD: ${{ github.run_id }}-${{ github.run_attempt }}-core-ci
           OUTBOX_PASSWORD: ${{ github.run_id }}-${{ github.run_attempt }}-outbox-ci
           MIGRATOR_PASSWORD: ${{ github.run_id }}-${{ github.run_attempt }}-migrator-ci
-          AI_PASSWORD: ${{ github.run_id }}-${{ github.run_attempt }}-ai-ci
+          AI_PASSWORD: ${{ github.run_id }}-${{ github.run_attempt }}-arima-ai-ci-password-2026-unique
         shell: bash
         run: |
           set -Eeuo pipefail

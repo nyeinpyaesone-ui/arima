@@ -20,6 +20,12 @@ Index of the main components; each entry points to the structured doc that owns 
 - **API contract:** `api/openapi.yaml`; business routes are nested under `/api/v1` by the Rust router in `rust-api/src/main.rs`. Rules: `docs/software/integration/API-CONTRACT.md`, `docs/agents/ENGINEERING-PLAYBOOK.md`.
 - **Runtime ACL contract:** `scripts/db/verify-runtime-security.sql`. Rules: `docs/software/architecture/rls-audit.md`, `docs/software/architecture/transaction-boundaries.md`.
 
+## Data fetching
+
+- Frontend business API calls go through `procurementRequest()` in `web/app.js` (Bearer token, automatic `Idempotency-Key` on mutations, 12s timeout, `/api/v1` prefix). Do not add raw `fetch()` for business endpoints; direct `fetch` is only for health, `/app/config.json`, and OIDC discovery/token endpoints.
+- Rust outbound HTTP (JWKS in `auth.rs`, `ai_provider.rs`, outbox delivery) uses bounded `reqwest` clients: explicit timeout + `redirect(Policy::none())`. Keep that pattern for any new client.
+- Never hold a DB transaction across a network call: token/JWKS verification completes before `pool.begin()`; AI provider calls happen after commit; outbox claim commits before HTTP delivery. Rules: `docs/software/architecture/transaction-boundaries.md` (core rules 3 and 8).
+
 ## Commands
 
 Commands are defined in `opencode.json` (`/arima-check`, `/arima-qualify`, `/arima-review`) and documented in `docs/agents/DEVELOPER-GUIDE.md`.

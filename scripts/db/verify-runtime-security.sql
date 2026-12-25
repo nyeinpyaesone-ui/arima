@@ -26,7 +26,7 @@ BEGIN
        AND a.attnum > 0
        AND NOT a.attisdropped
      WHERE n.nspname = 'public'
-       AND c.relkind IN ('r', 'p')
+       AND c.relkind IN ('r', 'p', 'v', 'm', 'f')
        AND (a.attname IS NOT NULL OR c.relname = 'tenants')
        AND c.relname <> 'integration_outbox_tenants'
        AND (NOT c.relrowsecurity OR NOT c.relforcerowsecurity)
@@ -944,10 +944,10 @@ SELECT 1 / CASE WHEN
     AND NOT has_function_privilege(:'ai_user','public.arima_outbox_tenant_ids()','EXECUTE')
 THEN 1 ELSE 0 END;
 
--- Catch-all: arima_ai must hold no table-level privileges on any table
--- except public.suppliers (column-SELECT on four named columns only). This
--- prevents a future table added without a corresponding REVOKE ALL from
--- silently leaking access to the AI role.
+-- Catch-all: arima_ai must hold no table or column privileges on any public
+-- relation except public.suppliers (SELECT on four named columns only). This
+-- includes views, materialized views and foreign tables, and prevents future
+-- objects or stale column ACLs from silently widening the AI role.
 DO $$
 DECLARE
     leaked_table text;

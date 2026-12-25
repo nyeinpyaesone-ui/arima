@@ -111,6 +111,7 @@ Every change records its scope, affected contracts, migration impact, exact vali
 
 - Rust DB-backed tests panic on missing env: direct DB fixtures need `ARIMA_DB_ADMIN_URL`; readiness/handler tests need `RUST_DATABASE_URL` (handler fixtures using `connect_pools` also need `ARIMA_DB_ADMIN_URL`).
 - Outbox integration test skips when either `ARIMA_DB_ADMIN_URL` or `ARIMA_OUTBOX_DATABASE_URL` is unset — a green run without them does not cover the outbox; `ARIMA_REQUIRE_OUTBOX_TEST=1` turns skips into failures.
+- Rust Redis rate-limit integration tests skip when `ARIMA_REDIS_TEST_URL` is unset — a green run without it does not cover the Redis backend; `ARIMA_REQUIRE_REDIS_TEST=1` turns skips into failures (CI `rust-core-qualification` sets both).
 - Python `pytest` skips DB integration tests when `DATABASE_URL`/`RUST_DATABASE_URL` are unset; `ARIMA_REQUIRE_DB_TESTS=1` turns skips into failures and requires both variables at configure.
 
 ## Known traps (look present but are not)

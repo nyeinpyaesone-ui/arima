@@ -28,6 +28,7 @@ struct MetricState {
     duration_sum_seconds: BTreeMap<String, f64>,
     duration_count: BTreeMap<String, u64>,
     errors: BTreeMap<&'static str, u64>,
+    rate_limit: BTreeMap<&'static str, u64>,
 }
 
 impl Metrics {
@@ -54,6 +55,14 @@ impl Metrics {
         } else if status.is_server_error() {
             *state.errors.entry("server").or_default() += 1;
         }
+    }
+
+    pub(crate) fn record_rate_limit(&self, outcome: &'static str) {
+        let mut state = self
+            .state
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        *state.rate_limit.entry(outcome).or_default() += 1;
     }
 
     pub(crate) fn render(
@@ -129,6 +138,14 @@ impl Metrics {
             let count = state.errors.get(class).copied().unwrap_or_default();
             output.push_str(&format!(
                 "arima_http_errors_total{{class=\"{class}\"}} {count}\n"
+            ));
+        }
+        output.push_str("# HELP arima_rate_limit_total Rate-limit decisions by outcome (allowed, denied, error).\n");
+        output.push_str("# TYPE arima_rate_limit_total counter\n");
+        for outcome in ["allowed", "denied", "error"] {
+            let count = state.rate_limit.get(outcome).copied().unwrap_or_default();
+            output.push_str(&format!(
+                "arima_rate_limit_total{{outcome=\"{outcome}\"}} {count}\n"
             ));
         }
         output

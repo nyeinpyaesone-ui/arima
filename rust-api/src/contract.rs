@@ -340,6 +340,7 @@ mod tests {
         assert!(OPENAPI_SPEC.contains("operationId: getLiveHealth"));
         assert!(OPENAPI_SPEC.contains("operationId: getReadyHealth"));
         assert!(OPENAPI_SPEC.contains("name: Idempotency-Key"));
+        assert!(OPENAPI_SPEC.contains("TooManyRequests:"));
         assert!(OPENAPI_SPEC.contains("DecimalString:"));
         assert!(OPENAPI_SPEC.contains("InvoicePostingRequest:"));
         assert!(OPENAPI_SPEC.contains("SettlementPostingRequest:"));

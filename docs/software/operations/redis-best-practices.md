@@ -1,16 +1,16 @@
 # Optional Redis cache and streams policy
 
-Redis is optional, ephemeral and non-authoritative in ARIMA. PostgreSQL remains the only source of business, financial, inventory, audit, idempotency, outbox and authorization truth. The repository does not currently link a Redis client into the Rust API, outbox worker or Python compatibility runtime; adding one requires a measured cache/coordination need, bounded tests and a deployment configuration that stays correct when Redis is absent or fails.
+Redis is optional, ephemeral and non-authoritative in ARIMA. PostgreSQL remains the only source of business, financial, inventory, audit, idempotency, outbox and authorization truth. The Rust API links a Redis client (`redis` 1.8, gated behind `ARIMA_REDIS_URL`) solely for the fail-open API rate limiter; the outbox worker and Python compatibility runtime link none. Adding further uses requires a measured cache/coordination need, bounded tests and a deployment configuration that stays correct when Redis is absent or fails.
 
 Use this policy if Redis is introduced or changed. The local `redis` Compose profile and CI qualification step already follow it.
 
-## Current audit-based wiring boundary (2026-12-23)
+## Wiring boundary (2026-12-23 audit; rate limiter wired 2026-12-25)
 
-Source audit found no Redis client dependency, runtime connection, rate limiter, search index or read-model projection in the Rust API, outbox worker or Python compatibility runtime. The only runtime cache is the bounded in-memory JWKS cache in `rust-api/src/auth.rs`. Therefore no application wiring is added now; Redis remains optional infrastructure and PostgreSQL remains authoritative.
+The 2026-12-23 source audit found no Redis client dependency, runtime connection, rate limiter, search index or read-model projection in the Rust API, outbox worker or Python compatibility runtime. Since then the measured need for API rate limiting (`ERP-XD-013`) wired exactly one client: `rust-api/src/rate_limit.rs`, gated behind `ARIMA_REDIS_URL`, fail-open on every Redis error, timeout or invalid configuration, keyed by the namespace contract below, with unit tests plus Redis-backed integration tests (skipped unless `ARIMA_REDIS_TEST_URL` is set; `ARIMA_REQUIRE_REDIS_TEST=1` turns skips into failures in CI). The only other runtime cache remains the bounded in-memory JWKS cache in `rust-api/src/auth.rs`. The outbox worker and Python compatibility runtime link no Redis client. Redis remains optional infrastructure and PostgreSQL remains authoritative.
 
-If a measured need appears, evaluate these candidates in order, with tenant-scoped keys and fail-open fallback to PostgreSQL:
+For further candidates, evaluate in order, with tenant-scoped keys and fail-open fallback to PostgreSQL:
 
-1. **API rate limiting (`ERP-XD-013`)** — per tenant/user/route-class token buckets returning `429` with `Retry-After`; key prefix `arima:<env>:v1:tenant:<tenant-uuid>:ratelimit:<route-class>:<scope>`.
+1. **API rate limiting (`ERP-XD-013`) — implemented 2026-12-25** (`rust-api/src/rate_limit.rs`): per tenant/user/route-class token buckets returning `429` with `Retry-After` and `RateLimit-Limit`/`RateLimit-Remaining`/`RateLimit-Reset` headers; key prefix `arima:<env>:v1:tenant:<tenant-uuid>:ratelimit:<route-class>:<scope>`.
 2. **Read-only report cache** — only posted-ledger/aging/statement queries after defining versioned invalidation and TTL jitter; never cache mutable financial state or authorization decisions.
 3. **Bounded ephemeral coordination streams** — only non-authoritative event/notification hints; durable delivery, retries, dead-letter and replay stay in the PostgreSQL outbox and operator scripts.
 

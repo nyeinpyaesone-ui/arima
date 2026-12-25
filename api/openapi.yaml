@@ -3461,6 +3461,37 @@ components:
         application/json:
           schema:
             $ref: '#/components/schemas/Error'
+    TooManyRequests:
+      description: >-
+        Request rate limit exceeded for the authenticated tenant/user route
+        class. Returned only when the optional Redis rate limiter is enabled
+        (`ARIMA_REDIS_URL`); the limiter fails open, so its absence never
+        changes this contract.
+      headers:
+        Retry-After:
+          description: Seconds until the next request is allowed.
+          schema:
+            type: integer
+            minimum: 1
+        RateLimit-Limit:
+          description: Per-minute request budget for the route class.
+          schema:
+            type: integer
+            minimum: 1
+        RateLimit-Remaining:
+          description: Tokens remaining in the bucket (0 when rate limited).
+          schema:
+            type: integer
+            minimum: 0
+        RateLimit-Reset:
+          description: Seconds until the bucket is fully refilled.
+          schema:
+            type: integer
+            minimum: 0
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
   schemas:
     AiAgentRunRequest:
       type: object

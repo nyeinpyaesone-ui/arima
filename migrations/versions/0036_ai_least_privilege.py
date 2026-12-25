@@ -96,4 +96,3 @@ def downgrade():
     least-privilege read access instead of being widened or stripped to zero
     access. Re-grant any environment-specific prior privileges out of band.
     """
-    return None

@@ -866,9 +866,52 @@ SELECT 1 / CASE WHEN
           AND rolcreaterole = false
           AND rolinherit = false
     )
-    AND has_any_column_privilege(:'ai_user','public.suppliers','SELECT')
+    AND has_schema_privilege(:'ai_user','public','USAGE')
+    AND NOT has_schema_privilege(:'ai_user','public','CREATE')
+    -- The supplier grant must remain column-level and limited to the four
+    -- fields returned by procurement.search_suppliers.
+    AND NOT has_table_privilege(:'ai_user','public.suppliers','SELECT')
+    AND NOT has_table_privilege(:'ai_user','public.suppliers','INSERT')
+    AND NOT has_table_privilege(:'ai_user','public.suppliers','UPDATE')
+    AND NOT has_table_privilege(:'ai_user','public.suppliers','DELETE')
+    AND NOT has_table_privilege(:'ai_user','public.suppliers','TRUNCATE')
+    AND NOT has_table_privilege(:'ai_user','public.suppliers','REFERENCES')
+    AND NOT has_table_privilege(:'ai_user','public.suppliers','TRIGGER')
+    AND has_column_privilege(:'ai_user','public.suppliers','id','SELECT')
+    AND has_column_privilege(:'ai_user','public.suppliers','code','SELECT')
+    AND has_column_privilege(:'ai_user','public.suppliers','name','SELECT')
+    AND has_column_privilege(:'ai_user','public.suppliers','is_active','SELECT')
     AND NOT has_any_column_privilege(:'ai_user','public.suppliers','INSERT')
     AND NOT has_any_column_privilege(:'ai_user','public.suppliers','UPDATE')
+    AND NOT has_any_column_privilege(:'ai_user','public.suppliers','REFERENCES')
+    AND NOT EXISTS (
+        SELECT 1
+        FROM pg_attribute a
+        WHERE a.attrelid = 'public.suppliers'::regclass
+          AND a.attnum > 0
+          AND NOT a.attisdropped
+          AND a.attname NOT IN ('id','code','name','is_active')
+          AND has_column_privilege(:'ai_user','public.suppliers',a.attname,'SELECT')
+    )
+    AND NOT EXISTS (
+        SELECT 1
+        FROM pg_class c
+        JOIN pg_namespace n ON n.oid = c.relnamespace
+        WHERE n.nspname = 'public'
+          AND c.relkind = 'S'
+          AND (
+              has_sequence_privilege(:'ai_user',c.oid,'USAGE')
+              OR has_sequence_privilege(:'ai_user',c.oid,'SELECT')
+              OR has_sequence_privilege(:'ai_user',c.oid,'UPDATE')
+          )
+    )
+    AND NOT EXISTS (
+        SELECT 1
+        FROM pg_proc p
+        JOIN pg_namespace n ON n.oid = p.pronamespace
+        WHERE n.nspname = 'public'
+          AND has_function_privilege(:'ai_user',p.oid,'EXECUTE')
+    )
     AND NOT has_table_privilege(:'ai_user','public.journal_entries','SELECT')
     AND NOT has_table_privilege(:'ai_user','public.journal_entries','INSERT')
     AND NOT has_table_privilege(:'ai_user','public.journal_entries','UPDATE')

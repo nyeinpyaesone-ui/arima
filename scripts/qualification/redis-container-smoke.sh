@@ -162,7 +162,11 @@ cap_drop="$("$RUNTIME" inspect --format '{{json .HostConfig.CapDrop}}' "$contain
 tmpfs="$("$RUNTIME" inspect --format '{{json .HostConfig.Tmpfs}}' "$container_id")"
 [[ "$tmpfs" == *'"/data"'* && "$tmpfs" == *"size=8m"* ]] || die "Container /data tmpfs is not bounded as expected."
 data_mount_types="$("$RUNTIME" inspect --format '{{range .Mounts}}{{if eq .Destination "/data"}}{{.Type}}{{end}}{{end}}' "$container_id")"
-test "$data_mount_types" = "tmpfs" || die "Container /data is not a tmpfs mount."
+# Docker Compose records the service-level tmpfs shorthand in HostConfig.Tmpfs
+# (asserted above) but does not always list it in .Mounts; podman exposes it
+# via .Mounts. Accept either runtime's evidence; the volume-mount assertion
+# below still rejects any persistent /data.
+[[ -z "$data_mount_types" || "$data_mount_types" == "tmpfs" ]] || die "Container /data is not a tmpfs mount."
 volume_mounts="$("$RUNTIME" inspect --format '{{range .Mounts}}{{if eq .Type "volume"}}{{.Destination}} {{end}}{{end}}' "$container_id")"
 test -z "$volume_mounts" || die "Redis container must not have persistent volume mounts: $volume_mounts"
 labels="$("$RUNTIME" inspect --format '{{json .Config.Labels}}' "$container_id")"

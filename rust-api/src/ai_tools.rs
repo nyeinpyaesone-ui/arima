@@ -114,6 +114,10 @@ pub fn validate_tool_call(call: &ToolCall) -> bool {
     !args.query.trim().is_empty() && args.query.len() <= 120
 }
 
+fn require_ai_pool(ai_pool: Option<&PgPool>) -> Result<&PgPool, StatusCode> {
+    ai_pool.ok_or(StatusCode::SERVICE_UNAVAILABLE)
+}
+
 pub async fn execute_read_tool(
     pool: &PgPool,
     ai_pool: Option<&PgPool>,
@@ -166,48 +170,36 @@ pub async fn execute_read_tool(
         Err(status) => return Err(status),
     }
 
-    // The suppliers SELECT runs through the least-privilege AI database role
-    // when a separate AI pool is configured; otherwise it falls back to the
-    // main application pool. Tenant context is transaction-local on either
-    // connection.
-    let rows = if let Some(ai_pool) = ai_pool {
-        let mut ai_tx = ai_pool
-            .begin()
-            .await
-            .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+    // Tool execution is disabled unless the dedicated least-privilege AI
+    // database pool is configured. Never run this SELECT through the main
+    // application pool.
+    let ai_pool = require_ai_pool(ai_pool)?;
+    let mut ai_tx = ai_pool
+        .begin()
+        .await
+        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+    domain::set_tenant(&mut ai_tx, tenant)
+        .await
+        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+    let rows = sqlx::query(
+        "SELECT id,code,name,is_active
+         FROM suppliers
+         WHERE tenant_id=$1 AND (code ILIKE $2 OR name ILIKE $2)
+         ORDER BY code
+         LIMIT 20",
+    )
+    .bind(tenant)
+    .bind(pattern)
+    .fetch_all(&mut *ai_tx)
+    .await
+    .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+    ai_tx
+        .commit()
+        .await
+        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
         domain::set_tenant(&mut ai_tx, tenant)
             .await
             .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
-        let fetched = sqlx::query(
-            "SELECT id,code,name,is_active
-             FROM suppliers
-             WHERE tenant_id=$1 AND (code ILIKE $2 OR name ILIKE $2)
-             ORDER BY code
-             LIMIT 20",
-        )
-        .bind(tenant)
-        .bind(pattern)
-        .fetch_all(&mut *ai_tx)
-        .await
-        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
-        ai_tx
-            .commit()
-            .await
-            .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
-        fetched
-    } else {
-        sqlx::query(
-            "SELECT id,code,name,is_active
-             FROM suppliers
-             WHERE tenant_id=$1 AND (code ILIKE $2 OR name ILIKE $2)
-             ORDER BY code
-             LIMIT 20",
-        )
-        .bind(tenant)
-        .bind(pattern)
-        .fetch_all(&mut *tx)
-        .await
-        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?
     };
     let suppliers = rows
         .iter()
@@ -234,13 +226,9 @@ pub async fn execute_read_tool(
     match audit_result {
         Ok(()) => {
             if tx.commit().await.is_err() {
-                if ai_pool.is_none() {
-                    return Err(StatusCode::SERVICE_UNAVAILABLE);
-                }
-                // On the separate ai_pool path the read-only SELECT has
-                // already committed on the AI connection. Treat the
-                // main-pool audit failure as non-fatal and emit a structured
-                // fallback log instead of discarding the read result.
+                // The read-only SELECT has already committed on the dedicated
+                // AI connection. Preserve the result but make the failed audit
+                // commit explicit in structured logs.
                 tracing::error!(
                     tenant = %tenant,
                     actor = %actor,
@@ -255,9 +243,6 @@ pub async fn execute_read_tool(
             }
         }
         Err(error) => {
-            if ai_pool.is_none() {
-                return Err(StatusCode::SERVICE_UNAVAILABLE);
-            }
             tracing::error!(
                 error = %error,
                 tenant = %tenant,
@@ -283,6 +268,14 @@ pub async fn execute_read_tool(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn missing_dedicated_ai_pool_fails_closed() {
+        assert_eq!(
+            require_ai_pool(None).err(),
+            Some(StatusCode::SERVICE_UNAVAILABLE)
+        );
+    }
 
     #[test]
     fn registry_accepts_only_tenant_scoped_supplier_search() {

@@ -10,7 +10,8 @@ state; update the pointers, not the rules, when ownership moves.
 
 - **Devcontainer (preferred):** `.devcontainer/devcontainer.json` — bootstraps
   via `scripts/dev-env-setup.sh --generate-env-only`, brings up the Compose
-  stack (API, nginx, PostgreSQL, Redis), forwards ports 8000/8080/5432, and
+  stack (API, nginx, PostgreSQL; Redis and outbox-worker are opt-in Compose
+  profiles), forwards ports 8000/8080/5432, and
   sets `ARIMA_REQUIRE_DB_TESTS=1` so DB tests run instead of skipping.
 - **Manual:** `scripts/dev-env-setup.sh` (env generation + stack),
   `scripts/arima-rust.sh` (runner commands; Docker/Podman auto-detection via
@@ -25,7 +26,8 @@ state; update the pointers, not the rules, when ownership moves.
 
 - `arima-core-qualification.yml` — pinned toolchain, `--locked`
   fmt/clippy/test/build, ephemeral digest-pinned PostgreSQL/Redis service
-  containers, alembic-head comparison (`scripts/ci/resolve-alembic-head.py`),
+  containers, inline single-`alembic heads` vs `alembic_version` comparison
+  (`release.yml` resolves the head via `scripts/ci/resolve-alembic-head.py`),
   Trivy scans of locally built images (`scripts/ci/install-trivy.sh`,
   `scripts/ci/scan-container-images.sh`).
 - Parallel gates: `dependency-security.yml` (dependency changes, weekly,
@@ -64,11 +66,13 @@ state; update the pointers, not the rules, when ownership moves.
   `kubernetes-staging-manifest-validation.yml` on `main` with `deploy=true`,
   `confirm=arima-staging`, `image-tag=<published tag>`; the tag is resolved to
   digests and re-scanned before apply.
-- **Release-chained:** `workflow_call` caller with `auto-deploy=true`,
-  `confirm=arima-staging`, `api-digest`, `worker-digest`; runs in
-  `environment: staging`, digest-pinned, with pre-apply scan and
-  captured-revision rollback. Called workflows receive secrets explicitly
-  (e.g. `KUBE_CONFIG_STAGING`), never implicitly.
+- **Release-chained (contract declared; no caller wired yet):** the workflow
+  accepts a `workflow_call` caller with `auto-deploy=true`,
+  `confirm=arima-staging`, `api-digest`, `worker-digest`; it runs in
+  `environment: staging`, digest-pins, pre-scans, and rolls back to the
+  captured revision. `release.yml` does not call it today — only manual
+  dispatch is wired. Called workflows receive secrets explicitly (e.g.
+  `KUBE_CONFIG_STAGING`), never implicitly.
 - Requests outside `main` fail closed. Deployment secrets live behind GitHub
   Environments with reviewers.
 - Manifests: `k8s/staging/` (api, outbox-worker, worker-config,
@@ -93,8 +97,10 @@ state; update the pointers, not the rules, when ownership moves.
 
 ## Asynchronous wiring between layers
 
-- **Chaining:** `workflow_call` links release → container publish → staging
-  deploy; each called workflow declares its required secrets and inputs
+- **Chaining:** `workflow_call` links release → container publish today; the
+  staging workflow declares a matching `workflow_call` contract (digests +
+  `KUBE_CONFIG_STAGING`) for a future release caller, but no caller is wired
+  yet. Each called workflow declares its required secrets and inputs
   explicitly.
 - **Digest handoff:** publish outputs are the only deploy inputs; staging
   re-scans the exact digests before applying, and rollback re-points to the

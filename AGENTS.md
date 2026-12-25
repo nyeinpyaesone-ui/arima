@@ -4,6 +4,14 @@ Compact engineering instructions for agents working in this repo. `README.md` is
 
 Keep this file stable: volatile facts (migration head, toolchain/dependency versions) are referenced or derived, never duplicated here, so routine changes don't churn the instructions.
 
+## Source-of-truth order
+
+- `docs/software/integration/ERP-DOMAIN-REQUIREMENTS.md` owns enterprise domain scope and requirements.
+- `docs/software/operations/ERP-IMPLEMENTATION-ROADMAP.md` owns MVP scope, implementation order, status, blockers and acceptance evidence.
+- `docs/software/architecture/` and its ADRs own technical boundaries and approved decisions.
+- This file indexes repository rules; `docs/agents/ENGINEERING-PLAYBOOK.md` and `docs/agents/CODING-STANDARDS.md` own engineering execution and review policy.
+- `README.md` is orientation only. Historical audits, `.ship/` snapshots and release-evidence records do not override current source documents or qualify a newer commit.
+
 ## Architecture at a glance
 
 Index of the main components; each entry points to the structured doc that owns the rules.

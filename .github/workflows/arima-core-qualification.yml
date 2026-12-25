@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - main
+      - devcontainer-qa
   pull_request:
     branches: [main]
   merge_group:

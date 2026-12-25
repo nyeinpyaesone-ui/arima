@@ -17,7 +17,7 @@ This is the maintained v0.1.0 execution sequence. Deliver complete, auditable bu
 
 - [x] Pin Rust toolchain and commit Cargo.lock.
 - [x] Establish Dev Container and isolated PostgreSQL Compose services.
-- [x] Separate admin, runtime, migration and outbox-worker database identities.
+- [x] Separate admin, runtime, migration, outbox-worker and read-only AI database identities.
 - [x] Retain Alembic as the only migration authority.
 - [ ] Pass exact-head Dev Container bootstrap, Compose validation and Rust/PostgreSQL qualification.
 - [ ] Verify all required CI jobs start and finish on the same exact PR head; distinguish skipped, queued, startup-failed and passed states.
@@ -110,7 +110,7 @@ The user has explicitly requested a bounded AI coordinator as part of the curren
 
 **Current limitation:** the first implementation can search supplier code/name only. It does not read other ERP records, create ERP drafts, or execute approvals. The configured LLM endpoint is an optional external dependency; the ERP API remains usable when it is unavailable.
 
-**Security follow-up (implementation changed; qualification still open):** `ARIMA_DB_AI_URL` remains optional for the AI planner, but `rust-api/src/ai_tools.rs` now returns `503 SERVICE_UNAVAILABLE` before supplier-query execution whenever the dedicated `arima_ai` pool is absent; the main application pool is never a fallback for the tool SELECT. A negative unit test covers the missing-pool rejection. Hosted tool enablement remains blocked until exact-head PostgreSQL qualification passes and the deployed `arima_ai` identity is independently verified to have only the intended column-level SELECT (including no write, schema, role, or RLS-bypass privileges).
+**Security follow-up (implementation changed; qualification still open):** `ARIMA_DB_AI_URL` remains optional for the AI planner, but `rust-api/src/ai_tools.rs` returns `503 SERVICE_UNAVAILABLE` before supplier-query execution when the dedicated pool is absent. It also attests the connected role name, restricted role attributes, schema access, and exact four supplier-column SELECT grant; it rejects any other public table/column/sequence/function grants or role memberships. The supplier read is never routed through the main runtime pool, and its result is withheld unless the main-pool audit transaction commits. Hosted tool enablement remains blocked until exact-head PostgreSQL qualification passes and the deployed `arima_ai` identity is independently verified.
 
 ## QA follow-ups — phase-4 panel re-run (2026-12-23)
 

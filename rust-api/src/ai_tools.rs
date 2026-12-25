@@ -267,41 +267,25 @@ pub async fn execute_read_tool(
         json!({"tool":call.name,"result_count":result_count,"query_hash":query_hash}),
     )
     .await;
-    match audit_result {
-        Ok(()) => {
-            if tx.commit().await.is_err() {
-                // The read-only SELECT has already committed on the dedicated
-                // AI connection. Preserve the result but make the failed audit
-                // commit explicit in structured logs.
-                tracing::error!(
-                    tenant = %tenant,
-                    actor = %actor,
-                    tool = %call.name,
-                    entity_type = audit.entity_type,
-                    entity_id = %audit.entity_id,
-                    action = audit.executed_action,
-                    result_count,
-                    query_hash = %query_hash,
-                    "AI tool audit commit failed after ai_pool read"
-                );
-            }
-        }
-        Err(error) => {
-            tracing::error!(
-                error = %error,
-                tenant = %tenant,
-                actor = %actor,
-                tool = %call.name,
-                entity_type = audit.entity_type,
-                entity_id = %audit.entity_id,
-                action = audit.executed_action,
-                result_count,
-                query_hash = %query_hash,
-                "AI tool audit write failed after ai_pool read"
-            );
-            let _ = tx.rollback().await;
-        }
+    if let Err(error) = audit_result {
+        tracing::error!(
+            error = %error,
+            tenant = %tenant,
+            actor = %actor,
+            tool = %call.name,
+            entity_type = audit.entity_type,
+            entity_id = %audit.entity_id,
+            action = audit.executed_action,
+            result_count,
+            query_hash = %query_hash,
+            "AI tool audit write failed after dedicated ai_pool read"
+        );
+        let _ = tx.rollback().await;
+        return Err(StatusCode::SERVICE_UNAVAILABLE);
     }
+    tx.commit()
+        .await
+        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
     Ok(ToolExecution {
         result: json!({"suppliers":suppliers,"count":result_count}),
         tool_name: call.name.clone(),

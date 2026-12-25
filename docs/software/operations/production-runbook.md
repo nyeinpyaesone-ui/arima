@@ -89,21 +89,19 @@ Status legend: **done** = present and verified in repo; **N/A** = not applicable
 3. Backup CronJob exists in `k8s/staging/backup-cronjob.yaml` but requires owner-supplied `BACKUP_DESTINATION` and `arima-api-secrets` secret; no live restore drill has been performed yet.
 4. Default-deny NetworkPolicy exists in `k8s/staging/network-policy.yaml` but requires owner-supplied narrow egress/ingress exceptions (CNI, DB destination/port, DNS, webhook egress) before staging can deploy.
 
-## Phase 7 provisioning progress (in-progress, owner-gated)
+## Phase 7 provisioning progress (Kubernetes staging; in-progress, owner-gated)
 
-| Step | Status | Evidence / owner action |
-|------|--------|------------------------|
-| Dedicated host SSH keypair (`ed25519`) | done | `~/.ssh/id_ed25519_arima_host` + `.pub` (mode `600`, never commit the private key) |
-| `~/.ssh/config` host alias (`arima-host`) | done | Entry added with placeholder `HostName <STAGING_HOST_IP>`, `User <DEPLOY_USER>`; owner fills real values |
-| Install public key on target host | owner | `ssh-copy-id -i ~/.ssh/id_ed25519_arima_host.pub <DEPLOY_USER>@<STAGING_HOST_IP>` |
-| Disable password auth on host | owner | `sshd_config`: `PasswordAuthentication no`, `PubkeyAuthentication yes` |
-| systemd units for API + worker | owner | `restart: unless-stopped`; `enable --now` |
-| Default-deny NetworkPolicy | done (manifest) / owner (exceptions) | `k8s/staging/network-policy.yaml` creates default-deny-all; owner adds narrow egress/ingress exceptions |
-| Backup CronJob | done (manifest) / owner (destination) | `k8s/staging/backup-cronjob.yaml` runs daily `pg_dump` at 02:00 UTC; owner sets `BACKUP_DESTINATION` and `arima-api-secrets` secret; restore drill not yet performed |
-| Backup timer installed + live restore test | owner | PITR/RPO ≤ 15 min / RTO ≤ 4 h; verify with `systemctl list-timers` and a real restore |
-| Staging slot (prod-like target) | owner | Separate compose/port or small VM for build-once → staging → prod |
-| Reverse proxy (Caddy/nginx) → app port | owner | Exclude `/metrics` from any public ingress |
-| Firewall: 80/443 + SSH only | owner | All other ports closed; private services on `127.0.0.1` |
-| Fail2ban / SSH rate limiting | owner | If internet-facing |
+ADR-011 selects Kubernetes as the only accepted staging platform. Do not treat a VM, SSH/systemd host, standalone Compose slot, or host firewall checklist as an alternate staging deployment model. Such infrastructure would require a separate accepted decision and must not be provisioned as part of this gate.
 
-These items map to the phase-7 gate checks: `ssh_key_only`, `firewall`, `services`, `timers`, `backup_restore_test`, `staging_reachable`. All remain BLOCKED until the owner supplies the 11 inputs listed in `.ship/handoffs/7-provision.yml` (KUBE_CONFIG_STAGING, STAGING_KUBE_CONTEXT, staging PostgreSQL roles, staging OIDC issuer, approved HTTPS webhook receiver, secret delivery mechanism, alert destination, backup/restore destination, default-deny NetworkPolicy, staging VM/host, dedicated ed25519 SSH keypair).
+| Requirement | Repository state | Remaining owner action |
+|-------------|-------------------|------------------------|
+| Kubernetes access | Workflow and namespace-scoped deployment path exist; no live cluster qualification is recorded here | Supply `KUBE_CONFIG_STAGING` and a non-production `STAGING_KUBE_CONTEXT` through the staging GitHub Environment |
+| Staging database and identities | Application uses PostgreSQL; staging topology is documented | Provision isolated staging PostgreSQL and separate runtime, worker, migration and read-only AI roles; verify non-owner, non-superuser, `NOBYPASSRLS` runtime identities |
+| Staging identity and integration | Configuration contracts are documented | Supply staging OIDC issuer/JWKS/tenant claim, approved HTTPS webhook receiver and out-of-band secret delivery |
+| Immutable release images | Tag-driven GHCR publishing and digest handoff are implemented | Publish and supply exact API and worker digests for the staging run |
+| Network isolation | Default-deny template exists at `k8s/staging/network-policy.yaml`; preflight rejects unsafe rules | Confirm CNI and owner-approved narrow ingress/egress exceptions for DNS, database and webhook destinations; validate against the live cluster |
+| Backup job | `k8s/staging/backup-cronjob.yaml` exists and schedules daily `pg_dump` | Supply `BACKUP_DESTINATION` and required secret; execute the job and complete a timed restore drill |
+| Observability and recovery | Health probes and rollback workflow are present | Supply alert destination/on-call ownership; verify logs, alerting, application rollback and database restore in staging |
+| Public ingress | Deliberately absent; staging services are ClusterIP-only | No ingress/domain/TLS work until separately approved; keep `/metrics` internal |
+
+The phase-7 gate remains blocked until these Kubernetes staging inputs and exact-artifact qualification evidence are present. The default-deny manifest and backup CronJob are repository artifacts, not proof that live policy, scheduled backups or a restore drill have succeeded. See `.ship/handoffs/7-provision.yml` for the historical owner-input record; reconcile it against this ADR and the current staging plan before treating its checklist as active.

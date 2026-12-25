@@ -1,0 +1,41 @@
+# Targeted allowlist for the full-history gitleaks scan (secret-scan.yml).
+# Every entry below was individually classified as a non-secret during the
+# 2026-12-25 CI triage (first real run of the gate; see audits/
+# health-2026-12-25.md). Adding entries requires the same evidence-based
+# review; do not widen scopes casually — prefer commit- or pattern-level
+# entries over path-level ones.
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Confirmed non-secret findings in arima history (2026-12-25 triage)"
+
+regexes = [
+  # SHA-256 content digests: the repo's non-negotiable zero-padded SHA-256 hex
+  # digest convention (AGENTS.md); .ship context packs record file digests.
+  '''^[0-9a-f]{64}$''',
+  # Test idempotency keys: <slug>-001 fixtures in tests/ and Rust test helpers.
+  # Idempotency keys are client-generated nonces, not credentials.
+  '''^[a-z0-9]+(?:-[a-z0-9]+)*-001$''',
+]
+
+commits = [
+  # Test-only OIDC signing fixtures (#[cfg(test)] TEST_OIDC_PRIVATE_KEY and its
+  # predecessor const PRIVATE_KEY), introduced in these commits; audit-verified
+  # as excluded from the production binary.
+  "79536d846f5b8cd4e118c363719a1564d350f7d1",
+  "f2d24ff00123d35c4160bc5a6230025e3f62b882",
+  # CI smoke-test placeholder bearer tokens: lowercase 'qualification…token'
+  # literals expected to receive 401/503 from a local container, in workflow
+  # history (one file since removed from the tree).
+  "74cf2318c882bb4aaeec56d43be2e4f8d8434e64",
+  "ec45cf6edf72ffc7a262e5ca3b0cda53b7f085e7",
+  "541450e4427b2f174feddbee32ce546fa0c5308c",
+  "51d97ba59077930a277b05535ddd352a476043d0",
+  # Historical .env.example SUPABASE_PUBLISHABLE_KEY: a publishable (public by
+  # design) key, since removed from the tree; no service_role key was ever
+  # committed (verified by git grep).
+  "73bb407573831f966045464dc4552d793672bd91",
+  "0421c231d8d185dd7bb7ba277d699ea2d985face",
+]

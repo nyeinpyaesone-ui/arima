@@ -1,4 +1,4 @@
-name: development
+name: Docker Hub Publish
 
 on:
   push:
@@ -19,7 +19,8 @@ permissions:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  # Publish path: never cancel an in-flight publish (github-actions.md concurrency policy).
+  cancel-in-progress: false
 
 jobs:
   resolve-tags:

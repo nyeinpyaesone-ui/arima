@@ -172,8 +172,8 @@ jobs:
       ARIMA_DB_RUNTIME_USER: arima_runtime
       ARIMA_DB_MIGRATOR_USER: arima_migrator
       ARIMA_DB_AI_USER: arima_ai
-      ARIMA_DB_AI_PASSWORD: ${{ github.run_id }}-${{ github.run_attempt }}-ai-ci
-      ARIMA_DB_AI_URL: postgres://arima_ai:${{ github.run_id }}-${{ github.run_attempt }}-ai-ci@127.0.0.1:5432/arima_ci
+      ARIMA_DB_AI_PASSWORD: ${{ github.run_id }}-${{ github.run_attempt }}-arima-ai-ci-password-2026-unique
+      ARIMA_DB_AI_URL: postgres://arima_ai:${{ github.run_id }}-${{ github.run_attempt }}-arima-ai-ci-password-2026-unique@127.0.0.1:5432/arima_ci
       ARIMA_OUTBOX_DATABASE_URL: postgres://arima_outbox_worker:${{ github.run_id }}-${{ github.run_attempt }}-outbox-ci@127.0.0.1:5432/arima_ci
       ARIMA_REQUIRE_OUTBOX_TEST: "1"
 

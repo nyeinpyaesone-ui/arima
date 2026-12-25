@@ -78,13 +78,19 @@ state; update the pointers, not the rules, when ownership moves.
 
 ## 5. Production — gated, not yet wired
 
-- **State:** no production environment or manifests exist. Ship phase 7
-  (provision) is blocked on provider checks and owner inputs
-  (`.ship/state.yml`, `.ship/progress.md`).
-- ADR-011/ADR-014 accept Kubernetes **staging** as the deploy platform;
-  production provisioning must complete first. Do not scaffold production
-  deploy automation ahead of it (no speculative infrastructure;
-  `docs/agents/ENGINEERING-PLAYBOOK.md` §13).
+- **State:** a production runtime does exist: the Python/FastAPI compatibility
+  service on Railway, using the repository-root Python `Dockerfile` (see
+  `secure-deployment-onboarding.md` and `pre-deployment-runbook.md`). What does
+  not exist is a production Kubernetes deployment path for the Rust runtime.
+- ADR-011/ADR-014 accept Kubernetes for **isolated staging only**. The checked-in
+  `k8s/staging/` manifests are templates, not evidence of a provisioned or
+  qualified cluster. Staging remains gated on owner-supplied cluster identity,
+  database, OIDC, webhook, secret delivery, immutable image digests, approved
+  narrow NetworkPolicy exceptions and recovery evidence.
+- Do not conflate the existing Python production service with a Rust production
+  cutover. The latter requires parity, security, staging, backup/restore,
+  rollback, independent review and explicit owner approval; no production
+  deployment, migration or infrastructure change is authorized by this page.
 - When provisioned, `production-runbook.md` and `pre-deployment-runbook.md`
   own the production procedure. Open owner/infra items recorded in the
   2026-12-25 health audit reconciliation (`audits/health-2026-12-25.md`):

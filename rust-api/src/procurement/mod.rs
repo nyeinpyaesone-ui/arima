@@ -835,13 +835,6 @@ mod tests {
         sqlx::query("INSERT INTO user_identities(id,tenant_id,user_id,issuer,subject) VALUES($1,$2,$3,'issuer','subject-b')")
             .bind(Uuid::new_v4()).bind(tenant_b).bind(user_b).execute(&admin).await
             .expect("link tenant B identity");
-        let identity_b = seed_identity(
-            &admin,
-            "procurement-cancel-b",
-            &["procurement.purchase_orders.cancel"],
-        )
-        .await;
-        let token_b = identity_b.token.clone();
 
         let supplier = Uuid::new_v4();
         let item = Uuid::new_v4();
@@ -950,6 +943,15 @@ mod tests {
         assert_eq!(not_found_status, StatusCode::NOT_FOUND);
 
         // Cross-tenant: tenant B tries to cancel tenant A's PO -> NOT_FOUND.
+        // seed_identity clobbers OIDC env vars, so create identity_b here (after
+        // all token-based requests) so its issuer is active for token_b.
+        let identity_b = seed_identity(
+            &admin,
+            "procurement-cancel-b",
+            &["procurement.purchase_orders.cancel"],
+        )
+        .await;
+        let token_b = identity_b.token.clone();
         let (foreign_status, _) = send_json(
             &app,
             Method::POST,

@@ -1862,6 +1862,13 @@ mod tests {
         sqlx::query("INSERT INTO inventory_items(id,tenant_id,sku,name,base_uom) VALUES($1,$2,'SKU-LOT','Lot item','EA')")
             .bind(item).bind(tenant).execute(&pool).await.unwrap();
 
+        // The stock_movements trigger enforces tenant context via app.tenant_id GUC.
+        sqlx::query("SELECT set_config('app.tenant_id',$1,true)")
+            .bind(tenant.to_string())
+            .execute(&pool)
+            .await
+            .unwrap();
+
         let movement_id = Uuid::new_v4();
         let lot = "LOT-2026-001";
         let serial = "SN-99887766";

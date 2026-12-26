@@ -58,6 +58,10 @@ if [[ "${ARIMA_REQUIRE_OUTBOX_TEST:-0}" == "1" ]]; then
   : "${ARIMA_OUTBOX_DATABASE_URL:?ARIMA_OUTBOX_DATABASE_URL is required when ARIMA_REQUIRE_OUTBOX_TEST=1}"
 fi
 
+if [[ "${ARIMA_REQUIRE_REDIS_TEST:-0}" == "1" ]]; then
+  : "${ARIMA_REDIS_TEST_URL:?ARIMA_REDIS_TEST_URL is required when ARIMA_REQUIRE_REDIS_TEST=1}"
+fi
+
 echo "Running Rust unit and PostgreSQL connectivity tests..."
 test_log="$(mktemp)"
 trap 'rm -f "$test_log"' EXIT
@@ -72,6 +76,18 @@ if [[ "${ARIMA_REQUIRE_OUTBOX_TEST:-0}" == "1" ]]; then
   if ! grep -F "test outbox_worker_enforces_claim_fencing_retry_and_dead_letter ... ok" \
     "$test_log" >/dev/null; then
     echo "Required PostgreSQL outbox integration test did not run and pass." >&2
+    exit 1
+  fi
+fi
+
+if [[ "${ARIMA_REQUIRE_REDIS_TEST:-0}" == "1" ]]; then
+  if grep -F "skipping Redis rate-limit integration test" "$test_log" >/dev/null; then
+    echo "Required Redis rate-limit integration test skipped." >&2
+    exit 1
+  fi
+  if ! grep -F "test rate_limit::tests::redis_rate_limit_backend_qualification ... ok" \
+    "$test_log" >/dev/null; then
+    echo "Required Redis rate-limit integration test did not run and pass." >&2
     exit 1
   fi
 fi

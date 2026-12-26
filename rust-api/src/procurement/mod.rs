@@ -911,7 +911,7 @@ mod tests {
         let (not_found_status, _) = send_json(
             &app,
             Method::POST,
-            &format!("/procurement/purchase-orders/{}", Uuid::new_v4()),
+            &format!("/procurement/purchase-orders/{}/cancel", Uuid::new_v4()),
             &token,
             Some("cancel-po-nonexistent-001"),
             None,

@@ -1009,6 +1009,8 @@ BEGIN
     IF leaked_table IS NOT NULL THEN
         RAISE EXCEPTION 'AI role % has unexpected table privilege on %', current_setting('arima.ai_user'), leaked_table;
     END IF;
+END;
+$$;
 
 -- Catch-all: no column outside the two granted column sets may be SELECT-able
 -- by arima_ai on either allowed table (protects stale column ACLs added after
@@ -1038,7 +1040,5 @@ BEGIN
     IF leaked_column IS NOT NULL THEN
         RAISE EXCEPTION 'AI role % has unexpected column privilege on %', current_setting('arima.ai_user'), leaked_column;
     END IF;
-END;
-$$;
 END;
 $$;

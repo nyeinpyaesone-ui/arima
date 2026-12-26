@@ -4,11 +4,10 @@ Compact engineering instructions for agents working in this repo. `README.md` is
 
 Keep this file stable: volatile facts (migration head, toolchain/dependency versions) are referenced or derived, never duplicated here, so routine changes don't churn the instructions.
 
-## Execution sequence (v0.1.0)
+## Execution sequence
 
-- The maintained execution plan is `docs/software/operations/ERP-IMPLEMENTATION-ROADMAP.md`: phase checklist (0–6), exit gates, AI coordinator boundary, and live readiness status. Work business slices in its dependency order; a passing unit test alone does not complete a capability.
-- `docs/software/operations/history/` holds retired plan snapshots (master/remaining implementation plans) — never use them as current truth.
-- Ship-pipeline state lives in `.ship/` (`.ship/state.yml`, artifacts, gates). Gate fields (`gate_passed`, `commit_sha`, phase pointer) are owned by the gate script; never hand-edit them.
+- Maintained delivery plan: `docs/software/operations/ERP-IMPLEMENTATION-ROADMAP.md` (v0.1.0 phase order/exit gates). Work slices in dependency order; a passing unit test alone does not complete a capability. `docs/software/operations/history/` is retired snapshots, not current truth.
+- Ship-pipeline state lives in `.ship/` (`state.yml`, artifacts, gates). Gate fields (`gate_passed`, `commit_sha`, phase pointer) are script-owned — never hand-edit them.
 
 ## Architecture at a glance
 
@@ -34,7 +33,7 @@ Index of the main components; each entry points to the structured doc that owns 
 
 - Commands are defined in `opencode.json` (`/arima-check`, `/arima-qualify`, `/arima-review`) and documented in `docs/agents/DEVELOPER-GUIDE.md`. Do not run Docker/PostgreSQL-dependent commands when the runtime is unavailable; use CI instead.
 - `scripts/qualification/check-openapi-coverage.sh` matches every `.route("...")` literal under `rust-api/src` (including tests) against `api/openapi.yaml` — never add fake routes in test modules; use `.fallback()`.
-- DB-backed Rust tests panic when `ARIMA_DB_ADMIN_URL` / `RUST_DATABASE_URL` are missing; outbox/Redis/Python DB tests skip when their env vars are unset. `ARIMA_REQUIRE_*` flags turn those skips into failures. A green run without the required env is not integration coverage (see `docs/agents/DEVELOPER-GUIDE.md`).
+- DB-backed Rust tests panic when `ARIMA_DB_ADMIN_URL` / `RUST_DATABASE_URL` are missing; outbox/Redis/Python DB tests skip when their env vars are unset. `ARIMA_REQUIRE_*` flags (`ARIMA_REQUIRE_DB_TESTS`, `ARIMA_REQUIRE_OUTBOX_TEST`, `ARIMA_REQUIRE_REDIS_TEST`) turn those skips into failures. A green run without the required env is not integration coverage (see `docs/agents/DEVELOPER-GUIDE.md`).
 
 ## Local stack and routing
 

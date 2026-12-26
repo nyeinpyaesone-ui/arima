@@ -942,21 +942,31 @@ mod tests {
         .await;
         assert_eq!(not_found_status, StatusCode::NOT_FOUND);
 
-        // Cross-tenant: tenant B tries to cancel tenant A's PO -> NOT_FOUND.
-        // seed_identity clobbers OIDC env vars, so create identity_b here (after
-        // all token-based requests) so its issuer is active for token_b.
-        let identity_b = seed_identity(
-            &admin,
-            "procurement-cancel-b",
-            &["procurement.purchase_orders.cancel"],
+        // Cross-tenant: tenant_a's token cannot cancel tenant_b's PO (RLS filters).
+        // Seed a tenant_b PO directly and use the existing token (RLS enforces tenant_id).
+        let supplier_b = Uuid::new_v4();
+        let order_b = Uuid::new_v4();
+        sqlx::query(
+            "INSERT INTO suppliers(id,tenant_id,code,name) VALUES($1,$2,'SUP-B','Tenant B supplier')",
         )
-        .await;
-        let token_b = identity_b.token.clone();
+        .bind(supplier_b).bind(tenant_b).execute(&admin).await.expect("seed tenant B supplier");
+        sqlx::query(
+            "INSERT INTO purchase_orders(id,tenant_id,supplier_id,order_number,currency,status,created_by)
+             VALUES($1,$2,$3,$4,'MMK','APPROVED',$5)",
+        )
+        .bind(order_b).bind(tenant_b).bind(supplier_b).bind(format!("PO-B-{order_b}")).bind(user_b)
+        .execute(&admin).await.expect("seed tenant B purchase order");
+        sqlx::query(
+            "INSERT INTO purchase_order_lines(id,tenant_id,purchase_order_id,line_number,item_id,description,quantity_ordered,unit_price)
+             SELECT $1,$2,$3,1,$4,'Widget','10::numeric','5.00::numeric' WHERE EXISTS (SELECT 1 FROM inventory_items WHERE tenant_id=$2 AND id=$4 AND is_active)",
+        )
+        .bind(Uuid::new_v4()).bind(tenant_b).bind(order_b).bind(item).execute(&admin).await.expect("seed tenant B PO line");
+
         let (foreign_status, _) = send_json(
             &app,
             Method::POST,
-            &format!("/procurement/purchase-orders/{po_id}/cancel"),
-            &token_b,
+            &format!("/procurement/purchase-orders/{order_b}/cancel"),
+            &token,
             Some("cancel-po-foreign-001"),
             None,
         )
@@ -964,7 +974,6 @@ mod tests {
         assert_eq!(foreign_status, StatusCode::NOT_FOUND);
 
         identity.finish().await;
-        identity_b.finish().await;
         admin.close().await;
         runtime.close().await;
     }

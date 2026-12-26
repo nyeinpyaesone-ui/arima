@@ -933,7 +933,11 @@ mod tests {
         let other_tenant = Uuid::new_v4();
         match limiter.check(other_tenant, subject, RouteClass::Read).await {
             Decision::Allowed { remaining, .. } => {
-                assert_eq!(remaining, capacity - 1, "a new tenant starts with a full bucket")
+                assert_eq!(
+                    remaining,
+                    capacity - 1,
+                    "a new tenant starts with a full bucket"
+                )
             }
             other => panic!("a new tenant must start with a full bucket, got {other:?}"),
         }

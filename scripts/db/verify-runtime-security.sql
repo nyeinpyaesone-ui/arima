@@ -910,8 +910,17 @@ SELECT 1 / CASE WHEN
         WHERE a.attrelid = 'public.suppliers'::regclass
           AND a.attnum > 0
           AND NOT a.attisdropped
-          AND a.attname NOT IN ('id','code','name','is_active')
+          AND a.attname NOT IN ('id','tenant_id','code','name','is_active')
           AND has_column_privilege(:'ai_user','public.suppliers',a.attname,'SELECT')
+    )
+    AND NOT EXISTS (
+        SELECT 1
+        FROM pg_attribute a
+        WHERE a.attrelid = 'public.inventory_items'::regclass
+          AND a.attnum > 0
+          AND NOT a.attisdropped
+          AND a.attname NOT IN ('id','tenant_id','sku','name','base_uom','is_active')
+          AND has_column_privilege(:'ai_user','public.inventory_items',a.attname,'SELECT')
     )
     AND NOT EXISTS (
         SELECT 1

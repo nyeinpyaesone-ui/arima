@@ -88,11 +88,11 @@ jobs:
 
           # Write multi-line outputs safely using $'\n' (avoids YAML literal-block issues)
           {
-            echo "api-tags<<'EOF'"
+            echo "api-tags<<EOF"
             # shellcheck disable=SC2086  # intentional word-splitting of the multi-line tag list
             printf '%s\n' ${API_TAGS}
             echo "EOF"
-            echo "worker-tags<<'EOF'"
+            echo "worker-tags<<EOF"
             # shellcheck disable=SC2086  # intentional word-splitting of the multi-line tag list
             printf '%s\n' ${WORKER_TAGS}
             echo "EOF"

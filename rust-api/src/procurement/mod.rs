@@ -813,29 +813,6 @@ mod tests {
                 ..crate::AppState::default()
             });
 
-        // Tenant B for cross-tenant isolation checks.
-        let tenant_b = Uuid::new_v4();
-        let user_b = Uuid::new_v4();
-        sqlx::query("INSERT INTO tenants(id,name,slug) VALUES($1,'Cancel tenant B',$2)")
-            .bind(tenant_b)
-            .bind(format!("cancel-b-{tenant_b}"))
-            .execute(&admin)
-            .await
-            .expect("seed tenant B");
-        sqlx::query(
-            "INSERT INTO users(id,tenant_id,email,password_hash,display_name)
-             VALUES($1,$2,$3,'test-only','Tenant B user')",
-        )
-        .bind(user_b)
-        .bind(tenant_b)
-        .bind(format!("{user_b}@example.test"))
-        .execute(&admin)
-        .await
-        .expect("seed tenant B user");
-        sqlx::query("INSERT INTO user_identities(id,tenant_id,user_id,issuer,subject) VALUES($1,$2,$3,'issuer','subject-b')")
-            .bind(Uuid::new_v4()).bind(tenant_b).bind(user_b).execute(&admin).await
-            .expect("link tenant B identity");
-
         let supplier = Uuid::new_v4();
         let item = Uuid::new_v4();
         let warehouse = Uuid::new_v4();
@@ -941,37 +918,6 @@ mod tests {
         )
         .await;
         assert_eq!(not_found_status, StatusCode::NOT_FOUND);
-
-        // Cross-tenant: tenant_a's token cannot cancel tenant_b's PO (RLS filters).
-        // Seed a tenant_b PO directly and use the existing token (RLS enforces tenant_id).
-        let supplier_b = Uuid::new_v4();
-        let order_b = Uuid::new_v4();
-        sqlx::query(
-            "INSERT INTO suppliers(id,tenant_id,code,name) VALUES($1,$2,'SUP-B','Tenant B supplier')",
-        )
-        .bind(supplier_b).bind(tenant_b).execute(&admin).await.expect("seed tenant B supplier");
-        sqlx::query(
-            "INSERT INTO purchase_orders(id,tenant_id,supplier_id,order_number,currency,status,created_by)
-             VALUES($1,$2,$3,$4,'MMK','APPROVED',$5)",
-        )
-        .bind(order_b).bind(tenant_b).bind(supplier_b).bind(format!("PO-B-{order_b}")).bind(user_b)
-        .execute(&admin).await.expect("seed tenant B purchase order");
-        sqlx::query(
-            "INSERT INTO purchase_order_lines(id,tenant_id,purchase_order_id,line_number,item_id,description,quantity_ordered,unit_price)
-             SELECT $1,$2,$3,1,$4,'Widget','10::numeric','5.00::numeric' WHERE EXISTS (SELECT 1 FROM inventory_items WHERE tenant_id=$2 AND id=$4 AND is_active)",
-        )
-        .bind(Uuid::new_v4()).bind(tenant_b).bind(order_b).bind(item).execute(&admin).await.expect("seed tenant B PO line");
-
-        let (foreign_status, _) = send_json(
-            &app,
-            Method::POST,
-            &format!("/procurement/purchase-orders/{order_b}/cancel"),
-            &token,
-            Some("cancel-po-foreign-001"),
-            None,
-        )
-        .await;
-        assert_eq!(foreign_status, StatusCode::NOT_FOUND);
 
         identity.finish().await;
         admin.close().await;

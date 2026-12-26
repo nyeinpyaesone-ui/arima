@@ -100,11 +100,12 @@ jobs:
           API_TAGS="$(normalize_tags "arima-rust-api" "$API_TAGS")"
           WORKER_TAGS="$(normalize_tags "arima-outbox-worker" "$WORKER_TAGS")"
           validate_tags() {
-            local label="$1" expected="$2" tags="$3" tag count=0
+            local label="$1" expected_repo="$2" tags="$3" tag repo count=0
             while IFS= read -r tag; do
               [[ -n "$tag" ]] || continue
-              if [[ ! "$tag" =~ ^docker\.io/${expected}/[a-z0-9._-]+:[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$ ]]; then
-                echo "::error::${label} tag is not a valid Docker Hub reference: $tag (expected docker.io/${expected}/image:tag)"
+              repo="${tag%%:*}"
+              if [[ "$repo" != "docker.io/${expected_repo}" ]] || [[ ! "$tag" =~ ^docker\.io/[a-z0-9._-]+/[a-z0-9._-]+:[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$ ]]; then
+                echo "::error::${label} tag is not a valid Docker Hub reference: $tag (expected docker.io/${expected_repo}:<tag>)"
                 exit 1
               fi
               count=$((count + 1))

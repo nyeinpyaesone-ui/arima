@@ -68,6 +68,7 @@ jobs:
           persist-credentials: false
 
       - name: Validate Docker Hub publish request
+        id: validate
         env:
           API_TAGS: ${{ inputs.api-tags }}
           WORKER_TAGS: ${{ inputs.worker-tags }}
@@ -85,6 +86,19 @@ jobs:
             echo "::error::Invalid image version label: $RELEASE_VERSION"
             exit 1
           fi
+          normalize_tags() {
+            local image="$1" tags="$2" tag out=""
+            while IFS= read -r tag; do
+              [[ -n "$tag" ]] || continue
+              if [[ "$tag" != docker.io/* ]]; then
+                tag="docker.io/${DOCKER_USER}/${image}:${tag}"
+              fi
+              out+="${tag}"$'\n'
+            done <<< "$tags"
+            printf '%s' "$out"
+          }
+          API_TAGS="$(normalize_tags "arima-rust-api" "$API_TAGS")"
+          WORKER_TAGS="$(normalize_tags "arima-outbox-worker" "$WORKER_TAGS")"
           validate_tags() {
             local label="$1" expected="$2" tags="$3" tag count=0
             while IFS= read -r tag; do
@@ -102,6 +116,14 @@ jobs:
           }
           validate_tags "Rust API" "${DOCKER_USER}/arima-rust-api" "$API_TAGS"
           validate_tags "outbox worker" "${DOCKER_USER}/arima-outbox-worker" "$WORKER_TAGS"
+          {
+            echo "API_TAGS<<EOF"
+            printf '%s' "$API_TAGS"
+            echo "EOF"
+            echo "WORKER_TAGS<<EOF"
+            printf '%s' "$WORKER_TAGS"
+            echo "EOF"
+          } >> "$GITHUB_ENV"
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
@@ -187,7 +209,7 @@ jobs:
           file: rust-api/Dockerfile
           push: true
           platforms: linux/amd64
-          tags: ${{ inputs.api-tags }}
+          tags: ${{ env.API_TAGS }}
           labels: |
             org.opencontainers.image.revision=${{ github.sha }}
             org.opencontainers.image.version=${{ inputs.version }}
@@ -207,7 +229,7 @@ jobs:
           file: Dockerfile.outbox-worker
           push: true
           platforms: linux/amd64
-          tags: ${{ inputs.worker-tags }}
+          tags: ${{ env.WORKER_TAGS }}
           labels: |
             org.opencontainers.image.revision=${{ github.sha }}
             org.opencontainers.image.version=${{ inputs.version }}
@@ -223,8 +245,8 @@ jobs:
         env:
           API_DIGEST: ${{ steps.api.outputs.digest }}
           WORKER_DIGEST: ${{ steps.worker.outputs.digest }}
-          API_TAGS: ${{ inputs.api-tags }}
-          WORKER_TAGS: ${{ inputs.worker-tags }}
+          API_TAGS: ${{ env.API_TAGS }}
+          WORKER_TAGS: ${{ env.WORKER_TAGS }}
           DEPLOYMENT_INSTRUCTIONS: ${{ inputs.deployment-instructions }}
           RELEASE_VERSION: ${{ inputs.version }}
           RELEASE_SHA: ${{ github.sha }}

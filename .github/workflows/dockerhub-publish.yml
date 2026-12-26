@@ -58,18 +58,17 @@ jobs:
 
           SHORT_SHA="${GITHUB_SHA:0:7}"
           VERSION=""
-          API_TAG="docker.io/${DOCKER_USER}/arima-rust-api"
-          WORKER_TAG="docker.io/${DOCKER_USER}/arima-outbox-worker"
 
           if [[ "$EVENT_NAME" = "push" && "$REF" = "refs/heads/main" ]]; then
-            # Push to main: short-sha + latest
-            API_TAGS="${API_TAG}:${SHORT_SHA}"$'\n'"${API_TAG}:latest"
-            WORKER_TAGS="${WORKER_TAG}:${SHORT_SHA}"$'\n'"${WORKER_TAG}:latest"
+            # Push to main: short-sha + latest (full refs are added by reusable workflow;
+            # keep DOCKER_USER out of job outputs because Actions masks secret-valued outputs).
+            API_TAGS="${SHORT_SHA}"$'\n'"latest"
+            WORKER_TAGS="${SHORT_SHA}"$'\n'"latest"
           elif [[ "$EVENT_NAME" = "push" && "$REF" =~ ^refs/tags/v ]]; then
             # Release tag
             VERSION="${REF_NAME#v}"
-            API_TAGS="${API_TAG}:${VERSION}"
-            WORKER_TAGS="${WORKER_TAG}:${VERSION}"
+            API_TAGS="${VERSION}"
+            WORKER_TAGS="${VERSION}"
           elif [[ "$EVENT_NAME" = "workflow_dispatch" && -n "$INPUT_TAG" ]]; then
             if [[ ! "$INPUT_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
               echo "::error::tag must use vMAJOR.MINOR.PATCH (received: $INPUT_TAG)"
@@ -79,8 +78,8 @@ jobs:
             git rev-parse --verify "refs/tags/${INPUT_TAG}^{commit}" >/dev/null
             test "$(git rev-parse HEAD)" = "$(git rev-parse "refs/tags/${INPUT_TAG}^{commit}")"
             VERSION="${INPUT_TAG#v}"
-            API_TAGS="${API_TAG}:${VERSION}"
-            WORKER_TAGS="${WORKER_TAG}:${VERSION}"
+            API_TAGS="${VERSION}"
+            WORKER_TAGS="${VERSION}"
           else
             echo "::error::Unsupported trigger: ${EVENT_NAME} ${REF}"
             exit 1

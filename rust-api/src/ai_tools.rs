@@ -159,8 +159,12 @@ pub fn validate_tool_call(call: &ToolCall) -> bool {
 
 fn read_tool_query(tool: &str) -> Result<&'static str, StatusCode> {
     match tool {
-        SEARCH_SUPPLIERS_TOOL => Ok("SELECT id,code,name,is_active FROM suppliers WHERE tenant_id=$1 AND (code ILIKE $2 OR name ILIKE $2) ORDER BY code LIMIT 20"),
-        SEARCH_INVENTORY_ITEMS_TOOL => Ok("SELECT id,sku,name,base_uom,is_active FROM inventory_items WHERE tenant_id=$1 AND (sku ILIKE $2 OR name ILIKE $2) ORDER BY sku LIMIT 20"),
+        SEARCH_SUPPLIERS_TOOL => Ok(
+            "SELECT id,code,name,is_active FROM suppliers WHERE tenant_id=$1 AND (code ILIKE $2 OR name ILIKE $2) ORDER BY code LIMIT 20",
+        ),
+        SEARCH_INVENTORY_ITEMS_TOOL => Ok(
+            "SELECT id,sku,name,base_uom,is_active FROM inventory_items WHERE tenant_id=$1 AND (sku ILIKE $2 OR name ILIKE $2) ORDER BY sku LIMIT 20",
+        ),
         _ => Err(StatusCode::BAD_REQUEST),
     }
 }
@@ -492,14 +496,12 @@ mod tests {
         let ai_url = match std::env::var("ARIMA_DB_AI_URL") {
             Ok(url) if !url.trim().is_empty() => url,
             _ => {
-                eprintln!(
-                    "ARIMA_DB_AI_URL not set; skipping AI pool tool execution test"
-                );
+                eprintln!("ARIMA_DB_AI_URL not set; skipping AI pool tool execution test");
                 return;
             }
         };
-        let runtime_url =
-            std::env::var("RUST_DATABASE_URL").expect("RUST_DATABASE_URL is required to seed AI tool test data");
+        let runtime_url = std::env::var("RUST_DATABASE_URL")
+            .expect("RUST_DATABASE_URL is required to seed AI tool test data");
 
         let runtime_pool = sqlx::postgres::PgPoolOptions::new()
             .max_connections(2)
@@ -518,22 +520,17 @@ mod tests {
         let item_id = Uuid::new_v4();
 
         // Seed as the runtime role with tenant context (forced RLS applies).
-        let mut seed_tx = runtime_pool
-            .begin()
-            .await
-            .expect("begin seed transaction");
+        let mut seed_tx = runtime_pool.begin().await.expect("begin seed transaction");
         domain::set_tenant(&mut seed_tx, tenant_id)
             .await
             .expect("set seed tenant context");
-        sqlx::query(
-            "INSERT INTO tenants (id, name, slug) VALUES ($1, $2, $3)",
-        )
-        .bind(tenant_id)
-        .bind("AI Test Tenant")
-        .bind(format!("ai-test-{tenant_id}"))
-        .execute(&mut *seed_tx)
-        .await
-        .expect("insert tenant");
+        sqlx::query("INSERT INTO tenants (id, name, slug) VALUES ($1, $2, $3)")
+            .bind(tenant_id)
+            .bind("AI Test Tenant")
+            .bind(format!("ai-test-{tenant_id}"))
+            .execute(&mut *seed_tx)
+            .await
+            .expect("insert tenant");
         sqlx::query(
             "INSERT INTO users (id, tenant_id, email, password_hash, display_name) VALUES ($1, $2, $3, $4, $5)",
         )
@@ -568,10 +565,7 @@ mod tests {
         .execute(&mut *seed_tx)
         .await
         .expect("insert inventory item");
-        seed_tx
-            .commit()
-            .await
-            .expect("commit seed transaction");
+        seed_tx.commit().await.expect("commit seed transaction");
 
         let principal = crate::auth::Principal {
             user_id: actor_id,

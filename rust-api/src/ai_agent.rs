@@ -841,7 +841,12 @@ mod tests {
         assert!(validate_output(valid_supplier).unwrap().tool_call.is_some());
 
         let valid_inventory = r#"{"answer":"","proposals":[],"tool_call":{"name":"inventory.search_items","arguments":{"query":"Widget"}}}"#;
-        assert!(validate_output(valid_inventory).unwrap().tool_call.is_some());
+        assert!(
+            validate_output(valid_inventory)
+                .unwrap()
+                .tool_call
+                .is_some()
+        );
 
         let invalid = r#"{"answer":"","proposals":[],"tool_call":{"name":"finance.post_journal","arguments":{"journal_id":"00000000-0000-4000-8000-000000000001"}}}"#;
         assert!(validate_output(invalid).is_err());

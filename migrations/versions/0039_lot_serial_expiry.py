@@ -1,6 +1,6 @@
 """Add lot/serial/expiry traceability to stock movements.
 
-Revision ID: 0039_lot_serial_expiry_traceability
+Revision ID: 0039_lot_serial_expiry
 Revises: 0038_ai_inventory_search_tool
 """
 
@@ -8,7 +8,7 @@ import sqlalchemy as sa
 from alembic import op
 from sqlalchemy.dialects import postgresql
 
-revision = "0039_lot_serial_expiry_traceability"
+revision = "0039_lot_serial_expiry"
 down_revision = "0038_ai_inventory_search_tool"
 branch_labels = None
 depends_on = None

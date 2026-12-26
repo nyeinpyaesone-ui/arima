@@ -37,6 +37,9 @@ struct MovementInput {
     unit_cost: Option<String>,
     source_type: Option<String>,
     source_id: Option<String>,
+    lot_number: Option<String>,
+    serial_number: Option<String>,
+    expiry_date: Option<String>,
 }
 #[derive(Deserialize)]
 struct ReservationInput {
@@ -369,7 +372,7 @@ async fn movement(
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "Idempotency-Key required").into_response(),
     };
-    let body = json!({"warehouse_id":input.warehouse_id,"item_id":input.item_id,"quantity":&input.quantity,"unit_cost":&input.unit_cost,"source_type":&input.source_type,"source_id":&input.source_id,"kind":kind});
+    let body = json!({"warehouse_id":input.warehouse_id,"item_id":input.item_id,"quantity":&input.quantity,"unit_cost":&input.unit_cost,"source_type":&input.source_type,"source_id":&input.source_id,"lot_number":&input.lot_number,"serial_number":&input.serial_number,"expiry_date":&input.expiry_date,"kind":kind});
     let mut tx = match domain::begin_tenant(&pool, p.tenant_id).await {
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "database unavailable").into_response(),
@@ -414,8 +417,8 @@ async fn movement(
     } else {
         ("ISSUE", "OUT")
     };
-    let r=sqlx::query("INSERT INTO stock_movements(id,tenant_id,warehouse_id,item_id,movement_type,direction,quantity,unit_cost,source_type,source_id,created_by) VALUES($1,$2,$3,$4,$5,$6,$7::numeric,$8::numeric,$9,$10,$11)")
-        .bind(id).bind(p.tenant_id).bind(input.warehouse_id).bind(input.item_id).bind(movement).bind(direction).bind(&input.quantity).bind(input.unit_cost.as_deref()).bind(input.source_type.as_deref()).bind(input.source_id.as_deref()).bind(p.user_id).execute(&mut *tx).await;
+    let r=sqlx::query("INSERT INTO stock_movements(id,tenant_id,warehouse_id,item_id,movement_type,direction,quantity,unit_cost,source_type,source_id,lot_number,serial_number,expiry_date,created_by) VALUES($1,$2,$3,$4,$5,$6,$7::numeric,$8::numeric,$9,$10,$11,$12,$13::date,$14)")
+        .bind(id).bind(p.tenant_id).bind(input.warehouse_id).bind(input.item_id).bind(movement).bind(direction).bind(&input.quantity).bind(input.unit_cost.as_deref()).bind(input.source_type.as_deref()).bind(input.source_id.as_deref()).bind(input.lot_number.as_deref()).bind(input.serial_number.as_deref()).bind(input.expiry_date.as_deref()).bind(p.user_id).execute(&mut *tx).await;
     if r.is_err() {
         return domain::error_response(
             StatusCode::CONFLICT,
@@ -423,8 +426,7 @@ async fn movement(
         )
         .into_response();
     }
-    let response =
-        json!({"id":id,"movement_type":movement,"direction":direction,"quantity":input.quantity});
+    let response = json!({"id":id,"movement_type":movement,"direction":direction,"quantity":input.quantity,"lot_number":input.lot_number,"serial_number":input.serial_number,"expiry_date":input.expiry_date});
     if domain::audit(
         &mut tx,
         p.tenant_id,
@@ -1826,6 +1828,107 @@ mod tests {
         let remaining=sqlx::query_scalar::<_,String>("SELECT quantity_on_hand::text FROM stock_balances WHERE tenant_id=$1 AND warehouse_id=$2 AND item_id=$3")
             .bind(tenant).bind(warehouse).bind(item).fetch_one(&pool).await.unwrap();
         assert_eq!(remaining, "3.0000");
+    }
+
+    #[tokio::test]
+    async fn stock_movements_capture_lot_serial_and_expiry_traceability() {
+        let url = env::var("ARIMA_DB_ADMIN_URL")
+            .expect("Rust CI must provide isolated admin database URL");
+        let pool = PgPoolOptions::new()
+            .max_connections(4)
+            .connect(&url)
+            .await
+            .expect("isolated PostgreSQL must be available");
+        let tenant = Uuid::new_v4();
+        let user = Uuid::new_v4();
+        let warehouse = Uuid::new_v4();
+        let item = Uuid::new_v4();
+        sqlx::query("INSERT INTO tenants(id,name,slug) VALUES($1,'Lot traceability test',$2)")
+            .bind(tenant)
+            .bind(format!("lot-trace-{tenant}"))
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO users(id,tenant_id,email,password_hash,display_name) VALUES($1,$2,$3,'test-only','Rust test')")
+            .bind(user).bind(tenant).bind(format!("{user}@example.test")).execute(&pool).await.unwrap();
+        sqlx::query(
+            "INSERT INTO warehouses(id,tenant_id,code,name) VALUES($1,$2,'WH-1','Warehouse 1')",
+        )
+        .bind(warehouse)
+        .bind(tenant)
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::query("INSERT INTO inventory_items(id,tenant_id,sku,name,base_uom) VALUES($1,$2,'SKU-LOT','Lot item','EA')")
+            .bind(item).bind(tenant).execute(&pool).await.unwrap();
+
+        // The stock_movements trigger enforces tenant context via app.tenant_id GUC.
+        // Use a single transaction so set_config persists across all statements.
+        let mut tx = pool.begin().await.unwrap();
+        sqlx::query("SELECT set_config('app.tenant_id',$1,true)")
+            .bind(tenant.to_string())
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+
+        let movement_id = Uuid::new_v4();
+        let lot = "LOT-2026-001";
+        let serial = "SN-99887766";
+        let expiry = "2027-12-31";
+        sqlx::query(
+            "INSERT INTO stock_movements(id,tenant_id,warehouse_id,item_id,movement_type,direction,quantity,lot_number,serial_number,expiry_date,created_by)
+             VALUES($1,$2,$3,$4,'RECEIPT','IN',5,$5,$6,$7::date,$8)",
+        )
+        .bind(movement_id)
+        .bind(tenant)
+        .bind(warehouse)
+        .bind(item)
+        .bind(lot)
+        .bind(serial)
+        .bind(expiry)
+        .bind(user)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        tx.commit().await.unwrap();
+
+        let row = sqlx::query(
+            "SELECT lot_number, serial_number, expiry_date::text FROM stock_movements WHERE id=$1",
+        )
+        .bind(movement_id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(row.get::<String, _>("lot_number"), lot);
+        assert_eq!(row.get::<String, _>("serial_number"), serial);
+        assert_eq!(row.get::<String, _>("expiry_date"), expiry);
+
+        // Past expiry dates are rejected by the check constraint.
+        let bad_id = Uuid::new_v4();
+        let mut bad_tx = pool.begin().await.unwrap();
+        sqlx::query("SELECT set_config('app.tenant_id',$1,true)")
+            .bind(tenant.to_string())
+            .execute(&mut *bad_tx)
+            .await
+            .unwrap();
+        let result = sqlx::query(
+            "INSERT INTO stock_movements(id,tenant_id,warehouse_id,item_id,movement_type,direction,quantity,lot_number,serial_number,expiry_date,created_by)
+             VALUES($1,$2,$3,$4,'ISSUE','OUT',1,$5,$6,$7::date,$8)",
+        )
+        .bind(bad_id)
+        .bind(tenant)
+        .bind(warehouse)
+        .bind(item)
+        .bind("LOT-BAD")
+        .bind("SN-BAD")
+        .bind("2020-01-01")
+        .bind(user)
+        .execute(&mut *bad_tx)
+        .await;
+        assert!(result.is_err(), "past expiry date must be rejected");
+        let _ = bad_tx.rollback().await;
+
+        pool.close().await;
     }
 }
 

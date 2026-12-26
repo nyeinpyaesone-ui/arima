@@ -6,7 +6,6 @@ Revises: 0038_ai_inventory_search_tool
 
 import sqlalchemy as sa
 from alembic import op
-from sqlalchemy.dialects import postgresql
 
 revision = "0039_lot_serial_expiry"
 down_revision = "0038_ai_inventory_search_tool"

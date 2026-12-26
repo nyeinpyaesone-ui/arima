@@ -4,6 +4,12 @@ Compact engineering instructions for agents working in this repo. `README.md` is
 
 Keep this file stable: volatile facts (migration head, toolchain/dependency versions) are referenced or derived, never duplicated here, so routine changes don't churn the instructions.
 
+## Execution sequence (v0.1.0)
+
+- The maintained execution plan is `docs/software/operations/ERP-IMPLEMENTATION-ROADMAP.md`: phase checklist (0–6), exit gates, AI coordinator boundary, and live readiness status. Work business slices in its dependency order; a passing unit test alone does not complete a capability.
+- `docs/software/operations/history/` holds retired plan snapshots (master/remaining implementation plans) — never use them as current truth.
+- Ship-pipeline state lives in `.ship/` (`.ship/state.yml`, artifacts, gates). Gate fields (`gate_passed`, `commit_sha`, phase pointer) are owned by the gate script; never hand-edit them.
+
 ## Architecture at a glance
 
 Index of the main components; each entry points to the structured doc that owns the rules.
@@ -36,7 +42,9 @@ Local stack, ports, volumes and runner commands: `docs/agents/local-runtime.md`.
 
 ## Environment and tests
 
-Env contracts: `docs/software/operations/environment-variables.md`. Rust/Python test env requirements and skip/require semantics: `docs/agents/DEVELOPER-GUIDE.md`.
+- Env contract: `docs/software/operations/environment-variables.md`. Rust/Python test env requirements and skip/require semantics: `docs/agents/DEVELOPER-GUIDE.md`.
+- DB-backed Rust tests fail closed when `ARIMA_DB_ADMIN_URL` / `RUST_DATABASE_URL` are missing (`rust-api/src/test_support.rs`). Real DB qualification: `scripts/qualification/run-rust-qualification.sh` or CI `arima-core-qualification.yml`.
+- Pytest DB-integration tests skip without DB env; `ARIMA_REQUIRE_DB_TESTS=1` makes missing DB env fail (`tests/conftest.py`).
 
 ## CI and git discipline
 

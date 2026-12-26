@@ -1863,9 +1863,11 @@ mod tests {
             .bind(item).bind(tenant).execute(&pool).await.unwrap();
 
         // The stock_movements trigger enforces tenant context via app.tenant_id GUC.
+        // Use a single transaction so set_config persists across all statements.
+        let mut tx = pool.begin().await.unwrap();
         sqlx::query("SELECT set_config('app.tenant_id',$1,true)")
             .bind(tenant.to_string())
-            .execute(&pool)
+            .execute(&mut *tx)
             .await
             .unwrap();
 
@@ -1885,9 +1887,10 @@ mod tests {
         .bind(serial)
         .bind(expiry)
         .bind(user)
-        .execute(&pool)
+        .execute(&mut *tx)
         .await
         .unwrap();
+        tx.commit().await.unwrap();
 
         let row = sqlx::query(
             "SELECT lot_number, serial_number, expiry_date::text FROM stock_movements WHERE id=$1",
@@ -1902,6 +1905,12 @@ mod tests {
 
         // Past expiry dates are rejected by the check constraint.
         let bad_id = Uuid::new_v4();
+        let mut bad_tx = pool.begin().await.unwrap();
+        sqlx::query("SELECT set_config('app.tenant_id',$1,true)")
+            .bind(tenant.to_string())
+            .execute(&mut *bad_tx)
+            .await
+            .unwrap();
         let result = sqlx::query(
             "INSERT INTO stock_movements(id,tenant_id,warehouse_id,item_id,movement_type,direction,quantity,lot_number,serial_number,expiry_date,created_by)
              VALUES($1,$2,$3,$4,'ISSUE','OUT',1,$5,$6,$7::date,$8)",
@@ -1914,9 +1923,10 @@ mod tests {
         .bind("SN-BAD")
         .bind("2020-01-01")
         .bind(user)
-        .execute(&pool)
+        .execute(&mut *bad_tx)
         .await;
         assert!(result.is_err(), "past expiry date must be rejected");
+        let _ = bad_tx.rollback().await;
 
         pool.close().await;
     }

@@ -364,40 +364,6 @@ pub(super) async fn cancel_purchase_order(
         }
     };
     let status: String = row.get::<String, _>("status");
-    if status == "CANCELLED" {
-        // Idempotent re-cancel with the same key returns the already-cancelled PO.
-        let response = json!({
-            "id": row.get::<Uuid, _>("id"),
-            "order_number": row.get::<String, _>("order_number"),
-            "status": "CANCELLED",
-        });
-        if domain::audit(
-            &mut tx,
-            principal.tenant_id,
-            principal.user_id,
-            "purchase_order.cancelled",
-            "purchase_order",
-            order_id,
-            response.clone(),
-        )
-        .await
-        .is_err()
-            || domain::complete_idempotency(&mut tx, idem_id, 200, response.clone())
-                .await
-                .is_err()
-        {
-            return domain::error_response(
-                StatusCode::SERVICE_UNAVAILABLE,
-                "audit/idempotency write failed",
-            )
-            .into_response();
-        }
-        if tx.commit().await.is_err() {
-            return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable")
-                .into_response();
-        }
-        return Json(response).into_response();
-    }
     if status != "DRAFT" && status != "APPROVED" {
         return domain::error_response(
             StatusCode::CONFLICT,

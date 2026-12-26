@@ -2,6 +2,7 @@ use axum::http::StatusCode;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sqlx::{PgPool, Row};
+use sqlx::postgres::PgRow;
 use uuid::Uuid;
 
 use crate::domain;
@@ -169,7 +170,7 @@ fn read_tool_query(tool: &str) -> Result<&'static str, StatusCode> {
     }
 }
 
-fn read_tool_result(tool: &str, rows: &[Row]) -> Value {
+fn read_tool_result(tool: &str, rows: &[PgRow]) -> Value {
     match tool {
         SEARCH_SUPPLIERS_TOOL => {
             let suppliers = rows

@@ -42,7 +42,9 @@ Local stack, ports, volumes and runner commands: `docs/agents/local-runtime.md`.
 
 ## Environment and tests
 
-Env contracts: `docs/software/operations/environment-variables.md`. Rust/Python test env requirements and skip/require semantics: `docs/agents/DEVELOPER-GUIDE.md`.
+- Env contract: `docs/software/operations/environment-variables.md`. Rust/Python test env requirements and skip/require semantics: `docs/agents/DEVELOPER-GUIDE.md`.
+- DB-backed Rust tests fail closed (panic, not skipped) when `ARIMA_DB_ADMIN_URL` / `RUST_DATABASE_URL` are missing (`rust-api/src/test_support.rs`). Real DB qualification: `scripts/qualification/run-rust-qualification.sh` (`RUST_DATABASE_URL` as `arima_runtime`; outbox path also needs `ARIMA_DB_ADMIN_URL` + `ARIMA_OUTBOX_DATABASE_URL`) or CI `arima-core-qualification.yml`. Devcontainer exports `ARIMA_REQUIRE_DB_TESTS=1`.
+- Pytest DB-integration tests skip without DB env / `ARIMA_REQUIRE_DB_TESTS` (`tests/conftest.py`); report skipped DB tests separately from passes.
 
 ## CI and git discipline
 

@@ -53,9 +53,9 @@ def upgrade():
     op.execute(
         """
         INSERT INTO permissions (id, code, description) VALUES
-          ('71000000-0000-4000-8000-000000000001', 'inventory.stock.trace.read', 'Read lot/serial/expiry traceability records'),
-          ('71000000-0000-4000-8000-000000000002', 'inventory.stock.trace.write', 'Record lot/serial/expiry on stock movements'),
-          ('72000000-0000-4000-8000-000000000001', 'procurement.purchase_orders.cancel', 'Cancel a draft or approved purchase order')
+          ('73000000-0000-4000-8000-000000000001', 'inventory.stock.trace.read', 'Read lot/serial/expiry traceability records'),
+          ('73000000-0000-4000-8000-000000000002', 'inventory.stock.trace.write', 'Record lot/serial/expiry on stock movements'),
+          ('73000000-0000-4000-8000-000000000003', 'procurement.purchase_orders.cancel', 'Cancel a draft or approved purchase order')
         ON CONFLICT (code) DO NOTHING
         """
     )

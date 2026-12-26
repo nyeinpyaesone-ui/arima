@@ -100,9 +100,9 @@ The user has explicitly requested a bounded AI coordinator as part of the curren
 - [x] Add a configurable OpenAI-compatible/Ollama provider adapter with bounded timeout, redirect suppression and response-size limit.
 - [x] Add tenant-scoped run persistence, RBAC permissions, RLS, audit events and idempotent run creation.
 - [x] Restrict generated business proposals to an explicit operation allowlist; mark every proposal `PENDING_REVIEW` and `NOT_EXECUTED`.
-- [x] Add one real read-only tool, `procurement.search_suppliers`, guarded by the caller's existing supplier-read permission and tenant context; audit successful and denied tool calls.
+- [x] Add two real read-only tools, `procurement.search_suppliers` and `inventory.search_items`, each guarded by the caller's existing read permission and tenant context; audit successful and denied tool calls. `inventory.search_items` reads `inventory_items(id, tenant_id, sku, name, base_uom, is_active)` by SKU/name ILIKE with `LIMIT 20`.
 - [x] Do not persist raw user prompts; retain a request hash and the tenant-scoped result.
-- [ ] Add further read-only ERP context tools one at a time, each with a fixed schema, explicit permission and tenant-scoped SQL/API boundary.
+- [x] Add further read-only ERP context tools one at a time, each with a fixed schema, explicit permission and tenant-scoped SQL/API boundary. (`inventory.search_items` added under `inventory.items.read`.)
 - [ ] Connect approved proposals to existing ERP draft endpoints and existing approval workflows; never let the model call posting, payment, stock mutation or journal APIs directly.
 - [x] Add stale PROCESSING-run/idempotency recovery for process termination (source implementation and PostgreSQL-backed test exist; exact-head qualification is tracked separately).
 - [ ] Add disposable-PostgreSQL RLS-negative, idempotency, audit, provider timeout/failure and browser E2E tests.
@@ -110,7 +110,7 @@ The user has explicitly requested a bounded AI coordinator as part of the curren
 
 **Current limitation:** the first implementation can search supplier code/name only. It does not read other ERP records, create ERP drafts, or execute approvals. The configured LLM endpoint is an optional external dependency; the ERP API remains usable when it is unavailable.
 
-**Security follow-up (implementation changed; qualification still open):** `ARIMA_DB_AI_URL` remains optional for the AI planner, but `rust-api/src/ai_tools.rs` returns `503 SERVICE_UNAVAILABLE` before supplier-query execution when the dedicated pool is absent. It also attests the connected role name, restricted role attributes, schema access, and exact four supplier-column SELECT grant; it rejects any other public table/column/sequence/function grants or role memberships. The supplier read is never routed through the main runtime pool, and its result is withheld unless the main-pool audit transaction commits. Hosted tool enablement remains blocked until exact-head PostgreSQL qualification passes and the deployed `arima_ai` identity is independently verified.
+**Security follow-up (implementation changed; qualification still open):** `ARIMA_DB_AI_URL` remains optional for the AI planner, but `rust-api/src/ai_tools.rs` returns `503 SERVICE_UNAVAILABLE` before tool-query execution when the dedicated pool is absent. It also attests the connected role name, restricted role attributes, schema access, and exact column-SELECT grants on `suppliers(id, tenant_id, code, name, is_active)` and `inventory_items(id, tenant_id, sku, name, base_uom, is_active)`; it rejects any other public table/column/sequence/function grants or role memberships. Tool reads are never routed through the main runtime pool, and results are withheld unless the main-pool audit transaction commits. Hosted tool enablement remains blocked until exact-head PostgreSQL qualification passes and the deployed `arima_ai` identity is independently verified.
 
 ## QA follow-ups — phase-4 panel re-run (2026-12-23)
 

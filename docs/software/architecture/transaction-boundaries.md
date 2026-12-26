@@ -108,12 +108,7 @@ transaction:
   idempotency response in one transaction. Failure paths finalize with `FAILED` and a stable
   error code; if process death leaves a stale `PROCESSING` run, the next request for that
   tenant recovers it via `recover_stale_runs`.
-- **AI tool read/audit boundary:** supplier search never falls back to the main runtime
-  pool. It requires `ARIMA_DB_AI_URL`, verifies the connected role matches `ARIMA_DB_AI_USER`
-  (default `arima_ai`), rejects elevated role attributes or broader supplier grants, sets tenant
-  context transaction-locally, and runs the bounded SELECT on that dedicated connection. The
-  result is not returned unless the separate main-pool audit write and commit also succeed; an
-  audit failure returns `503` (the already-completed read itself cannot be rolled back).
+- **AI tool read/audit boundary:** supplier and inventory item searches never fall back to the main runtime pool. They require `ARIMA_DB_AI_URL`, verify the connected role matches `ARIMA_DB_AI_USER` (default `arima_ai`), reject elevated role attributes or broader grants, set tenant context transaction-locally, and run the bounded SELECT on that dedicated connection. The result is not returned unless the separate main-pool audit write and commit also succeed; an audit failure returns `503` (the already-completed read itself cannot be rolled back).
 - **No direct AI writes:** AI tools are read-only queries; business changes still flow through
   the normal authenticated, audited, idempotent write handlers.
 

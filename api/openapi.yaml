@@ -3872,7 +3872,7 @@ components:
           maxItems: 1
           items:
             type: string
-            enum: [procurement.search_suppliers]
+            enum: [procurement.search_suppliers, inventory.search_items]
         error_code:
           type: [string, 'null']
         created_at:

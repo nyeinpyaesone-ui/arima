@@ -43,12 +43,14 @@ REVOKE ALL ON TABLE integration_outbox_tenants FROM :"runtime_user";
 REVOKE UPDATE, DELETE ON TABLE inventory_cycle_counts FROM :"runtime_user";
 REVOKE UPDATE, DELETE ON TABLE inventory_cycle_count_lines FROM :"runtime_user";
 
--- AI execution role: read-only, limited to supplier columns used by the
--- allowlisted supplier search tool. Tenant scoping is enforced by forced RLS
--- on suppliers; the AI role may not write to any financial or inventory table.
+-- AI execution role: read-only, limited to the columns read by the two
+-- allowlisted AI search tools. Tenant scoping is enforced by forced RLS;
+-- tenant_id is granted on both tables so the tools' tenant filter can apply.
+-- The AI role may not write to any financial or inventory table.
 REVOKE ALL ON ALL TABLES IN SCHEMA public FROM :"ai_user";
 REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM :"ai_user";
 REVOKE ALL ON ALL FUNCTIONS IN SCHEMA public FROM :"ai_user";
 REVOKE EXECUTE ON ALL FUNCTIONS IN SCHEMA public FROM PUBLIC;
 GRANT USAGE ON SCHEMA public TO :"ai_user";
-GRANT SELECT (id, code, name, is_active) ON TABLE public.suppliers TO :"ai_user";
+GRANT SELECT (id, tenant_id, code, name, is_active) ON TABLE public.suppliers TO :"ai_user";
+GRANT SELECT (id, tenant_id, sku, name, base_uom, is_active) ON TABLE public.inventory_items TO :"ai_user";

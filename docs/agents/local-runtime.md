@@ -1,6 +1,6 @@
 # Local runtime: Rust API, Nginx and PostgreSQL
 
-The Dev Container uses two Rust/Axum API instances behind Nginx and one local PostgreSQL 17 service with a persistent named volume. The Dev Container bootstrap provisions separate administrator, migration, runtime, outbox-worker and read-only `arima_ai` roles, applies the current Alembic schema lineage, and grants least-privilege access to the API, worker and AI tool paths. `arima_ai` receives only schema `USAGE` and `SELECT(id, code, name, is_active)` on `suppliers`. Do not create a second database or use the administrator URL from the API.
+The Dev Container uses two Rust/Axum API instances behind Nginx and one local PostgreSQL 17 service with a persistent named volume. The Dev Container bootstrap provisions separate administrator, migration, runtime, outbox-worker and read-only `arima_ai` roles, applies the current Alembic schema lineage, and grants least-privilege access to the API, worker and AI tool paths. `arima_ai` receives only schema `USAGE` and column `SELECT` on `suppliers(id, tenant_id, code, name, is_active)` and `inventory_items(id, tenant_id, sku, name, base_uom, is_active)` (migration `0038_ai_inventory_search_tool`); no table-level SELECT, no writes, no other relations. Do not create a second database or use the administrator URL from the API.
 
 ## Build, setup and run
 

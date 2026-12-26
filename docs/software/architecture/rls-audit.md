@@ -4,11 +4,7 @@
 - Scope: historical baseline for the canonical `public` PostgreSQL schema at Alembic head
   `0028_ai_provenance`, covering `arima_runtime`, `arima_outbox_worker`, and
   `arima_migrator`. This dated snapshot is not current-head qualification evidence.
-- Current AI-role extension: migration `0036_ai_least_privilege` adds `arima_ai`; the current
-  `scripts/db/verify-runtime-security.sql` now verifies the AI role's exact supplier-column
-  grants, no other table/column/sequence/function access, and no activatable role memberships.
-  Runtime tool execution independently attests the connected role and fails closed. Exact-head
-  CI evidence is pending; do not treat this historical snapshot as proof of hosted DB grants.
+- Current AI-role extension: migration `0036_ai_least_privilege` adds `arima_ai`; migration `0038_ai_inventory_search_tool` extends the grant set to `inventory_items`. The current `scripts/db/verify-runtime-security.sql` now verifies the AI role's exact column-SELECT grants on `suppliers(id, tenant_id, code, name, is_active)` and `inventory_items(id, tenant_id, sku, name, base_uom, is_active)`, no other table/column/sequence/function access, and no activatable role memberships. Runtime tool execution independently attests the connected role and fails closed. Exact-head CI evidence is pending; do not treat this historical snapshot as proof of hosted DB grants.
 - Related decision: [ADR-013: single `public` schema](adr/ADR-013-schema-per-domain.md)
 - Artifacts:
   - `scripts/db/bootstrap-roles.sql` (role provisioning requirements)

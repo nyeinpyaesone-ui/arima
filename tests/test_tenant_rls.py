@@ -1212,27 +1212,40 @@ def _role_exists(sync_engine, role_name: str) -> bool:
     return row is not None
 
 
-def test_ai_role_is_read_only_suppliers_only(sync_engine) -> None:
-    """arima_ai may only SELECT supplier columns; no writes to any table."""
+def test_ai_role_reads_only_allowed_columns(sync_engine) -> None:
+    """arima_ai may only SELECT the columns granted to the two allowlisted
+    AI tools: suppliers(id, tenant_id, code, name, is_active) and
+    inventory_items(id, tenant_id, sku, name, base_uom, is_active).
+    No column-level writes on either table; no other columns reachable.
+    """
     if not _role_exists(sync_engine, "arima_ai"):
-        pytest.skip("arima_ai role not present (run migration 0036 first)")
+        pytest.skip("arima_ai role not present (run migration 0038 first)")
     ai_url = sync_engine.url
     from sqlalchemy import create_engine
 
     ai_engine = create_engine(ai_url, pool_pre_ping=True)
     try:
+        # Allowed reads on both tables (zero rows for unknown tenant).
         with ai_engine.begin() as connection:
             connection.execute(text("SET LOCAL ROLE arima_ai"))
             connection.execute(
                 text("SET LOCAL app.tenant_id = '00000000-0000-0000-0000-000000000000'")
             )
-            # Tenant-scoped supplier read should succeed (returns zero rows for unknown tenant)
             result = connection.execute(
-                text("SELECT id, code, name, is_active FROM suppliers LIMIT 5")
+                text(
+                    "SELECT id, tenant_id, code, name, is_active FROM suppliers LIMIT 5"
+                )
+            )
+            assert result is not None
+            result = connection.execute(
+                text(
+                    "SELECT id, tenant_id, sku, name, base_uom, is_active "
+                    "FROM inventory_items LIMIT 5"
+                )
             )
             assert result is not None
 
-        # Each write must fail independently (own transaction, not cascaded from a prior abort).
+        # Writes to both tables must fail independently.
         def expect_write_failure(sql: str, params: dict | None = None) -> None:
             with ai_engine.begin() as write_conn:
                 write_conn.execute(text("SET LOCAL ROLE arima_ai"))
@@ -1249,6 +1262,52 @@ def test_ai_role_is_read_only_suppliers_only(sync_engine) -> None:
             "UPDATE suppliers SET name = 'Hacked' WHERE code = 'TEST'", {}
         )
         expect_write_failure("DELETE FROM suppliers WHERE code = 'TEST'", {})
+        expect_write_failure(
+            "INSERT INTO inventory_items (id, tenant_id, sku, name, base_uom, is_active) "
+            "VALUES (:id, :tenant_id, 'SKU-TEST', 'Test Item', 'EA', true)",
+            {"id": uuid4(), "tenant_id": tenant_id},
+        )
+        expect_write_failure(
+            "UPDATE inventory_items SET name = 'Hacked' WHERE sku = 'SKU-TEST'", {}
+        )
+        expect_write_failure("DELETE FROM inventory_items WHERE sku = 'SKU-TEST'", {})
+    finally:
+        ai_engine.dispose()
+
+
+def test_ai_role_cannot_read_extra_columns(sync_engine) -> None:
+    """arima_ai must not reach columns outside its two granted column sets."""
+    if not _role_exists(sync_engine, "arima_ai"):
+        pytest.skip("arima_ai role not present (run migration 0038 first)")
+    ai_url = sync_engine.url
+    from sqlalchemy import create_engine
+
+    ai_engine = create_engine(ai_url, pool_pre_ping=True)
+    try:
+        # suppliers.email and suppliers.tax_identifier are not granted.
+        with ai_engine.begin() as connection:
+            connection.execute(text("SET LOCAL ROLE arima_ai"))
+            connection.execute(
+                text("SET LOCAL app.tenant_id = '00000000-0000-0000-0000-000000000000'")
+            )
+            with pytest.raises(DBAPIError):
+                connection.execute(
+                    text("SELECT email FROM suppliers LIMIT 1")
+                )
+            with pytest.raises(DBAPIError):
+                connection.execute(
+                    text("SELECT tax_identifier FROM suppliers LIMIT 1")
+                )
+        # inventory_items.reorder_point is not granted.
+        with ai_engine.begin() as connection:
+            connection.execute(text("SET LOCAL ROLE arima_ai"))
+            connection.execute(
+                text("SET LOCAL app.tenant_id = '00000000-0000-0000-0000-000000000000'")
+            )
+            with pytest.raises(DBAPIError):
+                connection.execute(
+                    text("SELECT reorder_point FROM inventory_items LIMIT 1")
+                )
     finally:
         ai_engine.dispose()
 
@@ -1334,9 +1393,11 @@ def test_ai_role_cannot_access_financial_tables(sync_engine) -> None:
 
 
 def test_ai_role_enforces_tenant_isolation_via_rls(sync_engine) -> None:
-    """arima_ai supplier reads are tenant-scoped via forced RLS."""
+    """arima_ai reads of suppliers and inventory_items are tenant-scoped via
+    forced RLS; the same SKU/code may exist in two tenants and must not leak.
+    """
     if not _role_exists(sync_engine, "arima_ai"):
-        pytest.skip("arima_ai role not present (run migration 0036 first)")
+        pytest.skip("arima_ai role not present (run migration 0038 first)")
     ai_url = sync_engine.url
     from sqlalchemy import create_engine
 
@@ -1344,8 +1405,9 @@ def test_ai_role_enforces_tenant_isolation_via_rls(sync_engine) -> None:
     try:
         tenant_a, tenant_b = uuid4(), uuid4()
         supplier_a, supplier_b = uuid4(), uuid4()
+        item_a, item_b = uuid4(), uuid4()
 
-        # Seed tenants + suppliers as admin (bypasses RLS).
+        # Seed tenants + suppliers + inventory items as admin (bypasses RLS).
         with sync_engine.begin() as admin_conn:
             admin_conn.execute(
                 text("INSERT INTO tenants (id, name, slug) VALUES (:id, 'Tenant A', 'tenant-a')"),
@@ -1369,36 +1431,53 @@ def test_ai_role_enforces_tenant_isolation_via_rls(sync_engine) -> None:
                 ),
                 {"id": supplier_b, "tenant_id": tenant_b},
             )
+            admin_conn.execute(
+                text(
+                    "INSERT INTO inventory_items (id, tenant_id, sku, name, base_uom, is_active) "
+                    "VALUES (:id, :tenant_id, 'SKU-001', 'Tenant A Item', 'EA', true)"
+                ),
+                {"id": item_a, "tenant_id": tenant_a},
+            )
+            admin_conn.execute(
+                text(
+                    "INSERT INTO inventory_items (id, tenant_id, sku, name, base_uom, is_active) "
+                    "VALUES (:id, :tenant_id, 'SKU-001', 'Tenant B Item', 'EA', true)"
+                ),
+                {"id": item_b, "tenant_id": tenant_b},
+            )
+
+        def read_codes(role_tenant: UUID) -> list[str]:
+            with ai_engine.begin() as connection:
+                connection.execute(text("SET LOCAL ROLE arima_ai"))
+                connection.execute(text(f"SET LOCAL app.tenant_id = '{role_tenant}'"))
+                return connection.execute(
+                    text("SELECT code FROM suppliers ORDER BY code")
+                ).scalars().all()
+
+        def read_skus(role_tenant: UUID) -> list[str]:
+            with ai_engine.begin() as connection:
+                connection.execute(text("SET LOCAL ROLE arima_ai"))
+                connection.execute(text(f"SET LOCAL app.tenant_id = '{role_tenant}'"))
+                return connection.execute(
+                    text("SELECT sku FROM inventory_items ORDER BY sku")
+                ).scalars().all()
 
         # As arima_ai with tenant B context: only tenant B's supplier visible.
-        with ai_engine.begin() as connection:
-            connection.execute(text("SET LOCAL ROLE arima_ai"))
-            connection.execute(
-                text(f"SET LOCAL app.tenant_id = '{tenant_b}'")
-            )
-            result = connection.execute(
-                text("SELECT code FROM suppliers ORDER BY code")
-            ).scalars().all()
-            assert result == ["SUP-B"]
+        assert read_codes(tenant_b) == ["SUP-B"]
+        assert read_skus(tenant_b) == ["SKU-001"]
 
         # As arima_ai with tenant A context: only tenant A's supplier visible.
-        with ai_engine.begin() as connection:
-            connection.execute(text("SET LOCAL ROLE arima_ai"))
-            connection.execute(
-                text(f"SET LOCAL app.tenant_id = '{tenant_a}'")
-            )
-            result = connection.execute(
-                text("SELECT code FROM suppliers ORDER BY code")
-            ).scalars().all()
-            assert result == ["SUP-A"]
+        assert read_codes(tenant_a) == ["SUP-A"]
+        assert read_skus(tenant_a) == ["SKU-001"]
 
-        # No tenant context: forced RLS returns zero rows.
+        # No tenant context: forced RLS returns zero rows on both tables.
         with ai_engine.begin() as connection:
             connection.execute(text("SET LOCAL ROLE arima_ai"))
             connection.execute(text("SET LOCAL app.tenant_id = ''"))
-            result = connection.execute(
-                text("SELECT count(*) FROM suppliers")
-            ).scalar()
-            assert result == 0
+            assert connection.execute(text("SELECT count(*) FROM suppliers")).scalar() == 0
+            assert (
+                connection.execute(text("SELECT count(*) FROM inventory_items")).scalar()
+                == 0
+            )
     finally:
         ai_engine.dispose()

@@ -68,17 +68,20 @@ privilege regression.
 | `0033_inventory_cycle_counts` | Adds `inventory_cycle_counts` and `inventory_cycle_count_lines` with forced RLS and `inventory.cycle_counts.*` permissions | Runtime has SELECT+INSERT only; start/approve/reject (posting runs through the approve mediator) go through `0034` functions |
 | `0034_budget_cycle_mediators` | Adds least-privilege `SECURITY DEFINER` functions (`arima_budget_approve`, `arima_budget_lock`, `arima_budget_line_encumber`, `arima_cycle_count_start/approve/reject`) with pinned `search_path` and runtime `EXECUTE`; no table privilege changes | Runtime state transitions succeed only through the mediators; direct UPDATE/DELETE remains impossible |
 | `0035_ap_payment_controls` | Adds `ap_payment_approval_rules`, `ap_payment_approvals`, `ap_vendor_bank_detail_changes` with forced RLS, supplier-payment approval/hold columns and `finance.supplier_payments.*` / `finance.ap.*` permissions | Runtime reads/inserts approvals and bank-detail changes, updates rules and bank-detail rows, never deletes; supplier-payment approval columns are updated through the approved payment path |
-| `0036_ai_least_privilege` | Conditional on the `arima_ai` role existing (created out-of-band by `scripts/db/bootstrap-roles.sql`): revokes all schema/table/sequence/function privileges, then grants schema `USAGE` and column `SELECT` on `suppliers(id, code, name, is_active)` | No-op when the role is absent (environments where bootstrap has not run); when present the AI tool path keeps only its least-privilege `procurement.search_suppliers` read |
+| `0036_ai_least_privilege` | Conditional on the `arima_ai` role existing: revokes all schema/table/sequence/function privileges, then grants schema `USAGE` and column `SELECT` on `suppliers(id, code, name, is_active)` | No-op when the role is absent; when present the AI tool path keeps only its least-privilege `procurement.search_suppliers` read. Superseded by `0038` for the inventory tool grant set. |
 | `0037_ap_hold_segregation` | Adds `supplier_payments.hold_by` (`tenant_id`, `hold_by`) FK to `users`, splits `finance.supplier_payments.hold` (placement) from new `finance.supplier_payments.release_hold` permission so a different user releases a hold | Runtime records hold placer and refuses self-release; existing hold permission holders need the new release permission granted explicitly before release works |
+| `0038_ai_inventory_search_tool` | Conditional on the `arima_ai` role existing: revokes all schema/table/sequence/function privileges, then grants schema `USAGE` and column `SELECT` on `suppliers(id, tenant_id, code, name, is_active)` and `inventory_items(id, tenant_id, sku, name, base_uom, is_active)` (`tenant_id` is included so both tools' tenant filters can apply under forced RLS) | Downgrade restores the supplier-only grant set (with `tenant_id`, since `0036` omitted it and that broke `procurement.search_suppliers`); inventory_items access is removed. No-op when the role is absent. |
 
-Ten of the eleven revisions are reversible (`alembic downgrade
-0026_supplier_advances_force_rls` restores the prior grants). `0036_ai_least_privilege` is
-forward-only for AI role grants: its upgrade revoked an unknown prior grant set before
-granting only schema `USAGE` and `suppliers` column `SELECT`, so its downgrade is an
-explicit no-op and leaves `arima_ai` with that least-privilege read access (re-grant any
-environment-specific prior privileges out of band). Prefer rolling forward; a downgrade
-drops the collections, budget, cycle-count and AP-payment tables/functions/permissions,
-repair and pruning functions, revocations and the audit chain columns/trigger.
+The applied revisions are reversible except the AI-role grant migrations below; each
+upgrade revokes an unknown prior grant set before granting the current least-privilege
+column set, so an exact pre-grant restoration is impossible. `0036_ai_least_privilege`
+and `0038_ai_inventory_search_tool` are forward-only for AI role grants: their downgrades
+are explicit no-ops that keep a working supplier-only read (with `tenant_id`, since
+`0036` omitted it and that broke `procurement.search_suppliers`) rather than widening or
+stripping AI access. Re-grant any environment-specific prior privileges out of band.
+Prefer rolling forward; a downgrade drops the collections, budget, cycle-count and
+AP-payment tables/functions/permissions, repair and pruning functions, revocations and
+the audit chain columns/trigger.
 Downgrades must drop a table's policies with the table (or before it): `DROP POLICY ...
 ON <table>` after `DROP TABLE` fails with `UndefinedTable` because `IF EXISTS` covers the
 policy, not the table — the `0035` downgrade records this trap.

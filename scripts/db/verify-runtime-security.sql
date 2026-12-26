@@ -852,9 +852,12 @@ SELECT 1 / CASE WHEN
     AND NOT has_table_privilege(:'runtime_user','public.ap_vendor_bank_detail_changes','DELETE')
 THEN 1 ELSE 0 END;
 
--- AI execution role must be read-only and restricted: least privilege on
--- suppliers only, no write access to any financial, inventory, audit, or
+-- AI execution role must be read-only and restricted: least privilege on the
+-- columns read by the two allowlisted AI search tools (suppliers and
+-- inventory_items), no write access to any financial, inventory, audit, or
 -- outbox table, no schema ownership, no role attributes that permit escalation.
+-- tenant_id is granted on both tables so each tool's tenant filter can apply
+-- under forced RLS; neither table is readable at table level by the AI role.
 SELECT 1 / CASE WHEN
     EXISTS (
         SELECT 1 FROM pg_roles
@@ -868,8 +871,8 @@ SELECT 1 / CASE WHEN
     )
     AND has_schema_privilege(:'ai_user','public','USAGE')
     AND NOT has_schema_privilege(:'ai_user','public','CREATE')
-    -- The supplier grant must remain column-level and limited to the four
-    -- fields returned by procurement.search_suppliers.
+    -- Column-level grants for the two read-only AI tools; table-level SELECT
+    -- is deliberately denied on both so only the named columns are reachable.
     AND NOT has_table_privilege(:'ai_user','public.suppliers','SELECT')
     AND NOT has_table_privilege(:'ai_user','public.suppliers','INSERT')
     AND NOT has_table_privilege(:'ai_user','public.suppliers','UPDATE')
@@ -878,20 +881,46 @@ SELECT 1 / CASE WHEN
     AND NOT has_table_privilege(:'ai_user','public.suppliers','REFERENCES')
     AND NOT has_table_privilege(:'ai_user','public.suppliers','TRIGGER')
     AND has_column_privilege(:'ai_user','public.suppliers','id','SELECT')
+    AND has_column_privilege(:'ai_user','public.suppliers','tenant_id','SELECT')
     AND has_column_privilege(:'ai_user','public.suppliers','code','SELECT')
     AND has_column_privilege(:'ai_user','public.suppliers','name','SELECT')
     AND has_column_privilege(:'ai_user','public.suppliers','is_active','SELECT')
     AND NOT has_any_column_privilege(:'ai_user','public.suppliers','INSERT')
     AND NOT has_any_column_privilege(:'ai_user','public.suppliers','UPDATE')
     AND NOT has_any_column_privilege(:'ai_user','public.suppliers','REFERENCES')
+    AND NOT has_table_privilege(:'ai_user','public.inventory_items','SELECT')
+    AND NOT has_table_privilege(:'ai_user','public.inventory_items','INSERT')
+    AND NOT has_table_privilege(:'ai_user','public.inventory_items','UPDATE')
+    AND NOT has_table_privilege(:'ai_user','public.inventory_items','DELETE')
+    AND NOT has_table_privilege(:'ai_user','public.inventory_items','TRUNCATE')
+    AND NOT has_table_privilege(:'ai_user','public.inventory_items','REFERENCES')
+    AND NOT has_table_privilege(:'ai_user','public.inventory_items','TRIGGER')
+    AND has_column_privilege(:'ai_user','public.inventory_items','id','SELECT')
+    AND has_column_privilege(:'ai_user','public.inventory_items','tenant_id','SELECT')
+    AND has_column_privilege(:'ai_user','public.inventory_items','sku','SELECT')
+    AND has_column_privilege(:'ai_user','public.inventory_items','name','SELECT')
+    AND has_column_privilege(:'ai_user','public.inventory_items','base_uom','SELECT')
+    AND has_column_privilege(:'ai_user','public.inventory_items','is_active','SELECT')
+    AND NOT has_any_column_privilege(:'ai_user','public.inventory_items','INSERT')
+    AND NOT has_any_column_privilege(:'ai_user','public.inventory_items','UPDATE')
+    AND NOT has_any_column_privilege(:'ai_user','public.inventory_items','REFERENCES')
     AND NOT EXISTS (
         SELECT 1
         FROM pg_attribute a
         WHERE a.attrelid = 'public.suppliers'::regclass
           AND a.attnum > 0
           AND NOT a.attisdropped
-          AND a.attname NOT IN ('id','code','name','is_active')
+          AND a.attname NOT IN ('id','tenant_id','code','name','is_active')
           AND has_column_privilege(:'ai_user','public.suppliers',a.attname,'SELECT')
+    )
+    AND NOT EXISTS (
+        SELECT 1
+        FROM pg_attribute a
+        WHERE a.attrelid = 'public.inventory_items'::regclass
+          AND a.attnum > 0
+          AND NOT a.attisdropped
+          AND a.attname NOT IN ('id','tenant_id','sku','name','base_uom','is_active')
+          AND has_column_privilege(:'ai_user','public.inventory_items',a.attname,'SELECT')
     )
     AND NOT EXISTS (
         SELECT 1
@@ -945,9 +974,10 @@ SELECT 1 / CASE WHEN
 THEN 1 ELSE 0 END;
 
 -- Catch-all: arima_ai must hold no table or column privileges on any public
--- relation except public.suppliers (SELECT on four named columns only). This
--- includes views, materialized views and foreign tables, and prevents future
--- objects or stale column ACLs from silently widening the AI role.
+-- relation except the two read-only AI tool tables (suppliers, inventory_items),
+-- each limited to the named columns granted above. This includes views,
+-- materialized views and foreign tables, and prevents future objects or stale
+-- column ACLs from silently widening the AI role.
 DO $$
 DECLARE
     leaked_table text;
@@ -958,7 +988,7 @@ BEGIN
       JOIN pg_namespace n ON n.oid = c.relnamespace
      WHERE n.nspname = 'public'
        AND c.relkind IN ('r', 'p')
-       AND c.relname <> 'suppliers'
+       AND c.relname NOT IN ('suppliers', 'inventory_items')
        AND (
            has_table_privilege(current_setting('arima.ai_user'), c.oid, 'SELECT')
            OR has_table_privilege(current_setting('arima.ai_user'), c.oid, 'INSERT')
@@ -978,6 +1008,37 @@ BEGIN
 
     IF leaked_table IS NOT NULL THEN
         RAISE EXCEPTION 'AI role % has unexpected table privilege on %', current_setting('arima.ai_user'), leaked_table;
+    END IF;
+END;
+$$;
+
+-- Catch-all: no column outside the two granted column sets may be SELECT-able
+-- by arima_ai on either allowed table (protects stale column ACLs added after
+-- the grant migration).
+DO $$
+DECLARE
+    leaked_column text;
+BEGIN
+    SELECT a.attname
+      INTO leaked_column
+      FROM pg_attribute a
+      JOIN pg_class c ON c.oid = a.attrelid
+      JOIN pg_namespace n ON n.oid = c.relnamespace
+     WHERE n.nspname = 'public'
+       AND c.relname IN ('suppliers', 'inventory_items')
+       AND a.attnum > 0
+       AND NOT a.attisdropped
+       AND (
+           (c.relname = 'suppliers' AND a.attname NOT IN ('id','tenant_id','code','name','is_active'))
+           OR
+           (c.relname = 'inventory_items' AND a.attname NOT IN ('id','tenant_id','sku','name','base_uom','is_active'))
+       )
+       AND has_column_privilege(current_setting('arima.ai_user'), c.oid, a.attname, 'SELECT')
+     ORDER BY c.relname, a.attname
+     LIMIT 1;
+
+    IF leaked_column IS NOT NULL THEN
+        RAISE EXCEPTION 'AI role % has unexpected column privilege on %', current_setting('arima.ai_user'), leaked_column;
     END IF;
 END;
 $$;

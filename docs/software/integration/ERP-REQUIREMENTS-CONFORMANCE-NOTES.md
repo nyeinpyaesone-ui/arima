@@ -42,7 +42,7 @@ missing scope:
 - PostgreSQL RLS with forced tenant isolation and non-owner/NOBYPASSRLS runtime roles, runtime ACL verifier (`scripts/db/verify-runtime-security.sql`) and grant source (`scripts/db/grant-runtime-privileges.sql`).
 - Bounded tenant-scoped operator idempotency pruning (`0027`) with qualification tests; no runtime `DELETE` on `idempotency_keys`.
 - Request-correlated, per-tenant hash-chained append-only audit events (`0030_audit_chain`) with a database trigger covering API and operator-script writers.
-- AI run endpoints (`/api/v1/ai/agent/runs`, `/api/v1/ai/agent/runs/{run_id}`) with provenance/recovery, one read-only permission-checked tool (`procurement.search_suppliers`) and unused `#[allow(dead_code)]` MCP descriptor/audit scaffolding with unit tests.
+- AI run endpoints (`/api/v1/ai/agent/runs`, `/api/v1/ai/agent/runs/{run_id}`) with provenance/recovery, two read-only permission-checked tools (`procurement.search_suppliers` / `procurement.suppliers.read` and `inventory.search_items` / `inventory.items.read`) executed only through the dedicated read-only `arima_ai` pool, and unused `#[allow(dead_code)]` MCP descriptor/audit scaffolding with unit tests.
 - Stock projection reconciliation repair through tenant-context-checked `SECURITY DEFINER` function (`0029_stock_reconciliation_repair`).
 - Exact-decimal (`NUMERIC`) money/quantity handling.
 - UOM tables and item-specific conversion factors; branches and branch-to-warehouse assignment.

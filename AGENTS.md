@@ -14,8 +14,6 @@ Keep this file stable: volatile facts (migration head, toolchain/dependency vers
 
 ## Architecture at a glance
 
-Index of the main components; each entry points to the structured doc that owns the rules.
-
 - **Rust is canonical:** `rust-api/` is a bin-only crate (no workspace root, no lib target) with two binaries: `arima-api` (`src/main.rs`) and `outbox-worker` (`src/bin/outbox-worker.rs`, also `Dockerfile.outbox-worker`). Every cargo command needs `--manifest-path rust-api/Cargo.toml --locked`. Rules: `docs/agents/CODING-STANDARDS.md`, `docs/agents/DEVELOPER-GUIDE.md`.
 - **`web/`:** vanilla HTML/CSS/JS embedded via `include_str!` in `rust-api/src/main.rs` and served at `/app/` — editing `web/` requires rebuilding the Rust API. Rules: `docs/software/integration/API-CONTRACT.md`.
 - **`app/`:** Python/FastAPI parity runtime (cutover roadmap-gated). Rules: `docs/agents/DEVELOPER-GUIDE.md`.
@@ -25,6 +23,7 @@ Index of the main components; each entry points to the structured doc that owns 
 - **Kubernetes staging is the accepted deploy platform** (ADR-011, ADR-014). Rules: `docs/software/operations/KUBERNETES-STAGING-PLAN.md`.
 - **API contract:** `api/openapi.yaml`. Business routes omit `/api/v1` in `.route(...)` and are nested under `/api/v1` by `rust-api/src/main.rs`; `/api/v1/me` and service routes (`/`, `/health/*`, `/app/*`, `/metrics`) are top-level. Rules: `docs/software/integration/API-CONTRACT.md`, `docs/agents/ENGINEERING-PLAYBOOK.md`.
 - **Runtime ACL contract:** `scripts/db/verify-runtime-security.sql`. Rules: `docs/software/architecture/rls-audit.md`, `docs/software/architecture/transaction-boundaries.md`.
+- **AI boundary is app-layer only:** allowlisted read-only tool calls (fixed arg schema, permission-checked, tenant-scoped); no MCP endpoint wired (only `/api/v1/ai/agent/runs` routes); the `arima_ai` role has only schema `USAGE` plus column `SELECT` on exactly the columns the allowlisted tools read; keep `#[allow(dead_code)]` markers and tests until an endpoint calls them. Tool reads run through the separate `arima_ai` pool when `ARIMA_DB_AI_URL` is set; otherwise they fall back to the main application pool (tenant context is transaction-local on either connection).
 
 ## Data fetching
 
@@ -39,7 +38,7 @@ Index of the main components; each entry points to the structured doc that owns 
 
 ## Local stack and routing
 
-Local stack, ports, volumes and runner commands: `docs/agents/local-runtime.md`. Env contracts: `docs/software/operations/environment-variables.md`.
+Local stack, ports, volumes and runner commands: `docs/agents/local-runtime.md`.
 
 ## Environment and tests
 
@@ -57,21 +56,3 @@ Financial/inventory writes, tenant scope, audit, immutability, transaction-local
 ## Ponytail skill
 
 Allowed at `lite` or `full` only, never `ultra`. It never overrides the Non-negotiable constraints, SQLx safety, or the `#[allow(dead_code)]` rule (tested, not-yet-wired scaffolding only). Follow Ponytail-assisted changes with `/arima-review`.
-
-## Key references
-
-- `docs/agents/CODING-STANDARDS.md`
-- `docs/agents/ENGINEERING-PLAYBOOK.md`
-- `docs/agents/DEVELOPER-GUIDE.md`
-- `docs/agents/local-runtime.md`
-- `docs/software/architecture/ARIMA-TARGET-ARCHITECTURE.md`
-- `docs/software/architecture/rls-audit.md`
-- `docs/software/architecture/transaction-boundaries.md`
-- `docs/software/operations/environment-variables.md`
-- `docs/software/operations/redis-best-practices.md`
-- `docs/software/operations/outbox-worker.md`
-- `docs/software/operations/KUBERNETES-STAGING-PLAN.md`
-- `docs/software/operations/pre-deployment-runbook.md`
-- `docs/software/integration/API-CONTRACT.md`
-- `docs/software/operations/github-actions.md`
-- `docs/software/operations/idempotency-retention.md`

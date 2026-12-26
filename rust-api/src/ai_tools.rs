@@ -8,10 +8,12 @@ use crate::domain;
 
 pub const SEARCH_SUPPLIERS_TOOL: &str = "procurement.search_suppliers";
 pub const SUPPLIERS_READ_PERMISSION: &str = "procurement.suppliers.read";
+pub const SEARCH_INVENTORY_ITEMS_TOOL: &str = "inventory.search_items";
+pub const INVENTORY_ITEMS_READ_PERMISSION: &str = "inventory.items.read";
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct SupplierSearchArgs {
+struct SearchArgs {
     query: String,
 }
 
@@ -67,15 +69,22 @@ impl ToolAuditContext {
 }
 
 pub fn is_registered_tool(name: &str) -> bool {
-    name == SEARCH_SUPPLIERS_TOOL
+    matches!(name, SEARCH_SUPPLIERS_TOOL | SEARCH_INVENTORY_ITEMS_TOOL)
+}
+
+fn permission_allows(permissions: &[String], permission: &str) -> bool {
+    permissions
+        .iter()
+        .any(|granted| granted == permission || granted == "admin:*")
 }
 
 #[allow(dead_code)]
 pub fn can_use_tool(name: &str, permissions: &[String]) -> bool {
     match name {
-        SEARCH_SUPPLIERS_TOOL => permissions
-            .iter()
-            .any(|permission| permission == SUPPLIERS_READ_PERMISSION || permission == "admin:*"),
+        SEARCH_SUPPLIERS_TOOL => permission_allows(permissions, SUPPLIERS_READ_PERMISSION),
+        SEARCH_INVENTORY_ITEMS_TOOL => {
+            permission_allows(permissions, INVENTORY_ITEMS_READ_PERMISSION)
+        }
         _ => false,
     }
 }
@@ -109,6 +118,32 @@ pub fn tool_descriptors(permissions: &[String]) -> Vec<Value> {
             }
         }));
     }
+    if can_use_tool(SEARCH_INVENTORY_ITEMS_TOOL, permissions) {
+        tools.push(json!({
+            "name": SEARCH_INVENTORY_ITEMS_TOOL,
+            "title": "Search inventory items",
+            "description": "Search the caller's tenant-scoped inventory items by SKU or name. Requires inventory.items.read and returns at most 20 rows. Read-only; never creates or changes ERP records.",
+            "inputSchema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["query"],
+                "properties": {
+                    "query": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 120,
+                        "description": "Inventory item SKU or name substring to search for."
+                    }
+                }
+            },
+            "annotations": {
+                "readOnlyHint": true,
+                "destructiveHint": false,
+                "idempotentHint": true,
+                "openWorldHint": false
+            }
+        }));
+    }
     tools
 }
 
@@ -116,10 +151,53 @@ pub fn validate_tool_call(call: &ToolCall) -> bool {
     if !is_registered_tool(&call.name) {
         return false;
     }
-    let Ok(args) = serde_json::from_value::<SupplierSearchArgs>(call.arguments.clone()) else {
+    let Ok(args) = serde_json::from_value::<SearchArgs>(call.arguments.clone()) else {
         return false;
     };
     !args.query.trim().is_empty() && args.query.len() <= 120
+}
+
+fn read_tool_query(tool: &str) -> Result<&'static str, StatusCode> {
+    match tool {
+        SEARCH_SUPPLIERS_TOOL => Ok("SELECT id,code,name,is_active FROM suppliers WHERE tenant_id=$1 AND (code ILIKE $2 OR name ILIKE $2) ORDER BY code LIMIT 20"),
+        SEARCH_INVENTORY_ITEMS_TOOL => Ok("SELECT id,sku,name,base_uom,is_active FROM inventory_items WHERE tenant_id=$1 AND (sku ILIKE $2 OR name ILIKE $2) ORDER BY sku LIMIT 20"),
+        _ => Err(StatusCode::BAD_REQUEST),
+    }
+}
+
+fn read_tool_result(tool: &str, rows: &[Row]) -> Value {
+    match tool {
+        SEARCH_SUPPLIERS_TOOL => {
+            let suppliers = rows
+                .iter()
+                .map(|row| {
+                    json!({
+                        "id":row.get::<Uuid,_>("id"),
+                        "code":row.get::<String,_>("code"),
+                        "name":row.get::<String,_>("name"),
+                        "is_active":row.get::<bool,_>("is_active")
+                    })
+                })
+                .collect::<Vec<_>>();
+            json!({"suppliers":suppliers,"count":suppliers.len()})
+        }
+        SEARCH_INVENTORY_ITEMS_TOOL => {
+            let items = rows
+                .iter()
+                .map(|row| {
+                    json!({
+                        "id":row.get::<Uuid,_>("id"),
+                        "sku":row.get::<String,_>("sku"),
+                        "name":row.get::<String,_>("name"),
+                        "base_uom":row.get::<String,_>("base_uom"),
+                        "is_active":row.get::<bool,_>("is_active")
+                    })
+                })
+                .collect::<Vec<_>>();
+            json!({"items":items,"count":items.len()})
+        }
+        _ => json!({"error":"unsupported_tool"}),
+    }
 }
 
 fn require_ai_pool(ai_pool: Option<&PgPool>) -> Result<&PgPool, StatusCode> {
@@ -142,11 +220,16 @@ pub async fn execute_read_tool(
     if !validate_tool_call(call) {
         return Err(StatusCode::BAD_REQUEST);
     }
-    let args: SupplierSearchArgs =
+    let args: SearchArgs =
         serde_json::from_value(call.arguments.clone()).map_err(|_| StatusCode::BAD_REQUEST)?;
     let query = args.query.trim();
     let query_hash = crate::domain::sha256_hex(query.as_bytes());
     let pattern = format!("%{query}%");
+    let permission = match call.name.as_str() {
+        SEARCH_SUPPLIERS_TOOL => SUPPLIERS_READ_PERMISSION,
+        SEARCH_INVENTORY_ITEMS_TOOL => INVENTORY_ITEMS_READ_PERMISSION,
+        _ => return Err(StatusCode::BAD_REQUEST),
+    };
 
     let mut tx = pool
         .begin()
@@ -155,7 +238,7 @@ pub async fn execute_read_tool(
     domain::set_tenant(&mut tx, tenant)
         .await
         .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
-    match domain::authorize_principal(principal, SUPPLIERS_READ_PERMISSION) {
+    match domain::authorize_principal(principal, permission) {
         Ok(checked) if checked.tenant_id == tenant && checked.user_id == actor => {}
         Ok(_) => return Err(StatusCode::FORBIDDEN),
         Err(StatusCode::FORBIDDEN) => {
@@ -204,6 +287,7 @@ pub async fn execute_read_tool(
              has_schema_privilege(current_user, 'public', 'USAGE')
                  AND NOT has_schema_privilege(current_user, 'public', 'CREATE') AS schema_is_restricted,
              has_column_privilege(current_user, 'public.suppliers', 'id', 'SELECT')
+                 AND has_column_privilege(current_user, 'public.suppliers', 'tenant_id', 'SELECT')
                  AND has_column_privilege(current_user, 'public.suppliers', 'code', 'SELECT')
                  AND has_column_privilege(current_user, 'public.suppliers', 'name', 'SELECT')
                  AND has_column_privilege(current_user, 'public.suppliers', 'is_active', 'SELECT')
@@ -221,8 +305,32 @@ pub async fn execute_read_tool(
                      SELECT 1 FROM pg_attribute a
                      WHERE a.attrelid = 'public.suppliers'::regclass
                        AND a.attnum > 0 AND NOT a.attisdropped
-                       AND a.attname NOT IN ('id','code','name','is_active')
+                       AND a.attname NOT IN ('id','tenant_id','code','name','is_active')
                        AND has_column_privilege(current_user, 'public.suppliers', a.attname, 'SELECT')
+                 )
+                 -- inventory.search_items reads these six inventory item columns.
+                 AND has_column_privilege(current_user, 'public.inventory_items', 'id', 'SELECT')
+                 AND has_column_privilege(current_user, 'public.inventory_items', 'tenant_id', 'SELECT')
+                 AND has_column_privilege(current_user, 'public.inventory_items', 'sku', 'SELECT')
+                 AND has_column_privilege(current_user, 'public.inventory_items', 'name', 'SELECT')
+                 AND has_column_privilege(current_user, 'public.inventory_items', 'base_uom', 'SELECT')
+                 AND has_column_privilege(current_user, 'public.inventory_items', 'is_active', 'SELECT')
+                 AND NOT has_table_privilege(current_user, 'public.inventory_items', 'SELECT')
+                 AND NOT has_table_privilege(current_user, 'public.inventory_items', 'INSERT')
+                 AND NOT has_table_privilege(current_user, 'public.inventory_items', 'UPDATE')
+                 AND NOT has_table_privilege(current_user, 'public.inventory_items', 'DELETE')
+                 AND NOT has_table_privilege(current_user, 'public.inventory_items', 'TRUNCATE')
+                 AND NOT has_table_privilege(current_user, 'public.inventory_items', 'REFERENCES')
+                 AND NOT has_table_privilege(current_user, 'public.inventory_items', 'TRIGGER')
+                 AND NOT has_any_column_privilege(current_user, 'public.inventory_items', 'INSERT')
+                 AND NOT has_any_column_privilege(current_user, 'public.inventory_items', 'UPDATE')
+                 AND NOT has_any_column_privilege(current_user, 'public.inventory_items', 'REFERENCES')
+                 AND NOT EXISTS (
+                     SELECT 1 FROM pg_attribute a
+                     WHERE a.attrelid = 'public.inventory_items'::regclass
+                       AND a.attnum > 0 AND NOT a.attisdropped
+                       AND a.attname NOT IN ('id','tenant_id','sku','name','base_uom','is_active')
+                       AND has_column_privilege(current_user, 'public.inventory_items', a.attname, 'SELECT')
                  )
                  AND NOT EXISTS (
                      SELECT 1
@@ -230,7 +338,7 @@ pub async fn execute_read_tool(
                      JOIN pg_namespace n ON n.oid = c.relnamespace
                      WHERE n.nspname = 'public'
                        AND c.relkind IN ('r','p','v','m','f')
-                       AND c.relname <> 'suppliers'
+                       AND c.relname NOT IN ('suppliers','inventory_items')
                        AND (
                            has_table_privilege(current_user, c.oid, 'SELECT')
                            OR has_table_privilege(current_user, c.oid, 'INSERT')
@@ -264,7 +372,7 @@ pub async fn execute_read_tool(
                  AND NOT EXISTS (
                      SELECT 1 FROM pg_auth_members m
                      WHERE m.member = (SELECT oid FROM pg_roles WHERE rolname = current_user)
-                 ) AS supplier_grants_are_narrow
+                 ) AS tool_grants_are_narrow
          FROM pg_roles
          WHERE rolname = current_user",
     )
@@ -275,40 +383,24 @@ pub async fn execute_read_tool(
     if !role.get::<bool, _>("role_matches")
         || !role.get::<bool, _>("role_is_restricted")
         || !role.get::<bool, _>("schema_is_restricted")
-        || !role.get::<bool, _>("supplier_grants_are_narrow")
+        || !role.get::<bool, _>("tool_grants_are_narrow")
     {
         return Err(StatusCode::SERVICE_UNAVAILABLE);
     }
 
-    let rows = sqlx::query(
-        "SELECT id,code,name,is_active
-         FROM suppliers
-         WHERE tenant_id=$1 AND (code ILIKE $2 OR name ILIKE $2)
-         ORDER BY code
-         LIMIT 20",
-    )
-    .bind(tenant)
-    .bind(pattern)
-    .fetch_all(&mut *ai_tx)
-    .await
-    .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+    let tool_query = read_tool_query(&call.name)?;
+    let rows = sqlx::query(tool_query)
+        .bind(tenant)
+        .bind(pattern)
+        .fetch_all(&mut *ai_tx)
+        .await
+        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
     ai_tx
         .commit()
         .await
         .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
 
-    let suppliers = rows
-        .iter()
-        .map(|row| {
-            json!({
-                "id":row.get::<Uuid,_>("id"),
-                "code":row.get::<String,_>("code"),
-                "name":row.get::<String,_>("name"),
-                "is_active":row.get::<bool,_>("is_active")
-            })
-        })
-        .collect::<Vec<_>>();
-    let result_count = suppliers.len();
+    let result_count = rows.len();
     let audit_result = domain::audit(
         &mut tx,
         tenant,
@@ -339,7 +431,7 @@ pub async fn execute_read_tool(
         .await
         .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
     Ok(ToolExecution {
-        result: json!({"suppliers":suppliers,"count":result_count}),
+        result: read_tool_result(&call.name, &rows),
         tool_name: call.name.clone(),
         executed: true,
     })
@@ -395,49 +487,218 @@ mod tests {
         assert_eq!(result.err(), Some(StatusCode::SERVICE_UNAVAILABLE));
     }
 
-    #[test]
-    fn registry_accepts_only_tenant_scoped_supplier_search() {
-        let valid = ToolCall {
-            name: "procurement.search_suppliers".to_owned(),
-            arguments: json!({"query":"Acme"}),
+    #[tokio::test]
+    async fn ai_pool_executes_both_read_only_tools_under_tenant_scope() {
+        let ai_url = match std::env::var("ARIMA_DB_AI_URL") {
+            Ok(url) if !url.trim().is_empty() => url,
+            _ => {
+                eprintln!(
+                    "ARIMA_DB_AI_URL not set; skipping AI pool tool execution test"
+                );
+                return;
+            }
         };
-        assert!(validate_tool_call(&valid));
+        let runtime_url =
+            std::env::var("RUST_DATABASE_URL").expect("RUST_DATABASE_URL is required to seed AI tool test data");
+
+        let runtime_pool = sqlx::postgres::PgPoolOptions::new()
+            .max_connections(2)
+            .connect(&runtime_url)
+            .await
+            .expect("runtime database must accept connections");
+        let ai_pool = sqlx::postgres::PgPoolOptions::new()
+            .max_connections(2)
+            .connect(&ai_url)
+            .await
+            .expect("AI database must accept connections");
+
+        let tenant_id = Uuid::new_v4();
+        let actor_id = Uuid::new_v4();
+        let supplier_id = Uuid::new_v4();
+        let item_id = Uuid::new_v4();
+
+        // Seed as the runtime role with tenant context (forced RLS applies).
+        let mut seed_tx = runtime_pool
+            .begin()
+            .await
+            .expect("begin seed transaction");
+        domain::set_tenant(&mut seed_tx, tenant_id)
+            .await
+            .expect("set seed tenant context");
+        sqlx::query(
+            "INSERT INTO tenants (id, name, slug) VALUES ($1, $2, $3)",
+        )
+        .bind(tenant_id)
+        .bind("AI Test Tenant")
+        .bind(format!("ai-test-{tenant_id}"))
+        .execute(&mut *seed_tx)
+        .await
+        .expect("insert tenant");
+        sqlx::query(
+            "INSERT INTO users (id, tenant_id, email, password_hash, display_name) VALUES ($1, $2, $3, $4, $5)",
+        )
+        .bind(actor_id)
+        .bind(tenant_id)
+        .bind(format!("{actor_id}@example.test"))
+        .bind("test-only-hash")
+        .bind("AI Test User")
+        .execute(&mut *seed_tx)
+        .await
+        .expect("insert user");
+        sqlx::query(
+            "INSERT INTO suppliers (id, tenant_id, code, name, is_active) VALUES ($1, $2, $3, $4, $5)",
+        )
+        .bind(supplier_id)
+        .bind(tenant_id)
+        .bind("SUP-AI")
+        .bind("AI Supplier")
+        .bind(true)
+        .execute(&mut *seed_tx)
+        .await
+        .expect("insert supplier");
+        sqlx::query(
+            "INSERT INTO inventory_items (id, tenant_id, sku, name, base_uom, is_active) VALUES ($1, $2, $3, $4, $5, $6)",
+        )
+        .bind(item_id)
+        .bind(tenant_id)
+        .bind("SKU-AI")
+        .bind("AI Item")
+        .bind("EA")
+        .bind(true)
+        .execute(&mut *seed_tx)
+        .await
+        .expect("insert inventory item");
+        seed_tx
+            .commit()
+            .await
+            .expect("commit seed transaction");
+
+        let principal = crate::auth::Principal {
+            user_id: actor_id,
+            tenant_id,
+            permissions: vec![
+                SUPPLIERS_READ_PERMISSION.to_owned(),
+                INVENTORY_ITEMS_READ_PERMISSION.to_owned(),
+            ],
+        };
+
+        let supplier_call = ToolCall {
+            name: SEARCH_SUPPLIERS_TOOL.to_owned(),
+            arguments: json!({"query": "AI"}),
+        };
+        let supplier_result = execute_read_tool(
+            &runtime_pool,
+            Some(&ai_pool),
+            ToolExecutionContext {
+                expected_ai_role: "arima_ai",
+                tenant_id,
+                actor_id,
+                principal: &principal,
+                audit: ToolAuditContext::ai_agent_run(Uuid::new_v4()),
+            },
+            &supplier_call,
+        )
+        .await
+        .expect("supplier tool executes through the AI pool");
+        assert!(supplier_result.executed);
+        assert_eq!(supplier_result.tool_name, SEARCH_SUPPLIERS_TOOL);
+        let suppliers = supplier_result
+            .result
+            .get("suppliers")
+            .expect("suppliers key in result");
+        assert_eq!(suppliers.as_array().expect("suppliers array").len(), 1);
+        assert_eq!(suppliers[0]["code"], "SUP-AI");
+
+        let inventory_call = ToolCall {
+            name: SEARCH_INVENTORY_ITEMS_TOOL.to_owned(),
+            arguments: json!({"query": "AI"}),
+        };
+        let inventory_result = execute_read_tool(
+            &runtime_pool,
+            Some(&ai_pool),
+            ToolExecutionContext {
+                expected_ai_role: "arima_ai",
+                tenant_id,
+                actor_id,
+                principal: &principal,
+                audit: ToolAuditContext::ai_agent_run(Uuid::new_v4()),
+            },
+            &inventory_call,
+        )
+        .await
+        .expect("inventory tool executes through the AI pool");
+        assert!(inventory_result.executed);
+        assert_eq!(inventory_result.tool_name, SEARCH_INVENTORY_ITEMS_TOOL);
+        let items = inventory_result
+            .result
+            .get("items")
+            .expect("items key in result");
+        assert_eq!(items.as_array().expect("items array").len(), 1);
+        assert_eq!(items[0]["sku"], "SKU-AI");
+    }
+
+    #[test]
+    fn registry_accepts_only_the_two_registered_search_tools() {
+        for name in [SEARCH_SUPPLIERS_TOOL, SEARCH_INVENTORY_ITEMS_TOOL] {
+            let valid = ToolCall {
+                name: name.to_owned(),
+                arguments: json!({"query":"Acme"}),
+            };
+            assert!(validate_tool_call(&valid));
+            assert!(is_registered_tool(name));
+        }
 
         let unknown = ToolCall {
             name: "finance.post_journal".to_owned(),
             arguments: json!({"journal_id":Uuid::new_v4()}),
         };
         assert!(!validate_tool_call(&unknown));
+        assert!(!is_registered_tool("finance.post_journal"));
     }
 
     #[test]
     fn registry_rejects_extra_or_unbounded_arguments() {
         let extra = ToolCall {
-            name: "procurement.search_suppliers".to_owned(),
+            name: SEARCH_SUPPLIERS_TOOL.to_owned(),
             arguments: json!({"query":"Acme","tenant_id":Uuid::new_v4()}),
         };
         assert!(!validate_tool_call(&extra));
         let long = ToolCall {
-            name: "procurement.search_suppliers".to_owned(),
+            name: SEARCH_SUPPLIERS_TOOL.to_owned(),
             arguments: json!({"query":"x".repeat(121)}),
         };
         assert!(!validate_tool_call(&long));
+        let extra_inventory = ToolCall {
+            name: SEARCH_INVENTORY_ITEMS_TOOL.to_owned(),
+            arguments: json!({"query":"Acme","tenant_id":Uuid::new_v4()}),
+        };
+        assert!(!validate_tool_call(&extra_inventory));
     }
 
     #[test]
     fn mcp_tool_descriptors_filter_by_caller_permission_and_stay_read_only() {
-        let allowed = vec!["procurement.suppliers.read".to_owned()];
-        let tools = tool_descriptors(&allowed);
+        // Only the supplier permission is granted: only the supplier tool is offered.
+        let supplier_only = vec!["procurement.suppliers.read".to_owned()];
+        let tools = tool_descriptors(&supplier_only);
         assert_eq!(tools.len(), 1);
         assert_eq!(tools[0]["name"], SEARCH_SUPPLIERS_TOOL);
         assert_eq!(tools[0]["annotations"]["readOnlyHint"], true);
         assert_eq!(tools[0]["inputSchema"]["additionalProperties"], false);
 
+        // Only the inventory permission is granted: only the inventory tool is offered.
+        let inventory_only = vec!["inventory.items.read".to_owned()];
+        let tools = tool_descriptors(&inventory_only);
+        assert_eq!(tools.len(), 1);
+        assert_eq!(tools[0]["name"], SEARCH_INVENTORY_ITEMS_TOOL);
+
+        // No permission grants: no tools.
         assert!(tool_descriptors(&["ai.agent.use".to_owned()]).is_empty());
-        assert_eq!(
-            tool_descriptors(&["admin:*".to_owned()])[0]["name"],
-            SEARCH_SUPPLIERS_TOOL
-        );
+
+        // admin:* grants both tools.
+        let admin_tools = tool_descriptors(&["admin:*".to_owned()]);
+        assert_eq!(admin_tools.len(), 2);
+        assert_eq!(admin_tools[0]["name"], SEARCH_SUPPLIERS_TOOL);
+        assert_eq!(admin_tools[1]["name"], SEARCH_INVENTORY_ITEMS_TOOL);
     }
 
     #[test]

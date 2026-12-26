@@ -76,7 +76,7 @@ Do not send cluster credentials, kubeconfig contents, database URLs or secret va
 Create Kubernetes Secret `arima-api-secrets` in `arima-staging` with:
 
 - `RUST_DATABASE_URL`: staging PostgreSQL URL using the API runtime role.
-- `ARIMA_DB_AI_URL`: staging PostgreSQL URL using the dedicated read-only `arima_ai` role (schema `USAGE` plus column `SELECT` on `suppliers(id, code, name, is_active)` per migration `0036_ai_least_privilege`); never admin, migration or runtime credentials.
+- `ARIMA_DB_AI_URL`: staging PostgreSQL URL using the dedicated read-only `arima_ai` role (schema `USAGE` plus column `SELECT` on `suppliers(id, tenant_id, code, name, is_active)` and `inventory_items(id, tenant_id, sku, name, base_uom, is_active)` per migration `0038_ai_inventory_search_tool`); never admin, migration or runtime credentials.
 - Do not include admin or migration credentials.
 
 Create Kubernetes Secret `arima-outbox-worker-secrets` with:
@@ -116,7 +116,7 @@ The deployment manifests intentionally reference Secrets and ConfigMaps by name;
 2. Confirm namespace `arima-staging` is isolated and the deployment identity cannot access production namespaces or secrets.
 3. Create/verify the ConfigMap and the two Secrets out-of-band.
 4. Provision the staging PostgreSQL database, TLS, roles and grants. Verify the API runtime, worker and read-only AI roles (`arima_ai`) are NOBYPASSRLS, not table owners and not members of the migration role.
-5. Take a staging database snapshot. Run the existing Alembic upgrade using a one-off migration job or controlled operator session with `MIGRATION_DATABASE_URL`; verify the expected Alembic head and runtime ACL scripts (`scripts/db/grant-runtime-privileges.sql` and `verify-runtime-security.sql`, with `ARIMA_DB_AI_USER` set for the AI role). Do not run migrations from API startup.
+5. Take a staging database snapshot. Run the existing Alembic upgrade using a one-off migration job or controlled operator session with `MIGRATION_DATABASE_URL`; verify the expected Alembic head (`0038_ai_inventory_search_tool`) and runtime ACL scripts (`scripts/db/grant-runtime-privileges.sql` and `verify-runtime-security.sql`, with `ARIMA_DB_AI_USER` set for the AI role). Do not run migrations from API startup.
 6. Render and validate manifests; inspect image digests, namespaces, Secret references, resource limits and service exposure. The gated deploy job repeats these checks after pinning registry digests. Render the template only to inspect resources; after pinning both digests in a temporary copy and ensuring the live approved default-deny NetworkPolicy (same selectors/policyTypes as `k8s/staging/network-policy.yaml`) and narrow exceptions exist in `arima-staging`, run the full deploy preflight on a validation manifest that keeps `namespace.yaml` and combines live NetworkPolicies with the pinned render (§10), and stop on any failure:
    ```bash
    kubectl kustomize "$TEMP_STAGING_DIR" > /tmp/arima-staging-rendered.yaml

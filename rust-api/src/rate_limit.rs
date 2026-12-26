@@ -48,7 +48,8 @@ const RATE_LIMIT_HEADER_RESET: HeaderName = HeaderName::from_static("ratelimit-r
 
 /// Token bucket: one hash per bucket key with named `tokens`/`ts` fields.
 /// KEYS[1] = bucket key; ARGV = capacity, refill_per_sec, now_ms, ttl_ms.
-/// Returns {allowed, retry_after_seconds, remaining_tokens, reset_seconds}.
+/// Returns {allowed, retry_after_seconds, remaining_tokens, reset_seconds};
+/// reset_seconds is the time until the bucket is fully refilled.
 const TOKEN_BUCKET_LUA: &str = r#"
 local capacity = tonumber(ARGV[1])
 local refill_per_sec = tonumber(ARGV[2])
@@ -72,8 +73,13 @@ else
   retry_after = math.ceil((1 - tokens) / refill_per_sec)
 end
 redis.call('HSET', KEYS[1], 'tokens', tokens, 'ts', now_ms)
-redis.call('PEXPIRE', KEYS[1], ttl_ms)
-return { allowed, retry_after, math.floor(tokens), math.ceil(capacity / refill_per_sec) }
+-- ~10% TTL jitter (docs/software/operations/redis-best-practices.md) so
+-- bucket keys do not all expire together.
+local jittered_ttl = math.floor(ttl_ms * (0.9 + 0.2 * math.random()))
+redis.call('PEXPIRE', KEYS[1], jittered_ttl)
+-- Seconds until the bucket is fully refilled from the post-consume tokens.
+local reset_seconds = math.ceil((capacity - tokens) / refill_per_sec)
+return { allowed, retry_after, math.floor(tokens), reset_seconds }
 "#;
 
 /// Safe methods are reads; every other method is a write.
@@ -202,7 +208,8 @@ impl BucketSpec {
     }
 
     /// Idle-key TTL in milliseconds: time to refill from empty plus one second
-    /// of slack, so every bucket key is bounded.
+    /// of slack, so every bucket key is bounded. The Lua script applies
+    /// roughly 10% jitter to this base (redis-best-practices policy).
     pub(crate) fn ttl_ms(&self) -> i64 {
         (self.capacity as f64 / self.refill_per_sec * 1000.0).ceil() as i64 + 1_000
     }
@@ -246,7 +253,10 @@ impl RedisRateLimitBackend {
         let config = redis::aio::ConnectionManagerConfig::new()
             .set_response_timeout(Some(REDIS_RESPONSE_TIMEOUT))
             .set_connection_timeout(Some(REDIS_CONNECTION_TIMEOUT))
-            .set_number_of_retries(5)
+            // The consume script mutates bucket state, so connection-level
+            // retries must not replay it (redis-best-practices: retry only
+            // idempotent operations).
+            .set_number_of_retries(0)
             .set_min_delay(Duration::from_millis(50))
             .set_max_delay(Duration::from_secs(2));
         let manager = redis::aio::ConnectionManager::new_with_config(client, config)
@@ -536,6 +546,7 @@ mod tests {
         Allow { remaining: u32 },
         Deny { retry_after_seconds: u32 },
         Fail,
+        Hang,
     }
 
     impl FakeBackend {
@@ -576,6 +587,18 @@ mod tests {
                         reset_seconds: 60,
                     }),
                     FakeBehavior::Fail => Err(BackendError::Redis),
+                    FakeBehavior::Hang => {
+                        // Sleep past the consume timeout; the outer
+                        // tokio timeout cancels this future, so the limiter
+                        // must fail open for the request.
+                        tokio::time::sleep(Duration::from_millis(2_000)).await;
+                        Ok(RawOutcome {
+                            allowed: true,
+                            retry_after_seconds: 0,
+                            remaining: 0,
+                            reset_seconds: 0,
+                        })
+                    }
                 }
             })
         }
@@ -803,6 +826,27 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn backend_timeout_fails_open_without_headers() {
+        let _lock = auth::TEST_AUTH_ENV_LOCK.lock().await;
+        let (token, issuer, _server) =
+            auth::signed_test_oidc_token(Uuid::new_v4(), "user-hang").await;
+        auth::test_select_issuer(&issuer).await;
+        let state = state_with(FakeBackend::new(FakeBehavior::Hang));
+        let response = test_app(state)
+            .oneshot(
+                Request::builder()
+                    .uri("/api/v1/probe")
+                    .header("authorization", format!("Bearer {token}"))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        assert!(response.headers().get(RATE_LIMIT_HEADER_LIMIT).is_none());
+    }
+
+    #[tokio::test]
     async fn missing_or_invalid_token_skips_limiting() {
         let _lock = auth::TEST_AUTH_ENV_LOCK.lock().await;
         let (token, issuer, _server) =
@@ -846,12 +890,13 @@ mod tests {
         let backend = RedisRateLimitBackend::connect(&url)
             .await
             .expect("test Redis must accept connections");
-        // A generous capacity keeps the refill window (~60s per token) far
+        // A small capacity keeps the refill window (~30s per token) far
         // beyond any plausible test pause, so the deny assertion cannot flake.
+        let capacity = 2u32;
         let config = RateLimitConfig {
             env_segment: "citest".to_owned(),
-            read_per_min: 50,
-            write_per_min: 50,
+            read_per_min: capacity,
+            write_per_min: capacity,
         };
         let limiter = RateLimiter {
             config: config.clone(),
@@ -861,10 +906,14 @@ mod tests {
         let subject = "qual-user";
         let key = rate_limit_key(&config, tenant, subject, RouteClass::Read);
 
-        for attempt in 0..50u32 {
+        for attempt in 0..capacity {
             match limiter.check(tenant, subject, RouteClass::Read).await {
                 Decision::Allowed { remaining, .. } => {
-                    assert_eq!(remaining, 49 - attempt, "attempt {attempt} must be allowed")
+                    assert_eq!(
+                        remaining,
+                        capacity - 1 - attempt,
+                        "attempt {attempt} must be allowed"
+                    )
                 }
                 other => panic!("attempt {attempt} must be allowed, got {other:?}"),
             }
@@ -878,7 +927,15 @@ mod tests {
                 assert!(retry_after_seconds >= 1);
                 assert_eq!(remaining, 0);
             }
-            other => panic!("51st request must be denied, got {other:?}"),
+            other => panic!("3rd request must be denied, got {other:?}"),
+        }
+        // A different tenant gets an independent bucket (cross-tenant isolation).
+        let other_tenant = Uuid::new_v4();
+        match limiter.check(other_tenant, subject, RouteClass::Read).await {
+            Decision::Allowed { remaining, .. } => {
+                assert_eq!(remaining, capacity - 1, "a new tenant starts with a full bucket")
+            }
+            other => panic!("a new tenant must start with a full bucket, got {other:?}"),
         }
 
         let mut connection = backend.manager.clone();
@@ -902,8 +959,10 @@ mod tests {
             .query_async(&mut connection)
             .await
             .expect("PTTL must succeed");
+        // The Lua applies ~10% jitter to the base TTL (61_000 ms), so the
+        // observed TTL stays within [0.9, 1.1] x base.
         assert!(
-            pttl > 0 && pttl <= 61_000,
+            pttl > 0 && pttl <= 68_000,
             "bucket TTL must be bounded, got {pttl}"
         );
 

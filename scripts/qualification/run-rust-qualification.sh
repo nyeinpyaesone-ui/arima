@@ -85,7 +85,7 @@ if [[ "${ARIMA_REQUIRE_REDIS_TEST:-0}" == "1" ]]; then
     echo "Required Redis rate-limit integration test skipped." >&2
     exit 1
   fi
-  if ! grep -F "test redis_rate_limit_backend_qualification ... ok" \
+  if ! grep -F "test rate_limit::tests::redis_rate_limit_backend_qualification ... ok" \
     "$test_log" >/dev/null; then
     echo "Required Redis rate-limit integration test did not run and pass." >&2
     exit 1

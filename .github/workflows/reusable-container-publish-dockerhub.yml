@@ -119,10 +119,10 @@ jobs:
           validate_tags "outbox worker" "${DOCKER_USER}/arima-outbox-worker" "$WORKER_TAGS"
           {
             echo "API_TAGS<<EOF"
-            printf '%s' "$API_TAGS"
+            printf '%s\n' "$API_TAGS"
             echo "EOF"
             echo "WORKER_TAGS<<EOF"
-            printf '%s' "$WORKER_TAGS"
+            printf '%s\n' "$WORKER_TAGS"
             echo "EOF"
           } >> "$GITHUB_ENV"
 

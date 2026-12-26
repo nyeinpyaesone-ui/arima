@@ -383,7 +383,7 @@ fn tenant_from_claim(claims: &Value, claim_name: &str) -> Result<Uuid, AuthError
     value.ok_or(AuthError::InvalidToken)
 }
 
-async fn verified_claims(token: &str) -> Result<(String, Uuid), AuthError> {
+pub(crate) async fn verified_claims(token: &str) -> Result<(String, Uuid), AuthError> {
     let issuer = configured_issuer()?;
     let audience = configured_audience()?;
     let tenant_claim =

@@ -27,6 +27,7 @@ mod org_inventory_setup;
 mod pos;
 mod pos_close;
 mod procurement;
+mod rate_limit;
 mod request_context;
 mod settlement;
 mod stock_ops;
@@ -56,6 +57,7 @@ const DATABASE_MAX_CONNECTIONS: u32 = 10;
 pub(crate) struct AppState {
     pub(crate) database: Option<PgPool>,
     pub(crate) ai_database: Option<PgPool>,
+    pub(crate) rate_limiter: Option<Arc<rate_limit::RateLimiter>>,
     pub(crate) metrics: Arc<observability::Metrics>,
 }
 
@@ -64,6 +66,7 @@ impl Default for AppState {
         Self {
             database: None,
             ai_database: None,
+            rate_limiter: None,
             metrics: Arc::new(observability::Metrics::default()),
         }
     }
@@ -228,6 +231,7 @@ async fn current_user(State(state): State<AppState>, headers: HeaderMap) -> impl
 
 fn app(state: AppState) -> Router {
     let metrics_layer = state.metrics.clone();
+    let rate_limit_state = state.clone();
     Router::new()
         .route("/", get(root))
         .route("/app/", get(preview))
@@ -265,7 +269,11 @@ fn app(state: AppState) -> Router {
                 .merge(pos::routes())
                 .merge(pos_close::routes())
                 .merge(fulfillment::routes())
-                .merge(erp_extensions::routes()),
+                .merge(erp_extensions::routes())
+                .layer(middleware::from_fn_with_state(
+                    rate_limit_state,
+                    rate_limit::rate_limit_layer,
+                )),
         )
         .with_state(state)
         .layer(middleware::from_fn_with_state(
@@ -312,9 +320,19 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         None => None,
     };
 
+    let rate_limiter = match rate_limit::RateLimiter::from_env().await {
+        Ok(limiter) => limiter.map(Arc::new),
+        Err(error) => {
+            // Fail-open: Redis is optional infrastructure; keep serving.
+            tracing::warn!(%error, "Redis rate limiter disabled; serving without rate limiting");
+            None
+        }
+    };
+
     let state = AppState {
         database: Some(database),
         ai_database,
+        rate_limiter,
         ..AppState::default()
     };
 

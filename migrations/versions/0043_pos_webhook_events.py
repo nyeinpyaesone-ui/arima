@@ -6,8 +6,8 @@ Revises: 0042_stock_movement_reversal
 
 import os
 
-from alembic import op
 import sqlalchemy as sa
+from alembic import op
 from sqlalchemy.dialects import postgresql
 
 revision = "0043_pos_webhook_events"
@@ -33,7 +33,7 @@ def upgrade():
         sa.Column("provider", sa.String(64), nullable=False),
         sa.Column("event_id", sa.String(128), nullable=False),
         sa.Column("event_type", sa.String(64), nullable=False),
-        sa.Column("payload", postgresql.JSONB(as_text_type=True), nullable=False),
+        sa.Column("payload", postgresql.JSONB(astext_type=True), nullable=False),
         sa.Column("signature", sa.String(255), nullable=True),
         sa.Column("status", sa.String(20), nullable=False, server_default="RECEIVED"),
         sa.Column("processed_at", sa.DateTime(timezone=True)),

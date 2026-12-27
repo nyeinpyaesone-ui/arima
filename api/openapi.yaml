@@ -280,6 +280,96 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+  /api/v1/accounting/credit-notes:
+    post:
+      operationId: createAccountingCreditNote
+      summary: Create a draft sales credit note
+      x-arima-status: implemented
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreditNoteCreateRequest'
+      responses:
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '201':
+          description: Resource created successfully.
+        '400':
+          $ref: '#/components/responses/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/ErrorResponse'
+        '503':
+          $ref: '#/components/responses/ErrorResponse'
+    get:
+      operationId: getAccountingCreditNotes
+      summary: GET /api/v1/accounting/credit-notes
+      x-arima-status: implemented
+      responses:
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '200':
+          description: Successful response.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/v1/accounting/credit-notes/{credit_note_id}:
+    get:
+      operationId: getAccountingCreditNotesCreditNoteId
+      summary: GET /api/v1/accounting/credit-notes/{credit_note_id}
+      x-arima-status: implemented
+      parameters:
+        - name: credit_note_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '200':
+          description: Successful response.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/ErrorResponse'
+  /api/v1/accounting/credit-notes/{credit_note_id}/post:
+    post:
+      operationId: postAccountingCreditNotesCreditNoteIdPost
+      summary: POST /api/v1/accounting/credit-notes/{credit_note_id}/post
+      x-arima-status: implemented
+      parameters:
+        - name: credit_note_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '200':
+          description: Successful response.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/ErrorResponse'
+        '409':
+          $ref: '#/components/responses/ErrorResponse'
   /api/v1/accounting/periods:
     post:
       operationId: createAccountingPeriod

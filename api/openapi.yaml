@@ -675,6 +675,15 @@ paths:
       responses:
         '200':
           description: Successful response.
+  /robots.txt:
+    get:
+      operationId: getRobotsTxt
+      summary: GET /robots.txt
+      x-arima-status: implemented
+      security: []
+      responses:
+        '200':
+          description: Successful response.
   /api/v1/crm/customers:
     post:
       operationId: createCustomer

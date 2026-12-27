@@ -48,7 +48,7 @@ def test_alembic_lineage_has_one_head_at_expected_revision() -> None:
             referenced.add(parent)
 
     heads = sorted(set(by_revision) - referenced)
-    assert heads == ["0041_credit_notes"], f"unexpected Alembic heads: {heads}"
+    assert heads == ["0042_stock_movement_reversal"], f"unexpected Alembic heads: {heads}"
     assert by_revision["0027_idempotency_retention"][1] == ("0026_supplier_advances_force_rls",)
     assert by_revision["0028_ai_provenance"][1] == ("0027_idempotency_retention",)
     assert by_revision["0029_stock_reconciliation_repair"][1] == ("0028_ai_provenance",)
@@ -64,3 +64,4 @@ def test_alembic_lineage_has_one_head_at_expected_revision() -> None:
     assert by_revision["0039_lot_serial_expiry"][1] == ("0038_ai_inventory_search_tool",)
     assert by_revision["0040_uom_integration_procurement"][1] == ("0039_lot_serial_expiry",)
     assert by_revision["0041_credit_notes"][1] == ("0040_uom_integration_procurement",)
+    assert by_revision["0042_stock_movement_reversal"][1] == ("0041_credit_notes",)

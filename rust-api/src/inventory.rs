@@ -112,6 +112,10 @@ pub(crate) fn routes() -> Router<AppState> {
         )
         .route("/inventory/stock/movements", get(list_movements))
         .route(
+            "/inventory/stock/movements/{id}/reverse",
+            post(reverse_stock_movement),
+        )
+        .route(
             "/inventory/cycle-counts",
             get(list_cycle_counts).post(create_cycle_count),
         )
@@ -1744,6 +1748,153 @@ async fn repair_stock_balances(
         };
     }
     (StatusCode::OK, Json(body)).into_response()
+}
+
+async fn reverse_stock_movement(
+    Path(movement_id): Path<Uuid>,
+    State(s): State<AppState>,
+    h: HeaderMap,
+) -> impl IntoResponse {
+    let Some(pool) = s.database else {
+        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable")
+            .into_response();
+    };
+    let p = match domain::authorize(&h, &pool, "inventory.stock.reverse").await {
+        Ok(v) => v,
+        Err(c) => return domain::error_response(c, "authorization failed").into_response(),
+    };
+    let idem = match key(&h) {
+        Ok(v) => v,
+        Err(c) => return domain::error_response(c, "Idempotency-Key required").into_response(),
+    };
+    let body = json!({"action":"reverse_stock_movement","id":movement_id});
+    let mut tx = match domain::begin_tenant(&pool, p.tenant_id).await {
+        Ok(v) => v,
+        Err(c) => return domain::error_response(c, "database unavailable").into_response(),
+    };
+    let p = match domain::authorize_principal(&p, "inventory.stock.reverse") {
+        Ok(v) => v,
+        Err(c) => return domain::error_response(c, "authorization failed").into_response(),
+    };
+    let claim = match domain::claim_idempotency(&mut tx, p.tenant_id, idem, &body).await {
+        Ok(v) => v,
+        Err(c) => return domain::error_response(c, "idempotency conflict").into_response(),
+    };
+    if let IdempotencyResult::Replay(status, b) = claim {
+        return (
+            StatusCode::from_u16(status).unwrap_or(StatusCode::OK),
+            Json(b.clone()),
+        )
+            .into_response();
+    }
+    let IdempotencyResult::New(iid) = claim else {
+        unreachable!()
+    };
+    // Lock the source movement to validate it exists and hasn't been reversed.
+    let source = sqlx::query(
+        "SELECT id,warehouse_id,item_id,movement_type,direction,quantity::text FROM stock_movements WHERE tenant_id=$1 AND id=$2 FOR UPDATE",
+    )
+    .bind(p.tenant_id)
+    .bind(movement_id)
+    .fetch_optional(&mut *tx)
+    .await;
+    let source = match source {
+        Ok(Some(v)) => v,
+        Ok(None) => {
+            return domain::error_response(StatusCode::NOT_FOUND, "stock movement not found")
+                .into_response();
+        }
+        Err(_) => {
+            return domain::error_response(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "stock movement read failed",
+            )
+            .into_response();
+        }
+    };
+    // Check this movement has not already been reversed.
+    let already_reversed = sqlx::query_scalar::<_, i64>(
+        "SELECT count(*) FROM stock_movements WHERE tenant_id=$1 AND reversed_movement_id=$2",
+    )
+    .bind(p.tenant_id)
+    .bind(movement_id)
+    .fetch_one(&mut *tx)
+    .await;
+    if matches!(already_reversed, Ok(n) if n > 0) {
+        return domain::error_response(
+            StatusCode::CONFLICT,
+            "stock movement has already been reversed",
+        )
+        .into_response();
+    }
+    let source_direction: String = source.get("direction");
+    let source_quantity: String = source.get("quantity");
+    let source_warehouse: Uuid = source.get("warehouse_id");
+    let source_item: Uuid = source.get("item_id");
+    let reversal_direction = if source_direction == "IN" {
+        "OUT"
+    } else {
+        "IN"
+    };
+    // Create compensating movement. The arima_apply_stock_movement trigger
+    // enforces non-negative stock and tenant context. Stock movements are
+    // append-only; reversal adds a compensating movement rather than mutating
+    // the original.
+    let reversal_id = Uuid::new_v4();
+    let r = sqlx::query(
+        "INSERT INTO stock_movements(id,tenant_id,warehouse_id,item_id,movement_type,direction,quantity,source_type,source_id,reversed_movement_id,created_by) VALUES($1,$2,$3,$4,'STOCK_MOVEMENT_REVERSAL',$5,$6::numeric,'STOCK_MOVEMENT_REVERSAL',$7,$8,$9)",
+    )
+    .bind(reversal_id)
+    .bind(p.tenant_id)
+    .bind(source_warehouse)
+    .bind(source_item)
+    .bind(reversal_direction)
+    .bind(&source_quantity)
+    .bind(movement_id.to_string())
+    .bind(movement_id)
+    .bind(p.user_id)
+    .execute(&mut *tx)
+    .await;
+    if r.is_err() {
+        return domain::error_response(
+            StatusCode::CONFLICT,
+            "stock movement reversal rejected: insufficient stock or invalid reversal",
+        )
+        .into_response();
+    }
+    let response = json!({
+        "id": reversal_id,
+        "reversed_movement_id": movement_id,
+        "movement_type": "STOCK_MOVEMENT_REVERSAL",
+        "direction": reversal_direction,
+        "quantity": source_quantity,
+    });
+    if domain::audit(
+        &mut tx,
+        p.tenant_id,
+        p.user_id,
+        "stock.reversed",
+        "stock_movement",
+        reversal_id,
+        response.clone(),
+    )
+    .await
+    .is_err()
+        || domain::complete_idempotency(&mut tx, iid, 201, response.clone())
+            .await
+            .is_err()
+    {
+        return domain::error_response(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "audit/idempotency write failed",
+        )
+        .into_response();
+    }
+    if tx.commit().await.is_err() {
+        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable")
+            .into_response();
+    }
+    (StatusCode::CREATED, Json(response)).into_response()
 }
 
 #[cfg(test)]

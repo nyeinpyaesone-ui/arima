@@ -2,7 +2,7 @@
 
 ## Summary: 1 critical · 2 major · 0 minor  (tests: not executed — no live PostgreSQL/cluster in this sandbox; per AGENTS.md, checks are not run locally without Docker/PostgreSQL)
 
-## Standards — comparison to docs/development/CODING-STANDARDS.md and AGENTS.md non-negotiables
+## Standards — comparison to docs/agents/CODING-STANDARDS.md and AGENTS.md non-negotiables
 
 - **Exact decimal for money**: `ap_payment_controls.rs` validates amounts as strings and casts via `::numeric` (compliant); `settlement.rs` sums allocations with `::numeric` (compliant). No float used for ledger/stock values in the reviewed files.
 - **Tenant context transaction-local**: `domain::set_tenant` uses `set_config('app.tenant_id', $1, true)` (db.rs/domain.rs, is_local=true) — transaction-local, not session-persistent (compliant). SECURITY DEFINER mediators in `0034_budget_cycle_mediators.py` likewise use `set_config(..., true)` and are called by Rust with the validated `p.tenant_id` (budget.rs:476-479, inventory.rs:1072-1074), so no cross-tenant mediator call in the current call sites.

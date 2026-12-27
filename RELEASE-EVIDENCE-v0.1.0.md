@@ -1,4 +1,6 @@
-# ARIMA MVP v0.1.0 — Release Evidence
+# ARIMA MVP v0.1.0 — Release Evidence (historical)
+
+**Note:** This document records release evidence for commit `9eb7d2b` on branch `feat/mvp-v0.1.0`, an older feature branch. Current `main` has advanced past this commit (see `git log --oneline`). This file is retained for traceability only and is not current release evidence.
 
 **Artifact:** commit `9eb7d2bcae93d7851b921becf94bdb4ac2ddd1ae` (code-qualified head; docs/CI-only follow-up commits on this branch change no application code)
 **Branch:** `feat/mvp-v0.1.0` (pushed to origin)
@@ -11,7 +13,7 @@
 
 ## Release gates G0–G5: CI-verified on exact artifact
 
-Requirements below are the verbatim gate text from `docs/development/ENGINEERING-PLAYBOOK.md` §MVP v0.1.0 release gates; gaps are recorded, not waived by prose (playbook: "do not waive it by changing labels or prose").
+Requirements below are the verbatim gate text from `docs/agents/ENGINEERING-PLAYBOOK.md` §MVP v0.1.0 release gates; gaps are recorded, not waived by prose (playbook: "do not waive it by changing labels or prose").
 
 | Gate | Requirement (playbook, verbatim) | Evidence on exact head `9eb7d2b` | Status |
 |------|-------------|-------------|--------|

@@ -690,6 +690,8 @@ mod tests {
         let tenant = Uuid::new_v4();
         let user = Uuid::new_v4();
         let role = Uuid::new_v4();
+        let branch = Uuid::new_v4();
+        let warehouse = Uuid::new_v4();
         let register = Uuid::new_v4();
         let session = Uuid::new_v4();
         let sale = Uuid::new_v4();
@@ -747,32 +749,32 @@ mod tests {
         );
         // Seed branch, warehouse, register, session, sale
         sqlx::query("INSERT INTO branches(id,tenant_id,code,name) VALUES($1,$2,'BR','Branch')")
+            .bind(branch)
             .bind(tenant)
-            .bind(tenant.simple().to_string())
             .execute(&admin)
             .await
             .expect("create branch");
         sqlx::query(
             "INSERT INTO warehouses(id,tenant_id,code,name) VALUES($1,$2,'WH','Warehouse')",
         )
+        .bind(warehouse)
         .bind(tenant)
-        .bind(tenant.simple().to_string())
         .execute(&admin)
         .await
         .expect("create warehouse");
         sqlx::query("INSERT INTO branch_warehouses(id,tenant_id,branch_id,warehouse_id) VALUES($1,$2,$3,$4)")
             .bind(Uuid::new_v4())
             .bind(tenant)
-            .bind(tenant.simple().to_string())
-            .bind(tenant.simple().to_string())
+            .bind(branch)
+            .bind(warehouse)
             .execute(&admin)
             .await
             .expect("assign warehouse to branch");
         sqlx::query("INSERT INTO pos_registers(id,tenant_id,branch_id,warehouse_id,code,name) VALUES($1,$2,$3,$4,'REG','Register')")
             .bind(register)
             .bind(tenant)
-            .bind(tenant.simple().to_string())
-            .bind(tenant.simple().to_string())
+            .bind(branch)
+            .bind(warehouse)
             .execute(&admin)
             .await
             .expect("create register");

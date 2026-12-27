@@ -6,8 +6,8 @@ Revises: 0041_credit_notes
 
 import os
 
-from alembic import op
 import sqlalchemy as sa
+from alembic import op
 from sqlalchemy.dialects import postgresql
 
 revision = "0042_stock_movement_reversal"

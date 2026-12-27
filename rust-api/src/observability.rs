@@ -188,6 +188,17 @@ pub(crate) async fn request_layer(
             .headers_mut()
             .insert(HeaderName::from_static(REQUEST_ID_HEADER), value);
     }
+    if raw_path == "/"
+        || raw_path == "/app"
+        || raw_path == "/metrics"
+        || raw_path.starts_with("/health/")
+        || raw_path.starts_with("/app/")
+    {
+        response.headers_mut().insert(
+            HeaderName::from_static("x-robots-tag"),
+            HeaderValue::from_static("noindex, nofollow"),
+        );
+    }
     let elapsed = started.elapsed();
     metrics.record(&endpoint, &method, status, elapsed);
     let duration_ms = elapsed.as_secs_f64() * 1000.0;

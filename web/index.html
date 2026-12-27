@@ -7,12 +7,16 @@
   <title>ARIMA — Enterprise Operations</title>
   <meta name="description" content="ARIMA ERP Operations Platform — tenant-scoped procurement, inventory, sales, finance, and treasury workflows. Browser preview served at /app/.">
   <meta name="robots" content="noindex,nofollow">
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23655ce7'/%3E%3Ctext x='32' y='45' font-family='sans-serif' font-size='36' font-weight='800' fill='white' text-anchor='middle'%3EA%3C/text%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&amp;family=Manrope:wght@400;500;600;700;800&amp;display=swap">
   <link rel="stylesheet" href="./styles.css">
 </head>
 <body>
   <div class="app-shell">
     <aside class="sidebar" id="sidebar">
-      <a class="brand" href="#" aria-label="ARIMA home"><span class="brand-mark">A</span><span><b>ARIMA</b><small>OPERATIONS PLATFORM</small></span></a>
+      <a class="brand" href="/app/" aria-label="ARIMA home"><span class="brand-mark">A</span><span><b>ARIMA</b><small>OPERATIONS PLATFORM</small></span></a>
       <div class="workspace"><span class="workspace-dot"></span><span><b>Demo workspace</b><small>Myanmar · MMK</small></span><span class="chevron">⌄</span></div>
       <p class="nav-label">WORKSPACE</p>
       <nav class="nav" aria-label="Main navigation">
@@ -106,7 +110,7 @@
         </section>
         <section id="pos-view" class="procurement-view" hidden>
           <div class="procurement-heading">
-            <div><div class="eyebrow">REGISTERS · SESSIONS · CASH SALES</div><h1>POS</h1><p>Manage point-of-sale registers, open and close cashier sessions, record cash movements and complete cash sales with transactional stock issue.</p></div>
+            <div><div class="eyebrow">REGISTERS · SESSIONS · CASH SALES</div><h2>POS</h2><p>Manage point-of-sale registers, open and close cashier sessions, record cash movements and complete cash sales with transactional stock issue.</p></div>
             <button class="button secondary" id="pos-refresh" type="button">↻ Refresh POS</button>
           </div>
           <div class="panel procurement-connect">
@@ -193,7 +197,7 @@
         </section>
         <section id="people-view" class="procurement-view" hidden>
           <div class="procurement-heading">
-            <div><div class="eyebrow">EMPLOYEES · ATTENDANCE</div><h1>People</h1><p>Maintain the tenant employee directory and record attendance entries for active employees.</p></div>
+            <div><div class="eyebrow">EMPLOYEES · ATTENDANCE</div><h2>People</h2><p>Maintain the tenant employee directory and record attendance entries for active employees.</p></div>
             <button class="button secondary" id="people-refresh" type="button">↻ Refresh people</button>
           </div>
           <div class="panel procurement-connect">
@@ -245,7 +249,7 @@
         </section>
         <section id="manufacturing-view" class="procurement-view" hidden>
           <div class="procurement-heading">
-            <div><div class="eyebrow">BILLS OF MATERIAL · WORK ORDERS</div><h1>Manufacturing</h1><p>Define component bills of material, activate them through cycle checks, and plan and release production work orders.</p></div>
+            <div><div class="eyebrow">BILLS OF MATERIAL · WORK ORDERS</div><h2>Manufacturing</h2><p>Define component bills of material, activate them through cycle checks, and plan and release production work orders.</p></div>
             <button class="button secondary" id="manufacturing-refresh" type="button">↻ Refresh production</button>
           </div>
           <div class="panel procurement-connect">
@@ -296,7 +300,7 @@
         </section>
         <section id="inventory-view" class="procurement-view" hidden>
           <div class="procurement-heading">
-            <div><div class="eyebrow">ITEMS · WAREHOUSES · STOCK LEDGER</div><h1>Inventory</h1><p>Register items and warehouses, review stock balances and movements, and post controlled adjustments and transfers.</p></div>
+            <div><div class="eyebrow">ITEMS · WAREHOUSES · STOCK LEDGER</div><h2>Inventory</h2><p>Register items and warehouses, review stock balances and movements, and post controlled adjustments and transfers.</p></div>
             <button class="button secondary" id="inventory-refresh" type="button">↻ Refresh records</button>
           </div>
           <div class="panel procurement-connect">
@@ -391,7 +395,7 @@
         </section>
         <section id="finance-view" class="procurement-view" hidden>
           <div class="procurement-heading">
-            <div><div class="eyebrow">ACCOUNTS RECEIVABLE · ACCOUNTS PAYABLE · LEDGER</div><h1>Finance</h1><p>Review tenant-scoped invoices and payment documents from the authoritative PostgreSQL ledger.</p></div>
+            <div><div class="eyebrow">ACCOUNTS RECEIVABLE · ACCOUNTS PAYABLE · LEDGER</div><h2>Finance</h2><p>Review tenant-scoped invoices and payment documents from the authoritative PostgreSQL ledger.</p></div>
             <button class="button secondary" id="finance-refresh" type="button">↻ Refresh records</button>
           </div>
           <div class="panel procurement-connect">
@@ -558,7 +562,7 @@
         </section>
         <section id="sales-view" class="procurement-view" hidden>
           <div class="procurement-heading">
-            <div><div class="eyebrow">CUSTOMERS · SALES ORDERS · FULFILLMENT</div><h1>Sales & Fulfillment</h1><p>Register customers, create and confirm sales orders, then issue warehouse stock through posted shipments.</p></div>
+            <div><div class="eyebrow">CUSTOMERS · SALES ORDERS · FULFILLMENT</div><h2>Sales & Fulfillment</h2><p>Register customers, create and confirm sales orders, then issue warehouse stock through posted shipments.</p></div>
             <button class="button secondary" id="sales-refresh" type="button">↻ Refresh records</button>
           </div>
           <div class="panel procurement-connect">
@@ -642,7 +646,7 @@
         </section>
         <section id="procurement-view" class="procurement-view" hidden>
           <div class="procurement-heading">
-            <div><div class="eyebrow">PURCHASING · GOODS RECEIPT</div><h1>Procurement</h1><p>Manage suppliers, draft and approve purchase orders, and post goods receipts into inventory.</p></div>
+            <div><div class="eyebrow">PURCHASING · GOODS RECEIPT</div><h2>Procurement</h2><p>Manage suppliers, draft and approve purchase orders, and post goods receipts into inventory.</p></div>
             <button class="button secondary" id="procurement-refresh" type="button">↻ Refresh records</button>
           </div>
           <div class="panel procurement-connect">
@@ -727,7 +731,7 @@
         </section>
         <section id="treasury-view" class="procurement-view" hidden>
           <div class="procurement-heading">
-            <div><div class="eyebrow">BANK ACCOUNTS · STATEMENTS · RECONCILIATION</div><h1>Treasury</h1><p>Manage tenant bank accounts, map them to active ledger accounts, import bank statement lines and reconcile statement periods against posted ledger movements.</p></div>
+            <div><div class="eyebrow">BANK ACCOUNTS · STATEMENTS · RECONCILIATION</div><h2>Treasury</h2><p>Manage tenant bank accounts, map them to active ledger accounts, import bank statement lines and reconcile statement periods against posted ledger movements.</p></div>
             <button class="button secondary" id="treasury-refresh" type="button">↻ Refresh treasury</button>
           </div>
           <div class="panel procurement-connect">
@@ -811,7 +815,7 @@
         </section>
         <section id="ai-view" class="procurement-view" hidden>
           <div class="procurement-heading">
-            <div><div class="eyebrow">AI ASSISTANT · CONTROLLED ERP CONTEXT</div><h1>AI Agent</h1><p>Ask operational questions and prepare review-only proposals. Business actions are never executed by the agent.</p></div>
+            <div><div class="eyebrow">AI ASSISTANT · CONTROLLED ERP CONTEXT</div><h2>AI Agent</h2><p>Ask operational questions and prepare review-only proposals. Business actions are never executed by the agent.</p></div>
             <button class="button secondary" id="ai-refresh" type="button">↻ Refresh history</button>
           </div>
           <div class="panel procurement-connect">
@@ -841,7 +845,7 @@
         </section>
         <section id="customers-view" class="procurement-view" hidden>
           <div class="procurement-heading">
-            <div><div class="eyebrow">CRM · TENANT CUSTOMER DIRECTORY</div><h1>Customers</h1><p>Review tenant-scoped customer records and register new customers used by sales order and invoice workflows.</p></div>
+            <div><div class="eyebrow">CRM · TENANT CUSTOMER DIRECTORY</div><h2>Customers</h2><p>Review tenant-scoped customer records and register new customers used by sales order and invoice workflows.</p></div>
             <button class="button secondary" id="customers-refresh" type="button">↻ Refresh records</button>
           </div>
           <div class="panel procurement-connect">
@@ -873,7 +877,7 @@
         </section>
         <section id="integrations-view" class="procurement-view" hidden>
           <div class="procurement-heading">
-            <div><div class="eyebrow">OUTBOX · EVENT MONITOR · DELIVERY ERRORS</div><h1>Integrations</h1><p>Review the oldest unpublished tenant outbox events. This screen is read-only and shows delivery attempts, last errors and event payloads from the authoritative PostgreSQL outbox.</p></div>
+            <div><div class="eyebrow">OUTBOX · EVENT MONITOR · DELIVERY ERRORS</div><h2>Integrations</h2><p>Review the oldest unpublished tenant outbox events. This screen is read-only and shows delivery attempts, last errors and event payloads from the authoritative PostgreSQL outbox.</p></div>
             <button class="button secondary" id="integrations-refresh" type="button">↻ Refresh outbox</button>
           </div>
           <div class="panel procurement-connect">
@@ -894,7 +898,7 @@
         </section>
         <section id="reports-view" class="procurement-view" hidden>
           <div class="procurement-heading">
-            <div><div class="eyebrow">GENERAL LEDGER · AGING · INTEGRITY</div><h1>Reports</h1><p>Run read-only financial statements, aging reports and posting-integrity checks from posted PostgreSQL ledger data.</p></div>
+            <div><div class="eyebrow">GENERAL LEDGER · AGING · INTEGRITY</div><h2>Reports</h2><p>Run read-only financial statements, aging reports and posting-integrity checks from posted PostgreSQL ledger data.</p></div>
             <button class="button secondary" id="reports-refresh" type="button">↻ Run reports</button>
           </div>
           <div class="panel procurement-connect">
@@ -948,7 +952,7 @@
         </section>
         <section id="settings-view" class="procurement-view" hidden>
           <div class="procurement-heading">
-            <div><div class="eyebrow">WORKSPACE · ORGANIZATION · UNITS</div><h1>Settings</h1><p>Inspect the authenticated session, manage tenant branches and units of measure, and assign warehouses to branches.</p></div>
+            <div><div class="eyebrow">WORKSPACE · ORGANIZATION · UNITS</div><h2>Settings</h2><p>Inspect the authenticated session, manage tenant branches and units of measure, and assign warehouses to branches.</p></div>
             <button class="button secondary" id="settings-refresh" type="button">↻ Refresh settings</button>
           </div>
           <div class="panel procurement-connect">

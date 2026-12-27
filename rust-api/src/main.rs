@@ -40,7 +40,7 @@ use std::{env, net::SocketAddr, sync::Arc, time::Duration};
 use axum::{
     Json, Router,
     extract::State,
-    http::{HeaderMap, StatusCode, header},
+    http::{HeaderMap, StatusCode, Uri, header},
     middleware,
     response::{Html, IntoResponse},
     routing::get,
@@ -107,15 +107,39 @@ async fn preview() -> Html<&'static str> {
 
 async fn preview_styles() -> impl IntoResponse {
     (
-        [(header::CONTENT_TYPE, "text/css; charset=utf-8")],
+        [
+            (header::CONTENT_TYPE, "text/css; charset=utf-8"),
+            (header::CACHE_CONTROL, "public, max-age=3600"),
+        ],
         include_str!("../../web/styles.css"),
     )
 }
 
 async fn preview_script() -> impl IntoResponse {
     (
-        [(header::CONTENT_TYPE, "text/javascript; charset=utf-8")],
+        [
+            (header::CONTENT_TYPE, "text/javascript; charset=utf-8"),
+            (header::CACHE_CONTROL, "public, max-age=3600"),
+        ],
         include_str!("../../web/app.js"),
+    )
+}
+
+async fn robots() -> impl IntoResponse {
+    (
+        [(header::CONTENT_TYPE, "text/plain; charset=utf-8")],
+        "User-Agent: *\nDisallow: /\n",
+    )
+}
+
+async fn app_redirect(uri: Uri) -> impl IntoResponse {
+    let location = match uri.query() {
+        Some(query) => format!("/app/?{query}"),
+        None => "/app/".to_owned(),
+    };
+    (
+        StatusCode::MOVED_PERMANENTLY,
+        [(header::LOCATION, location)],
     )
 }
 
@@ -230,6 +254,8 @@ fn app(state: AppState) -> Router {
     let metrics_layer = state.metrics.clone();
     Router::new()
         .route("/", get(root))
+        .route("/robots.txt", get(robots))
+        .route("/app", get(app_redirect))
         .route("/app/", get(preview))
         .route("/app/styles.css", get(preview_styles))
         .route("/app/app.js", get(preview_script))
@@ -659,6 +685,66 @@ mod tests {
         assert!(body.contains("arima_database_ready 0"));
         assert!(body.contains("arima_http_requests_total"));
         assert!(!body.contains("arima_outbox"));
+    }
+
+    #[tokio::test]
+    async fn robots_txt_disallows_all_crawlers() {
+        let response = app(AppState::default())
+            .oneshot(
+                Request::builder()
+                    .uri("/robots.txt")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .expect("router must respond");
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = axum::body::to_bytes(response.into_body(), 4096)
+            .await
+            .unwrap();
+        assert_eq!(
+            String::from_utf8(body.to_vec()).unwrap(),
+            "User-Agent: *\nDisallow: /\n"
+        );
+    }
+
+    #[tokio::test]
+    async fn app_without_trailing_slash_redirects_preserving_query() {
+        let response = app(AppState::default())
+            .oneshot(
+                Request::builder()
+                    .uri("/app?view=pos")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .expect("router must respond");
+        assert_eq!(response.status(), StatusCode::MOVED_PERMANENTLY);
+        assert_eq!(
+            response
+                .headers()
+                .get(header::LOCATION)
+                .and_then(|value| value.to_str().ok()),
+            Some("/app/?view=pos")
+        );
+    }
+
+    #[tokio::test]
+    async fn public_service_endpoints_carry_noindex_header() {
+        for uri in ["/", "/health/live", "/metrics"] {
+            let response = app(AppState::default())
+                .oneshot(Request::builder().uri(uri).body(Body::empty()).unwrap())
+                .await
+                .expect("router must respond");
+            assert_eq!(
+                response
+                    .headers()
+                    .get("x-robots-tag")
+                    .and_then(|value| value.to_str().ok()),
+                Some("noindex, nofollow"),
+                "missing noindex header for {uri}"
+            );
+        }
     }
 
     #[tokio::test]

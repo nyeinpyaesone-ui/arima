@@ -8,6 +8,8 @@ mod collections;
 mod commerce;
 mod contract;
 mod credit;
+#[allow(dead_code)]
+mod db;
 mod domain;
 mod erp_extensions;
 mod finance;
@@ -53,6 +55,7 @@ const DATABASE_MAX_CONNECTIONS: u32 = 10;
 #[derive(Clone)]
 pub(crate) struct AppState {
     pub(crate) database: Option<PgPool>,
+    pub(crate) ai_database: Option<PgPool>,
     pub(crate) metrics: Arc<observability::Metrics>,
 }
 
@@ -60,6 +63,7 @@ impl Default for AppState {
     fn default() -> Self {
         Self {
             database: None,
+            ai_database: None,
             metrics: Arc::new(observability::Metrics::default()),
         }
     }
@@ -123,8 +127,8 @@ struct AuthConfig {
 
 /// Same-origin public runtime configuration for the embedded preview.
 /// Returns only public OIDC values ({issuer, client_id}); each is null when
-/// its environment variable (or the Supabase-derived issuer) is unset, in
-/// which case the browser preview falls back to paste-token connection.
+/// its environment variable is unset, in which case the browser preview
+/// falls back to paste-token connection.
 async fn auth_config() -> Json<AuthConfig> {
     Json(AuthConfig {
         issuer: auth::configured_issuer().ok(),
@@ -294,8 +298,23 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .max_connections(DATABASE_MAX_CONNECTIONS)
         .acquire_timeout(Duration::from_secs(5))
         .connect_lazy(&database_url)?;
+
+    let ai_database_url = env::var("ARIMA_DB_AI_URL")
+        .ok()
+        .filter(|url| !url.trim().is_empty());
+    let ai_database = match ai_database_url {
+        Some(url) => Some(
+            PgPoolOptions::new()
+                .max_connections(DATABASE_MAX_CONNECTIONS)
+                .acquire_timeout(Duration::from_secs(5))
+                .connect_lazy(&url)?,
+        ),
+        None => None,
+    };
+
     let state = AppState {
         database: Some(database),
+        ai_database,
         ..AppState::default()
     };
 

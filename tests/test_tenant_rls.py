@@ -47,12 +47,19 @@ def _run_runtime_security_verifier() -> subprocess.CompletedProcess[str]:
     verifier_env = os.environ.copy()
     verifier_env["ARIMA_DB_RUNTIME_USER"] = runtime_user
     verifier_env["ARIMA_DB_MIGRATOR_USER"] = migrator_user
+    ai_user = os.environ.get("ARIMA_DB_AI_USER", "arima_ai")
     return subprocess.run(
         [
             "psql",
             _libpq_database_url(admin_url),
             "--set",
             "ON_ERROR_STOP=1",
+            "-v",
+            f"runtime_user={runtime_user}",
+            "-v",
+            f"ai_user={ai_user}",
+            "-v",
+            f"migrator_user={migrator_user}",
             "--file",
             str(verifier),
         ],
@@ -979,6 +986,128 @@ def test_rls_rejects_cross_tenant_insert(sync_engine) -> None:
         )
 
 
+def test_ai_agent_runs_guard_enforced_for_tenant_runtime_role(
+    sync_engine, runtime_engine
+) -> None:
+    _prepare_runtime_role(sync_engine)
+    tenant_id, user_id, idempotency_id = uuid4(), uuid4(), uuid4()
+    request_hash = "a" * 64
+    with sync_engine.begin() as admin:
+        admin.execute(
+            text("INSERT INTO tenants (id, name, slug) VALUES (:id, 'AI guard tenant', :slug)"),
+            {"id": tenant_id, "slug": f"ai-guard-{tenant_id.hex}"},
+        )
+        admin.execute(
+            text(
+                """
+                INSERT INTO users (id, tenant_id, email, password_hash, display_name)
+                VALUES (:id, :tenant_id, :email, 'test-only-hash', 'AI Guard User')
+                """
+            ),
+            {
+                "id": user_id,
+                "tenant_id": tenant_id,
+                "email": f"{user_id}@example.test",
+            },
+        )
+        admin.execute(
+            text(
+                """
+                INSERT INTO idempotency_keys (id, tenant_id, key, request_hash)
+                VALUES (:id, :tenant_id, :key, :request_hash)
+                """
+            ),
+            {
+                "id": idempotency_id,
+                "tenant_id": tenant_id,
+                "key": f"ai-guard-{tenant_id.hex}",
+                "request_hash": request_hash,
+            },
+        )
+
+    run_id = uuid4()
+    with runtime_engine.begin() as runtime:
+        runtime.execute(
+            text("SELECT set_config('app.tenant_id', :tenant_id, true)"),
+            {"tenant_id": str(tenant_id)},
+        )
+        runtime.execute(
+            text(
+                """
+                INSERT INTO ai_agent_runs
+                    (id, tenant_id, created_by, provider, model, status,
+                     request_hash, idempotency_key_id)
+                VALUES
+                    (:id, :tenant_id, :created_by, 'ollama', 'test-model',
+                     'PROCESSING', :request_hash, :idempotency_id)
+                """
+            ),
+            {
+                "id": run_id,
+                "tenant_id": tenant_id,
+                "created_by": user_id,
+                "request_hash": request_hash,
+                "idempotency_id": idempotency_id,
+            },
+        )
+
+    with (
+        pytest.raises(DBAPIError, match="AI runs must begin in PROCESSING state"),
+        runtime_engine.begin() as runtime,
+    ):
+        runtime.execute(
+            text("SELECT set_config('app.tenant_id', :tenant_id, true)"),
+            {"tenant_id": str(tenant_id)},
+        )
+        runtime.execute(
+            text(
+                """
+                INSERT INTO ai_agent_runs
+                    (id, tenant_id, created_by, provider, model, status,
+                     request_hash, idempotency_key_id)
+                VALUES
+                    (:id, :tenant_id, :created_by, 'ollama', 'test-model',
+                     'COMPLETED', :request_hash, :idempotency_id)
+                """
+            ),
+            {
+                "id": uuid4(),
+                "tenant_id": tenant_id,
+                "created_by": user_id,
+                "request_hash": request_hash,
+                "idempotency_id": idempotency_id,
+            },
+        )
+
+    with (
+        pytest.raises(DBAPIError, match="AI run identity is immutable"),
+        runtime_engine.begin() as runtime,
+    ):
+        runtime.execute(
+            text("SELECT set_config('app.tenant_id', :tenant_id, true)"),
+            {"tenant_id": str(tenant_id)},
+        )
+        runtime.execute(
+            text(
+                """
+                UPDATE ai_agent_runs SET provider = 'other'
+                WHERE tenant_id = :tenant_id AND id = :id
+                """
+            ),
+            {"tenant_id": tenant_id, "id": run_id},
+        )
+
+    with pytest.raises(DBAPIError), runtime_engine.begin() as runtime:
+        runtime.execute(
+            text("SELECT set_config('app.tenant_id', :tenant_id, true)"),
+            {"tenant_id": str(tenant_id)},
+        )
+        runtime.execute(
+            text("DELETE FROM ai_agent_runs WHERE tenant_id = :tenant_id AND id = :id"),
+            {"tenant_id": tenant_id, "id": run_id},
+        )
+
+
 def test_audit_events_reject_update_and_truncate(sync_engine) -> None:
     tenant_id, event_id = uuid4(), uuid4()
 
@@ -1072,3 +1201,204 @@ def test_audit_events_record_request_id_and_chain_per_tenant(sync_engine) -> Non
     for event_id in (first_a, second_a, first_b):
         assert len(by_id[event_id]["event_hash"]) == 64
         int(by_id[event_id]["event_hash"], 16)
+
+
+def _role_exists(sync_engine, role_name: str) -> bool:
+    with sync_engine.connect() as connection:
+        row = connection.execute(
+            text("SELECT 1 FROM pg_roles WHERE rolname = :name"),
+            {"name": role_name},
+        ).first()
+    return row is not None
+
+
+def test_ai_role_is_read_only_suppliers_only(sync_engine) -> None:
+    """arima_ai may only SELECT supplier columns; no writes to any table."""
+    if not _role_exists(sync_engine, "arima_ai"):
+        pytest.skip("arima_ai role not present (run migration 0036 first)")
+    ai_url = sync_engine.url
+    from sqlalchemy import create_engine
+
+    ai_engine = create_engine(ai_url, pool_pre_ping=True)
+    try:
+        with ai_engine.begin() as connection:
+            connection.execute(text("SET LOCAL ROLE arima_ai"))
+            connection.execute(
+                text("SET LOCAL app.tenant_id = '00000000-0000-0000-0000-000000000000'")
+            )
+            # Tenant-scoped supplier read should succeed (returns zero rows for unknown tenant)
+            result = connection.execute(
+                text("SELECT id, code, name, is_active FROM suppliers LIMIT 5")
+            )
+            assert result is not None
+
+        # Each write must fail independently (own transaction, not cascaded from a prior abort).
+        def expect_write_failure(sql: str, params: dict | None = None) -> None:
+            with ai_engine.begin() as write_conn:
+                write_conn.execute(text("SET LOCAL ROLE arima_ai"))
+                with pytest.raises(DBAPIError):
+                    write_conn.execute(text(sql), params or {})
+
+        tenant_id = uuid4()
+        expect_write_failure(
+            "INSERT INTO suppliers (id, tenant_id, code, name, is_active) "
+            "VALUES (:id, :tenant_id, 'TEST', 'Test Supplier', true)",
+            {"id": uuid4(), "tenant_id": tenant_id},
+        )
+        expect_write_failure(
+            "UPDATE suppliers SET name = 'Hacked' WHERE code = 'TEST'", {}
+        )
+        expect_write_failure("DELETE FROM suppliers WHERE code = 'TEST'", {})
+    finally:
+        ai_engine.dispose()
+
+
+def test_ai_role_cannot_access_financial_tables(sync_engine) -> None:
+    """arima_ai must not read or write financial/inventory/audit/outbox tables."""
+    if not _role_exists(sync_engine, "arima_ai"):
+        pytest.skip("arima_ai role not present (run migration 0036 first)")
+    ai_url = sync_engine.url
+    from sqlalchemy import create_engine
+
+    ai_engine = create_engine(ai_url, pool_pre_ping=True)
+    try:
+        protected_tables = [
+            "journal_entries",
+            "stock_movements",
+            "stock_balances",
+            "audit_events",
+            "integration_outbox",
+            "ai_agent_runs",
+            "purchase_orders",
+            "goods_receipts",
+            "sales_invoices",
+            "supplier_invoices",
+            "budgets",
+        ]
+
+        for table in protected_tables:
+            # Each (table, operation) must fail independently.
+            with ai_engine.begin() as connection:
+                connection.execute(text("SET LOCAL ROLE arima_ai"))
+                connection.execute(
+                    text(
+                        "SET LOCAL app.tenant_id = '00000000-0000-0000-0000-000000000000'"
+                    )
+                )
+                with pytest.raises(DBAPIError):
+                    connection.execute(text(f"SELECT 1 FROM {table} LIMIT 1"))
+
+        for table in protected_tables:
+            with ai_engine.begin() as connection:
+                connection.execute(text("SET LOCAL ROLE arima_ai"))
+                connection.execute(
+                    text(
+                        "SET LOCAL app.tenant_id = '00000000-0000-0000-0000-000000000000'"
+                    )
+                )
+                with pytest.raises(DBAPIError):
+                    connection.execute(
+                        text(f"INSERT INTO {table} (id) VALUES (:id)"),
+                        {"id": uuid4()},
+                    )
+
+        for table in protected_tables:
+            with ai_engine.begin() as connection:
+                connection.execute(text("SET LOCAL ROLE arima_ai"))
+                connection.execute(
+                    text(
+                        "SET LOCAL app.tenant_id = '00000000-0000-0000-0000-000000000000'"
+                    )
+                )
+                with pytest.raises(DBAPIError):
+                    connection.execute(
+                        text(f"UPDATE {table} SET id = id WHERE id = :id"),
+                        {"id": uuid4()},
+                    )
+
+        for table in protected_tables:
+            with ai_engine.begin() as connection:
+                connection.execute(text("SET LOCAL ROLE arima_ai"))
+                connection.execute(
+                    text(
+                        "SET LOCAL app.tenant_id = '00000000-0000-0000-0000-000000000000'"
+                    )
+                )
+                with pytest.raises(DBAPIError):
+                    connection.execute(
+                        text(f"DELETE FROM {table} WHERE id = :id"),
+                        {"id": uuid4()},
+                    )
+    finally:
+        ai_engine.dispose()
+
+
+def test_ai_role_enforces_tenant_isolation_via_rls(sync_engine) -> None:
+    """arima_ai supplier reads are tenant-scoped via forced RLS."""
+    if not _role_exists(sync_engine, "arima_ai"):
+        pytest.skip("arima_ai role not present (run migration 0036 first)")
+    ai_url = sync_engine.url
+    from sqlalchemy import create_engine
+
+    ai_engine = create_engine(ai_url, pool_pre_ping=True)
+    try:
+        tenant_a, tenant_b = uuid4(), uuid4()
+        supplier_a, supplier_b = uuid4(), uuid4()
+
+        # Seed tenants + suppliers as admin (bypasses RLS).
+        with sync_engine.begin() as admin_conn:
+            admin_conn.execute(
+                text("INSERT INTO tenants (id, name, slug) VALUES (:id, 'Tenant A', 'tenant-a')"),
+                {"id": tenant_a},
+            )
+            admin_conn.execute(
+                text("INSERT INTO tenants (id, name, slug) VALUES (:id, 'Tenant B', 'tenant-b')"),
+                {"id": tenant_b},
+            )
+            admin_conn.execute(
+                text(
+                    "INSERT INTO suppliers (id, tenant_id, code, name, is_active) "
+                    "VALUES (:id, :tenant_id, 'SUP-A', 'Supplier A', true)"
+                ),
+                {"id": supplier_a, "tenant_id": tenant_a},
+            )
+            admin_conn.execute(
+                text(
+                    "INSERT INTO suppliers (id, tenant_id, code, name, is_active) "
+                    "VALUES (:id, :tenant_id, 'SUP-B', 'Supplier B', true)"
+                ),
+                {"id": supplier_b, "tenant_id": tenant_b},
+            )
+
+        # As arima_ai with tenant B context: only tenant B's supplier visible.
+        with ai_engine.begin() as connection:
+            connection.execute(text("SET LOCAL ROLE arima_ai"))
+            connection.execute(
+                text(f"SET LOCAL app.tenant_id = '{tenant_b}'")
+            )
+            result = connection.execute(
+                text("SELECT code FROM suppliers ORDER BY code")
+            ).scalars().all()
+            assert result == ["SUP-B"]
+
+        # As arima_ai with tenant A context: only tenant A's supplier visible.
+        with ai_engine.begin() as connection:
+            connection.execute(text("SET LOCAL ROLE arima_ai"))
+            connection.execute(
+                text(f"SET LOCAL app.tenant_id = '{tenant_a}'")
+            )
+            result = connection.execute(
+                text("SELECT code FROM suppliers ORDER BY code")
+            ).scalars().all()
+            assert result == ["SUP-A"]
+
+        # No tenant context: forced RLS returns zero rows.
+        with ai_engine.begin() as connection:
+            connection.execute(text("SET LOCAL ROLE arima_ai"))
+            connection.execute(text("SET LOCAL app.tenant_id = ''"))
+            result = connection.execute(
+                text("SELECT count(*) FROM suppliers")
+            ).scalar()
+            assert result == 0
+    finally:
+        ai_engine.dispose()

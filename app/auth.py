@@ -4,14 +4,36 @@ import os
 import time
 from dataclasses import dataclass
 from typing import Any
+from urllib.parse import urlsplit
 from uuid import UUID
 
 import httpx
 import jwt
 
-JWKS_CACHE_TTL_SECONDS = 300
+JWKS_CACHE_TTL_SECONDS = 10800  # 3h
 _ALLOWED_ALGORITHMS = {"RS256", "ES256"}
 _JWKS_CACHE: dict[str, tuple[float, list[dict[str, Any]]]] = {}
+
+
+def _origin(url: str) -> tuple[str, str, int]:
+    """Return (scheme, hostname, effective_port) origin tuple for URL comparison.
+
+    Uses the scheme's default port when none is explicit, so
+    https://host and https://host:443 compare as the same origin —
+    matching Rust's reqwest::Url::origin() behaviour.
+    """
+    parts = urlsplit(url)
+    scheme = parts.scheme.lower()
+    port = parts.port
+    if port is None:
+        port = 443 if scheme == "https" else 80
+    return (scheme, parts.hostname or "", port)
+
+
+def _has_unsafe_url_parts(url: str) -> bool:
+    """Return True if the URL contains userinfo, query, or fragment components."""
+    parts = urlsplit(url)
+    return bool(parts.username or parts.password or parts.query or parts.fragment)
 
 
 class OIDCConfigurationError(RuntimeError):
@@ -67,6 +89,14 @@ async def load_jwks(issuer: str, force_refresh: bool = False) -> list[dict[str, 
             jwks_uri = discovery.get("jwks_uri")
             if not isinstance(jwks_uri, str) or not jwks_uri.startswith("https://"):
                 raise OIDCConfigurationError("OIDC discovery must provide an HTTPS jwks_uri")
+            if _has_unsafe_url_parts(issuer) or _has_unsafe_url_parts(jwks_uri):
+                raise OIDCConfigurationError(
+                    "OIDC issuer or JWKS URI contains unsafe URL components"
+                )
+            if _origin(issuer) != _origin(jwks_uri):
+                raise OIDCConfigurationError(
+                    "OIDC JWKS URI origin does not match issuer origin"
+                )
 
             jwks_response = await client.get(jwks_uri)
             jwks_response.raise_for_status()

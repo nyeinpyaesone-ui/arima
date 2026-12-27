@@ -1,6 +1,7 @@
 import asyncio
 import json
 from datetime import UTC, datetime, timedelta
+from unittest.mock import AsyncMock, MagicMock, patch
 from uuid import uuid4
 
 import jwt
@@ -10,7 +11,14 @@ from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from sqlalchemy import text
 
-from app.auth import InvalidAccessToken, OIDCConfigurationError, VerifiedToken, verify_access_token
+from app.auth import (
+    _JWKS_CACHE,
+    InvalidAccessToken,
+    OIDCConfigurationError,
+    VerifiedToken,
+    load_jwks,
+    verify_access_token,
+)
 from app.dependencies import Principal, require_permission
 
 ISSUER = "https://identity.example.test"
@@ -143,6 +151,221 @@ def test_refreshes_jwks_when_key_rotates(monkeypatch: pytest.MonkeyPatch) -> Non
 
     assert verified.subject == "oidc-user-123"
     assert calls == 2
+
+
+def _mock_discovery_response(issuer: str, jwks_uri: str) -> MagicMock:
+    response = MagicMock()
+    response.json.return_value = {"issuer": issuer, "jwks_uri": jwks_uri}
+    return response
+
+
+def _mock_jwks_response() -> MagicMock:
+    response = MagicMock()
+    response.json.return_value = {"keys": [{"kid": "test-key", "kty": "RSA", "use": "sig"}]}
+    return response
+
+
+def test_load_jwks_accepts_matching_origin(monkeypatch: pytest.MonkeyPatch) -> None:
+    _configure_oidc(monkeypatch)
+    _JWKS_CACHE.clear()
+
+    mock_client = AsyncMock()
+    mock_client.get.side_effect = [
+        _mock_discovery_response(ISSUER, f"{ISSUER}/jwks"),
+        _mock_jwks_response(),
+    ]
+
+    with patch("app.auth.httpx.AsyncClient") as mock_client_class:
+        mock_client_class.return_value.__aenter__.return_value = mock_client
+        keys = asyncio.run(load_jwks(ISSUER, force_refresh=True))
+        assert len(keys) == 1
+
+
+def test_load_jwks_rejects_cross_origin_jwks_uri(monkeypatch: pytest.MonkeyPatch) -> None:
+    _configure_oidc(monkeypatch)
+    _JWKS_CACHE.clear()
+
+    mock_client = AsyncMock()
+    mock_client.get.return_value = _mock_discovery_response(
+        ISSUER, "https://attacker.example.test/jwks"
+    )
+
+    with patch("app.auth.httpx.AsyncClient") as mock_client_class:
+        mock_client_class.return_value.__aenter__.return_value = mock_client
+        with pytest.raises(
+            OIDCConfigurationError, match="origin does not match issuer origin"
+        ):
+            asyncio.run(load_jwks(ISSUER, force_refresh=True))
+
+
+def test_load_jwks_rejects_jwks_uri_with_userinfo(monkeypatch: pytest.MonkeyPatch) -> None:
+    _configure_oidc(monkeypatch)
+    _JWKS_CACHE.clear()
+
+    mock_client = AsyncMock()
+    mock_client.get.return_value = _mock_discovery_response(
+        ISSUER, "https://user:pass@identity.example.test/jwks"
+    )
+
+    with patch("app.auth.httpx.AsyncClient") as mock_client_class:
+        mock_client_class.return_value.__aenter__.return_value = mock_client
+        with pytest.raises(
+            OIDCConfigurationError, match="unsafe URL components"
+        ):
+            asyncio.run(load_jwks(ISSUER, force_refresh=True))
+
+
+def test_load_jwks_rejects_jwks_uri_with_query(monkeypatch: pytest.MonkeyPatch) -> None:
+    _configure_oidc(monkeypatch)
+    _JWKS_CACHE.clear()
+
+    mock_client = AsyncMock()
+    mock_client.get.return_value = _mock_discovery_response(
+        ISSUER, "https://identity.example.test/jwks?token=evil"
+    )
+
+    with patch("app.auth.httpx.AsyncClient") as mock_client_class:
+        mock_client_class.return_value.__aenter__.return_value = mock_client
+        with pytest.raises(
+            OIDCConfigurationError, match="unsafe URL components"
+        ):
+            asyncio.run(load_jwks(ISSUER, force_refresh=True))
+
+
+def test_load_jwks_rejects_jwks_uri_with_fragment(monkeypatch: pytest.MonkeyPatch) -> None:
+    _configure_oidc(monkeypatch)
+    _JWKS_CACHE.clear()
+
+    mock_client = AsyncMock()
+    mock_client.get.return_value = _mock_discovery_response(
+        ISSUER, "https://identity.example.test/jwks#section"
+    )
+
+    with patch("app.auth.httpx.AsyncClient") as mock_client_class:
+        mock_client_class.return_value.__aenter__.return_value = mock_client
+        with pytest.raises(
+            OIDCConfigurationError, match="unsafe URL components"
+        ):
+            asyncio.run(load_jwks(ISSUER, force_refresh=True))
+
+
+def test_load_jwks_rejects_issuer_with_userinfo(monkeypatch: pytest.MonkeyPatch) -> None:
+    issuer_with_userinfo = "https://user:pass@identity.example.test"
+    monkeypatch.setenv("ARIMA_OIDC_ISSUER", issuer_with_userinfo)
+    monkeypatch.setenv("ARIMA_OIDC_AUDIENCE", AUDIENCE)
+    _JWKS_CACHE.clear()
+
+    mock_client = AsyncMock()
+    mock_client.get.return_value = _mock_discovery_response(
+        issuer_with_userinfo, f"{issuer_with_userinfo}/jwks"
+    )
+
+    with patch("app.auth.httpx.AsyncClient") as mock_client_class:
+        mock_client_class.return_value.__aenter__.return_value = mock_client
+        with pytest.raises(
+            OIDCConfigurationError, match="unsafe URL components"
+        ):
+            asyncio.run(load_jwks(issuer_with_userinfo, force_refresh=True))
+
+
+def test_load_jwks_rejects_issuer_with_query(monkeypatch: pytest.MonkeyPatch) -> None:
+    issuer_with_query = "https://identity.example.test?evil=1"
+    monkeypatch.setenv("ARIMA_OIDC_ISSUER", issuer_with_query)
+    monkeypatch.setenv("ARIMA_OIDC_AUDIENCE", AUDIENCE)
+    _JWKS_CACHE.clear()
+
+    mock_client = AsyncMock()
+    mock_client.get.return_value = _mock_discovery_response(
+        issuer_with_query, f"{issuer_with_query}/jwks"
+    )
+
+    with patch("app.auth.httpx.AsyncClient") as mock_client_class:
+        mock_client_class.return_value.__aenter__.return_value = mock_client
+        with pytest.raises(
+            OIDCConfigurationError, match="unsafe URL components"
+        ):
+            asyncio.run(load_jwks(issuer_with_query, force_refresh=True))
+
+
+def test_load_jwks_rejects_issuer_with_fragment(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    issuer_with_fragment = "https://identity.example.test#section"
+    monkeypatch.setenv("ARIMA_OIDC_ISSUER", issuer_with_fragment)
+    monkeypatch.setenv("ARIMA_OIDC_AUDIENCE", AUDIENCE)
+    _JWKS_CACHE.clear()
+
+    mock_client = AsyncMock()
+    mock_client.get.return_value = _mock_discovery_response(
+        issuer_with_fragment, f"{issuer_with_fragment}/jwks"
+    )
+
+    with patch("app.auth.httpx.AsyncClient") as mock_client_class:
+        mock_client_class.return_value.__aenter__.return_value = mock_client
+        with pytest.raises(
+            OIDCConfigurationError, match="unsafe URL components"
+        ):
+            asyncio.run(load_jwks(issuer_with_fragment, force_refresh=True))
+
+
+def test_load_jwks_rejects_http_jwks_uri(monkeypatch: pytest.MonkeyPatch) -> None:
+    _configure_oidc(monkeypatch)
+    _JWKS_CACHE.clear()
+
+    mock_client = AsyncMock()
+    mock_client.get.return_value = _mock_discovery_response(
+        ISSUER, "http://identity.example.test/jwks"
+    )
+
+    with patch("app.auth.httpx.AsyncClient") as mock_client_class:
+        mock_client_class.return_value.__aenter__.return_value = mock_client
+        with pytest.raises(
+            OIDCConfigurationError, match="HTTPS jwks_uri"
+        ):
+            asyncio.run(load_jwks(ISSUER, force_refresh=True))
+
+
+def test_load_jwks_accepts_effective_port_equivalence(monkeypatch: pytest.MonkeyPatch) -> None:
+    _configure_oidc(monkeypatch)
+    _JWKS_CACHE.clear()
+
+    # Issuer has no explicit port; JWKS URI uses explicit :443. These must
+    # compare as the same origin under effective-port rules.
+    issuer = "https://identity.example.test"
+    jwks_uri = "https://identity.example.test:443/jwks"
+
+    mock_client = AsyncMock()
+    mock_client.get.side_effect = [
+        _mock_discovery_response(issuer, jwks_uri),
+        _mock_jwks_response(),
+    ]
+
+    with patch("app.auth.httpx.AsyncClient") as mock_client_class:
+        mock_client_class.return_value.__aenter__.return_value = mock_client
+        keys = asyncio.run(load_jwks(issuer, force_refresh=True))
+        assert len(keys) == 1
+
+
+def test_load_jwks_rejects_redirect_discovery(monkeypatch: pytest.MonkeyPatch) -> None:
+    _configure_oidc(monkeypatch)
+    _JWKS_CACHE.clear()
+
+    redirect_response = MagicMock()
+    redirect_response.status_code = 302
+    redirect_response.headers = {"location": "https://attacker.example.test/"}
+    redirect_response.raise_for_status.return_value = None
+    redirect_response.json.side_effect = ValueError("not json")
+
+    mock_client = AsyncMock()
+    mock_client.get.return_value = redirect_response
+
+    with patch("app.auth.httpx.AsyncClient") as mock_client_class:
+        mock_client_class.return_value.__aenter__.return_value = mock_client
+        with pytest.raises(OIDCConfigurationError):
+            asyncio.run(load_jwks(ISSUER, force_refresh=True))
+        # follow_redirects=False: the client must NOT follow the redirect
+        # to the attacker-controlled location.
+        assert mock_client.get.call_count == 1
 
 
 def test_missing_oidc_configuration_is_unavailable(monkeypatch: pytest.MonkeyPatch) -> None:

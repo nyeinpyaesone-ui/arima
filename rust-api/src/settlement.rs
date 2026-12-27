@@ -9,7 +9,7 @@ use axum::{
 };
 use serde::Deserialize;
 use serde_json::json;
-use sqlx::{PgPool, Row};
+use sqlx::Row;
 use uuid::Uuid;
 
 use crate::{
@@ -29,10 +29,6 @@ struct SettlementInput {
     control_account_id: Uuid,
     period_id: Uuid,
     allocations: Vec<Allocation>,
-}
-
-fn error(status: StatusCode, detail: &'static str) -> Response {
-    crate::contract::error_response(status, detail)
 }
 
 fn key(headers: &HeaderMap) -> Result<&str, StatusCode> {
@@ -70,20 +66,6 @@ fn positive_decimal(value: &str) -> bool {
         || fraction.is_some_and(|digits| digits.bytes().any(|byte| byte != b'0'))
 }
 
-async fn begin(
-    pool: &PgPool,
-    tenant: Uuid,
-) -> Result<sqlx::Transaction<'_, sqlx::Postgres>, StatusCode> {
-    let mut tx = pool
-        .begin()
-        .await
-        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
-    domain::set_tenant(&mut tx, tenant)
-        .await
-        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
-    Ok(tx)
-}
-
 pub(crate) fn routes() -> Router<AppState> {
     Router::new()
         .route(
@@ -114,6 +96,15 @@ async fn post_supplier_payment(
     post_settlement(state, headers, id, input, false).await
 }
 
+// `approval_status` is an AP-only control: it exists on supplier_payments (0035) but not on
+// customer_receipts, so selecting it unconditionally made every receipt posting fail with 42703.
+fn settlement_header_sql(table: &str, party_col: &str, date_col: &str, receipt: bool) -> String {
+    let approval_col = if receipt { "" } else { ",approval_status" };
+    format!(
+        "SELECT {party_col} AS party_id,currency,amount::text,status{approval_col},{date_col}::text AS effective_date,posted_journal_id FROM {table} WHERE tenant_id=$1 AND id=$2 FOR UPDATE"
+    )
+}
+
 async fn post_settlement(
     state: AppState,
     headers: HeaderMap,
@@ -122,7 +113,7 @@ async fn post_settlement(
     receipt: bool,
 ) -> Response {
     let Some(pool) = state.database else {
-        return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
     };
     let (
         table,
@@ -161,11 +152,11 @@ async fn post_settlement(
     };
     let principal = match domain::authorize(&headers, &pool, permission).await {
         Ok(p) => p,
-        Err(status) => return error(status, "authorization failed"),
+        Err(status) => return domain::error_response(status, "authorization failed"),
     };
     let idem = match key(&headers) {
         Ok(v) => v,
-        Err(status) => return error(status, "valid Idempotency-Key required"),
+        Err(status) => return domain::error_response(status, "valid Idempotency-Key required"),
     };
     if input.allocations.is_empty()
         || input.allocations.len() > 500
@@ -174,27 +165,27 @@ async fn post_settlement(
             .iter()
             .any(|allocation| !positive_decimal(&allocation.amount))
     {
-        return error(
+        return domain::error_response(
             StatusCode::BAD_REQUEST,
             "one to 500 positive decimal allocations are required",
         );
     }
     let mut seen = HashSet::new();
     if input.allocations.iter().any(|a| !seen.insert(a.invoice_id)) {
-        return error(
+        return domain::error_response(
             StatusCode::BAD_REQUEST,
             "duplicate invoice allocations are not allowed",
         );
     }
     input.allocations.sort_by_key(|a| a.invoice_id);
 
-    let mut tx = match begin(&pool, principal.tenant_id).await {
+    let mut tx = match domain::begin_tenant(&pool, principal.tenant_id).await {
         Ok(tx) => tx,
-        Err(status) => return error(status, "database unavailable"),
+        Err(status) => return domain::error_response(status, "database unavailable"),
     };
-    let principal = match domain::authorize_in_transaction(&headers, &mut tx, permission).await {
+    let principal = match domain::authorize_principal(&principal, permission) {
         Ok(p) => p,
-        Err(status) => return error(status, "authorization failed"),
+        Err(status) => return domain::error_response(status, "authorization failed"),
     };
     let request = json!({
         "operation": "post_settlement",
@@ -208,7 +199,7 @@ async fn post_settlement(
     let claim = match domain::claim_idempotency(&mut tx, principal.tenant_id, idem, &request).await
     {
         Ok(v) => v,
-        Err(status) => return error(status, "idempotency conflict"),
+        Err(status) => return domain::error_response(status, "idempotency conflict"),
     };
     if let IdempotencyResult::Replay(status, body) = claim {
         return (
@@ -221,9 +212,7 @@ async fn post_settlement(
         unreachable!()
     };
 
-    let header_sql = format!(
-        "SELECT {party_col} AS party_id,currency,amount::text,status,approval_status,{date_col}::text AS effective_date,posted_journal_id FROM {table} WHERE tenant_id=$1 AND id=$2 FOR UPDATE"
-    );
+    let header_sql = settlement_header_sql(table, party_col, date_col, receipt);
     let header = sqlx::query(sqlx::AssertSqlSafe(header_sql.as_str()))
         .bind(principal.tenant_id)
         .bind(document_id)
@@ -231,9 +220,11 @@ async fn post_settlement(
         .await;
     let header = match header {
         Ok(Some(row)) => row,
-        Ok(None) => return error(StatusCode::NOT_FOUND, "settlement document not found"),
+        Ok(None) => {
+            return domain::error_response(StatusCode::NOT_FOUND, "settlement document not found");
+        }
         Err(_) => {
-            return error(
+            return domain::error_response(
                 StatusCode::SERVICE_UNAVAILABLE,
                 "settlement document unavailable",
             );
@@ -246,7 +237,7 @@ async fn post_settlement(
             .flatten()
             .is_some()
     {
-        return error(
+        return domain::error_response(
             StatusCode::CONFLICT,
             "only an unposted draft settlement can be posted",
         );
@@ -262,13 +253,13 @@ async fn post_settlement(
         let approval_status: String = header.get("approval_status");
         if approval_status != "APPROVED" {
             if approval_status == "HELD" {
-                return error(
+                return domain::error_response(
                     StatusCode::CONFLICT,
                     "payment is on hold and cannot be posted",
                 );
             }
             if approval_status == "REJECTED" {
-                return error(
+                return domain::error_response(
                     StatusCode::CONFLICT,
                     "payment was rejected and cannot be posted",
                 );
@@ -285,7 +276,7 @@ async fn post_settlement(
             .fetch_one(&mut *tx)
             .await;
             if !matches!(auto_approvable, Ok(true)) {
-                return error(
+                return domain::error_response(
                     StatusCode::FORBIDDEN,
                     "payment requires approval before posting",
                 );
@@ -303,7 +294,7 @@ async fn post_settlement(
         .fetch_one(&mut *tx)
         .await;
     if !matches!(sum, Ok(true)) {
-        return error(
+        return domain::error_response(
             StatusCode::UNPROCESSABLE_ENTITY,
             "allocations must be positive and total exactly the settlement amount",
         );
@@ -316,7 +307,7 @@ async fn post_settlement(
     let bank = match bank {
         Ok(Some(row)) => row,
         _ => {
-            return error(
+            return domain::error_response(
                 StatusCode::CONFLICT,
                 "active bank account with a mapped ledger account is required",
             );
@@ -326,7 +317,7 @@ async fn post_settlement(
         || bank.get::<String, _>("account_type") != "ASSET"
         || !bank.get::<bool, _>("is_active")
     {
-        return error(
+        return domain::error_response(
             StatusCode::UNPROCESSABLE_ENTITY,
             "bank account currency or ledger account type is incompatible",
         );
@@ -344,7 +335,7 @@ async fn post_settlement(
     if !matches!(control, Ok(Some(ref row)) if row.get::<String,_>("account_type")==expected_control_type && row.get::<bool,_>("is_active"))
         || input.control_account_id == bank_ledger
     {
-        return error(
+        return domain::error_response(
             StatusCode::UNPROCESSABLE_ENTITY,
             "control account must be active, tenant-local and of the correct account type",
         );
@@ -356,7 +347,7 @@ async fn post_settlement(
         .bind(principal.tenant_id).bind(input.period_id).bind(&effective_date).fetch_optional(&mut *tx).await;
     if !matches!(period, Ok(Some(ref row)) if row.get::<String,_>("status")=="OPEN" && row.get::<bool,_>("date_valid"))
     {
-        return error(
+        return domain::error_response(
             StatusCode::UNPROCESSABLE_ENTITY,
             "accounting period is closed or does not contain the settlement date",
         );
@@ -374,7 +365,7 @@ async fn post_settlement(
         let invoice = match invoice {
             Ok(Some(row)) => row,
             _ => {
-                return error(
+                return domain::error_response(
                     StatusCode::CONFLICT,
                     "allocated invoice not found in this tenant",
                 );
@@ -384,7 +375,7 @@ async fn post_settlement(
             || invoice.get::<Uuid, _>("party_id") != party
             || invoice.get::<String, _>("currency") != currency
         {
-            return error(
+            return domain::error_response(
                 StatusCode::CONFLICT,
                 "allocation invoice must be posted and match party and currency",
             );
@@ -402,7 +393,7 @@ async fn post_settlement(
         {
             Ok(v) => v,
             Err(_) => {
-                return error(
+                return domain::error_response(
                     StatusCode::SERVICE_UNAVAILABLE,
                     "prior allocations unavailable",
                 );
@@ -416,7 +407,7 @@ async fn post_settlement(
                 .fetch_one(&mut *tx)
                 .await;
         if !matches!(within_balance, Ok(true)) {
-            return error(
+            return domain::error_response(
                 StatusCode::CONFLICT,
                 "allocation exceeds the invoice's remaining outstanding balance",
             );
@@ -437,7 +428,7 @@ async fn post_settlement(
         .bind(journal_number).bind(&effective_date).bind(description).bind(&currency)
         .execute(&mut *tx).await.is_err()
     {
-        return error(StatusCode::CONFLICT, "settlement journal could not be created");
+        return domain::error_response(StatusCode::CONFLICT, "settlement journal could not be created");
     }
     let (debit_account, credit_account) = if receipt {
         (bank_ledger, input.control_account_id)
@@ -468,13 +459,13 @@ async fn post_settlement(
             .bind((index + 1) as i32).bind(description).bind(debit_value).bind(credit_value)
             .execute(&mut *tx).await.is_err()
         {
-            return error(StatusCode::CONFLICT, "settlement journal line rejected");
+            return domain::error_response(StatusCode::CONFLICT, "settlement journal line rejected");
         }
     }
     if sqlx::query("UPDATE journal_entries SET status='POSTED',posted_at=now() WHERE tenant_id=$1 AND id=$2 AND status='DRAFT'")
         .bind(principal.tenant_id).bind(journal_id).execute(&mut *tx).await.is_err()
     {
-        return error(StatusCode::CONFLICT, "balanced settlement journal validation failed");
+        return domain::error_response(StatusCode::CONFLICT, "balanced settlement journal validation failed");
     }
 
     for allocation in &input.allocations {
@@ -491,7 +482,7 @@ async fn post_settlement(
             .await
             .is_err()
         {
-            return error(StatusCode::CONFLICT, "invoice allocation rejected");
+            return domain::error_response(StatusCode::CONFLICT, "invoice allocation rejected");
         }
     }
     let update = format!(
@@ -507,7 +498,7 @@ async fn post_settlement(
         .map(|r| r.rows_affected() == 1)
         .unwrap_or(false)
     {
-        return error(StatusCode::CONFLICT, "settlement state transition failed");
+        return domain::error_response(StatusCode::CONFLICT, "settlement state transition failed");
     }
     let body = json!({
         "id": document_id,
@@ -532,20 +523,29 @@ async fn post_settlement(
             .await
             .is_err()
     {
-        return error(
+        return domain::error_response(
             StatusCode::SERVICE_UNAVAILABLE,
             "audit/idempotency write failed",
         );
     }
     if tx.commit().await.is_err() {
-        return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
     }
     (StatusCode::OK, Json(body)).into_response()
 }
 
 #[cfg(test)]
 mod tests {
-    use super::positive_decimal;
+    use super::{positive_decimal, settlement_header_sql};
+
+    #[test]
+    fn settlement_header_query_only_selects_approval_status_for_supplier_payments() {
+        let receipt =
+            settlement_header_sql("customer_receipts", "customer_id", "received_on", true);
+        assert!(!receipt.contains("approval_status"));
+        let payment = settlement_header_sql("supplier_payments", "supplier_id", "paid_on", false);
+        assert!(payment.contains("approval_status"));
+    }
 
     #[test]
     fn settlement_allocations_match_numeric_20_4_storage_precision() {

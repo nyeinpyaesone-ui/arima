@@ -2,19 +2,23 @@ name: Security Scans
 
 on:
   pull_request:
-    branches: [arima, main]
+    branches: [main]
     paths:
+      - "rust-api/Cargo.toml"
       - "rust-api/Cargo.lock"
       - "rust-api/Dockerfile"
       - "Dockerfile.outbox-worker"
+      - ".github/trivy-exceptions.txt"
       - ".github/workflows/security-scans.yml"
       - ".github/security-exceptions.md"
   push:
-    branches: [arima, main]
+    branches: [main]
     paths:
+      - "rust-api/Cargo.toml"
       - "rust-api/Cargo.lock"
       - "rust-api/Dockerfile"
       - "Dockerfile.outbox-worker"
+      - ".github/trivy-exceptions.txt"
       - ".github/workflows/security-scans.yml"
       - ".github/security-exceptions.md"
   workflow_dispatch:

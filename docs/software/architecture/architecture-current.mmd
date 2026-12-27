@@ -1,0 +1,128 @@
+flowchart TB
+    %% ========================================================================
+    # ARIMA v0.1.0 — Actual Architecture (verified against source code)
+    #
+    # This diagram reflects the implemented architecture, not a target state.
+    # Key deviations from generic enterprise flowcharts:
+    #   - Modular monolith (no hexagonal ports/adapters layer)
+    #   - SQLx called directly from domain modules (no repository abstraction)
+    #   - PostgreSQL transactional outbox (no message broker)
+    #   - Redis optional and not wired into API/worker
+    #   - HTTP only (no gRPC, no inbound webhooks)
+    # ========================================================================
+
+    %% 1. External Access
+    subgraph EDGE["1. External Access Layer"]
+        USERS["Users / Clients<br/>(browser, API clients, curl)"]
+        DNS["DNS"]
+        PROXY["Reverse Proxy / Load Balancer<br/>(dev: Nginx at 127.0.0.1:8080)"]
+        USERS --> DNS
+        DNS --> PROXY
+    end
+
+    %% 2. Presentation
+    subgraph PRES["2. Presentation Layer"]
+        WEB["Embedded Preview<br/>(vanilla HTML/CSS/JS at /app/)<br/>served via include_str!<br/>not a production frontend"]
+    end
+
+    %% 3. Application — Rust Modular Monolith
+    subgraph APP["3. Rust Application Layer · Modular Monolith<br/>(single crate: arima-api v0.1.0, bin-only)"]
+        API["Rust API Gateway / HTTP Server<br/>(Axum, /api/v1 nesting)"]
+
+        subgraph SEC["Identity & Security"]
+            OIDC["OIDC / JWKS Verification<br/>(auth.rs: RS256/ES256,<br/>origin matching, 5s timeout)"]
+            RBAC["Tenant-scoped RBAC<br/>(domain.rs: authorize /<br/>authorize_principal)"]
+            TENANT["Tenant Context<br/>(set_config app.tenant_id,<br/>transaction-local, true)"]
+        end
+
+        subgraph USECASE["Application Services"]
+            VALID["Request Validation<br/>(Serde DTOs, idempotency<br/>key 8-200 chars)"]
+            AUTHZ["Authorization Guard<br/>(permission + admin:* check)"]
+            CORE["Use Cases / Orchestration<br/>(module handlers)"]
+        end
+
+        subgraph DOMAIN["Domain Layer · 20+ modules"]
+            MOD["procurement · inventory · sales<br/>fulfillment · finance · POS<br/>treasury · AI · outbox"]
+            EVT["Domain Events<br/>(audit_events +<br/>integration_outbox rows)"]
+        end
+
+        subgraph PERSISTENCE["Data Access · SQLx (direct)"]
+            SQLX["sqlx::query / query_scalar<br/>(bound parameters,<br/>no query! macro,<br/>no repository abstraction)"]
+        end
+
+        HTTP_IN["HTTP / REST<br/>(/api/v1 + /health + /app + /metrics)"]
+        HEALTH["/health/live<br/>(process, no DB)"]
+        STARTUP["/health/startup<br/>(process, no DB)"]
+        READY["/health/ready<br/>(bounded SELECT 1)"]
+        METRICS["/metrics<br/>(Prometheus text,<br/>internal only)"]
+
+        API --> OIDC
+        OIDC --> RBAC --> TENANT --> VALID --> AUTHZ --> CORE
+        CORE --> MOD --> EVT
+        CORE --> SQLX
+        HTTP_IN --> API
+        HEALTH --> API
+        STARTUP --> API
+        READY --> API
+        METRICS --> API
+    end
+
+    %% 4. Data — PostgreSQL Authoritative
+    subgraph DATA["4. Data Layer (PostgreSQL 17 · Authoritative)"]
+        PG[("PostgreSQL 17<br/>single Alembic lineage<br/>head: 0037_ap_hold_segregation")]
+        OUTBOX[("Transactional Outbox<br/>integration_outbox<br/>same txn as business mutation<br/>forced RLS + forced policies")]
+        TENANTS[("tenants table<br/>67 tenant-owned tables,<br/>all with FORCE RLS")]
+    end
+
+    %% 5. Workers
+    subgraph WORK["5. Background Processing · Outbox Worker"]
+        WORKER["Rust Outbox Worker<br/>(rust-api/src/bin/outbox-worker.rs)<br/>leased claims, SKIP LOCKED<br/>HS256 X-Arima-Delivery-Token<br/>bounded retries, dead-letter"]
+        EXTINT["External Webhook Receiver<br/>(HTTPS, idempotent dedup<br/>on X-Arima-Event-Id)"]
+    end
+
+    %% 6. Optional (dashed = not wired into API/worker)
+    subgraph OPTIONAL["Optional · Not in Core Data Path"]
+        REDIS[("Redis<br/>optional Compose profile,<br/>not wired into API/worker<br/>cache only, never durable truth")]
+    end
+
+    %% 7. Observability
+    subgraph OBS["6. Observability"]
+        LOGS["Structured JSON Logs<br/>(X-Request-Id correlation,<br/>no auth headers/bodies logged)"]
+        MET["/metrics Endpoint<br/>(build info, DB ready,<br/>HTTP counters, pool stats)"]
+    end
+
+    %% Primary flows
+    PROXY --> WEB
+    WEB --> API
+    API --> SQLX
+    SQLX -.-> PG
+    CORE -.-> OUTBOX
+    OUTBOX --> WORKER
+    WORKER -.-> EXTINT
+    WORKER -.-> PG
+
+    %% Optional connections (dashed)
+    CORE -.-> REDIS
+
+    %% Observability taps
+    HTTP_IN -.-> LOGS
+    WORKER -.-> LOGS
+    PG -.-> LOGS
+    REDIS -.-> LOGS
+    API -.-> MET
+    WORKER -.-> MET
+
+    %% Styling
+    classDef sec fill:#eef,stroke:#36c,color:#036
+    classDef data fill:#efe,stroke:#393,color:#060
+    classDef optional fill:#f9f,stroke:#999,stroke-dasharray: 5 5,color:#666
+    class OIDC,RBAC,TENANT sec
+    class PG,OUTBOX,TENANTS data
+    class REDIS optional
+
+    %% Note
+    style EDGE fill:#f9f9f9,stroke:#333
+    style APP fill:#eef,stroke:#36c
+    style DATA fill:#efe,stroke:#393
+    style WORK fill:#f0f8ff,stroke:#1e90ff
+    style OPTIONAL fill:#fff0f0,stroke:#999,stroke-dasharray: 5 5

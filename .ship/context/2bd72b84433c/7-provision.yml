@@ -1,0 +1,85 @@
+# ship context pack — minimal sufficient context for ONE phase (generated; do not hand-edit).
+# schema: spec/context-schema.md · rebuild: /ship:pack build <phase> · verify: /ship:pack check <file>
+schema_version: 1
+run_id: 2bd72b84433c
+phase: 7
+phase_name: provision
+workflow: full
+mode: standard
+objective: Ready server + SSH + services + firewall + backup-restore.
+phase_skill: /home/devuser/.config/opencode/ship-plugin/skills/ship-provision/SKILL.md
+protected_context:
+  owner_permissions: []
+  critical_rules: []
+  source_files: []
+owner_signoffs: []
+phase_inputs: []
+state:
+  current_phase: 7
+  commit_sha: 73c03fac3c2519b4005620f4b59c72b9ef923cbc
+  worktree_status: dirty
+  is_git: true
+prior_handoff:
+  phase: 6
+  path: .ship/handoffs/6-prod_prep.yml
+  sha256: 6c058d59c80fadbafc50c375b4b9d4a6c2a757b7fe69f709885f0c490a83fd02
+changed_files:
+- .github/fixtures/bootstrap-arima-migration-roles.sql
+- .github/fixtures/bootstrap-arima-outbox-role.sql
+- .github/fixtures/supabase-platform-foreign-table.sql
+- .github/fixtures/supabase-platform-rls-auto-enable.sql
+- .github/fixtures/verify-supabase-rls-auto-enable.sql
+- app/auth.py
+- docs/examples/migrations/0037_example_customer_segment.py
+- migrations/versions/0036_ai_least_privilege.py
+- migrations/versions/0037_ap_hold_segregation.py
+- rust-api/src/ai_agent.rs
+- (+124 more)
+file_hashes:
+  app/auth.py: e5eafb184eae176ba02c7188769d01f6ea680305d84ab2b3f931e74aa5a32e0b
+  docs/examples/migrations/0037_example_customer_segment.py: a5c26b218ef0d2c8ad6b41948960cb4175864836b7663fb3803b36c13dc4f208
+  migrations/versions/0036_ai_least_privilege.py: 431b6c85ab3dcf94a1100777a0eefd6cd6ba13afde5d4f7835da66f2737e917a
+  migrations/versions/0037_ap_hold_segregation.py: 74fab653dbecc55f69295a6c63bc0e0ed81f4d5ad60f3347b89250e9e5be9511
+  rust-api/src/ai_agent.rs: 872686fa15e5b7c23c48900c258ad7056344967e408b2f4ea62026bb7fcdc8ed
+repo_map:
+- file: .github/fixtures/bootstrap-arima-migration-roles.sql
+  symbols: []
+  related_files: []
+- file: .github/fixtures/bootstrap-arima-outbox-role.sql
+  symbols: []
+  related_files: []
+- file: .github/fixtures/supabase-platform-foreign-table.sql
+  symbols: []
+  related_files: []
+- file: (+131 more changed files — omitted for budget)
+  symbols: []
+  related_files: []
+acceptance: []
+required_checks:
+- ssh key-only
+- firewall
+- services + timers
+- backup restore test
+context_policy:
+  estimated_tokens: 802
+  maximum_tokens: 2500
+  token_method: chars/3.5 heuristic (no tokenizer dependency; conservative — over-counts vs real BPE)
+  excluded_paths:
+  - .cache
+  - .turbo
+  - storybook-static
+  - node_modules
+  - dist
+  - .astro
+  - coverage
+  - .next
+  - build
+  - vendor
+  - target
+  - .git
+  - .ship
+  - research/raw
+  - __pycache__
+metadata:
+  generated_by: context_builder.py
+  schema: spec/context-schema.md

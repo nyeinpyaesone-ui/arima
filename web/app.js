@@ -52,6 +52,7 @@
     $("#page-title").textContent = copy[0];
     $("#page-subtitle").textContent = copy[1];
     $("#crumb").textContent = copy[0];
+    document.title = copy[0] + " — ARIMA";
     document.querySelectorAll(".nav-item").forEach((item) => item.classList.toggle("active", item.dataset.view === view));
     const activeScreen = ["overview", "procurement", "sales", "pos", "finance", "treasury", "ai", "inventory", "manufacturing", "people", "customers", "integrations", "reports", "settings"].includes(view) ? view + "-view" : null;
     const viewIds = ["overview-view", "procurement-view", "sales-view", "pos-view", "finance-view", "treasury-view", "ai-view", "inventory-view", "manufacturing-view", "people-view", "customers-view", "integrations-view", "reports-view", "settings-view"];

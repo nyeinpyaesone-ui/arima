@@ -1,4 +1,4 @@
-use axum::http::{HeaderMap, StatusCode};
+use axum::http::StatusCode;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sqlx::{PgPool, Row};
@@ -116,9 +116,10 @@ pub fn validate_tool_call(call: &ToolCall) -> bool {
 
 pub async fn execute_read_tool(
     pool: &PgPool,
+    ai_pool: Option<&PgPool>,
     tenant: Uuid,
     actor: Uuid,
-    headers: &HeaderMap,
+    principal: &crate::auth::Principal,
     call: &ToolCall,
     audit: ToolAuditContext,
 ) -> Result<ToolExecution, StatusCode> {
@@ -138,8 +139,8 @@ pub async fn execute_read_tool(
     domain::set_tenant(&mut tx, tenant)
         .await
         .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
-    match domain::authorize_in_transaction(headers, &mut tx, SUPPLIERS_READ_PERMISSION).await {
-        Ok(principal) if principal.tenant_id == tenant && principal.user_id == actor => {}
+    match domain::authorize_principal(principal, SUPPLIERS_READ_PERMISSION) {
+        Ok(checked) if checked.tenant_id == tenant && checked.user_id == actor => {}
         Ok(_) => return Err(StatusCode::FORBIDDEN),
         Err(StatusCode::FORBIDDEN) => {
             domain::audit(
@@ -165,18 +166,49 @@ pub async fn execute_read_tool(
         Err(status) => return Err(status),
     }
 
-    let rows = sqlx::query(
-        "SELECT id,code,name,is_active
-         FROM suppliers
-         WHERE tenant_id=$1 AND (code ILIKE $2 OR name ILIKE $2)
-         ORDER BY code
-         LIMIT 20",
-    )
-    .bind(tenant)
-    .bind(pattern)
-    .fetch_all(&mut *tx)
-    .await
-    .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+    // The suppliers SELECT runs through the least-privilege AI database role
+    // when a separate AI pool is configured; otherwise it falls back to the
+    // main application pool. Tenant context is transaction-local on either
+    // connection.
+    let rows = if let Some(ai_pool) = ai_pool {
+        let mut ai_tx = ai_pool
+            .begin()
+            .await
+            .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+        domain::set_tenant(&mut ai_tx, tenant)
+            .await
+            .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+        let fetched = sqlx::query(
+            "SELECT id,code,name,is_active
+             FROM suppliers
+             WHERE tenant_id=$1 AND (code ILIKE $2 OR name ILIKE $2)
+             ORDER BY code
+             LIMIT 20",
+        )
+        .bind(tenant)
+        .bind(pattern)
+        .fetch_all(&mut *ai_tx)
+        .await
+        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+        ai_tx
+            .commit()
+            .await
+            .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+        fetched
+    } else {
+        sqlx::query(
+            "SELECT id,code,name,is_active
+             FROM suppliers
+             WHERE tenant_id=$1 AND (code ILIKE $2 OR name ILIKE $2)
+             ORDER BY code
+             LIMIT 20",
+        )
+        .bind(tenant)
+        .bind(pattern)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?
+    };
     let suppliers = rows
         .iter()
         .map(|row| {
@@ -189,7 +221,7 @@ pub async fn execute_read_tool(
         })
         .collect::<Vec<_>>();
     let result_count = suppliers.len();
-    domain::audit(
+    let audit_result = domain::audit(
         &mut tx,
         tenant,
         actor,
@@ -198,11 +230,49 @@ pub async fn execute_read_tool(
         audit.entity_id,
         json!({"tool":call.name,"result_count":result_count,"query_hash":query_hash}),
     )
-    .await
-    .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
-    tx.commit()
-        .await
-        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+    .await;
+    match audit_result {
+        Ok(()) => {
+            if tx.commit().await.is_err() {
+                if ai_pool.is_none() {
+                    return Err(StatusCode::SERVICE_UNAVAILABLE);
+                }
+                // On the separate ai_pool path the read-only SELECT has
+                // already committed on the AI connection. Treat the
+                // main-pool audit failure as non-fatal and emit a structured
+                // fallback log instead of discarding the read result.
+                tracing::error!(
+                    tenant = %tenant,
+                    actor = %actor,
+                    tool = %call.name,
+                    entity_type = audit.entity_type,
+                    entity_id = %audit.entity_id,
+                    action = audit.executed_action,
+                    result_count,
+                    query_hash = %query_hash,
+                    "AI tool audit commit failed after ai_pool read"
+                );
+            }
+        }
+        Err(error) => {
+            if ai_pool.is_none() {
+                return Err(StatusCode::SERVICE_UNAVAILABLE);
+            }
+            tracing::error!(
+                error = %error,
+                tenant = %tenant,
+                actor = %actor,
+                tool = %call.name,
+                entity_type = audit.entity_type,
+                entity_id = %audit.entity_id,
+                action = audit.executed_action,
+                result_count,
+                query_hash = %query_hash,
+                "AI tool audit write failed after ai_pool read"
+            );
+            let _ = tx.rollback().await;
+        }
+    }
     Ok(ToolExecution {
         result: json!({"suppliers":suppliers,"count":result_count}),
         tool_name: call.name.clone(),

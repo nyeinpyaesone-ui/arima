@@ -1,4 +1,6 @@
-# ARIMA MVP v0.1.0 — Release Evidence
+# ARIMA MVP v0.1.0 — Release Evidence (historical)
+
+**Note:** This document records release evidence for commit `9eb7d2b` on branch `feat/mvp-v0.1.0`, an older feature branch. Current `main` has advanced past this commit (see `git log --oneline`). This file is retained for traceability only and is not current release evidence.
 
 **Artifact:** commit `9eb7d2bcae93d7851b921becf94bdb4ac2ddd1ae` (code-qualified head; docs/CI-only follow-up commits on this branch change no application code)
 **Branch:** `feat/mvp-v0.1.0` (pushed to origin)
@@ -11,7 +13,7 @@
 
 ## Release gates G0–G5: CI-verified on exact artifact
 
-Requirements below are the verbatim gate text from `docs/development/ENGINEERING-PLAYBOOK.md` §MVP v0.1.0 release gates; gaps are recorded, not waived by prose (playbook: "do not waive it by changing labels or prose").
+Requirements below are the verbatim gate text from `docs/agents/ENGINEERING-PLAYBOOK.md` §MVP v0.1.0 release gates; gaps are recorded, not waived by prose (playbook: "do not waive it by changing labels or prose").
 
 | Gate | Requirement (playbook, verbatim) | Evidence on exact head `9eb7d2b` | Status |
 |------|-------------|-------------|--------|
@@ -106,4 +108,4 @@ Explicit production cutover approval (with rollback path preserved) is required 
 
 ## Summary
 
-The Arima MVP v0.1.0 codebase is built, tested, and CI-qualified on exact artifact `9eb7d2b` (runs 50778755838 + 50783730913, plus three Supabase disposable-PostgreSQL qualifications and CodeQL — all green). Independent review verdict: **APPROVE WITH CONDITIONS** (C1–C4 above; no P1 findings; release-record defects corrected in this commit). Remaining for release: G6 closure items — OpenAPI request/response conformance limitation, E2E, performance baseline, telemetry/runbook record, and the release owner's independent domain/accounting sign-off — plus G7 explicit production cutover approval. Both are release-owner decisions; production cutover is out of v0.1.0 scope per ADR-011, and tagging publishes immutable artifacts only.
+The Arima MVP v0.1.0 codebase is built, tested, and CI-qualified on exact artifact `9eb7d2b` (runs 50778755838 + 50783730913, plus three disposable-PostgreSQL qualifications and CodeQL — all green). Independent review verdict: **APPROVE WITH CONDITIONS** (C1–C4 above; no P1 findings; release-record defects corrected in this commit). Remaining for release: G6 closure items — OpenAPI request/response conformance limitation, E2E, performance baseline, telemetry/runbook record, and the release owner's independent domain/accounting sign-off — plus G7 explicit production cutover approval. Both are release-owner decisions; production cutover is out of v0.1.0 scope per ADR-011, and tagging publishes immutable artifacts only.

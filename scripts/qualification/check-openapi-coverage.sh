@@ -67,23 +67,32 @@ def candidate_spec_paths(path: str):
 
 
 def parse_openapi_operations(document: str):
-    """Read path keys and HTTP method keys without adding a YAML dependency."""
+    """Map path -> method -> x-arima-status without adding a YAML dependency."""
     operations = {}
     current_path = None
+    current_method = None
     for line in document.splitlines():
         path_match = re.match(r"^  ([^\s].*):\s*$", line)
         if path_match:
             candidate = path_match.group(1)
             if candidate.startswith("/") or candidate == "/":
                 current_path = candidate
-                operations.setdefault(current_path, set())
+                current_method = None
+                operations.setdefault(current_path, {})
                 continue
             current_path = None
+            current_method = None
             continue
         if current_path is not None:
             method_match = re.match(r"^    (get|post|put|patch|delete):\s*$", line)
             if method_match:
-                operations[current_path].add(method_match.group(1))
+                current_method = method_match.group(1)
+                operations[current_path][current_method] = None
+                continue
+            if current_method is not None:
+                status_match = re.match(r"^      x-arima-status:\s*(\S+)\s*$", line)
+                if status_match:
+                    operations[current_path][current_method] = status_match.group(1)
     return operations
 
 
@@ -107,6 +116,20 @@ def self_test():
     }
     if found != expected:
         raise SystemExit(f"route parser self-test failed: expected {expected}, got {found}")
+    parsed = parse_openapi_operations(
+        "  /widgets:\n"
+        "    get:\n"
+        "      operationId: listWidgets\n"
+        "      x-arima-status: implemented\n"
+        "    post:\n"
+        "      operationId: createWidget\n"
+        "      x-arima-status: contract-only\n"
+    )
+    expected_statuses = {"/widgets": {"get": "implemented", "post": "contract-only"}}
+    if parsed != expected_statuses:
+        raise SystemExit(
+            f"OpenAPI status parser self-test failed: expected {expected_statuses}, got {parsed}"
+        )
 
 
 self_test()
@@ -117,36 +140,69 @@ for source in (root / "rust-api/src").rglob("*.rs"):
             registered.add((path, method))
 
 spec_operations = parse_openapi_operations(spec)
-missing = []
+
+ALLOWED_STATUS = {"implemented", "contract-only"}
+problems = []
+implemented_operations = set()
+contract_only_operations = set()
+for path, methods in spec_operations.items():
+    for method, status in methods.items():
+        if status == "implemented":
+            implemented_operations.add((path, method))
+        elif status == "contract-only":
+            contract_only_operations.add((path, method))
+        else:
+            problems.append(
+                f"{method.upper()} {path} has missing or unsupported x-arima-status: {status!r}"
+            )
+
+matched_operations = {}
 for path, method in sorted(registered):
     candidates = candidate_spec_paths(path)
     matched = next(
         (
             candidate
             for candidate in candidates
-            if method in spec_operations.get(candidate, set())
+            if method in spec_operations.get(candidate, {})
         ),
         None,
     )
-    if matched is not None:
+    if matched is None:
+        documented = next(
+            (candidate for candidate in candidates if candidate in spec_operations),
+            None,
+        )
+        if documented is None:
+            problems.append(f"missing OpenAPI operation: {method.upper()} {path} (path missing)")
+        else:
+            problems.append(
+                f"missing OpenAPI operation: {method.upper()} {path} "
+                f"(operation missing at {documented})"
+            )
         continue
-    documented = next(
-        (candidate for candidate in candidates if candidate in spec_operations),
-        None,
-    )
-    if documented is None:
-        missing.append(f"{method.upper()} {path} (path missing)")
-    else:
-        missing.append(f"{method.upper()} {path} (operation missing at {documented})")
+    matched_operations[(matched, method)] = path
 
-if missing:
-    for item in missing:
-        print(f"missing OpenAPI operation: {item}", file=sys.stderr)
+for path, method in sorted(implemented_operations):
+    if (path, method) not in matched_operations:
+        problems.append(
+            f"implemented OpenAPI operation has no registered Rust route: {method.upper()} {path}"
+        )
+
+for path, method in sorted(contract_only_operations):
+    if (path, method) in matched_operations:
+        problems.append(
+            f"contract-only OpenAPI operation is registered in Rust: {method.upper()} {path} "
+            f"(route {matched_operations[(path, method)]})"
+        )
+
+if problems:
+    for item in problems:
+        print(item, file=sys.stderr)
     raise SystemExit(1)
 
-declared = sum(len(methods) for methods in spec_operations.values())
 print(
-    f"OpenAPI coverage passed: {len(registered)} registered Rust HTTP operations "
-    f"matched across {len(spec_operations)} documented paths ({declared} declared operations)."
+    f"OpenAPI coverage passed: {len(implemented_operations)} implemented OpenAPI operations "
+    f"matched by {len(registered)} registered Rust HTTP routes "
+    f"(contract-only excluded: {len(contract_only_operations)})."
 )
 PY

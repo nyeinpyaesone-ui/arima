@@ -4519,6 +4519,50 @@ components:
           minItems: 1
           items:
             $ref: '#/components/schemas/JournalLineCreateRequest'
+    CreditNoteCreateRequest:
+      type: 'object'
+      additionalProperties: false
+      required: [customer_id, credit_note_number, reason, lines]
+      properties:
+        customer_id:
+          type: 'string'
+          format: 'uuid'
+        sales_invoice_id:
+          type: ['string', 'null']
+          format: 'uuid'
+        credit_note_number:
+          type: 'string'
+        currency:
+          type: [string, 'null']
+        reason:
+          type: 'string'
+        lines:
+          type: 'array'
+          minItems: 1
+          items:
+            $ref: '#/components/schemas/CreditNoteLineCreateRequest'
+    CreditNoteLineCreateRequest:
+      type: 'object'
+      additionalProperties: false
+      required: [quantity, unit_price, amount]
+      properties:
+        item_id:
+          type: ['string', 'null']
+          format: 'uuid'
+        description:
+          type: [string, 'null']
+        quantity:
+          anyOf:
+            - $ref: '#/components/schemas/DecimalString'
+            - type: 'null'
+        unit_price:
+          anyOf:
+            - $ref: '#/components/schemas/DecimalString'
+            - type: 'null'
+        amount:
+          anyOf:
+            - $ref: '#/components/schemas/DecimalString'
+            - type: 'null'
     AccountingPeriodCreateRequest:
       type: 'object'
       additionalProperties: false

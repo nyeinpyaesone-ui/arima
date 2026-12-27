@@ -2007,6 +2007,34 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+  /api/v1/inventory/stock/movements/{id}/reverse:
+    post:
+      operationId: postInventoryStockMovementsIdReverse
+      summary: POST /api/v1/inventory/stock/movements/{id}/reverse
+      x-arima-status: implemented
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '201':
+          description: Stock movement reversed successfully.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/ErrorResponse'
+        '409':
+          $ref: '#/components/responses/ErrorResponse'
+        '503':
+          $ref: '#/components/responses/ErrorResponse'
   /api/v1/inventory/cycle-counts:
     get:
       operationId: getInventoryCycleCounts

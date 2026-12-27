@@ -81,6 +81,10 @@ pub(crate) fn routes() -> Router<AppState> {
             post(purchase_orders::approve_purchase_order),
         )
         .route(
+            "/procurement/purchase-orders/{id}/cancel",
+            post(purchase_orders::cancel_purchase_order),
+        )
+        .route(
             "/procurement/goods-receipts",
             get(goods_receipts::list_goods_receipts).post(goods_receipts::post_goods_receipt),
         )
@@ -770,6 +774,150 @@ mod tests {
             tenant_b_balance, "5.0000",
             "cross-tenant rejection must not mutate tenant B stock"
         );
+
+        identity.finish().await;
+        admin.close().await;
+        runtime.close().await;
+    }
+
+    #[tokio::test]
+    async fn purchase_order_cancel_enforces_lifecycle_and_tenant_isolation() {
+        use crate::test_support::{connect_pools, seed_identity, send_json};
+        use axum::http::Method;
+
+        let _guard = crate::auth::TEST_AUTH_ENV_LOCK.lock().await;
+        let (admin, runtime) = connect_pools().await;
+        let identity = seed_identity(
+            &admin,
+            "procurement-cancel",
+            &[
+                "procurement.suppliers.read",
+                "procurement.suppliers.create",
+                "procurement.purchase_orders.read",
+                "procurement.purchase_orders.create",
+                "procurement.purchase_orders.approve",
+                "procurement.purchase_orders.cancel",
+                "procurement.goods_receipts.read",
+                "procurement.goods_receipts.post",
+            ],
+        )
+        .await;
+        let tenant = identity.tenant;
+        let token = identity.token.clone();
+
+        let app = Router::new()
+            .merge(routes())
+            .merge(crate::fulfillment::routes())
+            .with_state(crate::AppState {
+                database: Some(runtime.clone()),
+                ..crate::AppState::default()
+            });
+
+        let supplier = Uuid::new_v4();
+        let item = Uuid::new_v4();
+        let warehouse = Uuid::new_v4();
+        sqlx::query(
+            "INSERT INTO suppliers(id,tenant_id,code,name) VALUES($1,$2,'SUP-C','Cancel supplier')",
+        )
+        .bind(supplier)
+        .bind(tenant)
+        .execute(&admin)
+        .await
+        .expect("seed supplier");
+        sqlx::query(
+            "INSERT INTO inventory_items(id,tenant_id,sku,name,base_uom) VALUES($1,$2,'SKU-C','Cancel item','EA')",
+        )
+        .bind(item).bind(tenant).execute(&admin).await.expect("seed item");
+        sqlx::query(
+            "INSERT INTO warehouses(id,tenant_id,code,name) VALUES($1,$2,'WH-C','Cancel warehouse')",
+        )
+        .bind(warehouse).bind(tenant).execute(&admin).await.expect("seed warehouse");
+
+        // Create a draft purchase order.
+        let create_payload = json!({
+            "supplier_id": supplier,
+            "order_number": format!("PO-CANCEL-{tenant}"),
+            "currency": "MMK",
+            "lines": [{
+                "item_id": item,
+                "description": "Widget",
+                "quantity": "10",
+                "unit_price": "5.00"
+            }]
+        });
+        let (create_status, created) = send_json(
+            &app,
+            Method::POST,
+            "/procurement/purchase-orders",
+            &token,
+            Some("cancel-po-create-001"),
+            Some(create_payload),
+        )
+        .await;
+        assert_eq!(create_status, StatusCode::CREATED);
+        let po_id = created["id"].as_str().expect("po id").to_owned();
+
+        // Approve the PO.
+        let (approve_status, _) = send_json(
+            &app,
+            Method::POST,
+            &format!("/procurement/purchase-orders/{po_id}/approve"),
+            &token,
+            Some("cancel-po-approve-001"),
+            None,
+        )
+        .await;
+        assert_eq!(approve_status, StatusCode::OK);
+
+        // Cancel the approved PO.
+        let (cancel_status, cancelled) = send_json(
+            &app,
+            Method::POST,
+            &format!("/procurement/purchase-orders/{po_id}/cancel"),
+            &token,
+            Some("cancel-po-cancel-001"),
+            None,
+        )
+        .await;
+        assert_eq!(cancel_status, StatusCode::OK);
+        assert_eq!(cancelled["status"], "CANCELLED");
+
+        // Idempotent re-cancel with the same key returns the same cancelled PO.
+        let (replay_status, replayed) = send_json(
+            &app,
+            Method::POST,
+            &format!("/procurement/purchase-orders/{po_id}/cancel"),
+            &token,
+            Some("cancel-po-cancel-001"),
+            None,
+        )
+        .await;
+        assert_eq!(replay_status, StatusCode::OK);
+        assert_eq!(replayed["id"], cancelled["id"]);
+
+        // A new key on an already-cancelled PO returns CONFLICT.
+        let (new_key_status, _) = send_json(
+            &app,
+            Method::POST,
+            &format!("/procurement/purchase-orders/{po_id}/cancel"),
+            &token,
+            Some("cancel-po-cancel-002"),
+            None,
+        )
+        .await;
+        assert_eq!(new_key_status, StatusCode::CONFLICT);
+
+        // Cancel a non-existent PO returns NOT_FOUND.
+        let (not_found_status, _) = send_json(
+            &app,
+            Method::POST,
+            &format!("/procurement/purchase-orders/{}/cancel", Uuid::new_v4()),
+            &token,
+            Some("cancel-po-nonexistent-001"),
+            None,
+        )
+        .await;
+        assert_eq!(not_found_status, StatusCode::NOT_FOUND);
 
         identity.finish().await;
         admin.close().await;

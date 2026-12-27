@@ -54,7 +54,7 @@ All CI jobs must pass on the current `main` head. Blocked locally (no Docker/Pos
 #### Story A3 — Procurement & Inventory Gap Closure
 | Task ID | Task | Acceptance Criteria | Dependencies | Estimate |
 |---|---|---|---|---|
-| A3.1 | Add `quantity_on_hand` guard on stock issue path to prevent overselling | **DONE** — `rust-api/src/inventory.rs::movement()` now checks `quantity_on_hand >= requested` with `FOR UPDATE` before inserting ISSUE movements; DB trigger remains final defense; concurrency test passes on exact head | None | 2 days |
+| A3.1 | Add `quantity_on_hand` guard on stock issue path to prevent overselling | **DONE** — `rust-api/src/inventory.rs::movement()` now checks `quantity_on_hand >= requested` with `FOR UPDATE` before inserting ISSUE movements; DB trigger remains final defense; code compiles and passes clippy/fmt; concurrency test not yet executed locally (blocked by missing DB env) | None | 2 days |
 | A3.2 | Implement inventory valuation policy + account mapping decision | Documented policy; account mapping configured in code or config | Business decision required | 2 days |
 | A3.3 | Verify movement-ledger-to-balance reconciliation | `GET /inventory/stock/reconciliation` reports `RECONCILED` for test fixtures; drift detection works | None | 1 day |
 | A3.4 | UOM conversion validation | Invalid/ambiguous UOM conversions rejected; documented UOM policy | None | 1 day |

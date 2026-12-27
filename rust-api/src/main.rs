@@ -26,6 +26,7 @@ mod operations;
 mod org_inventory_setup;
 mod pos;
 mod pos_close;
+mod pos_webhook;
 mod procurement;
 mod rate_limit;
 mod request_context;
@@ -268,6 +269,7 @@ fn app(state: AppState) -> Router {
                 .merge(org_inventory_setup::routes())
                 .merge(pos::routes())
                 .merge(pos_close::routes())
+                .merge(pos_webhook::routes())
                 .merge(fulfillment::routes())
                 .merge(erp_extensions::routes())
                 .layer(middleware::from_fn_with_state(

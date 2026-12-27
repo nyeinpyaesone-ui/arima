@@ -2977,6 +2977,53 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+  /api/v1/pos/webhooks/provider:
+    post:
+      operationId: postPosWebhooksProvider
+      summary: POST /api/v1/pos/webhooks/provider
+      description: Receive signed, replay-protected, idempotent payment provider webhooks to settle non-cash POS tenders.
+      x-arima-status: implemented
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [provider, event_id, event_type, payload]
+              properties:
+                provider:
+                  type: string
+                  description: Payment provider name (e.g., 'stripe', 'adyen').
+                event_id:
+                  type: string
+                  description: Provider-assigned event ID for deduplication.
+                event_type:
+                  type: string
+                  description: Event type (e.g., 'payment.succeeded', 'payment.failed', 'payment.canceled').
+                payload:
+                  type: object
+                  description: Provider webhook payload.
+                signature:
+                  type: string
+                  description: HMAC-SHA256 signature prefix 'sha256='.
+      responses:
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '200':
+          description: Webhook processed successfully.
+        '400':
+          $ref: '#/components/responses/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/ErrorResponse'
+        '503':
+          $ref: '#/components/responses/ErrorResponse'
   /api/v1/procurement/goods-receipts:
     post:
       operationId: postGoodsReceipt

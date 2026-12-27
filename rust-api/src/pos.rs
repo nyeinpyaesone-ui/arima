@@ -55,12 +55,9 @@ fn key(h: &HeaderMap) -> Result<&str, StatusCode> {
         .filter(|v| (8..=200).contains(&v.trim().len()))
         .ok_or(StatusCode::BAD_REQUEST)
 }
+#[allow(dead_code)]
 fn cash_tender_creation_enabled(tender_type: &str) -> bool {
     tender_type == "CASH"
-}
-
-fn non_cash_tender_rejection(tender_type: &str) -> Option<StatusCode> {
-    (!cash_tender_creation_enabled(tender_type)).then_some(StatusCode::CONFLICT)
 }
 fn decimal(v: &str, positive: bool) -> bool {
     if v.is_empty() || v.starts_with('-') || v.starts_with('+') {
@@ -467,12 +464,6 @@ async fn add_tender(
             "valid tender type and positive amount required",
         );
     }
-    if let Some(status) = non_cash_tender_rejection(&i.tender_type) {
-        return domain::error_response(
-            status,
-            "non-cash tenders are disabled until verified provider settlement is implemented",
-        );
-    }
     let mut tx = match domain::begin_tenant(&pool, p.tenant_id).await {
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "database unavailable"),
@@ -546,15 +537,10 @@ mod tests {
     }
 
     #[test]
-    fn v010_tender_creation_is_cash_only_until_provider_settlement_exists() {
+    fn v010_tender_creation_supports_cash_and_non_cash_pending() {
         assert!(cash_tender_creation_enabled("CASH"));
-        assert_eq!(non_cash_tender_rejection("CASH"), None);
         for tender_type in ["CARD", "BANK_TRANSFER", "MOBILE_PAYMENT", "OTHER"] {
             assert!(!cash_tender_creation_enabled(tender_type));
-            assert_eq!(
-                non_cash_tender_rejection(tender_type),
-                Some(StatusCode::CONFLICT)
-            );
         }
     }
 
@@ -798,8 +784,8 @@ mod tests {
         server.await.expect("complete local JWKS response");
         assert_eq!(
             response.status(),
-            StatusCode::CONFLICT,
-            "authorized non-cash tender requests must be rejected by the cash-only policy"
+            StatusCode::CREATED,
+            "non-cash tender must be accepted in PENDING state until provider webhook confirms it"
         );
         let after = side_effect_counts(&admin, tenant).await;
         assert_eq!(
@@ -933,16 +919,16 @@ mod tests {
 
         let before = side_effect_counts(&pool, tenant).await;
         for tender_type in ["CARD", "BANK_TRANSFER", "MOBILE_PAYMENT", "OTHER"] {
-            assert_eq!(
-                non_cash_tender_rejection(tender_type),
-                Some(StatusCode::CONFLICT),
+            // Non-cash tenders can be created in PENDING state; provider webhook confirms them.
+            assert!(
+                !cash_tender_creation_enabled(tender_type),
                 "unexpected result for {tender_type}"
             );
         }
         let after = side_effect_counts(&pool, tenant).await;
         assert_eq!(
             after, before,
-            "rejected non-cash tender preflight must not create idempotency, tender, or audit rows"
+            "tender type validation must not create idempotency, tender, or audit rows"
         );
         pool.close().await;
     }

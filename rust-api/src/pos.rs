@@ -790,15 +790,18 @@ mod tests {
         let after = side_effect_counts(&admin, tenant).await;
         // Non-cash tenders are accepted in PENDING state, so side effects ARE created.
         assert_eq!(
-            after.0, before.0 + 1,
+            after.0,
+            before.0 + 1,
             "one idempotency key should be created for the webhook-pending tender"
         );
         assert_eq!(
-            after.1, before.1 + 1,
+            after.1,
+            before.1 + 1,
             "one tender row should be created in PENDING state"
         );
         assert_eq!(
-            after.2, before.2 + 1,
+            after.2,
+            before.2 + 1,
             "one audit event should be created for the tender creation"
         );
 

@@ -259,7 +259,10 @@ async fn approve_variance(
             .into_response();
     }
     let IdempotencyResult::New(idempotency_id) = claim else {
-        unreachable!()
+        return domain::error_response(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "idempotency outcome unavailable",
+        );
     };
 
     let session = sqlx::query(
@@ -269,8 +272,14 @@ async fn approve_variance(
     .bind(session_id)
     .fetch_optional(&mut *tx)
     .await;
-    let Ok(Some(session)) = session else {
-        return domain::error_response(StatusCode::NOT_FOUND, "POS session not found");
+    let session = match session {
+        Ok(Some(row)) => row,
+        Ok(None) => {
+            return domain::error_response(StatusCode::NOT_FOUND, "POS session not found");
+        }
+        Err(_) => {
+            return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+        }
     };
     if session.get::<String, _>("status") != "CLOSED" {
         return domain::error_response(
@@ -289,8 +298,14 @@ async fn approve_variance(
     .bind(session_id)
     .fetch_optional(&mut *tx)
     .await;
-    let Ok(Some(row)) = updated else {
-        return domain::error_response(StatusCode::CONFLICT, "session could not be updated");
+    let row = match updated {
+        Ok(Some(row)) => row,
+        Ok(None) => {
+            return domain::error_response(StatusCode::CONFLICT, "session could not be updated");
+        }
+        Err(_) => {
+            return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+        }
     };
 
     let body = json!({

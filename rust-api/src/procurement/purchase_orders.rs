@@ -123,10 +123,27 @@ pub(super) async fn create_purchase_order(
     let mut line_ids = Vec::new();
     for (index, line) in input.lines.iter().enumerate() {
         let line_id = Uuid::new_v4();
-        let result = sqlx::query("INSERT INTO purchase_order_lines(id,tenant_id,purchase_order_id,line_number,item_id,description,quantity_ordered,unit_price) SELECT $1,$2,$3,$4,$5,$6,$7::numeric,$8::numeric WHERE EXISTS (SELECT 1 FROM inventory_items WHERE tenant_id=$2 AND id=$5 AND is_active)")
+        // Validate UOM belongs to this tenant if provided.
+        if let Some(uom_id) = line.uom_id {
+            let uom_exists = sqlx::query_scalar::<_, bool>(
+                "SELECT is_active FROM units_of_measure WHERE tenant_id=$1 AND id=$2",
+            )
+            .bind(principal.tenant_id)
+            .bind(uom_id)
+            .fetch_optional(&mut *tx)
+            .await;
+            if !matches!(uom_exists, Ok(Some(true))) {
+                return domain::error_response(
+                    StatusCode::CONFLICT,
+                    "UOM is inactive or not found in this tenant",
+                )
+                .into_response();
+            }
+        }
+        let result = sqlx::query("INSERT INTO purchase_order_lines(id,tenant_id,purchase_order_id,line_number,item_id,description,quantity_ordered,unit_price,uom_id) SELECT $1,$2,$3,$4,$5,$6,$7::numeric,$8::numeric,$9 WHERE EXISTS (SELECT 1 FROM inventory_items WHERE tenant_id=$2 AND id=$5 AND is_active)")
             .bind(line_id).bind(principal.tenant_id).bind(order_id).bind((index + 1) as i32)
             .bind(line.item_id).bind(line.description.as_deref().unwrap_or(""))
-            .bind(&line.quantity).bind(&line.unit_price).execute(&mut *tx).await;
+            .bind(&line.quantity).bind(&line.unit_price).bind(line.uom_id).execute(&mut *tx).await;
         if !matches!(result, Ok(ref query_result) if query_result.rows_affected() == 1) {
             return domain::error_response(
                 StatusCode::CONFLICT,

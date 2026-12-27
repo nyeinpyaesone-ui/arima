@@ -26,6 +26,7 @@ struct PurchaseOrderLineInput {
     description: Option<String>,
     quantity: String,
     unit_price: String,
+    uom_id: Option<Uuid>,
 }
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -41,6 +42,7 @@ struct GoodsReceiptLineInput {
     purchase_order_line_id: Uuid,
     warehouse_id: Uuid,
     quantity: String,
+    uom_id: Option<Uuid>,
 }
 
 #[derive(Debug, Deserialize, Serialize)]

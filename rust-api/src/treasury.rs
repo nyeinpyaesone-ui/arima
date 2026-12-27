@@ -807,21 +807,23 @@ async fn create_reconciliation(
     }
 
     let opening_balance_query = ledger_balance_query(false);
-    let opening_ledger = sqlx::query_scalar::<_, String>(&opening_balance_query)
-        .bind(principal.tenant_id)
-        .bind(ledger_account_id)
-        .bind(&input.statement_start)
-        .bind(&bank_currency)
-        .fetch_one(&mut *tx)
-        .await;
+    let opening_ledger =
+        sqlx::query_scalar::<_, String>(sqlx::AssertSqlSafe(opening_balance_query))
+            .bind(principal.tenant_id)
+            .bind(ledger_account_id)
+            .bind(&input.statement_start)
+            .bind(&bank_currency)
+            .fetch_one(&mut *tx)
+            .await;
     let closing_balance_query = ledger_balance_query(true);
-    let closing_ledger = sqlx::query_scalar::<_, String>(&closing_balance_query)
-        .bind(principal.tenant_id)
-        .bind(ledger_account_id)
-        .bind(&input.statement_end)
-        .bind(&bank_currency)
-        .fetch_one(&mut *tx)
-        .await;
+    let closing_ledger =
+        sqlx::query_scalar::<_, String>(sqlx::AssertSqlSafe(closing_balance_query))
+            .bind(principal.tenant_id)
+            .bind(ledger_account_id)
+            .bind(&input.statement_end)
+            .bind(&bank_currency)
+            .fetch_one(&mut *tx)
+            .await;
     let (opening_ledger, closing_ledger) = match (opening_ledger, closing_ledger) {
         (Ok(opening), Ok(closing)) => (opening, closing),
         _ => {
@@ -1067,22 +1069,24 @@ mod reconciliation_tests {
                 .expect("insert bank statement fixture");
         }
 
-        let opening = sqlx::query_scalar::<_, String>(&ledger_balance_query(false))
-            .bind(tenant)
-            .bind(account)
-            .bind("2026-12-01")
-            .bind("USD")
-            .fetch_one(&mut *tx)
-            .await
-            .expect("calculate opening ledger balance");
-        let closing = sqlx::query_scalar::<_, String>(&ledger_balance_query(true))
-            .bind(tenant)
-            .bind(account)
-            .bind("2026-12-31")
-            .bind("USD")
-            .fetch_one(&mut *tx)
-            .await
-            .expect("calculate closing ledger balance");
+        let opening =
+            sqlx::query_scalar::<_, String>(sqlx::AssertSqlSafe(ledger_balance_query(false)))
+                .bind(tenant)
+                .bind(account)
+                .bind("2026-12-01")
+                .bind("USD")
+                .fetch_one(&mut *tx)
+                .await
+                .expect("calculate opening ledger balance");
+        let closing =
+            sqlx::query_scalar::<_, String>(sqlx::AssertSqlSafe(ledger_balance_query(true)))
+                .bind(tenant)
+                .bind(account)
+                .bind("2026-12-31")
+                .bind("USD")
+                .fetch_one(&mut *tx)
+                .await
+                .expect("calculate closing ledger balance");
         assert_eq!(opening, "1000.0000");
         assert_eq!(closing, "1250.0000");
 

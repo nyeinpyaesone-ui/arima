@@ -14,19 +14,20 @@ phases:
     qa:
       execution_status: complete
       panel_verified: true
-      verified_critical: 2
-      verified_major: 7
-      verified_minor: 6
+      verified_critical: 0
+      verified_major: 0
+      verified_minor: 1
     judge:
       score: 72
       threshold: 70
       verdict: PASS
-      recorded: '2026-12-24'
+      recorded: '2026-12-27'
       gate_path: .ship/gates/4_qa.md
     gate_passed: true
-    status: done
-    commit_sha: 0afb535fa9410251bc743997b88a3346987fe7ea
-    checked_at: '2026-12-24T00:00:00Z'
+    qa_complete: true
+    status: complete
+    commit_sha: 55b1408
+    checked_at: '2026-12-27T09:53:01Z'
   5_fix:
     fix:
       verified_critical: 0

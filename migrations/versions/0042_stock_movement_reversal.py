@@ -63,12 +63,19 @@ def upgrade():
         )
         """
     )
-    op.create_check_constraint(
-        "ck_stock_movements_direction_type",
-        "stock_movements",
-        "(movement_type IN ('RECEIPT', 'ADJUSTMENT_IN', 'STOCK_MOVEMENT_REVERSAL') AND direction = 'IN') OR "
-        "(movement_type IN ('ISSUE', 'ADJUSTMENT_OUT', 'RESERVATION_CONSUMPTION', 'STOCK_MOVEMENT_REVERSAL') "
-        "AND direction = 'OUT')",
+    # Drop and recreate the direction/type check constraint to add the
+    # STOCK_MOVEMENT_REVERSAL type while keeping the same direction-type
+    # correlation rule.
+    op.execute(
+        """
+        ALTER TABLE stock_movements
+        DROP CONSTRAINT ck_stock_movements_direction_type,
+        ADD CONSTRAINT ck_stock_movements_direction_type
+        CHECK (
+            (movement_type IN ('RECEIPT', 'ADJUSTMENT_IN', 'STOCK_MOVEMENT_REVERSAL') AND direction = 'IN') OR
+            (movement_type IN ('ISSUE', 'ADJUSTMENT_OUT', 'RESERVATION_CONSUMPTION', 'STOCK_MOVEMENT_REVERSAL') AND direction = 'OUT')
+        )
+        """
     )
 
     op.execute(

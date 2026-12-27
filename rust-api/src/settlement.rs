@@ -5,10 +5,10 @@ use axum::{
     extract::{Path, State},
     http::{HeaderMap, StatusCode},
     response::{IntoResponse, Response},
-    routing::post,
+    routing::{get, post},
 };
-use serde::Deserialize;
-use serde_json::json;
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
 use sqlx::Row;
 use uuid::Uuid;
 
@@ -29,6 +29,24 @@ struct SettlementInput {
     control_account_id: Uuid,
     period_id: Uuid,
     allocations: Vec<Allocation>,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+struct CustomerReceiptInput {
+    customer_id: Uuid,
+    receipt_number: String,
+    currency: Option<String>,
+    amount: String,
+    received_on: String,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+struct SupplierPaymentInput {
+    supplier_id: Uuid,
+    payment_number: String,
+    currency: Option<String>,
+    amount: String,
+    paid_on: String,
 }
 
 fn key(headers: &HeaderMap) -> Result<&str, StatusCode> {
@@ -69,8 +87,16 @@ fn positive_decimal(value: &str) -> bool {
 pub(crate) fn routes() -> Router<AppState> {
     Router::new()
         .route(
+            "/finance/customer-receipts",
+            get(list_customer_receipts).post(create_customer_receipt),
+        )
+        .route(
             "/finance/customer-receipts/{receipt_id}/post",
             post(post_customer_receipt),
+        )
+        .route(
+            "/finance/supplier-payments",
+            get(list_supplier_payments).post(create_supplier_payment),
         )
         .route(
             "/finance/supplier-payments/{payment_id}/post",
@@ -94,6 +120,360 @@ async fn post_supplier_payment(
     Json(input): Json<SettlementInput>,
 ) -> Response {
     post_settlement(state, headers, id, input, false).await
+}
+
+async fn list_customer_receipts(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    let Some(pool) = state.database else {
+        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+    };
+    let principal = match domain::authorize(&headers, &pool, "finance.customer_receipts.read").await
+    {
+        Ok(v) => v,
+        Err(s) => return domain::error_response(s, "authorization failed"),
+    };
+    let mut tx = match domain::begin_tenant(&pool, principal.tenant_id).await {
+        Ok(v) => v,
+        Err(s) => return domain::error_response(s, "database unavailable"),
+    };
+    let p = match domain::authorize_principal(&principal, "finance.customer_receipts.read") {
+        Ok(v) => v,
+        Err(s) => return domain::error_response(s, "authorization failed"),
+    };
+    let rows = sqlx::query(
+        "SELECT id,customer_id,receipt_number,currency,amount::text,status,received_on::text,created_at::text FROM customer_receipts WHERE tenant_id=$1 ORDER BY created_at DESC LIMIT 500",
+    )
+    .bind(p.tenant_id)
+    .fetch_all(&mut *tx)
+    .await;
+    match rows {
+        Ok(rows) => Json(Value::Array(
+            rows.iter()
+                .map(|r| {
+                    json!({
+                        "id": r.get::<Uuid, _>("id"),
+                        "customer_id": r.get::<Uuid, _>("customer_id"),
+                        "receipt_number": r.get::<String, _>("receipt_number"),
+                        "currency": r.get::<String, _>("currency"),
+                        "amount": r.get::<String, _>("amount"),
+                        "status": r.get::<String, _>("status"),
+                        "received_on": r.get::<String, _>("received_on"),
+                        "created_at": r.get::<String, _>("created_at"),
+                    })
+                })
+                .collect(),
+        ))
+        .into_response(),
+        Err(_) => domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable"),
+    }
+}
+
+async fn create_customer_receipt(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(input): Json<CustomerReceiptInput>,
+) -> Response {
+    let Some(pool) = state.database else {
+        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+    };
+    let principal =
+        match domain::authorize(&headers, &pool, "finance.customer_receipts.create").await {
+            Ok(v) => v,
+            Err(s) => return domain::error_response(s, "authorization failed"),
+        };
+    let idem = match key(&headers) {
+        Ok(v) => v,
+        Err(s) => return domain::error_response(s, "valid Idempotency-Key required"),
+    };
+    if input.receipt_number.trim().is_empty()
+        || input.receipt_number.len() > 48
+        || input.amount.is_empty()
+    {
+        return domain::error_response(
+            StatusCode::BAD_REQUEST,
+            "receipt number and amount are required",
+        );
+    }
+    let currency = input.currency.as_deref().unwrap_or("MMK").to_uppercase();
+    if currency.len() != 3 || !currency.chars().all(|c| c.is_ascii_uppercase()) {
+        return domain::error_response(
+            StatusCode::BAD_REQUEST,
+            "currency must be a three-letter code",
+        );
+    }
+    if !positive_decimal(&input.amount) {
+        return domain::error_response(
+            StatusCode::BAD_REQUEST,
+            "amount must be a positive decimal",
+        );
+    }
+    let request = match serde_json::to_value(&input) {
+        Ok(v) => v,
+        Err(_) => return domain::error_response(StatusCode::BAD_REQUEST, "invalid request"),
+    };
+    let mut tx = match domain::begin_tenant(&pool, principal.tenant_id).await {
+        Ok(v) => v,
+        Err(s) => return domain::error_response(s, "database unavailable"),
+    };
+    let p = match domain::authorize_principal(&principal, "finance.customer_receipts.create") {
+        Ok(v) => v,
+        Err(s) => return domain::error_response(s, "authorization failed"),
+    };
+    let claim = match domain::claim_idempotency(&mut tx, p.tenant_id, idem, &request).await {
+        Ok(v) => v,
+        Err(s) => return domain::error_response(s, "idempotency conflict"),
+    };
+    if let IdempotencyResult::Replay(status, body) = claim {
+        return (
+            StatusCode::from_u16(status).unwrap_or(StatusCode::OK),
+            Json(body),
+        )
+            .into_response();
+    }
+    let IdempotencyResult::New(idem_id) = claim else {
+        unreachable!()
+    };
+    let customer = sqlx::query_scalar::<_, bool>(
+        "SELECT is_active FROM customers WHERE tenant_id=$1 AND id=$2 FOR UPDATE",
+    )
+    .bind(p.tenant_id)
+    .bind(input.customer_id)
+    .fetch_optional(&mut *tx)
+    .await;
+    if !matches!(customer, Ok(Some(true))) {
+        return domain::error_response(
+            StatusCode::CONFLICT,
+            "active customer not found in this tenant",
+        );
+    }
+    let id = Uuid::new_v4();
+    let inserted = sqlx::query(
+        "INSERT INTO customer_receipts(id,tenant_id,customer_id,receipt_number,currency,amount,received_on,created_by) VALUES($1,$2,$3,$4,$5,$6::numeric,$7,$8)",
+    )
+    .bind(id)
+    .bind(p.tenant_id)
+    .bind(input.customer_id)
+    .bind(input.receipt_number.trim())
+    .bind(&currency)
+    .bind(&input.amount)
+    .bind(input.received_on.as_str())
+    .bind(p.user_id)
+    .execute(&mut *tx)
+    .await;
+    if inserted.is_err() {
+        return domain::error_response(
+            StatusCode::CONFLICT,
+            "receipt number or header violates tenant constraints",
+        );
+    }
+    let body = json!({
+        "id": id,
+        "receipt_number": input.receipt_number.trim(),
+        "customer_id": input.customer_id,
+        "currency": currency,
+        "amount": input.amount,
+        "status": "DRAFT",
+    });
+    if domain::audit(
+        &mut tx,
+        p.tenant_id,
+        p.user_id,
+        "customer_receipt.created",
+        "customer_receipt",
+        id,
+        body.clone(),
+    )
+    .await
+    .is_err()
+        || domain::complete_idempotency(&mut tx, idem_id, 201, body.clone())
+            .await
+            .is_err()
+    {
+        return domain::error_response(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "audit/idempotency write failed",
+        );
+    }
+    if tx.commit().await.is_err() {
+        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+    }
+    (StatusCode::CREATED, Json(body)).into_response()
+}
+
+async fn list_supplier_payments(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    let Some(pool) = state.database else {
+        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+    };
+    let principal = match domain::authorize(&headers, &pool, "finance.supplier_payments.read").await
+    {
+        Ok(v) => v,
+        Err(s) => return domain::error_response(s, "authorization failed"),
+    };
+    let mut tx = match domain::begin_tenant(&pool, principal.tenant_id).await {
+        Ok(v) => v,
+        Err(s) => return domain::error_response(s, "database unavailable"),
+    };
+    let p = match domain::authorize_principal(&principal, "finance.supplier_payments.read") {
+        Ok(v) => v,
+        Err(s) => return domain::error_response(s, "authorization failed"),
+    };
+    let rows = sqlx::query(
+        "SELECT id,supplier_id,payment_number,currency,amount::text,status,paid_on::text,created_at::text FROM supplier_payments WHERE tenant_id=$1 ORDER BY created_at DESC LIMIT 500",
+    )
+    .bind(p.tenant_id)
+    .fetch_all(&mut *tx)
+    .await;
+    match rows {
+        Ok(rows) => Json(Value::Array(
+            rows.iter()
+                .map(|r| {
+                    json!({
+                        "id": r.get::<Uuid, _>("id"),
+                        "supplier_id": r.get::<Uuid, _>("supplier_id"),
+                        "payment_number": r.get::<String, _>("payment_number"),
+                        "currency": r.get::<String, _>("currency"),
+                        "amount": r.get::<String, _>("amount"),
+                        "status": r.get::<String, _>("status"),
+                        "paid_on": r.get::<String, _>("paid_on"),
+                        "created_at": r.get::<String, _>("created_at"),
+                    })
+                })
+                .collect(),
+        ))
+        .into_response(),
+        Err(_) => domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable"),
+    }
+}
+
+async fn create_supplier_payment(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(input): Json<SupplierPaymentInput>,
+) -> Response {
+    let Some(pool) = state.database else {
+        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+    };
+    let principal =
+        match domain::authorize(&headers, &pool, "finance.supplier_payments.create").await {
+            Ok(v) => v,
+            Err(s) => return domain::error_response(s, "authorization failed"),
+        };
+    let idem = match key(&headers) {
+        Ok(v) => v,
+        Err(s) => return domain::error_response(s, "valid Idempotency-Key required"),
+    };
+    if input.payment_number.trim().is_empty()
+        || input.payment_number.len() > 48
+        || input.amount.is_empty()
+    {
+        return domain::error_response(
+            StatusCode::BAD_REQUEST,
+            "payment number and amount are required",
+        );
+    }
+    let currency = input.currency.as_deref().unwrap_or("MMK").to_uppercase();
+    if currency.len() != 3 || !currency.chars().all(|c| c.is_ascii_uppercase()) {
+        return domain::error_response(
+            StatusCode::BAD_REQUEST,
+            "currency must be a three-letter code",
+        );
+    }
+    if !positive_decimal(&input.amount) {
+        return domain::error_response(
+            StatusCode::BAD_REQUEST,
+            "amount must be a positive decimal",
+        );
+    }
+    let request = match serde_json::to_value(&input) {
+        Ok(v) => v,
+        Err(_) => return domain::error_response(StatusCode::BAD_REQUEST, "invalid request"),
+    };
+    let mut tx = match domain::begin_tenant(&pool, principal.tenant_id).await {
+        Ok(v) => v,
+        Err(s) => return domain::error_response(s, "database unavailable"),
+    };
+    let p = match domain::authorize_principal(&principal, "finance.supplier_payments.create") {
+        Ok(v) => v,
+        Err(s) => return domain::error_response(s, "authorization failed"),
+    };
+    let claim = match domain::claim_idempotency(&mut tx, p.tenant_id, idem, &request).await {
+        Ok(v) => v,
+        Err(s) => return domain::error_response(s, "idempotency conflict"),
+    };
+    if let IdempotencyResult::Replay(status, body) = claim {
+        return (
+            StatusCode::from_u16(status).unwrap_or(StatusCode::OK),
+            Json(body),
+        )
+            .into_response();
+    }
+    let IdempotencyResult::New(idem_id) = claim else {
+        unreachable!()
+    };
+    let supplier = sqlx::query_scalar::<_, bool>(
+        "SELECT is_active FROM suppliers WHERE tenant_id=$1 AND id=$2 FOR UPDATE",
+    )
+    .bind(p.tenant_id)
+    .bind(input.supplier_id)
+    .fetch_optional(&mut *tx)
+    .await;
+    if !matches!(supplier, Ok(Some(true))) {
+        return domain::error_response(
+            StatusCode::CONFLICT,
+            "active supplier not found in this tenant",
+        );
+    }
+    let id = Uuid::new_v4();
+    let inserted = sqlx::query(
+        "INSERT INTO supplier_payments(id,tenant_id,supplier_id,payment_number,currency,amount,paid_on,created_by) VALUES($1,$2,$3,$4,$5,$6::numeric,$7,$8)",
+    )
+    .bind(id)
+    .bind(p.tenant_id)
+    .bind(input.supplier_id)
+    .bind(input.payment_number.trim())
+    .bind(&currency)
+    .bind(&input.amount)
+    .bind(input.paid_on.as_str())
+    .bind(p.user_id)
+    .execute(&mut *tx)
+    .await;
+    if inserted.is_err() {
+        return domain::error_response(
+            StatusCode::CONFLICT,
+            "payment number or header violates tenant constraints",
+        );
+    }
+    let body = json!({
+        "id": id,
+        "payment_number": input.payment_number.trim(),
+        "supplier_id": input.supplier_id,
+        "currency": currency,
+        "amount": input.amount,
+        "status": "DRAFT",
+    });
+    if domain::audit(
+        &mut tx,
+        p.tenant_id,
+        p.user_id,
+        "supplier_payment.created",
+        "supplier_payment",
+        id,
+        body.clone(),
+    )
+    .await
+    .is_err()
+        || domain::complete_idempotency(&mut tx, idem_id, 201, body.clone())
+            .await
+            .is_err()
+    {
+        return domain::error_response(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "audit/idempotency write failed",
+        );
+    }
+    if tx.commit().await.is_err() {
+        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+    }
+    (StatusCode::CREATED, Json(body)).into_response()
 }
 
 // `approval_status` is an AP-only control: it exists on supplier_payments (0035) but not on

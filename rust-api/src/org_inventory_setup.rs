@@ -132,7 +132,10 @@ async fn create_branch(
         return (StatusCode::from_u16(st).unwrap_or(StatusCode::OK), Json(b)).into_response();
     }
     let IdempotencyResult::New(iid) = claim else {
-        unreachable!()
+        return domain::error_response(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "idempotency outcome unavailable",
+        );
     };
     let id = Uuid::new_v4();
     if sqlx::query("INSERT INTO branches(id,tenant_id,code,name,address) VALUES($1,$2,$3,$4,$5)")
@@ -209,7 +212,10 @@ async fn assign_warehouse(
         return (StatusCode::from_u16(st).unwrap_or(StatusCode::OK), Json(b)).into_response();
     }
     let IdempotencyResult::New(iid) = claim else {
-        unreachable!()
+        return domain::error_response(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "idempotency outcome unavailable",
+        );
     };
     let ok=sqlx::query("SELECT (SELECT is_active FROM branches WHERE tenant_id=$1 AND id=$2) AND (SELECT is_active FROM warehouses WHERE tenant_id=$1 AND id=$3)").bind(p.tenant_id).bind(branch_id).bind(warehouse_id).fetch_one(&mut *tx).await;
     if ok.map_or(true, |r| !r.get::<Option<bool>, _>(0).unwrap_or(false)) {
@@ -322,7 +328,10 @@ async fn create_uom(State(s): State<AppState>, h: HeaderMap, Json(i): Json<UomIn
         return (StatusCode::from_u16(st).unwrap_or(StatusCode::OK), Json(b)).into_response();
     }
     let IdempotencyResult::New(iid) = claim else {
-        unreachable!()
+        return domain::error_response(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "idempotency outcome unavailable",
+        );
     };
     let id = Uuid::new_v4();
     if sqlx::query(
@@ -429,7 +438,10 @@ async fn create_conversion(
         return (StatusCode::from_u16(st).unwrap_or(StatusCode::OK), Json(b)).into_response();
     }
     let IdempotencyResult::New(iid) = claim else {
-        unreachable!()
+        return domain::error_response(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "idempotency outcome unavailable",
+        );
     };
     let dims=sqlx::query("SELECT f.dimension=t.dimension AND f.is_active AND t.is_active FROM units_of_measure f JOIN units_of_measure t ON t.tenant_id=f.tenant_id WHERE f.tenant_id=$1 AND f.id=$2 AND t.id=$3").bind(p.tenant_id).bind(i.from_uom_id).bind(i.to_uom_id).fetch_optional(&mut *tx).await;
     if !matches!(dims,Ok(Some(row)) if row.get::<bool,_>(0)) {

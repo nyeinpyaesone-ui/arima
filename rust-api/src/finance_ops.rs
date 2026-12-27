@@ -163,7 +163,7 @@ async fn create_invoice(input: InvoiceCreate<'_>) -> Result<(u16, Value), Status
         return Ok((s, b));
     }
     let IdempotencyResult::New(iid) = claim else {
-        unreachable!()
+        return Err(StatusCode::INTERNAL_SERVER_ERROR);
     };
     if table == "sales_invoices"
         && lines
@@ -657,7 +657,10 @@ async fn create_payment(s: AppState, h: HeaderMap, input: PaymentCreate<'_>) -> 
         return (StatusCode::from_u16(st).unwrap_or(StatusCode::OK), Json(b)).into_response();
     }
     let IdempotencyResult::New(iid) = claim else {
-        unreachable!()
+        return domain::error_response(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "idempotency outcome unavailable",
+        );
     };
     let sql = format!(
         "INSERT INTO {table}(id,tenant_id,{party_col},{number_col},currency,amount,{date_col},created_by) VALUES($1,$2,$3,$4,$5,$6::numeric,$7::date,$8)"

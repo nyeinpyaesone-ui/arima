@@ -178,7 +178,10 @@ async fn create_customer(
             .into_response();
     }
     let IdempotencyResult::New(idem_id) = claim else {
-        unreachable!()
+        return domain::error_response(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "idempotency outcome unavailable",
+        );
     };
     let id = Uuid::new_v4();
     let inserted = sqlx::query("INSERT INTO customers(id,tenant_id,code,name,email,phone,tax_identifier,credit_limit,currency) VALUES($1,$2,$3,$4,$5,$6,$7,$8::numeric,$9)")
@@ -316,7 +319,10 @@ async fn create_sales_order(
             .into_response();
     }
     let IdempotencyResult::New(idem_id) = claim else {
-        unreachable!()
+        return domain::error_response(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "idempotency outcome unavailable",
+        );
     };
     let customer = sqlx::query_scalar::<_, bool>(
         "SELECT is_active FROM customers WHERE tenant_id=$1 AND id=$2 FOR UPDATE",
@@ -426,7 +432,10 @@ async fn confirm_sales_order(
         return (StatusCode::from_u16(st).unwrap_or(StatusCode::OK), Json(b)).into_response();
     }
     let IdempotencyResult::New(iid) = claim else {
-        unreachable!()
+        return domain::error_response(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "idempotency outcome unavailable",
+        );
     };
     let row =
         sqlx::query("SELECT status, customer_id, currency FROM sales_orders WHERE tenant_id=$1 AND id=$2 FOR UPDATE")

@@ -1,77 +1,56 @@
 # AGENTS.md — ARIMA Operations Platform
 
-Compact engineering instructions for agents working in this repo. `README.md` is orientation; `docs/agents/ENGINEERING-PLAYBOOK.md` owns lifecycle/review; `docs/agents/CODING-STANDARDS.md` is loaded into OpenCode via `opencode.json` instructions. `docs/software/user/` is end-user guidance, not engineering policy.
+Compact, high-signal instructions for agents working in this repo. `README.md` is orientation; `docs/agents/` owns engineering policy; `docs/software/user/` is end-user guidance. Keep this file stable: volatile facts (toolchain versions, migration head) are referenced, not duplicated, so routine changes don't churn it.
 
-Keep this file stable: volatile facts (migration head, toolchain/dependency versions) are referenced or derived, never duplicated here, so routine changes don't churn the instructions.
+## Canonical stack (modular monolith)
 
-## Execution sequence (v0.1.0)
+- `rust-api/` — bin-only Axum crate `arima-api` v0.1.0 (`publish = false`). Canonical backend. `rust-api/src/bin/outbox-worker.rs` is a separate binary built by root `Dockerfile.outbox-worker`.
+- `app/` — Python/FastAPI v1.0.0 parity runtime, cutover roadmap-gated.
+- `web/` — vanilla HTML/CSS/JS embedded with `include_str!`, served at `/app/`.
+- PostgreSQL is authoritative; Alembic `migrations/` is the single schema lineage. SQLx is the Rust data-access layer — not a second migration system. Do not add SQLx migrations.
 
-- The maintained execution plan is `docs/software/operations/ERP-IMPLEMENTATION-ROADMAP.md`: phase checklist (0–6), exit gates, AI coordinator boundary, and live readiness status. Work business slices in its dependency order; a passing unit test alone does not complete a capability.
-- `docs/software/operations/history/` holds retired plan snapshots (master/remaining implementation plans) — never use them as current truth.
-- Ship-pipeline state lives in `.ship/` (`.ship/state.yml`, artifacts, gates). Gate fields (`gate_passed`, `commit_sha`, phase pointer) are owned by the gate script; never hand-edit them.
+## Local development
 
-## Architecture at a glance
+All commands run from the repo root. The Dev Container stacks app-1/app-2/nginx behind PostgreSQL 17; `.devcontainer/.env` is gitignored and created by `scripts/dev-env-setup.sh --generate-env-only`.
 
-Index of the main components; each entry points to the structured doc that owns the rules.
+```
+bash scripts/arima-rust.sh up     # setup + build + start both API instances (8080/app, 8000/app-1, readiness 8080/health/ready)
+bash scripts/arima-rust.sh check  # cargo fmt --check && clippy -D warnings && cargo test (DB-backed) && release build
+bash scripts/arima-rust.sh down   # stop API+nginx, preserve postgres volume
+bash scripts/arima-rust.sh logs   # follow app-1/app-2/nginx logs
+```
 
-- **Rust is canonical:** `rust-api/` (bin-only crate, `arima-api`). Rules: `docs/agents/CODING-STANDARDS.md`, `docs/agents/DEVELOPER-GUIDE.md`.
-- **Outbox worker:** separate binary `rust-api/src/bin/outbox-worker.rs`, built by root `Dockerfile.outbox-worker`. Rules: `docs/software/operations/outbox-worker.md`.
-- **`web/`:** vanilla HTML/CSS/JS embedded with `include_str!` and served at `/app/`. Rules: `docs/software/integration/API-CONTRACT.md`.
-- **`app/`:** Python/FastAPI parity runtime (cutover roadmap-gated). Rules: `docs/agents/DEVELOPER-GUIDE.md`.
-- **`integrations/php-client/`:** independent PHP Composer package. Rules: `docs/software/architecture/repository-structure.md`.
-- **PostgreSQL is authoritative:** Alembic `migrations/` is the single schema lineage. Rules: `docs/agents/DEVELOPER-GUIDE.md`, `docs/software/operations/pre-deployment-runbook.md`.
-- **Database roles:** provisioned by `scripts/db/bootstrap-roles.sql` (except `arima_admin`, bootstrap-only). Rules: `docs/software/operations/environment-variables.md`, `docs/agents/local-runtime.md`.
-- **Modular monolith only.** Rules: `docs/agents/DEVELOPER-GUIDE.md`, `docs/agents/ENGINEERING-PLAYBOOK.md`.
-- **Kubernetes staging is the accepted deploy platform** (ADR-011, ADR-014). Rules: `docs/software/operations/KUBERNETES-STAGING-PLAN.md`.
-- **API contract:** `api/openapi.yaml`; business routes are nested under `/api/v1` by the Rust router in `rust-api/src/main.rs`. Rules: `docs/software/integration/API-CONTRACT.md`, `docs/agents/ENGINEERING-PLAYBOOK.md`.
-- **Runtime ACL contract:** `scripts/db/verify-runtime-security.sql`. Rules: `docs/software/architecture/rls-audit.md`, `docs/software/architecture/transaction-boundaries.md`.
+`check` runs inside `app-1` via Compose and needs `RUST_DATABASE_URL`. DB-backed `cargo test` fails closed when `ARIMA_DB_ADMIN_URL`/`RUST_DATABASE_URL` are missing. Pytest DB tests skip without DB env; `ARIMA_REQUIRE_DB_TESTS=1` makes missing DB env fail (`tests/conftest.py`). Qualification: `scripts/qualification/run-rust-qualification.sh` (needs `RUST_DATABASE_URL`, `cargo`, `psql`, `pg_isready`).
 
-## Data fetching
+`arima-rust.sh` auto-detects Docker Compose v2, then Podman; force with `ARIMA_CONTAINER_RUNTIME=docker|podman`. Never publish PostgreSQL on a public interface; never put admin/migrator credentials in the API container; do not remove the `arima-postgres-data` volume.
 
-- Frontend business API calls go through `procurementRequest()` in `web/app.js` (Bearer token, automatic `Idempotency-Key` on mutations, 12s timeout, `/api/v1` prefix). Do not add raw `fetch()` for business endpoints; direct `fetch` is only for health, `/app/config.json`, and OIDC discovery/token endpoints.
-- Rust outbound HTTP (JWKS in `auth.rs`, `ai_provider.rs`, outbox delivery) uses bounded `reqwest` clients: explicit timeout + `redirect(Policy::none())`. Keep that pattern for any new client.
-- Never hold a DB transaction across a network call: token/JWKS verification completes before `pool.begin()`; AI provider calls happen after commit; outbox claim commits before HTTP delivery. Rules: `docs/software/architecture/transaction-boundaries.md` (core rules 3 and 8).
+## Testing & quality
 
-## Commands
+- `cargo fmt --manifest-path rust-api/Cargo.toml --all -- --check`
+- `cargo clippy --manifest-path rust-api/Cargo.toml --locked --all-targets --all-features -- -D warnings`
+- `cargo test --manifest-path rust-api/Cargo.toml --locked --all-targets --all-features` (DB-backed; see prerequisites above)
+- `.venv/bin/ruff check app migrations tests` and `.venv/bin/pytest` (`testpaths = ["tests"]`, `pythonpath = ["."]`, ruff line-length 100)
 
-Commands are defined in `opencode.json` (`/arima-check`, `/arima-qualify`, `/arima-review`) and documented in `docs/agents/DEVELOPER-GUIDE.md`.
+`cargo test` / `cargo clippy` require `--locked`. The crate is bin-only: not-yet-wired public scaffolding needs `#[allow(dead_code)]` plus tests.
 
-## Local stack and routing
+## Data fetching & network boundaries
 
-Local stack, ports, volumes and runner commands: `docs/agents/local-runtime.md`. Env contracts: `docs/software/operations/environment-variables.md`.
+- Frontend business calls go through `procurementRequest()` in `web/app.js` (Bearer token, automatic `Idempotency-Key` on mutations, 12s timeout, `/api/v1` prefix). Do not add raw `fetch()` for business endpoints; direct `fetch` only for health, `/app/config.json`, OIDC discovery/token.
+- Rust outbound HTTP (JWKS `auth.rs`, `ai_provider.rs`, outbox delivery) uses bounded `reqwest` clients: explicit timeout + `redirect(Policy::none())`.
+- Never hold a DB transaction across a network call: token/JWKS verification completes before `pool.begin()`; AI provider calls happen after commit; outbox claim commits before HTTP delivery.
 
-## Environment and tests
+## OpenCode commands & permissions
 
-- Env contract: `docs/software/operations/environment-variables.md`. Rust/Python test env requirements and skip/require semantics: `docs/agents/DEVELOPER-GUIDE.md`.
-- DB-backed Rust tests fail closed when `ARIMA_DB_ADMIN_URL` / `RUST_DATABASE_URL` are missing (`rust-api/src/test_support.rs`). Real DB qualification: `scripts/qualification/run-rust-qualification.sh` or CI `arima-core-qualification.yml`.
-- Pytest DB-integration tests skip without DB env; `ARIMA_REQUIRE_DB_TESTS=1` makes missing DB env fail (`tests/conftest.py`).
+`opencode.json` defines `/arima-check`, `/arima-qualify`, `/arima-review` and loads `docs/agents/CODING-STANDARDS.md` as instructions. Permissions: `git push *` = ask (agent cannot push without user), `cargo publish *` = deny. `gh workflow run *`, `gh pr merge *`, `docker compose down *`, `rm -rf *` = ask.
 
-## CI and git discipline
+## CI
 
-CI workflow inventory: `docs/software/operations/github-actions.md`. End-to-end delivery procedure (dev → qualify → release → staging; production gated on phase 7 provisioning): `docs/software/operations/delivery-pipeline.md`. Process rules: `docs/agents/ENGINEERING-PLAYBOOK.md` (§13 CI/CD, §14 Release management). Staging deploy: `docs/software/operations/KUBERNETES-STAGING-PLAN.md`.
+GitHub-hosted `ubuntu-24.04` with digest-pinned Postgres:17 + Redis:7.4 service containers. Main workflow: `.github/workflows/arima-core-qualification.yml`. Others: `rust-clippy.yml`, `secret-scan.yml`, `dockerhub-publish.yml`, `kubernetes-staging-manifest-validation.yml`, `php-integration.yml`, `redis-qualification.yml`, `release.yml`, `hadolint.yml`, `security-scans.yml`, `dependency-security.yml`. Staging deploy target is Kubernetes (ADR-011, ADR-014); `.ship/` owns gate state — never hand-edit gate fields.
 
 ## Non-negotiable constraints
 
-Financial/inventory writes, tenant scope, audit, immutability, transaction-local tenant context, at-least-once outbox delivery, exact `NUMERIC`, and zero-padded SHA-256 hex digests. Rules: `docs/agents/ENGINEERING-PLAYBOOK.md` §2/§8 and `docs/agents/CODING-STANDARDS.md`.
-
-## Ponytail skill
-
-Allowed at `lite` or `full` only, never `ultra`. It never overrides the Non-negotiable constraints, SQLx safety, or the `#[allow(dead_code)]` rule (tested, not-yet-wired scaffolding only). Follow Ponytail-assisted changes with `/arima-review`.
+Exact `NUMERIC` for money/rates/stock/payroll; zero-padded SHA-256 hex digests (`{:02x}` per byte, 64 lowercase chars); tenant scope + transaction-local tenant context; at-least-once outbox delivery; audit on sensitive mutations/privileged reads; fail-closed authorization; no floating-point for money.
 
 ## Key references
 
-- `docs/agents/CODING-STANDARDS.md`
-- `docs/agents/ENGINEERING-PLAYBOOK.md`
-- `docs/agents/DEVELOPER-GUIDE.md`
-- `docs/agents/local-runtime.md`
-- `docs/software/architecture/ARIMA-TARGET-ARCHITECTURE.md`
-- `docs/software/architecture/rls-audit.md`
-- `docs/software/architecture/transaction-boundaries.md`
-- `docs/software/operations/environment-variables.md`
-- `docs/software/operations/redis-best-practices.md`
-- `docs/software/operations/outbox-worker.md`
-- `docs/software/operations/KUBERNETES-STAGING-PLAN.md`
-- `docs/software/operations/pre-deployment-runbook.md`
-- `docs/software/integration/API-CONTRACT.md`
-- `docs/software/operations/github-actions.md`
-- `docs/software/operations/idempotency-retention.md`
+`docs/agents/CODING-STANDARDS.md`, `docs/agents/DEVELOPER-GUIDE.md`, `docs/agents/local-runtime.md`, `docs/agents/ENGINEERING-PLAYBOOK.md`, `docs/software/operations/environment-variables.md`, `docs/software/operations/github-actions.md`, `docs/software/integration/API-CONTRACT.md`, `docs/software/operations/outbox-worker.md`, `docs/software/operations/KUBERNETES-STAGING-PLAN.md`.

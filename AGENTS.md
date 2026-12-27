@@ -64,6 +64,7 @@ GitHub-hosted `ubuntu-24.04` with digest-pinned Postgres:17 + Redis:7.4 service 
 - Multiple sessions may share this repo via worktrees: run `git worktree list` and `git status` before committing, and do your work in your own worktree (`git worktree add`) — do not switch the shared checkout's branch or commit into a tree dirtied by another session.
 - The commit hook runs a gitleaks scan of the staged diff (`.pre-commit-config.yaml`); never bypass it with `--no-verify` — the CI secret-scan job is the enforced backstop.
 - `git push *` and `gh pr merge *` prompt for approval (`opencode.json` permissions); approval is per action, not blanket.
+- Merge only an exact head with green required CI: first update the PR branch with the latest target branch, resolve conflicts, re-verify, and push — green checks on a superseded head do not qualify the merge.
 
 ## Non-negotiable constraints
 

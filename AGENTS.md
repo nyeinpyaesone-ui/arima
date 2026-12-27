@@ -17,6 +17,8 @@ Compact, high-signal instructions for agents working in this repo. `README.md` i
 - PostgreSQL is authoritative; Alembic `migrations/` is the single schema lineage. SQLx is the Rust data-access layer — not a second migration system. Do not add SQLx migrations.
 - **API contract:** `api/openapi.yaml`. Business routes omit `/api/v1` in `.route(...)` and are nested under `/api/v1` by `rust-api/src/main.rs`; `/api/v1/me` and service routes are top-level. Rules: `docs/software/integration/API-CONTRACT.md`, `docs/agents/ENGINEERING-PLAYBOOK.md`.
 - **AI boundary is app-layer only:** allowlisted read-only tool calls (fixed arg schema, permission-checked, tenant-scoped); no MCP endpoint wired. Tool reads use the separate `arima_ai` pool when `ARIMA_DB_AI_URL` is set (`rust-api/src/main.rs`), otherwise the main application pool; tenant context stays transaction-local on either connection. Keep `#[allow(dead_code)]` markers and tests on not-yet-wired scaffolding until an endpoint calls them.
+- **Idempotency let-else:** after the `Replay` early return, the `IdempotencyResult::New` else-arm returns 500, never `unreachable!()` — `domain::error_response(StatusCode::INTERNAL_SERVER_ERROR, "idempotency outcome unavailable")` in `-> Response` handlers, plus `.into_response()` in `impl IntoResponse` handlers, and `return Err(StatusCode::INTERNAL_SERVER_ERROR)` only in `Result<_, StatusCode>` helpers. The else is unreachable by construction (the claim transaction rolls back on return), but a panic would still abort the request.
+- **Route registration is once-only:** register each method+path in exactly one module `routes()` merged in `rust-api/src/main.rs` — duplicates across merged routers clash at startup instead of shadowing. `grep -rn '"<path>"' rust-api/src` before adding a route.
 
 ## Local development
 
@@ -55,7 +57,7 @@ bash scripts/arima-rust.sh logs   # follow app-1/app-2/nginx logs
 
 ## CI
 
-GitHub-hosted `ubuntu-24.04` with digest-pinned Postgres:17 + Redis:7.4 service containers. Main workflow: `.github/workflows/arima-core-qualification.yml`; full inventory: `docs/software/operations/github-actions.md`; delivery procedure: `docs/software/operations/delivery-pipeline.md`. Staging deploy target is Kubernetes (ADR-011, ADR-014); `.ship/` owns gate state — never hand-edit gate fields.
+GitHub-hosted `ubuntu-24.04` with digest-pinned Postgres:17 + Redis:7.4 service containers. Main workflow: `.github/workflows/arima-core-qualification.yml`; full inventory: `docs/software/operations/github-actions.md`; delivery procedure: `docs/software/operations/delivery-pipeline.md`. Its PR trigger targets `main` only, so PRs to other bases get no Rust qualification CI. Staging deploy target is Kubernetes (ADR-011, ADR-014); `.ship/` owns gate state — never hand-edit gate fields.
 
 ## Git discipline
 

@@ -664,7 +664,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn authorized_non_cash_http_tender_is_conflict_without_side_effects() {
+    async fn authorized_non_cash_http_tender_creates_pending_with_side_effects() {
         use axum::{body::Body, http::Request};
         use sqlx::postgres::PgPoolOptions;
         use std::env;
@@ -690,15 +690,18 @@ mod tests {
         let tenant = Uuid::new_v4();
         let user = Uuid::new_v4();
         let role = Uuid::new_v4();
-        let subject = format!("pos-cash-only-subject-{user}");
+        let register = Uuid::new_v4();
+        let session = Uuid::new_v4();
+        let sale = Uuid::new_v4();
+        let subject = format!("pos-tender-subject-{user}");
         let (token, issuer, server) = crate::auth::signed_test_oidc_token(tenant, &subject).await;
-        sqlx::query("INSERT INTO tenants(id,name,slug) VALUES($1,'POS cash-only HTTP test',$2)")
+        sqlx::query("INSERT INTO tenants(id,name,slug) VALUES($1,'POS tender HTTP test',$2)")
             .bind(tenant)
-            .bind(format!("pos-cash-only-{tenant}"))
+            .bind(format!("pos-tender-{tenant}"))
             .execute(&admin)
             .await
             .expect("create isolated tenant");
-        sqlx::query("INSERT INTO users(id,tenant_id,email,password_hash,display_name) VALUES($1,$2,$3,'test-only','POS cash-only HTTP test')")
+        sqlx::query("INSERT INTO users(id,tenant_id,email,password_hash,display_name) VALUES($1,$2,$3,'test-only','POS tender HTTP test')")
             .bind(user)
             .bind(tenant)
             .bind(format!("{user}@example.test"))
@@ -714,7 +717,7 @@ mod tests {
             .execute(&admin)
             .await
             .expect("link signed OIDC subject to tenant user");
-        sqlx::query("INSERT INTO roles(id,tenant_id,name) VALUES($1,$2,'POS cash-only operator')")
+        sqlx::query("INSERT INTO roles(id,tenant_id,name) VALUES($1,$2,'POS tender operator')")
             .bind(role)
             .bind(tenant)
             .execute(&admin)
@@ -742,6 +745,53 @@ mod tests {
             1,
             "POS tender permission must exist"
         );
+        // Seed branch, warehouse, register, session, sale
+        sqlx::query("INSERT INTO branches(id,tenant_id,code,name) VALUES($1,$2,'BR','Branch')")
+            .bind(tenant)
+            .bind(tenant.simple().to_string())
+            .execute(&admin)
+            .await
+            .expect("create branch");
+        sqlx::query(
+            "INSERT INTO warehouses(id,tenant_id,code,name) VALUES($1,$2,'WH','Warehouse')",
+        )
+        .bind(tenant)
+        .bind(tenant.simple().to_string())
+        .execute(&admin)
+        .await
+        .expect("create warehouse");
+        sqlx::query("INSERT INTO branch_warehouses(id,tenant_id,branch_id,warehouse_id) VALUES($1,$2,$3,$4)")
+            .bind(Uuid::new_v4())
+            .bind(tenant)
+            .bind(tenant.simple().to_string())
+            .bind(tenant.simple().to_string())
+            .execute(&admin)
+            .await
+            .expect("assign warehouse to branch");
+        sqlx::query("INSERT INTO pos_registers(id,tenant_id,branch_id,warehouse_id,code,name) VALUES($1,$2,$3,$4,'REG','Register')")
+            .bind(register)
+            .bind(tenant)
+            .bind(tenant.simple().to_string())
+            .bind(tenant.simple().to_string())
+            .execute(&admin)
+            .await
+            .expect("create register");
+        sqlx::query("INSERT INTO pos_sessions(id,tenant_id,register_id,opened_by,opening_float,status) VALUES($1,$2,$3,$4,'0.0000','OPEN')")
+            .bind(session)
+            .bind(tenant)
+            .bind(register)
+            .bind(user)
+            .execute(&admin)
+            .await
+            .expect("open session");
+        sqlx::query("INSERT INTO pos_sales(id,tenant_id,session_id,sale_number,currency,status,subtotal,discount_amount,tax_amount,total_amount,created_by) VALUES($1,$2,$3,'SALE-001','MMK','DRAFT','0.0000','0.0000','0.0000','0.0000',$4)")
+            .bind(sale)
+            .bind(tenant)
+            .bind(session)
+            .bind(user)
+            .execute(&admin)
+            .await
+            .expect("create draft sale");
 
         async fn side_effect_counts(pool: &sqlx::PgPool, tenant: Uuid) -> (i64, i64, i64) {
             let row = sqlx::query(
@@ -770,10 +820,10 @@ mod tests {
             .oneshot(
                 Request::builder()
                     .method("POST")
-                    .uri(format!("/pos/sales/{}/tenders", Uuid::new_v4()))
+                    .uri(format!("/pos/sales/{}/tenders", sale))
                     .header("content-type", "application/json")
                     .header("authorization", format!("Bearer {token}"))
-                    .header("idempotency-key", "pos-cash-only-http-001")
+                    .header("idempotency-key", "pos-tender-http-001")
                     .body(Body::from(
                         r#"{"tender_type":"CARD","amount":"10.00","reference":null}"#,
                     ))

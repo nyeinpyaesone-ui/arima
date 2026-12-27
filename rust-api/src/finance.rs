@@ -74,32 +74,6 @@ fn idempotency_key(h: &HeaderMap) -> Result<&str, StatusCode> {
         .ok_or(StatusCode::BAD_REQUEST)
 }
 
-fn decimal(value: &str, positive: bool) -> bool {
-    if value.is_empty() || value.starts_with('-') || value.starts_with('+') {
-        return false;
-    }
-    let mut parts = value.split('.');
-    let whole = parts.next().unwrap_or_default();
-    let fraction = parts.next();
-    if parts.next().is_some()
-        || whole.is_empty()
-        || !whole.bytes().all(|b| b.is_ascii_digit())
-        || whole.len() > 16
-    {
-        return false;
-    }
-    if fraction
-        .is_some_and(|v| v.is_empty() || v.len() > 4 || !v.bytes().all(|b| b.is_ascii_digit()))
-    {
-        return false;
-    }
-    if positive {
-        whole.bytes().any(|b| b != b'0') || fraction.is_some_and(|v| v.bytes().any(|b| b != b'0'))
-    } else {
-        true
-    }
-}
-
 async fn principal(
     headers: &HeaderMap,
     pool: &PgPool,
@@ -906,14 +880,43 @@ async fn create_credit_note(
         );
     }
     for line in &input.lines {
-        if !decimal(line.quantity.as_str(), true)
-            || !decimal(line.unit_price.as_str(), false)
-            || !decimal(line.amount.as_str(), false)
-        {
+        let qty: f64 = match line.quantity.parse() {
+            Ok(v) => v,
+            Err(_) => {
+                return domain::error_response(
+                    StatusCode::BAD_REQUEST,
+                    "line quantity must be a valid decimal",
+                )
+                .into_response();
+            }
+        };
+        let unit_price: f64 = match line.unit_price.parse() {
+            Ok(v) => v,
+            Err(_) => {
+                return domain::error_response(
+                    StatusCode::BAD_REQUEST,
+                    "line unit price must be a valid decimal",
+                )
+                .into_response();
+            }
+        };
+        let amount: f64 = match line.amount.parse() {
+            Ok(v) => v,
+            Err(_) => {
+                return domain::error_response(
+                    StatusCode::BAD_REQUEST,
+                    "line amount must be a valid decimal",
+                )
+                .into_response();
+            }
+        };
+        let expected = qty * unit_price;
+        if (amount - expected).abs() > 0.0001 {
             return domain::error_response(
                 StatusCode::BAD_REQUEST,
-                "line quantities, prices and amounts must be valid non-negative decimals",
-            );
+                "line amount must equal quantity × unit_price",
+            )
+            .into_response();
         }
     }
     let request = match serde_json::to_value(&input) {
@@ -982,10 +985,18 @@ async fn create_credit_note(
         }
     }
     let credit_note_id = Uuid::new_v4();
+    // Compute header totals from validated lines (amount = quantity × unit_price already checked)
+    let subtotal: f64 = input
+        .lines
+        .iter()
+        .filter_map(|l| l.amount.parse::<f64>().ok())
+        .sum();
+    let tax_amount = 0.0_f64;
+    let total_amount = subtotal + tax_amount;
     let inserted = sqlx::query("INSERT INTO credit_notes(id,tenant_id,customer_id,sales_invoice_id,credit_note_number,currency,subtotal,tax_amount,total_amount,status,reason,created_by) VALUES($1,$2,$3,$4,$5,$6,$7::numeric,$8::numeric,$9::numeric,'DRAFT',$10,$11)")
         .bind(credit_note_id).bind(p.tenant_id).bind(input.customer_id)
         .bind(input.sales_invoice_id).bind(input.credit_note_number.trim()).bind(&currency)
-        .bind("0").bind("0").bind("0").bind(input.reason.trim()).bind(p.user_id)
+        .bind(subtotal).bind(tax_amount).bind(total_amount).bind(input.reason.trim()).bind(p.user_id)
         .execute(&mut *tx).await;
     if inserted.is_err() {
         return domain::error_response(
@@ -1027,7 +1038,7 @@ async fn create_credit_note(
         }
         line_ids.push(line_id);
     }
-    let response = json!({"id":credit_note_id,"credit_note_number":input.credit_note_number,"customer_id":input.customer_id,"currency":currency,"status":"DRAFT","line_ids":line_ids});
+    let response = json!({"id":credit_note_id,"credit_note_number":input.credit_note_number,"customer_id":input.customer_id,"currency":currency,"status":"DRAFT","line_ids":line_ids,"subtotal":subtotal.to_string(),"tax_amount":tax_amount.to_string(),"total_amount":total_amount.to_string()});
     if domain::audit(
         &mut tx,
         p.tenant_id,
@@ -1170,6 +1181,9 @@ async fn get_credit_note(
         "status": note.get::<String, _>("status"),
         "reason": note.get::<String, _>("reason"),
         "created_at": note.get::<String, _>("created_at"),
+        "subtotal": note.get::<String, _>("subtotal"),
+        "tax_amount": note.get::<String, _>("tax_amount"),
+        "total_amount": note.get::<String, _>("total_amount"),
         "lines": lines.iter().map(|line| json!({
             "id": line.get::<Uuid, _>("id"),
             "line_number": line.get::<i32, _>("line_number"),
@@ -1232,11 +1246,82 @@ async fn post_credit_note(
     let IdempotencyResult::New(iid) = claim else {
         unreachable!()
     };
-    let row = sqlx::query(
-        "UPDATE credit_notes SET status='POSTED',posted_at=now() WHERE tenant_id=$1 AND id=$2 AND status='DRAFT' RETURNING id,credit_note_number",
+    // Recompute header totals from posted lines and validate consistency
+    let line_rows = sqlx::query(
+        "SELECT quantity::numeric, unit_price::numeric, amount::numeric FROM credit_note_lines WHERE tenant_id=$1 AND credit_note_id=$2",
     )
     .bind(p.tenant_id)
     .bind(credit_note_id)
+    .fetch_all(&mut *tx)
+    .await;
+    let line_rows = match line_rows {
+        Ok(rows) => rows,
+        Err(_) => {
+            return domain::error_response(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "credit note lines unavailable",
+            )
+            .into_response();
+        }
+    };
+    let mut computed_subtotal: f64 = 0.0;
+    for lr in &line_rows {
+        let qty: f64 = lr.get("quantity");
+        let unit_price: f64 = lr.get("unit_price");
+        let amount: f64 = lr.get("amount");
+        let expected = qty * unit_price;
+        if (amount - expected).abs() > 0.0001 {
+            return domain::error_response(
+                StatusCode::CONFLICT,
+                "line amount does not equal quantity × unit_price",
+            )
+            .into_response();
+        }
+        computed_subtotal += amount;
+    }
+    let tax_amount = 0.0_f64;
+    let total_amount = computed_subtotal + tax_amount;
+    // Validate header totals match computed line totals
+    let header = sqlx::query(
+        "SELECT subtotal::numeric, tax_amount::numeric, total_amount::numeric FROM credit_notes WHERE tenant_id=$1 AND id=$2",
+    )
+    .bind(p.tenant_id)
+    .bind(credit_note_id)
+    .fetch_optional(&mut *tx)
+    .await;
+    let header = match header {
+        Ok(Some(v)) => v,
+        Ok(None) => {
+            return domain::error_response(
+                StatusCode::CONFLICT,
+                "draft credit note not found or already posted",
+            )
+            .into_response();
+        }
+        Err(_) => {
+            return domain::error_response(StatusCode::CONFLICT, "credit note read failed")
+                .into_response();
+        }
+    };
+    let header_subtotal: f64 = header.get("subtotal");
+    let header_total: f64 = header.get("total_amount");
+    if (header_subtotal - computed_subtotal).abs() > 0.0001
+        || (header_total - total_amount).abs() > 0.0001
+    {
+        return domain::error_response(
+            StatusCode::CONFLICT,
+            "credit note header totals do not match line amounts",
+        )
+        .into_response();
+    }
+    let row = sqlx::query(
+        "UPDATE credit_notes SET status='POSTED',posted_at=now(),subtotal=$3,tax_amount=$4,total_amount=$5 WHERE tenant_id=$1 AND id=$2 AND status='DRAFT' RETURNING id,credit_note_number",
+    )
+    .bind(p.tenant_id)
+    .bind(credit_note_id)
+    .bind(computed_subtotal)
+    .bind(tax_amount)
+    .bind(total_amount)
     .fetch_optional(&mut *tx)
     .await;
     let row = match row {
@@ -1256,7 +1341,7 @@ async fn post_credit_note(
             .into_response();
         }
     };
-    let response = json!({"id":credit_note_id,"credit_note_number":row.get::<String,_>("credit_note_number"),"status":"POSTED"});
+    let response = json!({"id":credit_note_id,"credit_note_number":row.get::<String,_>("credit_note_number"),"status":"POSTED","subtotal":computed_subtotal.to_string(),"tax_amount":tax_amount.to_string(),"total_amount":total_amount.to_string()});
     if domain::audit(
         &mut tx,
         p.tenant_id,

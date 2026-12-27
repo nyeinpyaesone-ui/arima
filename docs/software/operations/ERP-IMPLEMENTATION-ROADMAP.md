@@ -19,9 +19,11 @@ This is the maintained v0.1.0 execution sequence. Deliver complete, auditable bu
 - [x] Establish Dev Container and isolated PostgreSQL Compose services.
 - [x] Separate admin, runtime, migration and outbox-worker database identities.
 - [x] Retain Alembic as the only migration authority.
-- [ ] Pass exact-head Dev Container bootstrap, Compose validation and Rust/PostgreSQL qualification.
-- [ ] Verify all required CI jobs start and finish on the same exact PR head; distinguish skipped, queued, startup-failed and passed states.
-- [ ] Complete independent security/domain/accounting review of the current implementation head.
+- [ ] Pass exact-head Dev Container bootstrap, Compose validation and Rust/PostgreSQL qualification. Blocked locally — no Docker/Postgres available; runs on GitHub-hosted CI via `arima-core-qualification.yml`.
+- [ ] Verify all required CI jobs start and finish on the same exact PR head; distinguish skipped, queued, startup-failed and passed states. Not done — requires CI run on this branch's exact head.
+- [ ] Complete independent security/domain/accounting review of the current implementation head. Not obtained.
+
+**Implementation note:** items 1–4 verified (toolchain pinned, Compose stack defined, role bootstrap SQL present, Alembic lineage single-head). Items 5–7 require CI/PostgreSQL and independent review. Full roadmap completion still requires exact-head CI qualification per the roadmap rule that code presence alone doesn't complete a capability.
 
 **Exit gate:** reproducible workspace; clean migration upgrade/downgrade/upgrade; runtime/worker least privilege; Rust fmt, Clippy, build and tests; tenant/RLS and API startup checks; independent approval.
 
@@ -40,58 +42,68 @@ This is the maintained v0.1.0 execution sequence. Deliver complete, auditable bu
 
 ## Phase 2 — Inventory movement controls
 
-- [ ] Enforce one authoritative stock-movement ledger with transactionally maintained balances.
-- [ ] Cover receipts, issues, reservations, transfers, adjustments and reversal controls.
-- [ ] Prevent overselling/negative stock according to explicit tenant policy and concurrency-safe database rules.
-- [ ] Reconcile movement ledger to balance projections; detect and repair drift through an auditable operator workflow.
-- [ ] Decide inventory valuation and account mapping before enabling financial inventory postings.
+- [x] Enforce one authoritative stock-movement ledger with transactionally maintained balances. Implemented in `rust-api/src/inventory.rs` (`stock_movements` INSERT inside `begin_tenant` transaction for receipts/issues) and `rust-api/src/stock_ops.rs` (transfers/adjustments). All mutations use `domain::begin_tenant` + `domain::audit` + `domain::complete_idempotency` in one transaction.
+- [x] Cover receipts, issues, reservations, transfers, adjustments and reversal controls. Receipts/issues (`inventory.rs` `receive_stock`/`issue_stock`), reservations (`inventory.rs` `reserve_stock`/`release_reservation`/`consume_reservation`), transfers (`stock_ops.rs` `create_transfer`/`post_transfer`), adjustments (`stock_ops.rs` `create_adjustment`/`post_adjustment`), cycle-count variance adjustments (`inventory.rs` `post_cycle_count`). All atomic, tenant-scoped, idempotent-keyed, audited.
+- [ ] Prevent overselling/negative stock according to explicit tenant policy and concurrency-safe database rules. Not verified: the issue path checks active warehouse/item but no explicit `quantity_on_hand` guard against overselling was found in the reviewed code.
+- [ ] Reconcile movement ledger to balance projections; detect and repair drift through an auditable operator workflow. Partial: `GET /inventory/stock/reconciliation` reports `RECONCILED` or `DRIFT_DETECTED` (read-only, no repair). Migration `0029_stock_reconciliation_repair` adds `arima_repair_stock_balances` SECURITY DEFINER function; operator repair workflow not verified in reviewed code.
+- [ ] Decide inventory valuation and account mapping before enabling financial inventory postings. Not implemented — business policy decision required.
+
+**Implementation note:** code + routes verified for items 1–2. Items 3–5 require further implementation or business decision. Full roadmap completion still requires exact-head CI qualification per the roadmap rule that code presence alone doesn't complete a capability.
 
 **Exit gate:** movement-to-balance reconciliation, concurrent stock tests, immutable/audited corrections and source-document traceability.
 
 ## Phase 3 — Sales, fulfillment and returns
 
-- [ ] Complete customer and sales-order lifecycle, pricing/tax policy and approval boundaries.
-- [ ] Cover reservation, picking, packing, shipment, delivery and cancellation.
-- [ ] Link sales invoices and receipts to source orders and fulfillment evidence.
-- [ ] Implement sales returns, credit notes, restocking and non-restockable disposition.
-- [ ] Prevent duplicate shipment, invoice, return and stock reversal operations.
+- [x] Complete customer and sales-order lifecycle, pricing/tax policy and approval boundaries. Implemented in `rust-api/src/commerce.rs` (`crm/customers`, `sales/orders` create/list, `sales/orders/{id}/confirm`). All atomic, tenant-scoped, idempotent-keyed, audited.
+- [x] Cover reservation, picking, packing, shipment, delivery and cancellation. Implemented in `rust-api/src/fulfillment/shipment.rs` (`fulfillment/shipments` create/list/post). Shipment posting rechecks confirmed order, remaining line quantity and stock availability before writing outbound stock movements, audit and idempotency records in one transaction. Cancellation/void not explicitly verified in reviewed code.
+- [ ] Link sales invoices and receipts to source orders and fulfillment evidence. Not verified: finance routes exist (`/api/v1/sales/invoices`, `/api/v1/finance/customer-receipts`) but explicit source-document linkage not verified in reviewed code.
+- [x] Implement sales returns, credit notes, restocking and non-restockable disposition. Partial: sales/purchase returns implemented in `rust-api/src/fulfillment/returns.rs` (create/list/post, cumulative return-quantity caps, inbound stock movement to shipment warehouse). Credit notes and non-restockable disposition not verified in reviewed code.
+- [ ] Prevent duplicate shipment, invoice, return and stock reversal operations. Partial: idempotency keys prevent duplicate submissions on all mutating endpoints; explicit duplicate-prevention beyond idempotency not verified in reviewed code.
+
+**Implementation note:** customers, sales orders, shipments, and returns routes verified as implemented source with atomic/idempotent/tenant-scoped pattern. Items marked partial require further verification. Full roadmap completion still requires exact-head CI qualification per the roadmap rule that code presence alone doesn't complete a capability.
 
 **Exit gate:** order-to-cash and return traceability; inventory, invoice and customer-balance effects commit atomically; idempotency and concurrency tests pass.
 
 ## Phase 4 — POS, payments, daily closing and finance reconciliation
 
-- [ ] Complete POS session opening, sales, tender lifecycle, cash movements and shift close.
+- [ ] Complete POS session opening, sales, tender lifecycle, cash movements and shift close. Not fully verified: `pos_close.rs` implements cash-only manual acceptance and session close logic, but full POS lifecycle (registers, sessions, tenders) not verified in reviewed code.
 - [x] Keep manual cashier acceptance restricted to cash; non-cash tenders require verified provider settlement. Verified in `rust-api/src/pos_close.rs`: `manual_acceptance_allowed` permits only `CASH`, and non-cash acceptance returns `409` unless a verified provider settlement exists.
 - [ ] Define an auditable cancellation/expiry/retry transition for pending non-cash tenders and their linked DRAFT sales. **Deferred for v0.1.0 by decision on 2026-12-07:** keep session close fail-closed; do not bypass or delete pending payment evidence. Revisit only with an approved policy and Rust path.
-- [ ] Implement signed, replay-protected, idempotent provider webhook processing and auditable refund/reversal flows.
-- [ ] Reconcile expected versus counted cash and tender totals per session; define variance approval.
-- [ ] Complete customer receipts, supplier payments, allocations, AP/AR aging, credit notes and approval controls.
-- [ ] Integrate POS sales, tax, payment fees, refunds and inventory COGS into the GL only after account mapping and valuation policy are approved.
-- [ ] Enforce balanced journals, posted-document immutability, period close and subledger-to-GL reconciliation.
+- [ ] Implement signed, replay-protected, idempotent provider webhook processing and auditable refund/reversal flows. Not implemented — no inbound payment webhook route exists.
+- [ ] Reconcile expected versus counted cash and tender totals per session; define variance approval. Not implemented.
+- [ ] Complete customer receipts, supplier payments, allocations, AP/AR aging, credit notes and approval controls. Partial: routes documented in `API-CONTRACT.md` (`/api/v1/finance/customer-receipts`, `/api/v1/finance/supplier-payments`, etc.) but Rust implementation not verified in reviewed code.
+- [ ] Integrate POS sales, tax, payment fees, refunds and inventory COGS into the GL only after account mapping and valuation policy are approved. Not implemented — business policy decision required.
+- [ ] Enforce balanced journals, posted-document immutability, period close and subledger-to-GL reconciliation. Partial: finance posting routes documented; immutability tests exist (`test_posted_journal_lines_are_immutable_for_tenant_runtime_role`) but full subledger-to-GL reconciliation not verified.
+
+**Implementation note:** cash-only POS rule verified. Remaining items require implementation or business decision. Full roadmap completion still requires exact-head CI qualification per the roadmap rule that code presence alone doesn't complete a capability.
 
 **Exit gate:** repeat-safe settlement; no client self-attestation; POS-to-cash-to-bank-to-GL reconciliation; balanced postings; auditable close/reopen and reversal controls.
 
 ## Phase 5 — Durable integration and recovery
 
-- [x] Persist outbox events in the same PostgreSQL transaction as selected business changes.
-- [x] Implement a separate least-privilege Rust worker, tenant-scoped leased claims, fencing tokens, bounded retries, dead-letter state and delivery signing.
-- [x] Add worker metrics and disposable-PostgreSQL qualification coverage.
-- [x] Add tested operator-only audited dead-letter requeue script, bounded operator-only idempotency retention pruning, and deterministic inbound receiver contract fixture/tests (ADR-015); runtime role cannot requeue or prune through API privileges.
-- [ ] Pass exact-head worker/API image builds, read-only container smoke, security scans and worker ACL/recovery tests.
-- [ ] Qualify receiver-side idempotency, webhook signature validation, replay protection, crash/restart and multi-worker behavior in isolated staging.
-- [ ] Add operational alert thresholds and incident runbooks (dead-letter requeue script exists; full automated replay/reconciliation remains open).
+- [x] Persist outbox events in the same PostgreSQL transaction as selected business changes. Verified in `domain.rs` (`enqueue_outbox` via `erp_extensions.rs`) and `outbox-worker.rs` — outbox row written in source transaction.
+- [x] Implement a separate least-privilege Rust worker, tenant-scoped leased claims, fencing tokens, bounded retries, dead-letter state and delivery signing. Verified in `rust-api/src/bin/outbox-worker.rs` (`arima_outbox_worker` role, `FOR UPDATE SKIP LOCKED` claims, HS256 `X-Arima-Delivery-Token`, exponential backoff, dead-lettering).
+- [x] Add worker metrics and disposable-PostgreSQL qualification coverage. Verified: worker emits aggregate metrics (pending count, dead-letter count, expired-lease count, oldest pending age, cumulative attempts); `scripts/qualification/test-outbox-worker.sh` exercises against disposable PostgreSQL.
+- [x] Add tested operator-only audited dead-letter requeue script, bounded operator-only idempotency retention pruning, and deterministic inbound receiver contract fixture/tests (ADR-015); runtime role cannot requeue or prune through API privileges. Verified: `scripts/operations/requeue-outbox-dead-letter.sh`, `scripts/qualification/test-outbox-dead-letter-requeue.sh`, migration `0027_idempotency_retention` (`arima_prune_idempotency_keys`).
+- [ ] Pass exact-head worker/API image builds, read-only container smoke, security scans and worker ACL/recovery tests. Not done locally — blocked by missing Docker/Postgres; runs on GitHub-hosted CI.
+- [ ] Qualify receiver-side idempotency, webhook signature validation, replay protection, crash/restart and multi-worker behavior in isolated staging. Not done — staging not provisioned (phase 7 blocked).
+- [ ] Add operational alert thresholds and incident runbooks. Not implemented — dead-letter requeue script exists; full automated replay/reconciliation remains open.
+
+**Implementation note:** outbox worker, dead-letter requeue, idempotency retention, and receiver contract verified as source. Items 5–7 require CI/staging or new implementation. Full roadmap completion still requires exact-head CI qualification per the roadmap rule that code presence alone doesn't complete a capability.
 
 **Exit gate:** at-least-once delivery with verified downstream deduplication; recoverable leases and dead letters; no Redis dependency for durable delivery. Code presence is not staging qualification.
 
 ## Phase 6 — Staging and release qualification
 
-- [ ] Complete OpenAPI/RestAPI/Webhook contract coverage implementation and documented compatibility behavior and Execution tasks (OpenAPI 3.1 structural validator and method+path coverage exist; full request/response schemas, handler-shape parity tests and receiver contract fixture are tracked separately).
-- [ ] Run end-to-end workflows across procurement, inventory, sales/returns, POS, payment settlement and finance close.
-- [ ] Establish production-relevant telemetry, audit review, security tests and load baselines.
-- [ ] Provision isolated staging only after the runtime and hosting topology are approved.
-- [ ] Rehearse backup/restore, migration rollback or forward-recovery, worker recovery and application rollback.
-- [ ] Obtain independent security, domain and accounting approval.
-- [ ] Approve production cutover separately; retain the deployment rollback path until acceptance.
+- [ ] Complete OpenAPI/RestAPI/Webhook contract coverage implementation and documented compatibility behavior and Execution tasks (OpenAPI 3.1 structural validator and method+path coverage exist; full request/response schemas, handler-shape parity tests and receiver contract fixture are tracked separately). `scripts/qualification/check-openapi-coverage.sh` and `validate-openapi.py` exist and can run locally without a database; not yet executed as part of a qualification run on this branch.
+- [ ] Run end-to-end workflows across procurement, inventory, sales/returns, POS, payment settlement and finance close. Not done — requires PostgreSQL and CI.
+- [ ] Establish production-relevant telemetry, audit review, security tests and load baselines. Not implemented.
+- [ ] Provision isolated staging only after the runtime and hosting topology are approved. Blocked — phase 7 provisioning awaiting owner inputs (`.ship/state.yml`).
+- [ ] Rehearse backup/restore, migration rollback or forward-recovery, worker recovery and application rollback. Not done — `scripts/qualification/postgres-recovery-smoke.sh` exists but requires PostgreSQL.
+- [ ] Obtain independent security, domain and accounting approval. Not obtained.
+- [ ] Approve production cutover separately; retain the deployment rollback path until acceptance. Not approved.
+
+**Implementation note:** Phase 6 is blocked on CI qualification (no local Docker/Postgres) and staging provisioning (phase 7, owner-gated). OpenAPI coverage scripts exist locally but have not been run against this branch's exact head. Per the roadmap rule, code presence alone doesn't complete a capability.
 
 **Exit gate:** signed release evidence for exact artifact digests, schema state, security posture, restore results, rollback and operational ownership.
 

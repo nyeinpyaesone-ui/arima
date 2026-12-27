@@ -20,9 +20,9 @@ bash scripts/arima-rust.sh down   # stop API+nginx, preserve postgres volume
 bash scripts/arima-rust.sh logs   # follow app-1/app-2/nginx logs
 ```
 
-`check` runs inside `app-1` via Compose and needs `RUST_DATABASE_URL`. DB-backed `cargo test` fails closed when `ARIMA_DB_ADMIN_URL`/`RUST_DATABASE_URL` are missing. Pytest DB tests skip without DB env; `ARIMA_REQUIRE_DB_TESTS=1` makes missing DB env fail (`tests/conftest.py`). Qualification: `scripts/qualification/run-rust-qualification.sh` (needs `RUST_DATABASE_URL`, `cargo`, `psql`, `pg_isready`).
+`check` runs inside `app-1` via Compose and needs `RUST_DATABASE_URL`. DB-backed `cargo test` fails closed when required DB env is missing: `RUST_DATABASE_URL` for readiness/handler tests, `ARIMA_DB_ADMIN_URL` for direct-DB fixtures, `ARIMA_OUTBOX_DATABASE_URL` for outbox tests. Pytest DB tests skip without DB env; `ARIMA_REQUIRE_DB_TESTS=1` / `ARIMA_REQUIRE_OUTBOX_TEST=1` turns skips into failures. Qualification: `scripts/qualification/run-rust-qualification.sh` (needs `RUST_DATABASE_URL`, `cargo`, `psql`, `pg_isready`).
 
-`arima-rust.sh` auto-detects Docker Compose v2, then Podman; force with `ARIMA_CONTAINER_RUNTIME=docker|podman`. Never publish PostgreSQL on a public interface; never put admin/migrator credentials in the API container; do not remove the `arima-postgres-data` volume.
+`arima-rust.sh` auto-detects Docker Compose v2, then Podman; force with `ARIMA_CONTAINER_RUNTIME=docker|podman`. Never publish PostgreSQL on a public interface; never put admin/migrator credentials in the API container; never commit `.devcontainer/.env` (unique local credentials, regenerate with `--generate-env-only`); do not remove the `arima-postgres-data` volume (destroys local DB state).
 
 ## Testing & quality
 
@@ -31,7 +31,7 @@ bash scripts/arima-rust.sh logs   # follow app-1/app-2/nginx logs
 - `cargo test --manifest-path rust-api/Cargo.toml --locked --all-targets --all-features` (DB-backed; see prerequisites above)
 - `.venv/bin/ruff check app migrations tests` and `.venv/bin/pytest` (`testpaths = ["tests"]`, `pythonpath = ["."]`, ruff line-length 100)
 
-`cargo test` / `cargo clippy` require `--locked`. The crate is bin-only: not-yet-wired public scaffolding needs `#[allow(dead_code)]` plus tests.
+`cargo test` / `cargo clippy` require `--locked`. The crate is bin-only: not-yet-wired public scaffolding needs `#[allow(dead_code)]` plus tests. Run a single Rust test with `cargo test --manifest-path rust-api/Cargo.toml --locked --all-targets --all-features -- <name-substring>`; run a single Python test with `.venv/bin/pytest <node-id>` (e.g. `tests/test_health.py::test_liveness_endpoint`). Build the separate outbox-worker binary with `cargo build --manifest-path rust-api/Cargo.toml --locked --release --bin outbox-worker`.
 
 ## Data fetching & network boundaries
 

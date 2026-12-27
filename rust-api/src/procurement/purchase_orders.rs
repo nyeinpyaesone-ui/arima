@@ -87,7 +87,11 @@ pub(super) async fn create_purchase_order(
             .into_response();
     }
     let IdempotencyResult::New(idem_id) = claim else {
-        unreachable!()
+        return domain::error_response(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "idempotency outcome unavailable",
+        )
+        .into_response();
     };
     let supplier_active = sqlx::query_scalar::<_, bool>(
         "SELECT is_active FROM suppliers WHERE tenant_id=$1 AND id=$2 FOR UPDATE",
@@ -341,7 +345,11 @@ pub(super) async fn approve_purchase_order(
             .into_response();
     }
     let IdempotencyResult::New(idem_id) = claim else {
-        unreachable!()
+        return domain::error_response(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "idempotency outcome unavailable",
+        )
+        .into_response();
     };
     let row = sqlx::query("UPDATE purchase_orders SET status='APPROVED',approved_by=$3,approved_at=now() WHERE tenant_id=$1 AND id=$2 AND status='DRAFT' AND EXISTS (SELECT 1 FROM purchase_order_lines WHERE tenant_id=$1 AND purchase_order_id=$2) RETURNING id,order_number")
         .bind(principal.tenant_id).bind(order_id).bind(principal.user_id).fetch_optional(&mut *tx).await;

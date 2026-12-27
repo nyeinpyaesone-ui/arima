@@ -125,7 +125,10 @@ async fn map_ledger_account(
             .into_response();
     }
     let IdempotencyResult::New(iid) = claim else {
-        unreachable!()
+        return domain::error_response(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "idempotency outcome unavailable",
+        );
     };
     let account = sqlx::query(
         "SELECT account_type,is_active FROM accounts WHERE tenant_id=$1 AND id=$2 FOR UPDATE",
@@ -246,7 +249,10 @@ async fn create_account(
             .into_response();
     }
     let IdempotencyResult::New(iid) = claim else {
-        unreachable!()
+        return domain::error_response(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "idempotency outcome unavailable",
+        );
     };
     let id = Uuid::new_v4();
     if sqlx::query("INSERT INTO bank_accounts(id,tenant_id,code,name,bank_name,account_reference,currency) VALUES($1,$2,$3,$4,$5,$6,$7)")
@@ -365,7 +371,10 @@ async fn import_statement_lines(
             .into_response();
     }
     let IdempotencyResult::New(iid) = claim else {
-        unreachable!()
+        return domain::error_response(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "idempotency outcome unavailable",
+        );
     };
     let mut ids = Vec::with_capacity(input.lines.len());
     for line in &input.lines {
@@ -555,7 +564,10 @@ async fn create_reconciliation(
             .into_response();
     }
     let IdempotencyResult::New(idempotency_id) = claim else {
-        unreachable!()
+        return domain::error_response(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "idempotency outcome unavailable",
+        );
     };
 
     let bank = sqlx::query(

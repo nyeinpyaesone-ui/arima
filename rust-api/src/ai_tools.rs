@@ -114,6 +114,16 @@ pub fn validate_tool_call(call: &ToolCall) -> bool {
     !args.query.trim().is_empty() && args.query.len() <= 120
 }
 
+/// Escape a user-supplied substring for use as a `LIKE`/`ILIKE` pattern
+/// with `ESCAPE '\'`: `\`, `%` and `_` become literals, not wildcards.
+fn like_contains_pattern(query: &str) -> String {
+    let escaped = query
+        .replace('\\', "\\\\")
+        .replace('%', "\\%")
+        .replace('_', "\\_");
+    format!("%{escaped}%")
+}
+
 pub async fn execute_read_tool(
     pool: &PgPool,
     ai_pool: Option<&PgPool>,
@@ -130,7 +140,7 @@ pub async fn execute_read_tool(
         serde_json::from_value(call.arguments.clone()).map_err(|_| StatusCode::BAD_REQUEST)?;
     let query = args.query.trim();
     let query_hash = crate::domain::sha256_hex(query.as_bytes());
-    let pattern = format!("%{query}%");
+    let pattern = like_contains_pattern(query);
 
     let mut tx = pool
         .begin()
@@ -181,7 +191,7 @@ pub async fn execute_read_tool(
         let fetched = sqlx::query(
             "SELECT id,code,name,is_active
              FROM suppliers
-             WHERE tenant_id=$1 AND (code ILIKE $2 OR name ILIKE $2)
+             WHERE tenant_id=$1 AND (code ILIKE $2 ESCAPE '\' OR name ILIKE $2 ESCAPE '\')
              ORDER BY code
              LIMIT 20",
         )
@@ -199,7 +209,7 @@ pub async fn execute_read_tool(
         sqlx::query(
             "SELECT id,code,name,is_active
              FROM suppliers
-             WHERE tenant_id=$1 AND (code ILIKE $2 OR name ILIKE $2)
+             WHERE tenant_id=$1 AND (code ILIKE $2 ESCAPE '\' OR name ILIKE $2 ESCAPE '\')
              ORDER BY code
              LIMIT 20",
         )
@@ -344,5 +354,13 @@ mod tests {
         assert_eq!(call.entity_id, call_id);
         assert_eq!(call.executed_action, "mcp.tool.executed");
         assert_eq!(call.denied_action, "mcp.tool.denied");
+    }
+
+    #[test]
+    fn like_contains_pattern_escapes_wildcards() {
+        assert_eq!(like_contains_pattern("Acme"), "%Acme%");
+        assert_eq!(like_contains_pattern("50%_off\\"), r"%50\%\_off\\%");
+        assert_eq!(like_contains_pattern("%"), r"%\%%");
+        assert_eq!(like_contains_pattern("_"), r"%\_%");
     }
 }

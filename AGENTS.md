@@ -2,12 +2,21 @@
 
 Compact, high-signal instructions for agents working in this repo. `README.md` is orientation; `docs/agents/` owns engineering policy; `docs/software/user/` is end-user guidance. Keep this file stable: volatile facts (toolchain versions, migration head) are referenced, not duplicated, so routine changes don't churn it.
 
+## Source-of-truth order
+
+- `docs/software/integration/ERP-DOMAIN-REQUIREMENTS.md` owns enterprise domain scope and requirements; `docs/software/operations/ERP-IMPLEMENTATION-ROADMAP.md` owns MVP scope, implementation order, status, blockers and acceptance evidence.
+- `docs/software/architecture/` and its ADRs own technical boundaries and approved decisions.
+- This file indexes repository rules; `docs/agents/ENGINEERING-PLAYBOOK.md` and `docs/agents/CODING-STANDARDS.md` own engineering execution and review policy.
+- `README.md` is orientation only. Historical audits, `.ship/` snapshots and release-evidence records do not override current source documents or qualify a newer commit.
+
 ## Canonical stack (modular monolith)
 
-- `rust-api/` — bin-only Axum crate `arima-api` v0.1.0 (`publish = false`). Canonical backend. `rust-api/src/bin/outbox-worker.rs` is a separate binary built by root `Dockerfile.outbox-worker`.
-- `app/` — Python/FastAPI v1.0.0 parity runtime, cutover roadmap-gated.
+- `rust-api/` — bin-only Axum crate `arima-api` (`publish = false`). Canonical backend. `rust-api/src/bin/outbox-worker.rs` is a separate binary built by root `Dockerfile.outbox-worker`.
+- `app/` — Python/FastAPI parity runtime, cutover roadmap-gated.
 - `web/` — vanilla HTML/CSS/JS embedded with `include_str!`, served at `/app/`.
 - PostgreSQL is authoritative; Alembic `migrations/` is the single schema lineage. SQLx is the Rust data-access layer — not a second migration system. Do not add SQLx migrations.
+- **API contract:** `api/openapi.yaml`. Business routes omit `/api/v1` in `.route(...)` and are nested under `/api/v1` by `rust-api/src/main.rs`; `/api/v1/me` and service routes are top-level. Rules: `docs/software/integration/API-CONTRACT.md`, `docs/agents/ENGINEERING-PLAYBOOK.md`.
+- **AI boundary is app-layer only:** allowlisted read-only tool calls (fixed arg schema, permission-checked, tenant-scoped); no MCP endpoint wired. Tool reads use the separate `arima_ai` pool when `ARIMA_DB_AI_URL` is set (`rust-api/src/main.rs`), otherwise the main application pool; tenant context stays transaction-local on either connection. Keep `#[allow(dead_code)]` markers and tests on not-yet-wired scaffolding until an endpoint calls them.
 
 ## Local development
 
@@ -30,6 +39,7 @@ bash scripts/arima-rust.sh logs   # follow app-1/app-2/nginx logs
 - `cargo clippy --manifest-path rust-api/Cargo.toml --locked --all-targets --all-features -- -D warnings`
 - `cargo test --manifest-path rust-api/Cargo.toml --locked --all-targets --all-features` (DB-backed; see prerequisites above)
 - `.venv/bin/ruff check app migrations tests` and `.venv/bin/pytest` (`testpaths = ["tests"]`, `pythonpath = ["."]`, ruff line-length 100)
+- `scripts/qualification/check-openapi-coverage.sh` matches every `.route("...")` literal under `rust-api/src` (including tests) against `api/openapi.yaml` — never add fake routes in test modules; use `.fallback()`.
 
 `cargo test` / `cargo clippy` require `--locked`. The crate is bin-only: not-yet-wired public scaffolding needs `#[allow(dead_code)]` plus tests. Run a single Rust test with `cargo test --manifest-path rust-api/Cargo.toml --locked --all-targets --all-features -- <name-substring>`; run a single Python test with `.venv/bin/pytest <node-id>` (e.g. `tests/test_health.py::test_liveness_endpoint`). Build the separate outbox-worker binary with `cargo build --manifest-path rust-api/Cargo.toml --locked --release --bin outbox-worker`.
 
@@ -45,7 +55,13 @@ bash scripts/arima-rust.sh logs   # follow app-1/app-2/nginx logs
 
 ## CI
 
-GitHub-hosted `ubuntu-24.04` with digest-pinned Postgres:17 + Redis:7.4 service containers. Main workflow: `.github/workflows/arima-core-qualification.yml`. Others: `rust-clippy.yml`, `secret-scan.yml`, `dockerhub-publish.yml`, `kubernetes-staging-manifest-validation.yml`, `php-integration.yml`, `redis-qualification.yml`, `release.yml`, `hadolint.yml`, `security-scans.yml`, `dependency-security.yml`. Staging deploy target is Kubernetes (ADR-011, ADR-014); `.ship/` owns gate state — never hand-edit gate fields.
+GitHub-hosted `ubuntu-24.04` with digest-pinned Postgres:17 + Redis:7.4 service containers. Main workflow: `.github/workflows/arima-core-qualification.yml`; full inventory: `docs/software/operations/github-actions.md`; delivery procedure: `docs/software/operations/delivery-pipeline.md`. Staging deploy target is Kubernetes (ADR-011, ADR-014); `.ship/` owns gate state — never hand-edit gate fields.
+
+## Git discipline
+
+- Multiple sessions may share this repo via worktrees: run `git worktree list` and `git status` before committing, and do your work in your own worktree (`git worktree add`) — do not switch the shared checkout's branch or commit into a tree dirtied by another session.
+- The commit hook runs a gitleaks scan of the staged diff (`.pre-commit-config.yaml`); never bypass it with `--no-verify` — the CI secret-scan job is the enforced backstop.
+- `git push *` and `gh pr merge *` prompt for approval (`opencode.json` permissions); approval is per action, not blanket.
 
 ## Non-negotiable constraints
 

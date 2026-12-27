@@ -129,7 +129,10 @@ async fn create_return(
         return (StatusCode::from_u16(st).unwrap_or(StatusCode::OK), Json(b)).into_response();
     }
     let IdempotencyResult::New(iid) = claim else {
-        unreachable!()
+        return domain::error_response(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "idempotency outcome unavailable",
+        );
     };
     let source_table = if is_sales {
         "sales_shipments"
@@ -334,7 +337,10 @@ async fn post_return(
         return (StatusCode::from_u16(st).unwrap_or(StatusCode::OK), Json(b)).into_response();
     }
     let IdempotencyResult::New(iid) = claim else {
-        unreachable!()
+        return domain::error_response(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "idempotency outcome unavailable",
+        );
     };
     let source_col = if is_sales {
         "shipment_id"

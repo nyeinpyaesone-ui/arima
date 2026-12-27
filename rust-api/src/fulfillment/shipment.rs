@@ -80,7 +80,10 @@ pub(super) async fn create_shipment(
         return (StatusCode::from_u16(st).unwrap_or(StatusCode::OK), Json(b)).into_response();
     }
     let IdempotencyResult::New(iid) = claim else {
-        unreachable!()
+        return domain::error_response(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "idempotency outcome unavailable",
+        );
     };
     let order =
         sqlx::query("SELECT status FROM sales_orders WHERE tenant_id=$1 AND id=$2 FOR UPDATE")
@@ -175,7 +178,10 @@ pub(super) async fn post_shipment(
         return (StatusCode::from_u16(st).unwrap_or(StatusCode::OK), Json(b)).into_response();
     }
     let IdempotencyResult::New(iid) = claim else {
-        unreachable!()
+        return domain::error_response(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "idempotency outcome unavailable",
+        );
     };
     let header=sqlx::query("SELECT sales_order_id,warehouse_id,status FROM sales_shipments WHERE tenant_id=$1 AND id=$2 FOR UPDATE").bind(p.tenant_id).bind(id).fetch_optional(&mut *tx).await;
     let Ok(Some(hdr)) = header else {

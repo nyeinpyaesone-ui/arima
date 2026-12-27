@@ -236,7 +236,10 @@ async fn post_invoice(
             .into_response();
     }
     let IdempotencyResult::New(idempotency_id) = claim else {
-        unreachable!()
+        return domain::error_response(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "idempotency outcome unavailable",
+        );
     };
 
     let invoice_sql = format!(

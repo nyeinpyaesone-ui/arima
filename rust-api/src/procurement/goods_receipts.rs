@@ -174,9 +174,26 @@ pub(super) async fn post_goods_receipt(
             .bind(&line.quantity).execute(&mut *tx).await.is_err() {
             return domain::error_response(StatusCode::CONFLICT, "purchase order receipt quantity update failed").into_response();
         }
-        if sqlx::query("INSERT INTO goods_receipt_lines(id,tenant_id,goods_receipt_id,purchase_order_line_id,warehouse_id,item_id,quantity,stock_movement_id) VALUES($1,$2,$3,$4,$5,$6,$7::numeric,$8)")
+        // Validate UOM belongs to this tenant if provided.
+        if let Some(uom_id) = line.uom_id {
+            let uom_exists = sqlx::query_scalar::<_, bool>(
+                "SELECT is_active FROM units_of_measure WHERE tenant_id=$1 AND id=$2",
+            )
+            .bind(principal.tenant_id)
+            .bind(uom_id)
+            .fetch_optional(&mut *tx)
+            .await;
+            if !matches!(uom_exists, Ok(Some(true))) {
+                return domain::error_response(
+                    StatusCode::CONFLICT,
+                    "UOM is inactive or not found in this tenant",
+                )
+                .into_response();
+            }
+        }
+        if sqlx::query("INSERT INTO goods_receipt_lines(id,tenant_id,goods_receipt_id,purchase_order_line_id,warehouse_id,item_id,quantity,uom_id,stock_movement_id) VALUES($1,$2,$3,$4,$5,$6,$7::numeric,$8,$9)")
             .bind(Uuid::new_v4()).bind(principal.tenant_id).bind(receipt_id).bind(line.purchase_order_line_id)
-            .bind(line.warehouse_id).bind(item_id).bind(&line.quantity).bind(movement_id)
+            .bind(line.warehouse_id).bind(item_id).bind(&line.quantity).bind(line.uom_id).bind(movement_id)
             .execute(&mut *tx).await.is_err() {
             return domain::error_response(StatusCode::CONFLICT, "goods receipt line rejected").into_response();
         }
@@ -250,7 +267,7 @@ pub(super) async fn list_goods_receipts(
             return domain::error_response(status, "authorization failed").into_response();
         }
     };
-    let rows = sqlx::query("SELECT gr.id,gr.receipt_number,gr.purchase_order_id,gr.status,gr.received_at::text,COALESCE((SELECT jsonb_agg(jsonb_build_object('id',gl.id,'item_id',gl.item_id,'quantity',gl.quantity::text,'warehouse_id',gl.warehouse_id) ORDER BY gl.id) FROM goods_receipt_lines gl WHERE gl.tenant_id=gr.tenant_id AND gl.goods_receipt_id=gr.id),'[]'::jsonb) AS lines FROM goods_receipts gr WHERE gr.tenant_id=$1 ORDER BY gr.received_at DESC LIMIT 500")
+    let rows = sqlx::query("SELECT gr.id,gr.receipt_number,gr.purchase_order_id,gr.status,gr.received_at::text,COALESCE((SELECT jsonb_agg(jsonb_build_object('id',gl.id,'item_id',gl.item_id,'quantity',gl.quantity::text,'warehouse_id',gl.warehouse_id,'uom_id',gl.uom_id) ORDER BY gl.id) FROM goods_receipt_lines gl WHERE gl.tenant_id=gr.tenant_id AND gl.goods_receipt_id=gr.id),'[]'::jsonb) AS lines FROM goods_receipts gr WHERE gr.tenant_id=$1 ORDER BY gr.received_at DESC LIMIT 500")
         .bind(principal.tenant_id).fetch_all(&mut *tx).await;
     match rows {
         Ok(rows) => Json(Value::Array(rows.iter().map(|row| json!({

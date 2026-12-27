@@ -272,7 +272,7 @@ pub(super) async fn get_purchase_order(
     };
     let lines = sqlx::query(
         "SELECT id,line_number,item_id,COALESCE(description,'') AS description,
-                quantity_ordered::text,quantity_received::text,unit_price::text
+                quantity_ordered::text,quantity_received::text,unit_price::text,uom_id
          FROM purchase_order_lines
          WHERE tenant_id=$1 AND purchase_order_id=$2
          ORDER BY line_number",
@@ -302,7 +302,8 @@ pub(super) async fn get_purchase_order(
             "description": line.get::<String, _>("description"),
             "quantity_ordered": line.get::<String, _>("quantity_ordered"),
             "quantity_received": line.get::<String, _>("quantity_received"),
-            "unit_price": line.get::<String, _>("unit_price")
+            "unit_price": line.get::<String, _>("unit_price"),
+            "uom_id": line.get::<Option<Uuid>, _>("uom_id"),
         })).collect::<Vec<_>>()
     }))
     .into_response()

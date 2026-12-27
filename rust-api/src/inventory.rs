@@ -409,6 +409,32 @@ async fn movement(
         )
         .into_response();
     }
+    // Application-level overselling guard: reject stock issues that would
+    // drive quantity_on_hand below zero. The DB trigger is the final defense,
+    // but checking here fails fast with a clear error and serializes concurrent
+    // issues on the same balance row via FOR UPDATE.
+    if kind == "ISSUE" {
+        let sufficient: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM stock_balances
+             WHERE tenant_id=$1 AND warehouse_id=$2 AND item_id=$3
+               AND quantity_on_hand >= $4::numeric
+             FOR UPDATE",
+        )
+        .bind(p.tenant_id)
+        .bind(input.warehouse_id)
+        .bind(input.item_id)
+        .bind(&input.quantity)
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap_or(0);
+        if sufficient == 0 {
+            return domain::error_response(
+                StatusCode::CONFLICT,
+                "insufficient stock: requested quantity exceeds available on-hand balance",
+            )
+            .into_response();
+        }
+    }
     let (movement, direction) = if kind == "RECEIPT" {
         ("RECEIPT", "IN")
     } else {

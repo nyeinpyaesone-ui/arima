@@ -61,6 +61,10 @@ pub(crate) fn routes() -> Router<AppState> {
             "/pos/sessions/{session_id}/cash-movements",
             post(create_cash_movement),
         )
+        .route(
+            "/pos/sessions/{session_id}/approve_variance",
+            post(approve_variance),
+        )
 }
 
 async fn close_session(
@@ -196,6 +200,112 @@ async fn close_session(
         actor.tenant_id,
         actor.user_id,
         "pos_session.closed",
+        "pos_session",
+        session_id,
+        body.clone(),
+    )
+    .await
+    .is_err()
+        || domain::complete_idempotency(&mut tx, idempotency_id, 200, body.clone())
+            .await
+            .is_err()
+    {
+        return domain::error_response(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "audit/idempotency write failed",
+        );
+    }
+    if tx.commit().await.is_err() {
+        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+    }
+    (StatusCode::OK, Json(body)).into_response()
+}
+
+async fn approve_variance(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(session_id): Path<Uuid>,
+) -> Response {
+    let Some(pool) = state.database else {
+        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+    };
+    let principal = match domain::authorize(&headers, &pool, "pos.sessions.variance_approve").await
+    {
+        Ok(value) => value,
+        Err(status) => return domain::error_response(status, "authorization failed"),
+    };
+    let key = match idempotency_key(&headers) {
+        Ok(value) => value,
+        Err(status) => return domain::error_response(status, "valid Idempotency-Key required"),
+    };
+    let request = json!({"session_id": session_id, "action": "approve_variance"});
+    let mut tx = match domain::begin_tenant(&pool, principal.tenant_id).await {
+        Ok(value) => value,
+        Err(status) => return domain::error_response(status, "database unavailable"),
+    };
+    let actor = match domain::authorize_principal(&principal, "pos.sessions.variance_approve") {
+        Ok(value) => value,
+        Err(status) => return domain::error_response(status, "authorization failed"),
+    };
+    let claim = match domain::claim_idempotency(&mut tx, actor.tenant_id, key, &request).await {
+        Ok(value) => value,
+        Err(status) => return domain::error_response(status, "idempotency conflict"),
+    };
+    if let IdempotencyResult::Replay(status, body) = claim {
+        return (
+            StatusCode::from_u16(status).unwrap_or(StatusCode::OK),
+            Json(body),
+        )
+            .into_response();
+    }
+    let IdempotencyResult::New(idempotency_id) = claim else {
+        unreachable!()
+    };
+
+    let session = sqlx::query(
+        "SELECT status, variance_approved FROM pos_sessions WHERE tenant_id=$1 AND id=$2 FOR UPDATE",
+    )
+    .bind(actor.tenant_id)
+    .bind(session_id)
+    .fetch_optional(&mut *tx)
+    .await;
+    let Ok(Some(session)) = session else {
+        return domain::error_response(StatusCode::NOT_FOUND, "POS session not found");
+    };
+    if session.get::<String, _>("status") != "CLOSED" {
+        return domain::error_response(
+            StatusCode::CONFLICT,
+            "only closed sessions can have their variance approved",
+        );
+    }
+    if session.get::<bool, _>("variance_approved") {
+        return domain::error_response(StatusCode::CONFLICT, "variance has already been approved");
+    }
+
+    let updated = sqlx::query(
+        "UPDATE pos_sessions SET variance_approved=true WHERE tenant_id=$1 AND id=$2 RETURNING id, expected_cash::text, closing_cash::text, cash_variance::text",
+    )
+    .bind(actor.tenant_id)
+    .bind(session_id)
+    .fetch_optional(&mut *tx)
+    .await;
+    let Ok(Some(row)) = updated else {
+        return domain::error_response(StatusCode::CONFLICT, "session could not be updated");
+    };
+
+    let body = json!({
+        "session_id": session_id,
+        "status": "CLOSED",
+        "variance_approved": true,
+        "expected_cash": row.get::<String, _>("expected_cash"),
+        "closing_cash": row.get::<String, _>("closing_cash"),
+        "cash_variance": row.get::<String, _>("cash_variance"),
+    });
+    if domain::audit(
+        &mut tx,
+        actor.tenant_id,
+        actor.user_id,
+        "pos_session.variance_approved",
         "pos_session",
         session_id,
         body.clone(),

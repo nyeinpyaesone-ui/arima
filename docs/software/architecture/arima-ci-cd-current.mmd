@@ -1,0 +1,71 @@
+flowchart LR
+    %% ========================================================================
+    # ARIMA v0.1.0 — Actual CI/CD / deployment flow (verified against repo)
+    #
+    # This diagram reflects the implemented flow, not a target state.
+    # Key deviations from generic enterprise CI/CD:
+    #   - No auto-deploy on main push; only Docker Hub dev tags publish
+    #   - Staging deploy is manual workflow_dispatch (phase 7 blocked)
+    #   - Production is Python on Railway; Rust cutover not approved
+    #   - No feature flags, no kill switch, no auto-rollout
+    # ========================================================================
+
+    %% 1. Author
+    subgraph AUTH["📝 Author · Local"]
+        EDIT["edit · commit locally"]
+        PUSH["git push origin main"]
+    end
+
+    %% 2. CI
+    subgraph CI["☁️ CI · GitHub Actions (ubuntu-24.04)"]
+        FMT["cargo fmt --check"]
+        CLIPPY["cargo clippy -D warnings"]
+        TEST["cargo test (DB-backed)"]
+        BUILD["cargo build --release"]
+        TEST_PY["pytest (Python parity)"]
+        TRIVY["Trivy container scan"]
+        SECRET["secret-scan (gitleaks full history)"]
+    end
+
+    %% 3. Publish
+    subgraph PUBLISH["📦 Publish · Tag-driven release / dev tags"]
+        TAG["git tag vX.Y.Z"]
+        QUAL["core qualification on tag"]
+        PUBLISH["publish to GHCR<br/>digest + SBOM + provenance"]
+        DOCKERHUB["Docker Hub dev tag<br/>(:<short-sha>, :latest on main push)"]
+    end
+
+    %% 4. Deploy (staging only, manual)
+    subgraph DEPLOY["🚀 Deploy · Manual Staging Only"]
+        DISPATCH["workflow_dispatch: kubernetes-staging<br/>(deploy=true, confirm=arima-staging)"]
+        PREFLIGHT["staging-deploy-preflight.py<br/>(default-deny NetworkPolicy, digest pin)"]
+        STAGE["apply to arima-staging<br/>(digest-pinned images)"]
+    end
+
+    %% 5. Production (Python on Railway)
+    subgraph PROD["🐍 Production · Python on Railway"]
+        RAILWAY["Python compatibility runtime<br/>(ARIMA Ops / production)"]
+    end
+
+    %% Flows
+    AUTH --> PUSH --> FMT
+    FMT --> CLIPPY --> TEST --> BUILD --> TEST_PY --> TRIVY --> SECRET
+    TEST_PY --> QUAL
+    TAG --> QUAL --> PUBLISH
+    PUBLISH --> DOCKERHUB
+    PUSH --> DOCKERHUB
+    DISPATCH --> PREFLIGHT --> STAGE
+    STAGE -.-> PROD
+    PROD -.-> AUTH
+
+    %% Styling
+    classDef author fill:#fff4e6,stroke:#c96,color:#630
+    classDef ci fill:#e3f2fd,stroke:#1565c0,color:#0d3b
+    classDef publish fill:#e3f2fd,stroke:#1565c0,color:#0d3b
+    classDef deploy fill:#fff3e0,stroke:#f57c00,color:#bf360c
+    classDef prod fill:#ffebee,stroke:#c62828,color:#b71c1c
+    class EDIT,PUSH author
+    class FMT,CLIPPY,TEST,BUILD,TEST_PY,TRIVY,SECRET,QUAL ci
+    class PUBLISH,DOCKERHUB publish
+    class DISPATCH,PREFLIGHT,STAGE deploy
+    class RAILWAY prod

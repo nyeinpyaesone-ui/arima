@@ -244,7 +244,11 @@ async fn create_budget(
             .into_response();
     }
     let IdempotencyResult::New(iid) = claim else {
-        unreachable!()
+        return domain::error_response(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "idempotency outcome unavailable",
+        )
+        .into_response();
     };
     let id = Uuid::new_v4();
     let r = sqlx::query(
@@ -334,7 +338,11 @@ async fn add_budget_line(
             .into_response();
     }
     let IdempotencyResult::New(iid) = claim else {
-        unreachable!()
+        return domain::error_response(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "idempotency outcome unavailable",
+        )
+        .into_response();
     };
     let b = sqlx::query("SELECT status FROM budgets WHERE tenant_id=$1 AND id=$2 FOR UPDATE")
         .bind(p.tenant_id)
@@ -449,7 +457,11 @@ async fn approve_budget(
             .into_response();
     }
     let IdempotencyResult::New(iid) = claim else {
-        unreachable!()
+        return domain::error_response(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "idempotency outcome unavailable",
+        )
+        .into_response();
     };
     let b = sqlx::query("SELECT status FROM budgets WHERE tenant_id=$1 AND id=$2 FOR UPDATE")
         .bind(p.tenant_id)
@@ -557,7 +569,11 @@ async fn lock_budget(
             .into_response();
     }
     let IdempotencyResult::New(iid) = claim else {
-        unreachable!()
+        return domain::error_response(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "idempotency outcome unavailable",
+        )
+        .into_response();
     };
     let b = sqlx::query("SELECT status FROM budgets WHERE tenant_id=$1 AND id=$2 FOR UPDATE")
         .bind(p.tenant_id)
@@ -776,7 +792,11 @@ async fn create_encumbrance(
             .into_response();
     }
     let IdempotencyResult::New(iid) = claim else {
-        unreachable!()
+        return domain::error_response(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "idempotency outcome unavailable",
+        )
+        .into_response();
     };
     let b = sqlx::query("SELECT status FROM budgets WHERE tenant_id=$1 AND id=$2 FOR UPDATE")
         .bind(p.tenant_id)
@@ -891,7 +911,11 @@ async fn add_encumbrance_line(
             .into_response();
     }
     let IdempotencyResult::New(iid) = claim else {
-        unreachable!()
+        return domain::error_response(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "idempotency outcome unavailable",
+        )
+        .into_response();
     };
     let e = sqlx::query(
         "SELECT status,budget_id FROM encumbrances WHERE tenant_id=$1 AND id=$2 FOR UPDATE",

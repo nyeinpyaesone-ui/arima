@@ -96,7 +96,11 @@ pub(super) async fn post_goods_receipt(
             .into_response();
     }
     let IdempotencyResult::New(idem_id) = claim else {
-        unreachable!()
+        return domain::error_response(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "idempotency outcome unavailable",
+        )
+        .into_response();
     };
     let order =
         sqlx::query("SELECT status FROM purchase_orders WHERE tenant_id=$1 AND id=$2 FOR UPDATE")

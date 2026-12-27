@@ -192,7 +192,11 @@ async fn create_warehouse(
             .into_response();
     }
     let IdempotencyResult::New(iid) = claim else {
-        unreachable!()
+        return domain::error_response(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "idempotency outcome unavailable",
+        )
+        .into_response();
     };
     let id = Uuid::new_v4();
     let r = sqlx::query(
@@ -300,7 +304,11 @@ async fn create_item(
             .into_response();
     }
     let IdempotencyResult::New(iid) = claim else {
-        unreachable!()
+        return domain::error_response(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "idempotency outcome unavailable",
+        )
+        .into_response();
     };
     let id = Uuid::new_v4();
     let r=sqlx::query("INSERT INTO inventory_items(id,tenant_id,sku,name,base_uom,reorder_point,safety_stock) VALUES($1,$2,$3,$4,$5,$6::numeric,$7::numeric)")
@@ -397,7 +405,11 @@ async fn movement(
             .into_response();
     }
     let IdempotencyResult::New(iid) = claim else {
-        unreachable!()
+        return domain::error_response(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "idempotency outcome unavailable",
+        )
+        .into_response();
     };
     let id = Uuid::new_v4();
     let active=sqlx::query_scalar::<_,i64>("SELECT count(*) FROM warehouses w JOIN inventory_items i ON i.tenant_id=w.tenant_id WHERE w.tenant_id=$1 AND w.id=$2 AND i.id=$3 AND w.is_active AND i.is_active")
@@ -535,7 +547,11 @@ async fn reserve_stock(
             .into_response();
     }
     let IdempotencyResult::New(iid) = claim else {
-        unreachable!()
+        return domain::error_response(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "idempotency outcome unavailable",
+        )
+        .into_response();
     };
     let active=sqlx::query_scalar::<_,i64>("SELECT count(*) FROM warehouses w JOIN inventory_items i ON i.tenant_id=w.tenant_id WHERE w.tenant_id=$1 AND w.id=$2 AND i.id=$3 AND w.is_active AND i.is_active")
         .bind(p.tenant_id).bind(input.warehouse_id).bind(input.item_id).fetch_one(&mut *tx).await;
@@ -641,7 +657,11 @@ async fn change_reservation(
             .into_response();
     }
     let IdempotencyResult::New(iid) = claim else {
-        unreachable!()
+        return domain::error_response(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "idempotency outcome unavailable",
+        )
+        .into_response();
     };
     let status = if action == "release" {
         "RELEASED"
@@ -918,7 +938,11 @@ async fn create_cycle_count(
             .into_response();
     }
     let IdempotencyResult::New(iid) = claim else {
-        unreachable!()
+        return domain::error_response(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "idempotency outcome unavailable",
+        )
+        .into_response();
     };
     let id = Uuid::new_v4();
     let r = sqlx::query(
@@ -1019,7 +1043,11 @@ async fn add_cycle_count_line(
             .into_response();
     }
     let IdempotencyResult::New(iid) = claim else {
-        unreachable!()
+        return domain::error_response(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "idempotency outcome unavailable",
+        )
+        .into_response();
     };
     let cc = sqlx::query(
         "SELECT status FROM inventory_cycle_counts WHERE tenant_id=$1 AND id=$2 FOR UPDATE",
@@ -1169,7 +1197,11 @@ async fn post_cycle_count(
             .into_response();
     }
     let IdempotencyResult::New(iid) = claim else {
-        unreachable!()
+        return domain::error_response(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "idempotency outcome unavailable",
+        )
+        .into_response();
     };
     let cc = sqlx::query(
         "SELECT status,warehouse_id FROM inventory_cycle_counts WHERE tenant_id=$1 AND id=$2 FOR UPDATE",
@@ -1330,7 +1362,11 @@ async fn approve_cycle_count(
             .into_response();
     }
     let IdempotencyResult::New(iid) = claim else {
-        unreachable!()
+        return domain::error_response(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "idempotency outcome unavailable",
+        )
+        .into_response();
     };
     let cc = sqlx::query(
         "SELECT status FROM inventory_cycle_counts WHERE tenant_id=$1 AND id=$2 FOR UPDATE",
@@ -1444,7 +1480,11 @@ async fn reject_cycle_count(
             .into_response();
     }
     let IdempotencyResult::New(iid) = claim else {
-        unreachable!()
+        return domain::error_response(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "idempotency outcome unavailable",
+        )
+        .into_response();
     };
     let cc = sqlx::query(
         "SELECT status FROM inventory_cycle_counts WHERE tenant_id=$1 AND id=$2 FOR UPDATE",
@@ -1661,7 +1701,10 @@ async fn repair_stock_balances(
             .into_response();
     }
     let IdempotencyResult::New(iid) = claim else {
-        unreachable!()
+        return domain::error_response(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "idempotency outcome unavailable",
+        );
     };
     let rows = sqlx::query(
         "SELECT out_warehouse_id AS warehouse_id,

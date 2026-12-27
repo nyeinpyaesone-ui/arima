@@ -167,7 +167,10 @@ async fn create_transfer(
             .into_response();
     }
     let IdempotencyResult::New(iid) = claim else {
-        unreachable!()
+        return domain::error_response(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "idempotency outcome unavailable",
+        );
     };
     let warehouses = sqlx::query(
         "SELECT id FROM warehouses WHERE tenant_id=$1 AND is_active AND id=ANY($2) FOR UPDATE",
@@ -270,7 +273,10 @@ async fn post_transfer(
             .into_response();
     }
     let IdempotencyResult::New(iid) = claim else {
-        unreachable!()
+        return domain::error_response(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "idempotency outcome unavailable",
+        );
     };
     let header=sqlx::query("SELECT transfer_number,source_warehouse_id,target_warehouse_id,status FROM stock_transfers WHERE tenant_id=$1 AND id=$2 FOR UPDATE")
         .bind(p.tenant_id).bind(id).fetch_optional(&mut *tx).await;
@@ -425,7 +431,10 @@ async fn create_adjustment(
             .into_response();
     }
     let IdempotencyResult::New(iid) = claim else {
-        unreachable!()
+        return domain::error_response(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "idempotency outcome unavailable",
+        );
     };
     let warehouse = sqlx::query_scalar::<_, bool>(
         "SELECT is_active FROM warehouses WHERE tenant_id=$1 AND id=$2 FOR UPDATE",
@@ -526,7 +535,10 @@ async fn post_adjustment(
             .into_response();
     }
     let IdempotencyResult::New(iid) = claim else {
-        unreachable!()
+        return domain::error_response(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "idempotency outcome unavailable",
+        );
     };
     let header = sqlx::query(
         "SELECT warehouse_id,status FROM stock_adjustments WHERE tenant_id=$1 AND id=$2 FOR UPDATE",

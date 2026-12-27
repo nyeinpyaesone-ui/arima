@@ -112,7 +112,10 @@ async fn close_session(
             .into_response();
     }
     let IdempotencyResult::New(idempotency_id) = claim else {
-        unreachable!()
+        return domain::error_response(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "idempotency outcome unavailable",
+        );
     };
 
     let session = sqlx::query(
@@ -254,7 +257,10 @@ async fn accept_tender(
             .into_response();
     }
     let IdempotencyResult::New(idempotency_id) = claim else {
-        unreachable!()
+        return domain::error_response(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "idempotency outcome unavailable",
+        );
     };
 
     let row = sqlx::query(
@@ -476,7 +482,10 @@ async fn create_cash_movement(
             .into_response();
     }
     let IdempotencyResult::New(idempotency_id) = claim else {
-        unreachable!()
+        return domain::error_response(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "idempotency outcome unavailable",
+        );
     };
     let session =
         sqlx::query("SELECT status FROM pos_sessions WHERE tenant_id=$1 AND id=$2 FOR UPDATE")

@@ -451,7 +451,10 @@ async fn create_dunning_level(
             .into_response();
     }
     let IdempotencyResult::New(iid) = claim else {
-        unreachable!()
+        return domain::error_response(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "idempotency outcome unavailable",
+        );
     };
     let id = Uuid::new_v4();
     let created_at = match sqlx::query(
@@ -551,7 +554,10 @@ async fn deactivate_dunning_level(
             .into_response();
     }
     let IdempotencyResult::New(iid) = claim else {
-        unreachable!()
+        return domain::error_response(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "idempotency outcome unavailable",
+        );
     };
     let row = match sqlx::query(
         "SELECT level_number, name, days_overdue_min, is_active,
@@ -743,7 +749,10 @@ async fn create_dunning_action(
             .into_response();
     }
     let IdempotencyResult::New(iid) = claim else {
-        unreachable!()
+        return domain::error_response(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "idempotency outcome unavailable",
+        );
     };
     let invoice = match sqlx::query(
         "SELECT i.status,
@@ -1010,7 +1019,10 @@ async fn create_customer_promise(
             .into_response();
     }
     let IdempotencyResult::New(iid) = claim else {
-        unreachable!()
+        return domain::error_response(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "idempotency outcome unavailable",
+        );
     };
     let invoice = match sqlx::query(
         "SELECT i.status,
@@ -1194,7 +1206,10 @@ async fn resolve_customer_promise(
             .into_response();
     }
     let IdempotencyResult::New(iid) = claim else {
-        unreachable!()
+        return domain::error_response(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "idempotency outcome unavailable",
+        );
     };
     let existing = match sqlx::query(
         "SELECT status FROM customer_promises

@@ -264,7 +264,10 @@ async fn create_approval_rule(
             .into_response();
     }
     let IdempotencyResult::New(iid) = claim else {
-        unreachable!()
+        return domain::error_response(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "idempotency outcome unavailable",
+        );
     };
     let result = sqlx::query(
         "INSERT INTO ap_payment_approval_rules(id,tenant_id,min_amount,max_amount,requires_dual_approval,auto_approve,created_by)
@@ -462,7 +465,10 @@ async fn vote_on_payment(
             .into_response();
     }
     let IdempotencyResult::New(iid) = claim else {
-        unreachable!()
+        return domain::error_response(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "idempotency outcome unavailable",
+        );
     };
     // Lock the payment and reject if not in a votable state.
     let row = sqlx::query(
@@ -742,7 +748,10 @@ async fn hold_payment(
             .into_response();
     }
     let IdempotencyResult::New(iid) = claim else {
-        unreachable!()
+        return domain::error_response(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "idempotency outcome unavailable",
+        );
     };
     let row = sqlx::query(
         "SELECT tenant_id,status,approval_status FROM supplier_payments WHERE id=$1 FOR UPDATE",
@@ -870,7 +879,10 @@ async fn release_hold(
             .into_response();
     }
     let IdempotencyResult::New(iid) = claim else {
-        unreachable!()
+        return domain::error_response(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "idempotency outcome unavailable",
+        );
     };
     let row = sqlx::query(
         "SELECT tenant_id,status,approval_status,hold_by FROM supplier_payments WHERE id=$1 FOR UPDATE",
@@ -1077,7 +1089,10 @@ async fn verify_vendor_bank_detail_change(
             .into_response();
     }
     let IdempotencyResult::New(iid) = claim else {
-        unreachable!()
+        return domain::error_response(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "idempotency outcome unavailable",
+        );
     };
     let row = sqlx::query(
         "SELECT tenant_id,status FROM ap_vendor_bank_detail_changes WHERE id=$1 FOR UPDATE",

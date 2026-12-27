@@ -151,7 +151,10 @@ async fn create_register(
         return (StatusCode::from_u16(st).unwrap_or(StatusCode::OK), Json(b)).into_response();
     }
     let IdempotencyResult::New(iid) = claim else {
-        unreachable!()
+        return domain::error_response(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "idempotency outcome unavailable",
+        );
     };
     let assigned=sqlx::query_scalar::<_,bool>("SELECT EXISTS(SELECT 1 FROM branch_warehouses WHERE tenant_id=$1 AND branch_id=$2 AND warehouse_id=$3)").bind(p.tenant_id).bind(i.branch_id).bind(i.warehouse_id).fetch_one(&mut *tx).await;
     if !matches!(assigned, Ok(true)) {
@@ -249,7 +252,10 @@ async fn open_session(
         return (StatusCode::from_u16(st).unwrap_or(StatusCode::OK), Json(b)).into_response();
     }
     let IdempotencyResult::New(iid) = claim else {
-        unreachable!()
+        return domain::error_response(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "idempotency outcome unavailable",
+        );
     };
     let active = sqlx::query_scalar::<_, bool>(
         "SELECT is_active FROM pos_registers WHERE tenant_id=$1 AND id=$2 FOR UPDATE",
@@ -360,7 +366,10 @@ async fn create_sale(
         return (StatusCode::from_u16(st).unwrap_or(StatusCode::OK), Json(b)).into_response();
     }
     let IdempotencyResult::New(iid) = claim else {
-        unreachable!()
+        return domain::error_response(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "idempotency outcome unavailable",
+        );
     };
     let session=sqlx::query("SELECT r.warehouse_id,s.status FROM pos_sessions s JOIN pos_registers r ON r.tenant_id=s.tenant_id AND r.id=s.register_id WHERE s.tenant_id=$1 AND s.id=$2 FOR UPDATE OF s").bind(p.tenant_id).bind(i.session_id).fetch_optional(&mut *tx).await;
     let Ok(Some(session)) = session else {
@@ -490,7 +499,10 @@ async fn add_tender(
         return (StatusCode::from_u16(st).unwrap_or(StatusCode::OK), Json(b)).into_response();
     }
     let IdempotencyResult::New(iid) = claim else {
-        unreachable!()
+        return domain::error_response(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "idempotency outcome unavailable",
+        );
     };
     let sale = sqlx::query("SELECT status FROM pos_sales WHERE tenant_id=$1 AND id=$2 FOR UPDATE")
         .bind(p.tenant_id)

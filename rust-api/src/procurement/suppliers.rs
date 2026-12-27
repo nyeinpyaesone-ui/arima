@@ -129,7 +129,11 @@ pub(super) async fn create_supplier(
             .into_response();
     }
     let IdempotencyResult::New(idem_id) = claim else {
-        unreachable!()
+        return domain::error_response(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "idempotency outcome unavailable",
+        )
+        .into_response();
     };
     let id = Uuid::new_v4();
     let result = sqlx::query("INSERT INTO suppliers(id,tenant_id,code,name,email,tax_identifier) VALUES($1,$2,$3,$4,$5,$6)")

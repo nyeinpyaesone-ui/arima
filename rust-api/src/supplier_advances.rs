@@ -176,7 +176,10 @@ async fn create_advance(
             .into_response();
     }
     let IdempotencyResult::New(iid) = claim else {
-        unreachable!()
+        return domain::error_response(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "idempotency outcome unavailable",
+        );
     };
     let id = Uuid::new_v4();
     if sqlx::query("INSERT INTO supplier_advances(id,tenant_id,supplier_id,advance_number,currency,amount,status,requested_by) VALUES($1,$2,$3,$4,$5,$6::numeric,'REQUESTED',$7)")
@@ -250,7 +253,10 @@ async fn approve_advance(
             .into_response();
     }
     let IdempotencyResult::New(iid) = claim else {
-        unreachable!()
+        return domain::error_response(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "idempotency outcome unavailable",
+        );
     };
     let row = match sqlx::query("SELECT status,requested_by,advance_number FROM supplier_advances WHERE tenant_id=$1 AND id=$2 FOR UPDATE")
         .bind(principal.tenant_id).bind(advance_id).fetch_optional(&mut *tx).await {
@@ -334,7 +340,10 @@ async fn pay_advance(
             .into_response();
     }
     let IdempotencyResult::New(iid) = claim else {
-        unreachable!()
+        return domain::error_response(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "idempotency outcome unavailable",
+        );
     };
     let advance=match sqlx::query("SELECT supplier_id,advance_number,currency,amount::text,status FROM supplier_advances WHERE tenant_id=$1 AND id=$2 FOR UPDATE").bind(principal.tenant_id).bind(advance_id).fetch_optional(&mut *tx).await{
         Ok(Some(r))=>r,Ok(None)=>return domain::error_response(StatusCode::NOT_FOUND,"supplier advance not found"),Err(_)=>return domain::error_response(StatusCode::SERVICE_UNAVAILABLE,"database unavailable")
@@ -484,7 +493,10 @@ async fn apply_advance(
             .into_response();
     }
     let IdempotencyResult::New(iid) = claim else {
-        unreachable!()
+        return domain::error_response(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "idempotency outcome unavailable",
+        );
     };
     let advance=match sqlx::query("SELECT supplier_id,currency,amount::text,status,advance_account_id FROM supplier_advances WHERE tenant_id=$1 AND id=$2 FOR UPDATE").bind(principal.tenant_id).bind(advance_id).fetch_optional(&mut *tx).await{
         Ok(Some(r))=>r,Ok(None)=>return domain::error_response(StatusCode::NOT_FOUND,"supplier advance not found"),Err(_)=>return domain::error_response(StatusCode::SERVICE_UNAVAILABLE,"database unavailable")

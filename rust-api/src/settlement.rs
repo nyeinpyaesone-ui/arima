@@ -209,7 +209,10 @@ async fn post_settlement(
             .into_response();
     }
     let IdempotencyResult::New(idempotency_id) = claim else {
-        unreachable!()
+        return domain::error_response(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "idempotency outcome unavailable",
+        );
     };
 
     let header_sql = settlement_header_sql(table, party_col, date_col, receipt);

@@ -180,7 +180,10 @@ async fn create_document(
             .into_response();
     }
     let IdempotencyResult::New(idem_id) = claim else {
-        unreachable!()
+        return domain::error_response(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "idempotency outcome unavailable",
+        );
     };
     let id = Uuid::new_v4();
     let inserted = sqlx::query("INSERT INTO operational_documents(id,tenant_id,document_type,document_number,party_id,source_warehouse_id,target_warehouse_id,amount,currency,payload,created_by) VALUES($1,$2,$3,$4,$5,$6,$7,$8::numeric,$9,$10,$11)")

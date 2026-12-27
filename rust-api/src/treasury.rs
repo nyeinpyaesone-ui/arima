@@ -981,6 +981,24 @@ mod reconciliation_tests {
         assert!(!balance_value(""));
     }
 
+    #[test]
+    fn ledger_balance_query_pins_opening_and_closing_operators() {
+        let opening = ledger_balance_query(false);
+        assert!(
+            opening.contains("effective_date < $3::date"),
+            "opening query must exclude the statement-start day: {opening}"
+        );
+        assert!(
+            !opening.contains("effective_date <= $3::date"),
+            "opening query must not include the statement-start day: {opening}"
+        );
+        let closing = ledger_balance_query(true);
+        assert!(
+            closing.contains("effective_date <= $3::date"),
+            "closing query must include the statement-end day: {closing}"
+        );
+    }
+
     #[tokio::test]
     async fn bank_reconciliation_ledger_and_statement_invariants_match_posted_postgres_data() {
         use sqlx::postgres::PgPoolOptions;

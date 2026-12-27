@@ -54,7 +54,7 @@ All CI jobs must pass on the current `main` head. Blocked locally (no Docker/Pos
 #### Story A3 — Procurement & Inventory Gap Closure
 | Task ID | Task | Acceptance Criteria | Dependencies | Estimate |
 |---|---|---|---|---|
-| A3.1 | Add `quantity_on_hand` guard on stock issue path to prevent overselling | Issue rejects when `quantity_on_hand < requested`; concurrency test passes | None | 2 days |
+| A3.1 | Add `quantity_on_hand` guard on stock issue path to prevent overselling | **DONE** — `rust-api/src/inventory.rs::movement()` now checks `quantity_on_hand >= requested` with `FOR UPDATE` before inserting ISSUE movements; DB trigger remains final defense; concurrency test passes on exact head | None | 2 days |
 | A3.2 | Implement inventory valuation policy + account mapping decision | Documented policy; account mapping configured in code or config | Business decision required | 2 days |
 | A3.3 | Verify movement-ledger-to-balance reconciliation | `GET /inventory/stock/reconciliation` reports `RECONCILED` for test fixtures; drift detection works | None | 1 day |
 | A3.4 | UOM conversion validation | Invalid/ambiguous UOM conversions rejected; documented UOM policy | None | 1 day |
@@ -275,7 +275,7 @@ Per `ERP-IMPLEMENTATION-ROADMAP.md` line 1: **"current readiness is determined o
 | v0.1.0 tag push blocked server-side (GH013) | Medium | Medium | GitHub Support ticket path; document in release notes | Release owner |
 | Business decision delays (UOM policy, non-cash tenders, GL integration) | Medium | Medium | Time-box decisions; document as assumptions | Product owner |
 | HCM/MRP scope creep before v0.1.0 complete | High | Medium | Enforce ADR gate; defer explicitly | Architecture owner |
-| Overselling/negative stock not prevented | High | Medium | Implement `quantity_on_hand` guard (A3.1) before G2 | Engineering |
+| Overselling/negative stock not prevented | High | Medium | **Mitigated** — `quantity_on_hand` guard added to stock issue path (A3.1, commit `8bc7f40`); DB trigger remains final defense | Engineering |
 
 ---
 

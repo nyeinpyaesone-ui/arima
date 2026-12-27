@@ -2,7 +2,10 @@ openapi: 3.1.0
 info:
   title: ARIMA API
   version: 0.1.0
-  description: Machine-readable contract skeleton. Business endpoints marked contract-only are not implemented.
+  description: |-
+    Versioned API contract. Paths under /api/v1 are additive within a major version; breaking changes require a new major version.
+    Every response echoes X-Request-Id. Error responses use the Error envelope with stable code, preserved legacy detail and matching trace_id.
+    Health responses include status, version and non-secret revision; /metrics is an internal Prometheus scrape endpoint.
   license:
     name: MIT
     url: https://opensource.org/licenses/MIT
@@ -15,6 +18,7 @@ paths:
     get:
       operationId: getLiveHealth
       summary: Liveness probe
+      x-arima-status: implemented
       security: []
       responses:
         '200':
@@ -25,10 +29,25 @@ paths:
                 $ref: '#/components/schemas/Health'
         '500':
           $ref: '#/components/responses/ErrorResponse'
+  /health/startup:
+    get:
+      operationId: getStartupHealth
+      summary: Startup probe
+      description: Process initialization is complete and the HTTP server is accepting requests. Does not query PostgreSQL.
+      x-arima-status: implemented
+      security: []
+      responses:
+        '200':
+          description: Process has started.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Health'
   /health/ready:
     get:
       operationId: getReadyHealth
       summary: Readiness probe
+      x-arima-status: implemented
       security: []
       responses:
         '200':
@@ -38,11 +57,30 @@ paths:
               schema:
                 $ref: '#/components/schemas/Health'
         '503':
-          $ref: '#/components/responses/ErrorResponse'
+          description: Dependencies are not ready; the body is a health payload, not an error envelope.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Health'
+  /metrics:
+    get:
+      operationId: getMetrics
+      summary: Internal Prometheus metrics
+      description: Prometheus text exposition of aggregate process, HTTP and bounded database-pool metrics. Internal cluster exposure only; never expose publicly. Does not execute the worker-only arima_outbox_metrics function.
+      x-arima-status: implemented
+      security: []
+      responses:
+        '200':
+          description: Prometheus text exposition format.
+          content:
+            text/plain:
+              schema:
+                type: string
   /api/v1/accounts:
     get:
       operationId: listAccounts
       summary: List chart-of-accounts entries
+      description: Contract-only placeholder; not implemented or routed by the Rust API. Use GET /api/v1/accounting/accounts for the implemented chart-of-accounts resource.
       x-arima-status: contract-only
       parameters:
         - $ref: '#/components/parameters/Cursor'
@@ -61,6 +99,7 @@ paths:
     post:
       operationId: createAccount
       summary: Create a chart-of-accounts entry
+      description: Contract-only placeholder; not implemented or routed by the Rust API. Use POST /api/v1/accounting/accounts for the implemented chart-of-accounts resource.
       x-arima-status: contract-only
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
@@ -315,6 +354,279 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+  /api/v1/finance/budgets:
+    get:
+      operationId: getFinanceBudgets
+      summary: GET /api/v1/finance/budgets
+      x-arima-status: implemented
+      responses:
+        '200':
+          description: Successful response.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    post:
+      operationId: postFinanceBudgets
+      summary: POST /api/v1/finance/budgets
+      x-arima-status: implemented
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - budget_number
+                - fiscal_year
+              properties:
+                budget_number:
+                  type: string
+                fiscal_year:
+                  type: integer
+      responses:
+        '201':
+          description: Resource created successfully.
+        '400':
+          $ref: '#/components/responses/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/ErrorResponse'
+        '503':
+          $ref: '#/components/responses/ErrorResponse'
+  /api/v1/finance/budgets/{id}:
+    get:
+      operationId: getFinanceBudgetsId
+      summary: GET /api/v1/finance/budgets/{id}
+      x-arima-status: implemented
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Successful response.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/ErrorResponse'
+  /api/v1/finance/budgets/{id}/approve:
+    post:
+      operationId: postFinanceBudgetsIdApprove
+      summary: POST /api/v1/finance/budgets/{id}/approve
+      x-arima-status: implemented
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: Successful response.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/ErrorResponse'
+        '409':
+          $ref: '#/components/responses/ErrorResponse'
+        '503':
+          $ref: '#/components/responses/ErrorResponse'
+  /api/v1/finance/budgets/{id}/lock:
+    post:
+      operationId: postFinanceBudgetsIdLock
+      summary: POST /api/v1/finance/budgets/{id}/lock
+      x-arima-status: implemented
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: Successful response.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/ErrorResponse'
+        '409':
+          $ref: '#/components/responses/ErrorResponse'
+        '503':
+          $ref: '#/components/responses/ErrorResponse'
+  /api/v1/finance/budgets/{id}/lines:
+    post:
+      operationId: postFinanceBudgetsIdLines
+      summary: POST /api/v1/finance/budgets/{id}/lines
+      x-arima-status: implemented
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - account_id
+                - amount
+              properties:
+                account_id:
+                  type: string
+                  format: uuid
+                amount:
+                  type: string
+      responses:
+        '201':
+          description: Resource created successfully.
+        '400':
+          $ref: '#/components/responses/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/ErrorResponse'
+        '409':
+          $ref: '#/components/responses/ErrorResponse'
+        '503':
+          $ref: '#/components/responses/ErrorResponse'
+  /api/v1/finance/encumbrances:
+    get:
+      operationId: getFinanceEncumbrances
+      summary: GET /api/v1/finance/encumbrances
+      x-arima-status: implemented
+      responses:
+        '200':
+          description: Successful response.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    post:
+      operationId: postFinanceEncumbrances
+      summary: POST /api/v1/finance/encumbrances
+      x-arima-status: implemented
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - encumbrance_number
+                - budget_id
+              properties:
+                encumbrance_number:
+                  type: string
+                budget_id:
+                  type: string
+                  format: uuid
+      responses:
+        '201':
+          description: Resource created successfully.
+        '400':
+          $ref: '#/components/responses/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/ErrorResponse'
+        '409':
+          $ref: '#/components/responses/ErrorResponse'
+        '503':
+          $ref: '#/components/responses/ErrorResponse'
+  /api/v1/finance/encumbrances/{id}:
+    get:
+      operationId: getFinanceEncumbrancesId
+      summary: GET /api/v1/finance/encumbrances/{id}
+      x-arima-status: implemented
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Successful response.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/ErrorResponse'
+  /api/v1/finance/encumbrances/{id}/lines:
+    post:
+      operationId: postFinanceEncumbrancesIdLines
+      summary: POST /api/v1/finance/encumbrances/{id}/lines
+      x-arima-status: implemented
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - budget_line_id
+                - amount
+              properties:
+                budget_line_id:
+                  type: string
+                  format: uuid
+                amount:
+                  type: string
+      responses:
+        '201':
+          description: Resource created successfully.
+        '400':
+          $ref: '#/components/responses/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/ErrorResponse'
+        '409':
+          $ref: '#/components/responses/ErrorResponse'
+        '503':
+          $ref: '#/components/responses/ErrorResponse'
   /api/v1/me:
     get:
       operationId: getApiV1Me
@@ -349,6 +661,15 @@ paths:
     get:
       operationId: getAppStylesCss
       summary: GET /app/styles.css
+      x-arima-status: implemented
+      security: []
+      responses:
+        '200':
+          description: Successful response.
+  /app/config.json:
+    get:
+      operationId: getAppConfigJson
+      summary: GET /app/config.json
       x-arima-status: implemented
       security: []
       responses:
@@ -452,6 +773,252 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+  /api/v1/finance/customers/{customer_id}/credit-exposure:
+    get:
+      operationId: getFinanceCustomersCustomerIdCreditExposure
+      summary: GET /api/v1/finance/customers/{customer_id}/credit-exposure
+      description: >-
+        Returns the customer credit limit, open receivables, confirmed order
+        commitments, total exposure and available credit. A zero credit limit
+        disables credit control. Exposure sums documents in the customer
+        currency; foreign-currency documents are reported and block new
+        commitments while credit control is enabled.
+      x-arima-status: implemented
+      parameters:
+        - name: customer_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Successful response.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/ErrorResponse'
+        '503':
+          $ref: '#/components/responses/ErrorResponse'
+  /api/v1/finance/collections/worklist:
+    get:
+      operationId: getFinanceCollectionsWorklist
+      summary: List overdue posted receivables and their collection state
+      description: >-
+        Read-only collections worklist of posted sales invoices with an
+        outstanding balance after posted receipt allocations effective as of
+        the requested date and a due date on or before that date. Orders by
+        days overdue descending then invoice number. Current dunning level is
+        the highest active configured level whose days-overdue threshold is
+        met.
+      x-arima-status: implemented
+      parameters:
+        - name: as_of
+          in: query
+          required: false
+          schema:
+            type: string
+            format: date
+      responses:
+        '200':
+          description: Collections worklist.
+        '400':
+          $ref: '#/components/responses/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '503':
+          $ref: '#/components/responses/ErrorResponse'
+  /api/v1/finance/dunning-levels:
+    get:
+      operationId: listFinanceDunningLevels
+      summary: List tenant-scoped dunning levels
+      x-arima-status: implemented
+      responses:
+        '200':
+          description: Dunning levels ordered by level number.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '503':
+          $ref: '#/components/responses/ErrorResponse'
+    post:
+      operationId: createFinanceDunningLevel
+      summary: Configure a dunning level
+      x-arima-status: implemented
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DunningLevelCreateRequest'
+      responses:
+        '201':
+          description: Dunning level created.
+        '400':
+          $ref: '#/components/responses/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/ErrorResponse'
+        '422':
+          $ref: '#/components/responses/ErrorResponse'
+        '503':
+          $ref: '#/components/responses/ErrorResponse'
+  /api/v1/finance/dunning-levels/{level_id}/deactivate:
+    post:
+      operationId: deactivateFinanceDunningLevel
+      summary: Deactivate a dunning level without deleting it
+      x-arima-status: implemented
+      parameters:
+        - name: level_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: Dunning level deactivated.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/ErrorResponse'
+        '409':
+          $ref: '#/components/responses/ErrorResponse'
+        '503':
+          $ref: '#/components/responses/ErrorResponse'
+  /api/v1/finance/dunning-actions:
+    get:
+      operationId: listFinanceDunningActions
+      summary: List tenant-scoped append-only dunning actions
+      x-arima-status: implemented
+      responses:
+        '200':
+          description: Recent dunning actions newest first.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '503':
+          $ref: '#/components/responses/ErrorResponse'
+    post:
+      operationId: recordFinanceDunningAction
+      summary: Record a dunning action for an overdue posted invoice
+      x-arima-status: implemented
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DunningActionCreateRequest'
+      responses:
+        '201':
+          description: Dunning action recorded.
+        '400':
+          $ref: '#/components/responses/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/ErrorResponse'
+        '409':
+          $ref: '#/components/responses/ErrorResponse'
+        '422':
+          $ref: '#/components/responses/ErrorResponse'
+        '503':
+          $ref: '#/components/responses/ErrorResponse'
+  /api/v1/finance/customer-promises:
+    get:
+      operationId: listFinanceCustomerPromises
+      summary: List tenant-scoped customer promise-to-pay records
+      x-arima-status: implemented
+      responses:
+        '200':
+          description: Recent customer promises newest first.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '503':
+          $ref: '#/components/responses/ErrorResponse'
+    post:
+      operationId: createFinanceCustomerPromise
+      summary: Create a promise-to-pay for a posted invoice
+      x-arima-status: implemented
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CustomerPromiseCreateRequest'
+      responses:
+        '201':
+          description: Customer promise created.
+        '400':
+          $ref: '#/components/responses/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/ErrorResponse'
+        '409':
+          $ref: '#/components/responses/ErrorResponse'
+        '422':
+          $ref: '#/components/responses/ErrorResponse'
+        '503':
+          $ref: '#/components/responses/ErrorResponse'
+  /api/v1/finance/customer-promises/{promise_id}/resolve:
+    post:
+      operationId: resolveFinanceCustomerPromise
+      summary: Resolve an open customer promise as kept, broken or cancelled
+      x-arima-status: implemented
+      parameters:
+        - name: promise_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CustomerPromiseResolveRequest'
+      responses:
+        '200':
+          description: Customer promise resolved.
+        '400':
+          $ref: '#/components/responses/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/ErrorResponse'
+        '409':
+          $ref: '#/components/responses/ErrorResponse'
+        '503':
+          $ref: '#/components/responses/ErrorResponse'
   /api/v1/finance/payables:
     post:
       operationId: createPayable
@@ -489,6 +1056,229 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+  /api/v1/finance/ap/approval-rules:
+    get:
+      operationId: listApApprovalRules
+      summary: List AP payment approval rules
+      x-arima-status: implemented
+      responses:
+        '200':
+          description: Approval rules ordered by amount range.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '503':
+          $ref: '#/components/responses/ErrorResponse'
+    post:
+      operationId: createApApprovalRule
+      summary: Configure an AP payment approval rule
+      x-arima-status: implemented
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ApprovalRuleCreateRequest'
+      responses:
+        '201':
+          description: Approval rule created.
+        '400':
+          $ref: '#/components/responses/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/ErrorResponse'
+        '503':
+          $ref: '#/components/responses/ErrorResponse'
+  /api/v1/finance/supplier-payments/{payment_id}/approve:
+    post:
+      operationId: approveFinanceSupplierPayment
+      summary: Approve a draft supplier payment
+      x-arima-status: implemented
+      parameters:
+        - name: payment_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ApprovalVoteRequest'
+      responses:
+        '200':
+          description: Payment approval recorded.
+        '400':
+          $ref: '#/components/responses/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/ErrorResponse'
+        '409':
+          $ref: '#/components/responses/ErrorResponse'
+        '503':
+          $ref: '#/components/responses/ErrorResponse'
+  /api/v1/finance/supplier-payments/{payment_id}/reject:
+    post:
+      operationId: rejectFinanceSupplierPayment
+      summary: Reject a draft supplier payment
+      x-arima-status: implemented
+      parameters:
+        - name: payment_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ApprovalVoteRequest'
+      responses:
+        '200':
+          description: Payment rejection recorded.
+        '400':
+          $ref: '#/components/responses/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/ErrorResponse'
+        '409':
+          $ref: '#/components/responses/ErrorResponse'
+        '503':
+          $ref: '#/components/responses/ErrorResponse'
+  /api/v1/finance/supplier-payments/{payment_id}/hold:
+    post:
+      operationId: holdFinanceSupplierPayment
+      summary: Place a hold on a draft supplier payment
+      x-arima-status: implemented
+      parameters:
+        - name: payment_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ApprovalVoteRequest'
+      responses:
+        '200':
+          description: Payment hold applied.
+        '400':
+          $ref: '#/components/responses/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/ErrorResponse'
+        '409':
+          $ref: '#/components/responses/ErrorResponse'
+        '503':
+          $ref: '#/components/responses/ErrorResponse'
+  /api/v1/finance/supplier-payments/{payment_id}/release-hold:
+    post:
+      operationId: releaseFinanceSupplierPaymentHold
+      summary: Release a hold on a draft supplier payment
+      x-arima-status: implemented
+      parameters:
+        - name: payment_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ApprovalVoteRequest'
+      responses:
+        '200':
+          description: Payment hold released.
+        '400':
+          $ref: '#/components/responses/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/ErrorResponse'
+        '409':
+          $ref: '#/components/responses/ErrorResponse'
+        '503':
+          $ref: '#/components/responses/ErrorResponse'
+  /api/v1/finance/ap/vendor-bank-detail-changes:
+    get:
+      operationId: listApVendorBankDetailChanges
+      summary: List vendor bank-detail change requests
+      x-arima-status: implemented
+      responses:
+        '200':
+          description: Bank-detail change requests ordered by created date.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '503':
+          $ref: '#/components/responses/ErrorResponse'
+  /api/v1/finance/ap/vendor-bank-detail-changes/{change_id}/verify:
+    post:
+      operationId: verifyApVendorBankDetailChange
+      summary: Verify or reject a vendor bank-detail change
+      x-arima-status: implemented
+      parameters:
+        - name: change_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VendorBankDetailChangeVerifyRequest'
+      responses:
+        '200':
+          description: Bank-detail change decision recorded.
+        '400':
+          $ref: '#/components/responses/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/ErrorResponse'
+        '409':
+          $ref: '#/components/responses/ErrorResponse'
+        '503':
+          $ref: '#/components/responses/ErrorResponse'
   /api/v1/finance/receivables:
     post:
       operationId: createReceivable
@@ -812,11 +1602,7 @@ paths:
         '201':
           description: Resource created successfully.
         '400':
-          description: Invalid shipment input; the handler returns a detail-only error object.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/DetailError'
+          $ref: '#/components/responses/ErrorResponse'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -977,6 +1763,200 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+  /api/v1/inventory/cycle-counts:
+    get:
+      operationId: getInventoryCycleCounts
+      summary: GET /api/v1/inventory/cycle-counts
+      x-arima-status: implemented
+      responses:
+        '200':
+          description: Successful response.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    post:
+      operationId: postInventoryCycleCounts
+      summary: POST /api/v1/inventory/cycle-counts
+      x-arima-status: implemented
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - warehouse_id
+                - count_date
+              properties:
+                warehouse_id:
+                  type: string
+                  format: uuid
+                count_date:
+                  type: string
+                  format: date
+                count_type:
+                  type: string
+                  enum: [BLIND, PHYSICAL]
+      responses:
+        '201':
+          description: Resource created successfully.
+        '400':
+          $ref: '#/components/responses/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/ErrorResponse'
+        '503':
+          $ref: '#/components/responses/ErrorResponse'
+  /api/v1/inventory/cycle-counts/{id}:
+    get:
+      operationId: getInventoryCycleCountsId
+      summary: GET /api/v1/inventory/cycle-counts/{id}
+      x-arima-status: implemented
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Successful response.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/ErrorResponse'
+  /api/v1/inventory/cycle-counts/{id}/lines:
+    post:
+      operationId: postInventoryCycleCountsIdLines
+      summary: POST /api/v1/inventory/cycle-counts/{id}/lines
+      x-arima-status: implemented
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - item_id
+                - counted_quantity
+              properties:
+                item_id:
+                  type: string
+                  format: uuid
+                counted_quantity:
+                  type: string
+                variance_reason:
+                  type: string
+      responses:
+        '201':
+          description: Resource created successfully.
+        '400':
+          $ref: '#/components/responses/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/ErrorResponse'
+        '409':
+          $ref: '#/components/responses/ErrorResponse'
+        '503':
+          $ref: '#/components/responses/ErrorResponse'
+  /api/v1/inventory/cycle-counts/{id}/post:
+    post:
+      operationId: postInventoryCycleCountsIdPost
+      summary: POST /api/v1/inventory/cycle-counts/{id}/post
+      x-arima-status: implemented
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: Successful response.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/ErrorResponse'
+        '409':
+          $ref: '#/components/responses/ErrorResponse'
+        '503':
+          $ref: '#/components/responses/ErrorResponse'
+  /api/v1/inventory/cycle-counts/{id}/approve:
+    post:
+      operationId: postInventoryCycleCountsIdApprove
+      summary: POST /api/v1/inventory/cycle-counts/{id}/approve
+      x-arima-status: implemented
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: Successful response.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/ErrorResponse'
+        '409':
+          $ref: '#/components/responses/ErrorResponse'
+        '503':
+          $ref: '#/components/responses/ErrorResponse'
+  /api/v1/inventory/cycle-counts/{id}/reject:
+    post:
+      operationId: postInventoryCycleCountsIdReject
+      summary: POST /api/v1/inventory/cycle-counts/{id}/reject
+      x-arima-status: implemented
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: Successful response.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/ErrorResponse'
+        '409':
+          $ref: '#/components/responses/ErrorResponse'
+        '503':
+          $ref: '#/components/responses/ErrorResponse'
   /api/v1/inventory/stock/receipts:
     post:
       operationId: postInventoryStockReceipts
@@ -1544,6 +2524,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '409':
           description: Non-cash tender, non-draft sale or conflicting request rejected.
+          $ref: '#/components/responses/ErrorResponse'
+        '503':
           $ref: '#/components/responses/ErrorResponse'
   /api/v1/pos/sessions:
     post:
@@ -2168,6 +3150,44 @@ paths:
         '503':
           $ref: '#/components/responses/ErrorResponse'
 
+  /api/v1/inventory/stock/reconciliation/repair:
+    post:
+      operationId: repairInventoryStockReconciliation
+      summary: Repair stock balance projections from immutable stock and reservation ledgers
+      description: >-
+        Rebuilds tenant-scoped stock balance projections from the append-only stock movement
+        ledger and active reservations. Requires an Idempotency-Key and a non-empty reason.
+        Every repaired projection is recorded in the same transaction with an immutable audit
+        event; the repair never creates or alters stock movements or financial journals.
+      x-arima-status: implemented
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StockReconciliationRepairRequest'
+      responses:
+        '200':
+          description: >-
+            All projections matched the ledgers (status RECONCILED) or discrepancies were
+            repaired atomically (status REPAIRED).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StockReconciliationRepairResult'
+        '400':
+          $ref: '#/components/responses/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/ErrorResponse'
+        '503':
+          $ref: '#/components/responses/ErrorResponse'
+
   /api/v1/ai/agent/runs:
     get:
       operationId: listAiAgentRuns
@@ -2221,13 +3241,13 @@ paths:
               schema:
                 $ref: '#/components/schemas/AiAgentFailedRun'
         '503':
-          description: Provider configuration may finalize a failed run; infrastructure/finalization failures return a detail-only error.
+          description: Provider configuration may finalize a failed run; infrastructure or finalization failures return the standard error envelope.
           content:
             application/json:
               schema:
                 oneOf:
                   - $ref: '#/components/schemas/AiAgentFailedRun'
-                  - $ref: '#/components/schemas/DetailError'
+                  - $ref: '#/components/schemas/Error'
   /api/v1/ai/agent/runs/{run_id}:
     get:
       operationId: getAiAgentRun
@@ -2365,38 +3385,6 @@ paths:
           $ref: '#/components/responses/ErrorResponse'
         '503':
           $ref: '#/components/responses/ErrorResponse'
-  /api/v1/pos/sales/{sale_id}/tenders:
-    post:
-      operationId: createPosSaleTender
-      summary: Create a POS sale tender; only CASH is enabled in v0.1.0
-      x-arima-status: implemented
-      parameters:
-        - $ref: '#/components/parameters/IdempotencyKey'
-        - name: sale_id
-          in: path
-          required: true
-          schema:
-            type: string
-            format: uuid
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/PosTenderCreateRequest'
-      responses:
-        '201':
-          description: Resource created successfully.
-        '400':
-          $ref: '#/components/responses/ErrorResponse'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '409':
-          $ref: '#/components/responses/ErrorResponse'
-        '503':
-          $ref: '#/components/responses/ErrorResponse'
   /api/v1/sales/orders/{id}/confirm:
     post:
       operationId: confirmSalesOrder
@@ -2486,7 +3474,7 @@ components:
     AiAgentProposal:
       type: object
       additionalProperties: false
-      required: [operation, title, reason, payload, status, execution]
+      required: [operation, title, reason, payload, status, execution, provenance]
       properties:
         operation:
           type: string
@@ -2507,10 +3495,14 @@ components:
         execution:
           type: string
           enum: [NOT_EXECUTED]
+        provenance:
+          type: string
+          enum: [ai_generated]
+          description: Server-assigned immutable AI provenance; never supplied by the model or client.
     AiAgentRun:
       type: object
       additionalProperties: false
-      required: [id, status]
+      required: [id, status, provenance]
       properties:
         id:
           type: string
@@ -2518,6 +3510,10 @@ components:
         status:
           type: string
           enum: [PROCESSING, COMPLETED, FAILED]
+        provenance:
+          type: string
+          enum: [ai_generated]
+          description: Server-assigned immutable AI provenance stored on the run.
         provider:
           type: string
         model:
@@ -2542,23 +3538,22 @@ components:
           type: [string, 'null']
     Health:
       type: object
-      required: [status]
+      required: [status, version, revision]
       additionalProperties: false
       properties:
         status:
           type: string
-          enum: [live, ready]
-    DetailError:
-      type: object
-      additionalProperties: false
-      required: [detail]
-      properties:
-        detail:
+          enum: [alive, started, ready, not_ready]
+        version:
           type: string
+          description: Application package version.
+        revision:
+          type: string
+          description: Non-secret build revision from ARIMA_BUILD_REVISION or unknown.
     AiAgentFailedRun:
       type: object
       additionalProperties: false
-      required: [id, status, provider, model, proposals, tools_used, error_code]
+      required: [id, status, provenance, provider, model, proposals, tools_used, error_code]
       properties:
         id:
           type: string
@@ -2566,6 +3561,9 @@ components:
         status:
           type: string
           enum: [FAILED]
+        provenance:
+          type: string
+          enum: [ai_generated]
         provider:
           type: string
         model:
@@ -2583,7 +3581,7 @@ components:
           enum: [provider_configuration, provider_unavailable, invalid_provider_response, invalid_model_output]
     Error:
       type: object
-      required: [type, title, status, code]
+      required: [type, title, status, code, trace_id]
       additionalProperties: false
       properties:
         type:
@@ -2760,6 +3758,37 @@ components:
         paid_on:
           type: string
           format: date
+    ApprovalRuleCreateRequest:
+      type: object
+      additionalProperties: false
+      required: [min_amount, max_amount]
+      properties:
+        min_amount:
+          $ref: '#/components/schemas/DecimalString'
+        max_amount:
+          $ref: '#/components/schemas/DecimalString'
+        requires_dual_approval:
+          type: boolean
+        auto_approve:
+          type: boolean
+    ApprovalVoteRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        comment:
+          type: string
+          maxLength: 1000
+    VendorBankDetailChangeVerifyRequest:
+      type: object
+      additionalProperties: false
+      required: [decision]
+      properties:
+        decision:
+          type: string
+          enum: [VERIFIED, REJECTED]
+        comment:
+          type: string
+          maxLength: 1000
     SupplierAdvanceDraftRequest:
       type: object
       additionalProperties: false
@@ -2921,6 +3950,52 @@ components:
                 $ref: '#/components/schemas/DecimalString'
               active_reserved:
                 $ref: '#/components/schemas/DecimalString'
+    StockReconciliationRepairRequest:
+      type: object
+      additionalProperties: false
+      required: [reason]
+      properties:
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 500
+    StockReconciliationRepairedItem:
+      type: object
+      additionalProperties: false
+      required: [warehouse_id, item_id, previous_on_hand, ledger_on_hand, previous_reserved, active_reserved]
+      properties:
+        warehouse_id:
+          type: string
+          format: uuid
+        item_id:
+          type: string
+          format: uuid
+        previous_on_hand:
+          $ref: '#/components/schemas/DecimalString'
+        ledger_on_hand:
+          $ref: '#/components/schemas/DecimalString'
+        previous_reserved:
+          $ref: '#/components/schemas/DecimalString'
+        active_reserved:
+          $ref: '#/components/schemas/DecimalString'
+    StockReconciliationRepairResult:
+      type: object
+      additionalProperties: false
+      required: [repair_id, status, repaired_count, repaired]
+      properties:
+        repair_id:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum: [RECONCILED, REPAIRED]
+        repaired_count:
+          type: integer
+          minimum: 0
+        repaired:
+          type: array
+          items:
+            $ref: '#/components/schemas/StockReconciliationRepairedItem'
     AccountPage:
       type: object
       required: [items, next_cursor]
@@ -3532,3 +4607,67 @@ components:
           minItems: 1
           items:
             $ref: '#/components/schemas/StatementLineCreateRequest'
+    DunningLevelCreateRequest:
+      type: object
+      additionalProperties: false
+      required: [level_number, name, days_overdue_min]
+      properties:
+        level_number:
+          type: integer
+          minimum: 1
+          maximum: 10
+        name:
+          type: string
+          minLength: 1
+          maxLength: 80
+        days_overdue_min:
+          type: integer
+          minimum: 0
+          maximum: 3650
+    DunningActionCreateRequest:
+      type: object
+      additionalProperties: false
+      required: [invoice_id, level_id, action_type, occurred_on]
+      properties:
+        invoice_id:
+          type: string
+          format: uuid
+        level_id:
+          type: string
+          format: uuid
+        action_type:
+          type: string
+          enum: [REMINDER, CALL, EMAIL, LETTER, OTHER]
+        occurred_on:
+          type: string
+          format: date
+        note:
+          type: string
+          maxLength: 1000
+    CustomerPromiseCreateRequest:
+      type: object
+      additionalProperties: false
+      required: [invoice_id, promised_amount, promised_on]
+      properties:
+        invoice_id:
+          type: string
+          format: uuid
+        promised_amount:
+          $ref: '#/components/schemas/DecimalString'
+        promised_on:
+          type: string
+          format: date
+        note:
+          type: string
+          maxLength: 1000
+    CustomerPromiseResolveRequest:
+      type: object
+      additionalProperties: false
+      required: [status]
+      properties:
+        status:
+          type: string
+          enum: [KEPT, BROKEN, CANCELLED]
+        resolution_note:
+          type: string
+          maxLength: 1000

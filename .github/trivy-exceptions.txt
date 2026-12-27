@@ -1,0 +1,25 @@
+# Scoped Trivy exceptions for the ARIMA runtime images
+# (debian:bookworm-slim base, digest sha256:8fc23199a66929a35c183c2592c022cd5a99f07fd512fc0e1b9cee4b7329fe2c).
+#
+# Every CVE listed below has a matching exception record in
+# .github/security-exceptions.md (owner-approved 2026-12-21, PR #129).
+# Do not add entries without a record there and an explicit owner review.
+# Expiry for all entries: 2027-06-30 — review before expiry; remove or renew explicitly.
+#
+# Consumed only via --ignorefile in the container vulnerability scan job
+# (.github/workflows/security-scans.yml); other Trivy gates are unaffected.
+
+# zlib: integer overflow / heap-based buffer overflow (minizip vector; Debian will_not_fix)
+CVE-2023-45853
+# ncurses/libtinfo buffer overflow (Debian affected; no TUI apps run in the images)
+CVE-2025-69720
+# systemd-homed local privilege escalation via libsystemd0/libudev1 (Debian fix_deferred; systemd is not run)
+CVE-2026-16742
+# gzip information disclosure via global buffer (no Debian fix; gzip is not invoked at runtime)
+CVE-2026-41992
+# libacl symlink-traversal privilege escalation (no Debian fix; non-root, no local-access surface)
+CVE-2026-54369
+# dpkg arbitrary file modification/deletion (Debian fix_deferred; no package operations at runtime)
+CVE-2026-91094
+# perl-Archive-Tar denial of service (Debian fix_deferred; perl is not used at runtime)
+CVE-2026-9538

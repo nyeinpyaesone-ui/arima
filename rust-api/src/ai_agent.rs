@@ -20,6 +20,7 @@ use crate::{
 const MAX_PROMPT_BYTES: usize = 8_192;
 const MAX_ANSWER_BYTES: usize = 16_000;
 const MAX_PROPOSALS: usize = 5;
+const AI_PROVENANCE: &str = "ai_generated";
 const ALLOWED_OPERATIONS: &[&str] = &[
     "draft_purchase_order",
     "draft_sales_order",
@@ -83,24 +84,6 @@ struct AgentOutput {
     tool_call: Option<ToolCall>,
 }
 
-fn error(status: StatusCode, detail: &'static str) -> Response {
-    (status, Json(json!({"detail": detail}))).into_response()
-}
-
-async fn begin(
-    pool: &PgPool,
-    tenant: Uuid,
-) -> Result<sqlx::Transaction<'_, sqlx::Postgres>, StatusCode> {
-    let mut tx = pool
-        .begin()
-        .await
-        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
-    domain::set_tenant(&mut tx, tenant)
-        .await
-        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
-    Ok(tx)
-}
-
 // Provider calls are bounded to 30 seconds each. Five minutes leaves ample
 // scheduling/DB headroom while ensuring interrupted runs become replayable.
 async fn recover_stale_runs(
@@ -140,6 +123,7 @@ async fn recover_stale_runs(
         let model: String = row.get("model");
         let body = json!({
             "id": run_id,
+            "provenance": AI_PROVENANCE,
             "status": "FAILED",
             "provider": provider,
             "model": model,
@@ -218,7 +202,8 @@ fn proposal_values(proposals: &[AgentProposal]) -> Value {
                     "reason": &proposal.reason,
                     "payload": &proposal.payload,
                     "status": "PENDING_REVIEW",
-                    "execution": "NOT_EXECUTED"
+                    "execution": "NOT_EXECUTED",
+                    "provenance": AI_PROVENANCE
                 })
             })
             .collect(),
@@ -240,7 +225,7 @@ async fn finalize_run(
     http_status: u16,
     response_body: Value,
 ) -> Result<(), StatusCode> {
-    let mut tx = begin(pool, tenant).await?;
+    let mut tx = domain::begin_tenant(pool, tenant).await?;
     let updated = sqlx::query(
         "UPDATE ai_agent_runs
          SET status=$3,result_text=$4,proposals=$5,tools_used=$6,error_code=$7,completed_at=now()
@@ -282,8 +267,26 @@ async fn finalize_run(
         .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)
 }
 
+fn with_response_provenance(mut body: Value) -> Value {
+    if let Some(object) = body.as_object_mut() {
+        object
+            .entry("provenance".to_owned())
+            .or_insert_with(|| json!(AI_PROVENANCE));
+        if let Some(Value::Array(proposals)) = object.get_mut("proposals") {
+            for proposal in proposals {
+                if let Some(proposal) = proposal.as_object_mut() {
+                    proposal
+                        .entry("provenance".to_owned())
+                        .or_insert_with(|| json!(AI_PROVENANCE));
+                }
+            }
+        }
+    }
+    body
+}
+
 fn run_json(row: &sqlx::postgres::PgRow) -> Value {
-    json!({
+    with_response_provenance(json!({
         "id": row.get::<Uuid,_>("id"),
         "status": row.get::<String,_>("status"),
         "provider": row.get::<String,_>("provider"),
@@ -292,9 +295,10 @@ fn run_json(row: &sqlx::postgres::PgRow) -> Value {
         "proposals": row.get::<Value,_>("proposals"),
         "tools_used": row.get::<Value,_>("tools_used"),
         "error_code": row.get::<Option<String>,_>("error_code"),
+        "provenance": row.get::<String,_>("provenance"),
         "created_at": row.get::<String,_>("created_at"),
         "completed_at": row.get::<Option<String>,_>("completed_at")
-    })
+    }))
 }
 
 pub(crate) fn routes() -> Router<AppState> {
@@ -309,11 +313,12 @@ async fn create_run(
     Json(input): Json<CreateRun>,
 ) -> Response {
     let Some(pool) = state.database.clone() else {
-        return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
     };
+    let ai_pool = state.ai_database.clone();
     let principal = match domain::authorize(&headers, &pool, "ai.agent.use").await {
         Ok(value) => value,
-        Err(status) => return error(status, "authorization failed"),
+        Err(status) => return domain::error_response(status, "authorization failed"),
     };
     let key = match headers
         .get("idempotency-key")
@@ -322,26 +327,31 @@ async fn create_run(
         .filter(|value| (8..=200).contains(&value.len()))
     {
         Some(value) => value,
-        None => return error(StatusCode::BAD_REQUEST, "valid Idempotency-Key required"),
+        None => {
+            return domain::error_response(
+                StatusCode::BAD_REQUEST,
+                "valid Idempotency-Key required",
+            );
+        }
     };
     let prompt = input.prompt.trim();
     if prompt.is_empty() || prompt.len() > MAX_PROMPT_BYTES {
-        return error(
+        return domain::error_response(
             StatusCode::BAD_REQUEST,
             "prompt must contain 1 to 8192 bytes",
         );
     }
     let request = json!({"prompt":prompt});
-    let mut tx = match begin(&pool, principal.tenant_id).await {
+    let mut tx = match domain::begin_tenant(&pool, principal.tenant_id).await {
         Ok(value) => value,
-        Err(status) => return error(status, "database unavailable"),
+        Err(status) => return domain::error_response(status, "database unavailable"),
     };
-    let actor = match domain::authorize_in_transaction(&headers, &mut tx, "ai.agent.use").await {
+    let actor = match domain::authorize_principal(&principal, "ai.agent.use") {
         Ok(value) => value,
-        Err(status) => return error(status, "authorization failed"),
+        Err(status) => return domain::error_response(status, "authorization failed"),
     };
     if recover_stale_runs(&mut tx, actor.tenant_id).await.is_err() {
-        return error(
+        return domain::error_response(
             StatusCode::SERVICE_UNAVAILABLE,
             "could not recover interrupted AI runs",
         );
@@ -350,9 +360,12 @@ async fn create_run(
         Ok(value) => value,
         Err(_) => {
             if tx.commit().await.is_err() {
-                return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+                return domain::error_response(
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    "database unavailable",
+                );
             }
-            return error(
+            return domain::error_response(
                 StatusCode::SERVICE_UNAVAILABLE,
                 "AI provider is not configured",
             );
@@ -361,13 +374,13 @@ async fn create_run(
     let idempotency = match domain::claim_idempotency(&mut tx, actor.tenant_id, key, &request).await
     {
         Ok(value) => value,
-        Err(status) => return error(status, "idempotency conflict"),
+        Err(status) => return domain::error_response(status, "idempotency conflict"),
     };
     let idempotency_id = match idempotency {
         IdempotencyResult::Replay(status, body) => {
             return (
                 StatusCode::from_u16(status).unwrap_or(StatusCode::OK),
-                Json(body),
+                Json(with_response_provenance(body)),
             )
                 .into_response();
         }
@@ -390,7 +403,7 @@ async fn create_run(
     .await
     .is_err()
     {
-        return error(StatusCode::SERVICE_UNAVAILABLE, "could not create AI run");
+        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "could not create AI run");
     }
     if domain::audit(
         &mut tx,
@@ -404,16 +417,16 @@ async fn create_run(
     .await
     .is_err()
     {
-        return error(StatusCode::SERVICE_UNAVAILABLE, "could not audit AI run");
+        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "could not audit AI run");
     }
     if tx.commit().await.is_err() {
-        return error(StatusCode::SERVICE_UNAVAILABLE, "could not start AI run");
+        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "could not start AI run");
     }
 
     let raw = match provider.complete(SYSTEM_PROMPT, prompt).await {
         Ok(value) => value,
         Err(ProviderError::Configuration) => {
-            let body = json!({"id":run_id,"status":"FAILED","provider":&provider.provider,"model":&provider.model,"proposals":[],"tools_used":[],"error_code":"provider_configuration"});
+            let body = json!({"id":run_id,"provenance":AI_PROVENANCE,"status":"FAILED","provider":&provider.provider,"model":&provider.model,"proposals":[],"tools_used":[],"error_code":"provider_configuration"});
             if finalize_run(
                 &pool,
                 actor.tenant_id,
@@ -431,7 +444,7 @@ async fn create_run(
             .await
             .is_err()
             {
-                return error(
+                return domain::error_response(
                     StatusCode::SERVICE_UNAVAILABLE,
                     "AI run could not be finalized",
                 );
@@ -439,7 +452,7 @@ async fn create_run(
             return (StatusCode::SERVICE_UNAVAILABLE, Json(body)).into_response();
         }
         Err(ProviderError::Unavailable) => {
-            let body = json!({"id":run_id,"status":"FAILED","provider":&provider.provider,"model":&provider.model,"proposals":[],"tools_used":[],"error_code":"provider_unavailable"});
+            let body = json!({"id":run_id,"provenance":AI_PROVENANCE,"status":"FAILED","provider":&provider.provider,"model":&provider.model,"proposals":[],"tools_used":[],"error_code":"provider_unavailable"});
             if finalize_run(
                 &pool,
                 actor.tenant_id,
@@ -457,7 +470,7 @@ async fn create_run(
             .await
             .is_err()
             {
-                return error(
+                return domain::error_response(
                     StatusCode::SERVICE_UNAVAILABLE,
                     "AI run could not be finalized",
                 );
@@ -465,7 +478,7 @@ async fn create_run(
             return (StatusCode::BAD_GATEWAY, Json(body)).into_response();
         }
         Err(ProviderError::InvalidResponse) => {
-            let body = json!({"id":run_id,"status":"FAILED","provider":&provider.provider,"model":&provider.model,"proposals":[],"tools_used":[],"error_code":"invalid_provider_response"});
+            let body = json!({"id":run_id,"provenance":AI_PROVENANCE,"status":"FAILED","provider":&provider.provider,"model":&provider.model,"proposals":[],"tools_used":[],"error_code":"invalid_provider_response"});
             if finalize_run(
                 &pool,
                 actor.tenant_id,
@@ -483,7 +496,7 @@ async fn create_run(
             .await
             .is_err()
             {
-                return error(
+                return domain::error_response(
                     StatusCode::SERVICE_UNAVAILABLE,
                     "AI run could not be finalized",
                 );
@@ -494,7 +507,7 @@ async fn create_run(
     let first_output = match validate_output(&raw) {
         Ok(value) => value,
         Err(code) => {
-            let body = json!({"id":run_id,"status":"FAILED","provider":&provider.provider,"model":&provider.model,"proposals":[],"tools_used":[],"error_code":code});
+            let body = json!({"id":run_id,"provenance":AI_PROVENANCE,"status":"FAILED","provider":&provider.provider,"model":&provider.model,"proposals":[],"tools_used":[],"error_code":code});
             if finalize_run(
                 &pool,
                 actor.tenant_id,
@@ -512,7 +525,7 @@ async fn create_run(
             .await
             .is_err()
             {
-                return error(
+                return domain::error_response(
                     StatusCode::SERVICE_UNAVAILABLE,
                     "AI run could not be finalized",
                 );
@@ -523,17 +536,18 @@ async fn create_run(
     let (output, tools_used) = if let Some(call) = first_output.tool_call.as_ref() {
         let execution = match ai_tools::execute_read_tool(
             &pool,
+            ai_pool.as_ref(),
             actor.tenant_id,
             actor.user_id,
-            &headers,
-            run_id,
+            &actor,
             call,
+            ai_tools::ToolAuditContext::ai_agent_run(run_id),
         )
         .await
         {
             Ok(value) => value,
             Err(_) => {
-                let body = json!({"id":run_id,"status":"FAILED","provider":&provider.provider,"model":&provider.model,"proposals":[],"tools_used":[],"error_code":"tool_execution_failed"});
+                let body = json!({"id":run_id,"provenance":AI_PROVENANCE,"status":"FAILED","provider":&provider.provider,"model":&provider.model,"proposals":[],"tools_used":[],"error_code":"tool_execution_failed"});
                 if finalize_run(
                     &pool,
                     actor.tenant_id,
@@ -551,7 +565,7 @@ async fn create_run(
                 .await
                 .is_err()
                 {
-                    return error(
+                    return domain::error_response(
                         StatusCode::SERVICE_UNAVAILABLE,
                         "AI run could not be finalized",
                     );
@@ -566,7 +580,7 @@ async fn create_run(
         let second_raw = match provider.complete(FINAL_SYSTEM_PROMPT, &tool_prompt).await {
             Ok(value) => value,
             Err(_) => {
-                let body = json!({"id":run_id,"status":"FAILED","provider":&provider.provider,"model":&provider.model,"proposals":[],"tools_used":[],"error_code":"provider_unavailable"});
+                let body = json!({"id":run_id,"provenance":AI_PROVENANCE,"status":"FAILED","provider":&provider.provider,"model":&provider.model,"proposals":[],"tools_used":[],"error_code":"provider_unavailable"});
                 if finalize_run(
                     &pool,
                     actor.tenant_id,
@@ -584,7 +598,7 @@ async fn create_run(
                 .await
                 .is_err()
                 {
-                    return error(
+                    return domain::error_response(
                         StatusCode::SERVICE_UNAVAILABLE,
                         "AI run could not be finalized",
                     );
@@ -595,7 +609,7 @@ async fn create_run(
         let final_output = match validate_output(&second_raw) {
             Ok(value) if value.tool_call.is_none() => value,
             _ => {
-                let body = json!({"id":run_id,"status":"FAILED","provider":&provider.provider,"model":&provider.model,"proposals":[],"tools_used":[],"error_code":"invalid_model_output"});
+                let body = json!({"id":run_id,"provenance":AI_PROVENANCE,"status":"FAILED","provider":&provider.provider,"model":&provider.model,"proposals":[],"tools_used":[],"error_code":"invalid_model_output"});
                 if finalize_run(
                     &pool,
                     actor.tenant_id,
@@ -613,7 +627,7 @@ async fn create_run(
                 .await
                 .is_err()
                 {
-                    return error(
+                    return domain::error_response(
                         StatusCode::SERVICE_UNAVAILABLE,
                         "AI run could not be finalized",
                     );
@@ -633,6 +647,7 @@ async fn create_run(
     let proposals = proposal_values(&output.proposals);
     let body = json!({
         "id":run_id,
+        "provenance":AI_PROVENANCE,
         "status":"COMPLETED",
         "provider":&provider.provider,
         "model":&provider.model,
@@ -657,7 +672,7 @@ async fn create_run(
     .await
     .is_err()
     {
-        return error(
+        return domain::error_response(
             StatusCode::SERVICE_UNAVAILABLE,
             "AI run could not be finalized",
         );
@@ -667,33 +682,30 @@ async fn create_run(
 
 async fn list_runs(State(state): State<AppState>, headers: HeaderMap) -> Response {
     let Some(pool) = state.database.clone() else {
-        return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
     };
     let principal = match domain::authorize(&headers, &pool, "ai.agent.read").await {
         Ok(value) => value,
-        Err(status) => return error(status, "authorization failed"),
+        Err(status) => return domain::error_response(status, "authorization failed"),
     };
-    let mut tx = match begin(&pool, principal.tenant_id).await {
+    let mut tx = match domain::begin_tenant(&pool, principal.tenant_id).await {
         Ok(value) => value,
-        Err(status) => return error(status, "database unavailable"),
+        Err(status) => return domain::error_response(status, "database unavailable"),
     };
-    if domain::authorize_in_transaction(&headers, &mut tx, "ai.agent.read")
-        .await
-        .is_err()
-    {
-        return error(StatusCode::FORBIDDEN, "authorization failed");
+    if domain::authorize_principal(&principal, "ai.agent.read").is_err() {
+        return domain::error_response(StatusCode::FORBIDDEN, "authorization failed");
     }
     if recover_stale_runs(&mut tx, principal.tenant_id)
         .await
         .is_err()
     {
-        return error(
+        return domain::error_response(
             StatusCode::SERVICE_UNAVAILABLE,
             "could not recover interrupted AI runs",
         );
     }
     let rows = match sqlx::query(
-        "SELECT id,status,provider,model,result_text,proposals,tools_used,error_code,
+        "SELECT id,status,provider,model,result_text,proposals,tools_used,error_code,provenance,
                 created_at::text AS created_at,completed_at::text AS completed_at
          FROM ai_agent_runs WHERE tenant_id=$1 ORDER BY created_at DESC LIMIT 50",
     )
@@ -703,7 +715,7 @@ async fn list_runs(State(state): State<AppState>, headers: HeaderMap) -> Respons
     {
         Ok(value) => value,
         Err(_) => {
-            return error(
+            return domain::error_response(
                 StatusCode::SERVICE_UNAVAILABLE,
                 "AI run history unavailable",
             );
@@ -711,7 +723,7 @@ async fn list_runs(State(state): State<AppState>, headers: HeaderMap) -> Respons
     };
     let values = rows.iter().map(run_json).collect::<Vec<_>>();
     if tx.commit().await.is_err() {
-        return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
     }
     Json(values).into_response()
 }
@@ -722,33 +734,30 @@ async fn get_run(
     Path(run_id): Path<Uuid>,
 ) -> Response {
     let Some(pool) = state.database.clone() else {
-        return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
     };
     let principal = match domain::authorize(&headers, &pool, "ai.agent.read").await {
         Ok(value) => value,
-        Err(status) => return error(status, "authorization failed"),
+        Err(status) => return domain::error_response(status, "authorization failed"),
     };
-    let mut tx = match begin(&pool, principal.tenant_id).await {
+    let mut tx = match domain::begin_tenant(&pool, principal.tenant_id).await {
         Ok(value) => value,
-        Err(status) => return error(status, "database unavailable"),
+        Err(status) => return domain::error_response(status, "database unavailable"),
     };
-    if domain::authorize_in_transaction(&headers, &mut tx, "ai.agent.read")
-        .await
-        .is_err()
-    {
-        return error(StatusCode::FORBIDDEN, "authorization failed");
+    if domain::authorize_principal(&principal, "ai.agent.read").is_err() {
+        return domain::error_response(StatusCode::FORBIDDEN, "authorization failed");
     }
     if recover_stale_runs(&mut tx, principal.tenant_id)
         .await
         .is_err()
     {
-        return error(
+        return domain::error_response(
             StatusCode::SERVICE_UNAVAILABLE,
             "could not recover interrupted AI runs",
         );
     }
     let row = match sqlx::query(
-        "SELECT id,status,provider,model,result_text,proposals,tools_used,error_code,
+        "SELECT id,status,provider,model,result_text,proposals,tools_used,error_code,provenance,
                 created_at::text AS created_at,completed_at::text AS completed_at
          FROM ai_agent_runs WHERE tenant_id=$1 AND id=$2",
     )
@@ -758,12 +767,14 @@ async fn get_run(
     .await
     {
         Ok(Some(value)) => value,
-        Ok(None) => return error(StatusCode::NOT_FOUND, "AI run not found"),
-        Err(_) => return error(StatusCode::SERVICE_UNAVAILABLE, "AI run unavailable"),
+        Ok(None) => return domain::error_response(StatusCode::NOT_FOUND, "AI run not found"),
+        Err(_) => {
+            return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "AI run unavailable");
+        }
     };
     let value = run_json(&row);
     if tx.commit().await.is_err() {
-        return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
     }
     Json(value).into_response()
 }
@@ -778,6 +789,28 @@ mod tests {
         assert!(!ALLOWED_OPERATIONS.contains(&"post_supplier_payment"));
         assert!(!ALLOWED_OPERATIONS.contains(&"post_journal"));
         assert!(!ALLOWED_OPERATIONS.contains(&"adjust_stock"));
+    }
+
+    #[test]
+    fn proposals_always_carry_server_assigned_provenance() {
+        let proposals = proposal_values(&[AgentProposal {
+            operation: "draft_purchase_order".to_owned(),
+            title: "Draft".to_owned(),
+            reason: "Requested".to_owned(),
+            payload: json!({"supplier":"not-selected"}),
+        }]);
+        assert_eq!(proposals[0]["provenance"], "ai_generated");
+        assert_eq!(proposals[0]["status"], "PENDING_REVIEW");
+        assert_eq!(proposals[0]["execution"], "NOT_EXECUTED");
+
+        let injected = r#"{"answer":"ok","proposals":[{"operation":"draft_purchase_order","title":"Draft","reason":"Requested","payload":{},"provenance":"human"}]}"#;
+        assert!(validate_output(injected).is_err());
+        let legacy = with_response_provenance(json!({
+            "id": "00000000-0000-4000-8000-000000000001",
+            "proposals": [{"operation": "draft_purchase_order"}]
+        }));
+        assert_eq!(legacy["provenance"], "ai_generated");
+        assert_eq!(legacy["proposals"][0]["provenance"], "ai_generated");
     }
 
     #[test]
@@ -868,7 +901,7 @@ mod tests {
         .await
         .unwrap();
 
-        let mut tx = begin(&pool, tenant).await.unwrap();
+        let mut tx = domain::begin_tenant(&pool, tenant).await.unwrap();
         assert_eq!(recover_stale_runs(&mut tx, tenant).await.unwrap(), 1);
         match domain::claim_idempotency(&mut tx, tenant, &key, &request)
             .await
@@ -882,14 +915,16 @@ mod tests {
             }
             IdempotencyResult::New(_) => panic!("recovered request must replay"),
         }
-        let status: String =
-            sqlx::query_scalar("SELECT status FROM ai_agent_runs WHERE tenant_id=$1 AND id=$2")
-                .bind(tenant)
-                .bind(run_id)
-                .fetch_one(&mut *tx)
-                .await
-                .unwrap();
+        let (status, provenance): (String, String) = sqlx::query_as(
+            "SELECT status, provenance FROM ai_agent_runs WHERE tenant_id=$1 AND id=$2",
+        )
+        .bind(tenant)
+        .bind(run_id)
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
         assert_eq!(status, "FAILED");
+        assert_eq!(provenance, "ai_generated");
         let audit_count: i64 = sqlx::query_scalar(
             "SELECT count(*) FROM audit_events
              WHERE tenant_id=$1 AND entity_type='ai_agent_run'
@@ -902,5 +937,33 @@ mod tests {
         .unwrap();
         assert_eq!(audit_count, 1);
         tx.commit().await.unwrap();
+
+        let other_idempotency = Uuid::new_v4();
+        let other_run = Uuid::new_v4();
+        let other_key = format!("ai-provenance-{tenant}");
+        sqlx::query(
+            "INSERT INTO idempotency_keys(id,tenant_id,key,request_hash)
+             VALUES($1,$2,$3,$4)",
+        )
+        .bind(other_idempotency)
+        .bind(tenant)
+        .bind(&other_key)
+        .bind(&request_hash)
+        .execute(&pool)
+        .await
+        .unwrap();
+        let rejected = sqlx::query(
+            "INSERT INTO ai_agent_runs
+             (id,tenant_id,created_by,provider,model,status,request_hash,idempotency_key_id,provenance)
+             VALUES($1,$2,$3,'ollama','test-model','PROCESSING',$4,$5,'human')",
+        )
+        .bind(other_run)
+        .bind(tenant)
+        .bind(actor)
+        .bind(&request_hash)
+        .bind(other_idempotency)
+        .execute(&pool)
+        .await;
+        assert!(rejected.is_err(), "foreign provenance must be rejected");
     }
 }

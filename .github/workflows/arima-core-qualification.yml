@@ -3,42 +3,113 @@ name: ARIMA Rust Core Qualification
 on:
   push:
     branches:
-      - arima
-      - ci/fix-core-qualification-runner
       - main
   pull_request:
-    branches: [arima, main]
+    branches: [main]
   merge_group:
     types: [checks_requested]
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      version:
+        description: "Release version used for image tags and artifact names; empty keeps the qualification tag"
+        required: false
+        type: string
+        default: ""
+      release-artifacts:
+        description: "Upload release binaries and Docker image tarballs for the calling workflow"
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.head.repo.full_name || github.repository }}-${{ github.event.pull_request.head.ref || github.ref }}
-  cancel-in-progress: true
+  # Never cancel an in-flight trusted main qualification/publish/deploy on a
+  # newer push; superseded PR and merge-group runs can be cancelled safely.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'merge_group' }}
 
 jobs:
   rust-compile:
     name: Rust compile and release build
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    env:
+      ACTIONLINT_VERSION: "1.7.12"
+      ACTIONLINT_SHA256: "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8"
     steps:
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
+      - name: Cache Rust toolchain and build artifacts
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.rustup
+            ~/.cargo/registry
+            ~/.cargo/git
+            rust-api/target
+          key: ${{ runner.os }}-${{ runner.arch }}-rust-${{ hashFiles('rust-api/Cargo.toml', 'rust-api/Cargo.lock', 'rust-toolchain.toml') }}
+          restore-keys: |
+            ${{ runner.os }}-${{ runner.arch }}-rust-
+
       - name: Install pinned Rust toolchain
+        shell: bash
+        run: bash scripts/ci/install-rust-toolchain.sh
+
+      - name: Verify release metadata consistency
+        shell: bash
+        run: bash scripts/ci/verify-release-metadata.sh
+
+      - name: Cache pinned actionlint archive
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/arima-ci/actionlint
+          key: actionlint-${{ runner.os }}-${{ runner.arch }}-${{ env.ACTIONLINT_VERSION }}
+
+      - name: Install pinned actionlint
         shell: bash
         run: |
           set -Eeuo pipefail
-          rustup toolchain install 1.100.1 --profile minimal --component rustfmt --component clippy
-          rustup default 1.100.1
-          rustc --version --verbose
-          cargo --version
-          rustup component list --installed
+          asset="actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz"
+          base="https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}"
+          archive_dir="${HOME}/.cache/arima-ci/actionlint"
+          archive="${archive_dir}/${asset}"
+          install_dir="${RUNNER_TEMP}/actionlint-${ACTIONLINT_VERSION}"
+          verify_archive() {
+            printf '%s  %s\n' "$ACTIONLINT_SHA256" "$1" | sha256sum --check --strict >/dev/null
+          }
+          mkdir -p "$archive_dir" "$install_dir"
+          if [[ -f "$archive" ]] && ! verify_archive "$archive"; then
+            rm -f "$archive"
+          fi
+          if [[ ! -f "$archive" ]]; then
+            partial="${archive}.partial.$$"
+            curl --fail --silent --show-error --location --retry 3 \
+              --proto '=https' --tlsv1.2 --output "$partial" "${base}/${asset}"
+            if ! verify_archive "$partial"; then
+              rm -f "$partial"
+              echo "actionlint archive checksum verification failed for ${asset}." >&2
+              exit 1
+            fi
+            mv "$partial" "$archive"
+          fi
+          verify_archive "$archive"
+          tar --extract --gzip --file "$archive" --directory "$install_dir" --no-same-owner actionlint
+          test -x "${install_dir}/actionlint"
+          echo "${install_dir}" >> "$GITHUB_PATH"
+
+      - name: Lint GitHub Actions workflows
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          command -v shellcheck
+          actionlint -version
+          actionlint .github/workflows/*.yml
 
       - name: Validate locked Cargo metadata
         run: cargo metadata --manifest-path rust-api/Cargo.toml --locked --no-deps --format-version 1
@@ -54,13 +125,23 @@ jobs:
       - name: Build optimized Rust API binary
         run: cargo build --manifest-path rust-api/Cargo.toml --locked --release
 
+      - name: Upload release binaries
+        if: inputs.release-artifacts
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: rust-binaries-${{ inputs.version }}
+          path: |
+            rust-api/target/release/arima-api
+            rust-api/target/release/outbox-worker
+          retention-days: 30
+
   rust-core-qualification:
     name: Rust and PostgreSQL qualification
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     services:
       postgres:
-        image: postgres:17-alpine
+        image: docker.io/library/postgres:17-alpine@sha256:af0fdbc877fc571fd90e131fc083cd84b6ab35e2123a34192592c016cffb8428
         env:
           POSTGRES_DB: postgres
           POSTGRES_USER: postgres
@@ -72,14 +153,28 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 20
+      redis:
+        image: docker.io/library/redis:7.4-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
     env:
       CARGO_TERM_COLOR: always
       RUST_BACKTRACE: "1"
+      VERSION: ${{ inputs.version }}
       RUST_DATABASE_URL: postgres://arima_runtime:${{ github.run_id }}-${{ github.run_attempt }}-core-ci@127.0.0.1:5432/arima_ci
       ARIMA_DB_ADMIN_URL: postgres://postgres:${{ github.run_id }}-${{ github.run_attempt }}-core-ci@127.0.0.1:5432/arima_ci
       ARIMA_DB_RUNTIME_USER: arima_runtime
       ARIMA_DB_MIGRATOR_USER: arima_migrator
+      ARIMA_DB_AI_USER: arima_ai
+      ARIMA_DB_AI_PASSWORD: ${{ github.run_id }}-${{ github.run_attempt }}-ai-ci
+      ARIMA_DB_AI_URL: postgres://arima_ai:${{ github.run_id }}-${{ github.run_attempt }}-ai-ci@127.0.0.1:5432/arima_ci
       ARIMA_OUTBOX_DATABASE_URL: postgres://arima_outbox_worker:${{ github.run_id }}-${{ github.run_attempt }}-outbox-ci@127.0.0.1:5432/arima_ci
+      ARIMA_REQUIRE_OUTBOX_TEST: "1"
 
     steps:
       - name: Check out source
@@ -87,15 +182,21 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Cache Rust toolchain and build artifacts
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.rustup
+            ~/.cargo/registry
+            ~/.cargo/git
+            rust-api/target
+          key: ${{ runner.os }}-${{ runner.arch }}-rust-${{ hashFiles('rust-api/Cargo.toml', 'rust-api/Cargo.lock', 'rust-toolchain.toml') }}
+          restore-keys: |
+            ${{ runner.os }}-${{ runner.arch }}-rust-
+
       - name: Install pinned Rust toolchain
         shell: bash
-        run: |
-          set -Eeuo pipefail
-          rustup toolchain install 1.100.1 --profile minimal --component rustfmt --component clippy
-          rustup default 1.100.1
-          rustc --version --verbose
-          cargo --version
-          rustup component list --installed
+        run: bash scripts/ci/install-rust-toolchain.sh
 
       - name: Provision isolated non-superuser database role
         env:
@@ -103,10 +204,11 @@ jobs:
           RUNTIME_PASSWORD: ${{ github.run_id }}-${{ github.run_attempt }}-core-ci
           OUTBOX_PASSWORD: ${{ github.run_id }}-${{ github.run_attempt }}-outbox-ci
           MIGRATOR_PASSWORD: ${{ github.run_id }}-${{ github.run_attempt }}-migrator-ci
+          AI_PASSWORD: ${{ github.run_id }}-${{ github.run_attempt }}-ai-ci
         shell: bash
         run: |
           set -Eeuo pipefail
-          psql --host 127.0.0.1 --username postgres --dbname postgres --set ON_ERROR_STOP=1 --set runtime_password="$RUNTIME_PASSWORD" --set outbox_password="$OUTBOX_PASSWORD" --set migrator_password="$MIGRATOR_PASSWORD" <<'SQL'
+          psql --host 127.0.0.1 --username postgres --dbname postgres --set ON_ERROR_STOP=1 --set runtime_password="$RUNTIME_PASSWORD" --set outbox_password="$OUTBOX_PASSWORD" --set migrator_password="$MIGRATOR_PASSWORD" --set ai_password="$AI_PASSWORD" <<'SQL'
           SELECT format(
             'CREATE ROLE arima_runtime LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS PASSWORD %L',
             :'runtime_password'
@@ -119,23 +221,35 @@ jobs:
             'CREATE ROLE arima_migrator LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS PASSWORD %L',
             :'migrator_password'
           ) \gexec
+          SELECT format(
+            'CREATE ROLE arima_ai LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS PASSWORD %L',
+            :'ai_password'
+          ) \gexec
           CREATE DATABASE arima_ci OWNER arima_migrator;
-          GRANT CONNECT ON DATABASE arima_ci TO arima_runtime, arima_outbox_worker;
+          GRANT CONNECT ON DATABASE arima_ci TO arima_runtime, arima_outbox_worker, arima_ai;
           \connect arima_ci
           GRANT USAGE, CREATE ON SCHEMA public TO arima_migrator;
-          GRANT USAGE ON SCHEMA public TO arima_runtime, arima_outbox_worker;
+          GRANT USAGE ON SCHEMA public TO arima_runtime, arima_outbox_worker, arima_ai;
           SQL
           PGPASSWORD="$RUNTIME_PASSWORD" psql "$RUST_DATABASE_URL" --set ON_ERROR_STOP=1 --command 'SELECT 1'
 
       - name: Install Python domain-test dependencies
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: "3.12.16"
+          python-version-file: ".python-version"
+          cache: "pip"
+          cache-dependency-path: requirements.txt
 
       - name: Build and smoke-test the Dev Container Compose stack
         shell: bash
         run: |
           set -Eeuo pipefail
+          # Compose interpolation prefers shell env over --env-file. The job-level
+          # ARIMA_DB_AI_PASSWORD (service-container credential, intentionally below
+          # the dev-container 32-char policy) would shadow the generated
+          # .devcontainer/.env credential and trip the fail-closed AI password
+          # validation inside app-1. Scope it out for this step only.
+          unset ARIMA_DB_AI_PASSWORD
           export ARIMA_DB_HOST_PORT=5433
           bash scripts/dev-env-setup.sh --generate-env-only
           python3 -m json.tool .devcontainer/devcontainer.json >/dev/null
@@ -154,24 +268,25 @@ jobs:
           PY
           compose=(docker compose --project-name arima-devcontainer-smoke --env-file .devcontainer/.env --file .devcontainer/compose.yaml)
           "${compose[@]}" config --quiet
+          # Remove any host-created .venv so the container's vscode user (UID 1000) creates it with correct ownership
+          rm -rf .venv
+          # Make workspace writable by container's vscode user (UID 1000); host runner is UID 1001
+          chmod -R o+w .
           "${compose[@]}" up --detach --build app-1 db
-          "${compose[@]}" exec -T app-1 bash -lc 'command -v pg_isready && command -v psql && pg_isready -h db -p 5432 -U "$ARIMA_DB_ADMIN_USER" -d "$ARIMA_DB_NAME"'
-          # The GitHub runner checkout is mounted into a container whose vscode
-          # UID differs from the host UID. Match ownership for the smoke setup;
-          # the always-run cleanup restores the runner's ownership before later jobs.
-          host_uid="$(id -u)"
-          host_gid="$(id -g)"
-          "${compose[@]}" exec -T --user root -e HOST_UID="$host_uid" -e HOST_GID="$host_gid" app-1 bash -lc 'chown -R vscode:vscode /workspaces/arima && chown "$HOST_UID:$HOST_GID" /workspaces/arima/.devcontainer/.env'
+          "${compose[@]}" exec -T app-1 bash -lc "command -v pg_isready && command -v psql && pg_isready -h db -p 5432 -U \"\$ARIMA_DB_ADMIN_USER\" -d \"\$ARIMA_DB_NAME\""
+          # Ensure .devcontainer/.env is readable by vscode user (UID 1000) without root chown
+          chmod 644 .devcontainer/.env
+          # Create .venv as root inside container, then chown to vscode, so vscode can write to it
+          "${compose[@]}" exec -T -u root app-1 bash -lc "python3 -m venv .venv && chown -R vscode:vscode .venv"
           "${compose[@]}" exec -T app-1 bash scripts/dev-env-setup.sh --in-container --skip-rust-checks
-          "${compose[@]}" exec -T app-1 bash -c 'PGPASSWORD="$ARIMA_DB_RUNTIME_PASSWORD" psql --host db --port 5432 --username "$ARIMA_DB_RUNTIME_USER" --dbname "$ARIMA_DB_NAME" -v ON_ERROR_STOP=1 -c "SELECT 1"'
-          "${compose[@]}" exec -T app-1 bash -c 'PGPASSWORD="$ARIMA_DB_MIGRATOR_PASSWORD" psql --host db --port 5432 --username "$ARIMA_DB_MIGRATOR_USER" --dbname "$ARIMA_DB_NAME" -v ON_ERROR_STOP=1 -c "SELECT 1"'
+          "${compose[@]}" exec -T app-1 bash -c "PGPASSWORD=\"\$ARIMA_DB_RUNTIME_PASSWORD\" psql --host db --port 5432 --username \"\$ARIMA_DB_RUNTIME_USER\" --dbname \"\$ARIMA_DB_NAME\" -v ON_ERROR_STOP=1 -c \"SELECT 1\""
+          "${compose[@]}" exec -T app-1 bash -c "PGPASSWORD=\"\$ARIMA_DB_MIGRATOR_PASSWORD\" psql --host db --port 5432 --username \"\$ARIMA_DB_MIGRATOR_USER\" --dbname \"\$ARIMA_DB_NAME\" -v ON_ERROR_STOP=1 -c \"SELECT 1\""
 
       - name: Stop Dev Container smoke services
         if: always()
         shell: bash
         run: |
           if [[ -f .devcontainer/.env ]]; then
-            sudo chown -R "$(id -u):$(id -g)" "$GITHUB_WORKSPACE" || true
             compose=(docker compose --project-name arima-devcontainer-smoke --env-file .devcontainer/.env --file .devcontainer/compose.yaml)
             ARIMA_DB_HOST_PORT=5433 "${compose[@]}" down --volumes --remove-orphans || true
           fi
@@ -185,13 +300,22 @@ jobs:
           DATABASE_URL: postgresql+psycopg://postgres:${{ github.run_id }}-${{ github.run_attempt }}-core-ci@127.0.0.1:5432/arima_ci
           MIGRATION_DATABASE_URL: postgresql+psycopg://arima_migrator:${{ github.run_id }}-${{ github.run_attempt }}-migrator-ci@127.0.0.1:5432/arima_ci
           PGPASSWORD: ${{ github.run_id }}-${{ github.run_attempt }}-core-ci
+          ARIMA_DB_ADMIN_URL: postgresql://postgres:${{ github.run_id }}-${{ github.run_attempt }}-core-ci@127.0.0.1:5432/arima_ci
         shell: bash
         run: |
           set -Eeuo pipefail
           python -m pip install --disable-pip-version-check -r requirements.txt pytest ruff
           alembic upgrade head
+          # Compare against the single migration head rather than a hardcoded
+          # revision so pending migrations from parallel feature branches do
+          # not cause a semantic failure after rebase/merge.
+          heads="$(alembic heads)"
+          head_count="$(printf '%s\n' "$heads" | grep -c '(head)' || true)"
+          test "$head_count" -eq 1
+          expected_head="$(printf '%s\n' "$heads" | awk '/\(head\)/ {print $1}')"
+          test -n "$expected_head"
           revision="$(psql --host 127.0.0.1 --username postgres --dbname arima_ci --no-psqlrc --tuples-only --no-align --command 'SELECT version_num FROM alembic_version')"
-          test "$revision" = "0026_supplier_advances_force_rls"
+          test "$revision" = "$expected_head"
 
           # Exercise the 0020 registry backfill with events that predate the
           # worker trigger. Two tenants must both be registered on upgrade.
@@ -251,11 +375,37 @@ jobs:
           );
           SQL
 
-          alembic downgrade 0018_fin_doc_immutable
+          # Test each migration downgrade/upgrade individually. Parse the
+          # multi-line verbose history into "<rev> <parent>" pairs (a merge
+          # revision uses its first merged parent as the downgrade target).
+          mapfile -t migration_pairs < <(
+            alembic history --verbose | awk '
+              /^Rev:/ {
+                if (rev != "" && parent != "") print rev, parent
+                rev = $2
+                parent = ""
+              }
+              /^Parent:/ { parent = ($2 == "<base>") ? "base" : $2 }
+              /^Merges:/ { parent = $2; sub(/,$/, "", parent) }
+              END { if (rev != "" && parent != "") print rev, parent }
+            '
+          )
+          for pair in "${migration_pairs[@]}"; do
+            v="${pair%% *}"
+            prev="${pair##* }"
+            test -n "$v"
+            test -n "$prev"
+            alembic downgrade "$prev"
+            alembic upgrade "$v"
+            revision="$(psql --host 127.0.0.1 --username postgres --dbname arima_ci --no-psqlrc --tuples-only --no-align --command 'SELECT version_num FROM alembic_version')"
+            test "$revision" = "$v"
+            echo "Migration $v downgrade/upgrade OK"
+          done
+          # Final upgrade to head
           alembic upgrade head
           revision="$(psql --host 127.0.0.1 --username postgres --dbname arima_ci --no-psqlrc --tuples-only --no-align --command 'SELECT version_num FROM alembic_version')"
-          test "$revision" = "0026_supplier_advances_force_rls"
-          echo "Alembic upgrade/backfill/downgrade/upgrade qualified at $revision"
+          test "$revision" = "$expected_head"
+          echo "Full Alembic downgrade/upgrade chain qualified at $revision"
 
       - name: Apply and verify least-privilege runtime grants
         env:
@@ -266,18 +416,74 @@ jobs:
           set -Eeuo pipefail
           psql "$ARIMA_DB_ADMIN_URL" --set ON_ERROR_STOP=1 --file scripts/db/grant-runtime-privileges.sql
           psql "$ARIMA_DB_ADMIN_URL" --set ON_ERROR_STOP=1 --file scripts/db/verify-runtime-security.sql
+          psql "$ARIMA_DB_ADMIN_URL" --set ON_ERROR_STOP=1 --file scripts/qualification/rls-audit.sql
           bash scripts/qualification/test-outbox-worker.sh
+          bash scripts/qualification/test-outbox-dead-letter-requeue.sh
           PGPASSWORD="$OUTBOX_PGPASSWORD" psql "$ARIMA_OUTBOX_DATABASE_URL" --set ON_ERROR_STOP=1 --command 'SELECT public.arima_outbox_tenant_ids() LIMIT 0' >/dev/null
+          bash scripts/qualification/test-idempotency-retention.sh
+
+      - name: Resolve build timestamp
+        id: build-timestamp
+        shell: bash
+        run: echo "created=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
+
+      - name: Build non-root Python API image
+        run: docker build --file Dockerfile --tag "arima-python-api:${VERSION:-qualification}" .
 
       - name: Build non-root Rust API image
-        run: docker build --file rust-api/Dockerfile --tag arima-rust-api:qualification .
+        run: docker build --file rust-api/Dockerfile --tag "arima-rust-api:${VERSION:-qualification}" .
 
       - name: Build non-root outbox worker image
-        run: docker build --file Dockerfile.outbox-worker --tag arima-outbox-worker:qualification .
+        run: docker build --file Dockerfile.outbox-worker --tag "arima-outbox-worker:${VERSION:-qualification}" .
+
+      - name: Validate container image runtime security invariants
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          python_image="arima-python-api:${VERSION:-qualification}"
+          api_image="arima-rust-api:${VERSION:-qualification}"
+          worker_image="arima-outbox-worker:${VERSION:-qualification}"
+          test "$(docker image inspect --format '{{.Config.User}}' "$python_image")" = "app"
+          test "$(docker image inspect --format '{{.Config.User}}' "$api_image")" = "10001:10001"
+          test "$(docker image inspect --format '{{.Config.User}}' "$worker_image")" = "10001:10001"
+          docker run --rm --entrypoint sh "$python_image" -c \
+            'test "$(id -un)" = "app" && test "$(id -u)" != "0" && python -c "import fastapi, uvicorn, app.main"'
+          docker run --rm --entrypoint sh "$api_image" -c \
+            'test "$(id -u)" = "10001" && test "$(id -g)" = "10001" && test -x /usr/local/bin/arima-api'
+          docker run --rm --entrypoint sh "$worker_image" -c \
+            'test "$(id -u)" = "10001" && test "$(id -g)" = "10001" && test -x /usr/local/bin/arima-outbox-worker'
+
+      - name: Cache pinned Trivy archive
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/arima-ci/trivy
+          key: trivy-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/ci/install-trivy.sh') }}
+
+      - name: Install pinned Trivy
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          TRIVY_CACHE_DIR="${HOME}/.cache/arima-ci/trivy" \
+            bash scripts/ci/install-trivy.sh "${RUNNER_TEMP}/trivy"
+
+      - name: Scan container images for critical vulnerabilities
+        env:
+          VERSION: ${{ inputs.version }}
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          bash scripts/ci/scan-container-images.sh \
+            "arima-python-api:${VERSION:-qualification}" \
+            "arima-rust-api:${VERSION:-qualification}" \
+            "arima-outbox-worker:${VERSION:-qualification}"
 
       - name: Run Rust qualification
         shell: bash
         run: bash scripts/qualification/run-rust-qualification.sh
+
+      - name: Validate OpenAPI contract structure
+        shell: bash
+        run: python3 scripts/qualification/validate-openapi.py
 
       - name: Verify Rust routes against the OpenAPI contract
         shell: bash
@@ -288,7 +494,7 @@ jobs:
         run: |
           set -Eeuo pipefail
           cargo build --manifest-path rust-api/Cargo.toml --locked
-          env -u SUPABASE_URL -u ARIMA_OIDC_ISSUER -u ARIMA_OIDC_TENANT_CLAIM PORT=18080 RUST_DATABASE_URL="$RUST_DATABASE_URL" rust-api/target/debug/arima-api >/tmp/arima-api.log 2>&1 &
+          env -u ARIMA_OIDC_ISSUER -u ARIMA_OIDC_TENANT_CLAIM PORT=18080 RUST_DATABASE_URL="$RUST_DATABASE_URL" rust-api/target/debug/arima-api >/tmp/arima-api.log 2>&1 &
           api_pid=$!
           cleanup() {
             kill "$api_pid" 2>/dev/null || true
@@ -296,7 +502,7 @@ jobs:
           }
           trap cleanup EXIT
           ready=0
-          for attempt in $(seq 1 30); do
+          for _ in $(seq 1 30); do
             if curl --fail --silent http://127.0.0.1:18080/health/live >/dev/null; then
               ready=1
               break
@@ -320,10 +526,28 @@ jobs:
         env:
           DATABASE_URL: postgresql+psycopg://postgres:${{ github.run_id }}-${{ github.run_attempt }}-core-ci@127.0.0.1:5432/arima_ci
           PGPASSWORD: ${{ github.run_id }}-${{ github.run_attempt }}-core-ci
+          ARIMA_REQUIRE_DB_TESTS: "1"
         shell: bash
         run: |
           set -Eeuo pipefail
-          pytest -q
+          pytest -q --junitxml=/tmp/arima-pytest.xml
+          python3 scripts/qualification/verify-pytest-results.py \
+            --junitxml /tmp/arima-pytest.xml \
+            --forbid-skipped \
+            --require tests/test_finance.py::test_balanced_journal_posts \
+            --require tests/test_finance.py::test_unbalanced_journal_cannot_post \
+            --require tests/test_finance.py::test_posted_journal_lines_are_immutable \
+            --require tests/test_finance.py::test_posted_journal_lines_are_immutable_for_tenant_runtime_role \
+            --require tests/test_finance.py::test_posted_invoice_lines_are_immutable_for_tenant_runtime_role \
+            --require tests/test_finance_api.py::test_accounting_api_idempotency_posting_and_period_close \
+            --require tests/test_finance_api.py::test_concurrent_distinct_key_journal_posting_posts_once \
+            --require tests/test_inventory.py::test_stock_balance_reconciles_with_movement_ledger \
+            --require tests/test_inventory_api.py::test_concurrent_stock_issues_cannot_oversell \
+            --require tests/test_inventory_api.py::test_inventory_api_cross_tenant_isolation \
+            --require tests/test_tenant_rls.py::test_rls_filters_tenant_rows_and_requires_context \
+            --require tests/test_tenant_rls.py::test_ai_agent_runs_guard_enforced_for_tenant_runtime_role \
+            --require tests/test_openapi_contract.py::test_repository_openapi_contract_is_valid \
+            --require tests/test_migration_lineage.py::test_alembic_lineage_has_one_head_at_expected_revision
 
       - name: Run recovery URL safety regression tests
         shell: bash
@@ -340,3 +564,68 @@ jobs:
           ARIMA_DB_ADMIN_URL: postgres://postgres:${{ github.run_id }}-${{ github.run_attempt }}-core-ci@127.0.0.1:5432/arima_ci
         shell: bash
         run: bash scripts/qualification/postgres-recovery-smoke.sh
+
+      - name: Resolve Redis service container
+        id: redis-service
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          redis_image='docker.io/library/redis@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe'
+          mapfile -t redis_containers < <(docker ps --filter "ancestor=${redis_image}" --format '{{.ID}}')
+          if [[ "${#redis_containers[@]}" -ne 1 ]]; then
+            echo "Expected exactly one running ${redis_image} service container; found ${#redis_containers[@]}." >&2
+            docker ps --format 'table {{.ID}}\t{{.Image}}\t{{.Status}}'
+            exit 1
+          fi
+          echo "container_id=${redis_containers[0]}" >> "$GITHUB_OUTPUT"
+
+      - name: Qualify optional Redis cache and Streams primitives
+        shell: bash
+        env:
+          REDIS_CONTAINER_ID: ${{ steps.redis-service.outputs.container_id }}
+          # The CI service container starts with upstream defaults; qualify by
+          # applying the cache policy just as an operator-configured cache would.
+          REDIS_CONFIGURE: "1"
+        run: bash scripts/qualification/redis-cache-qualification.sh
+
+      - name: Save release Docker images
+        if: inputs.release-artifacts
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          test -n "$VERSION"
+          docker save "arima-rust-api:${VERSION}" | gzip > "arima-rust-api-${VERSION}.tar.gz"
+          docker save "arima-outbox-worker:${VERSION}" | gzip > "arima-outbox-worker-${VERSION}.tar.gz"
+
+      - name: Upload release Docker images
+        if: inputs.release-artifacts
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: docker-images-${{ inputs.version }}
+          path: |
+            arima-rust-api-${{ inputs.version }}.tar.gz
+            arima-outbox-worker-${{ inputs.version }}.tar.gz
+          retention-days: 30
+
+  trusted-gate:
+    name: Trusted qualification gate
+    if: >-
+      always() &&
+      github.event_name != 'pull_request' &&
+      github.event_name != 'merge_group' &&
+      (github.event_name != 'workflow_dispatch' ||
+        github.ref == 'refs/heads/main' ||
+        startsWith(github.ref, 'refs/tags/v'))
+    needs: [rust-compile, rust-core-qualification]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      COMPILE_RESULT: ${{ needs.rust-compile.result }}
+      CORE_RESULT: ${{ needs.rust-core-qualification.result }}
+    steps:
+      - name: Assert all trusted checks succeeded
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          test "$COMPILE_RESULT" = "success"
+          test "$CORE_RESULT" = "success"

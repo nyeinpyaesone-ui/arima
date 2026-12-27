@@ -1,0 +1,265 @@
+name: Reusable Container Image Publish
+
+on:
+  workflow_call:
+    inputs:
+      api-tags:
+        description: "Newline-separated fully qualified tags for the Rust API image"
+        required: true
+        type: string
+      worker-tags:
+        description: "Newline-separated fully qualified tags for the outbox worker image"
+        required: true
+        type: string
+      version:
+        description: "Optional application version label for the published images"
+        required: false
+        type: string
+        default: ""
+      deployment-instructions:
+        description: "Optional Markdown appended to the published-image summary"
+        required: false
+        type: string
+        default: ""
+    outputs:
+      api-digest:
+        description: "Registry-reported digest for the published Rust API image"
+        value: ${{ jobs.publish.outputs.api-digest }}
+      worker-digest:
+        description: "Registry-reported digest for the published outbox worker image"
+        value: ${{ jobs.publish.outputs.worker-digest }}
+      api_digest:
+        description: "Compatibility alias for callers using underscore output names"
+        value: ${{ jobs.publish.outputs.api-digest }}
+      worker_digest:
+        description: "Compatibility alias for callers using underscore output names"
+        value: ${{ jobs.publish.outputs.worker-digest }}
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    name: Build and push container images to GHCR
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      api-digest: ${{ steps.api.outputs.digest }}
+      worker-digest: ${{ steps.worker.outputs.digest }}
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Validate GHCR publish request
+        env:
+          API_TAGS: ${{ inputs.api-tags }}
+          WORKER_TAGS: ${{ inputs.worker-tags }}
+          RELEASE_VERSION: ${{ inputs.version }}
+          REPOSITORY: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          if [[ -n "$RELEASE_VERSION" && ! "$RELEASE_VERSION" =~ ^[A-Za-z0-9][A-Za-z0-9._+-]*$ ]]; then
+            echo "::error::Invalid image version label: $RELEASE_VERSION"
+            exit 1
+          fi
+          repo="${REPOSITORY,,}"
+          validate_tags() {
+            local label="$1" expected="$2" tags="$3" tag count=0
+            while IFS= read -r tag; do
+              [[ -n "$tag" ]] || continue
+              if [[ ! "$tag" =~ ^ghcr\.io/[a-z0-9._-]+(/[a-z0-9._-]+)+:[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$ ]]; then
+                echo "::error::${label} tag is not a valid lowercase GHCR reference: $tag"
+                exit 1
+              fi
+              if [[ "${tag%:*}" != "$expected" ]]; then
+                echo "::error::${label} tag must target ${expected}: $tag"
+                exit 1
+              fi
+              count=$((count + 1))
+            done <<< "$tags"
+            if [[ "$count" -eq 0 ]]; then
+              echo "::error::At least one ${label} tag is required."
+              exit 1
+            fi
+          }
+          validate_tags "Rust API" "ghcr.io/${repo}/arima-rust-api" "$API_TAGS"
+          validate_tags "outbox worker" "ghcr.io/${repo}/arima-outbox-worker" "$WORKER_TAGS"
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      # Build both images locally and scan them before any registry tag is
+      # pushed. The push steps below reuse the same BuildKit cache and only run
+      # after both local images pass the vulnerability gate.
+      - name: Build Rust API candidate image locally
+        id: api-local
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: rust-api/Dockerfile
+          push: false
+          load: true
+          platforms: linux/amd64
+          tags: arima-rust-api:ci-candidate-${{ github.run_id }}-${{ github.run_attempt }}
+          labels: |
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.version=${{ inputs.version }}
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.title=ARIMA Rust API
+            org.opencontainers.image.description=ARIMA Operations Platform Rust API
+          provenance: false
+          sbom: false
+          cache-from: type=gha,scope=arima-rust-api
+          cache-to: type=gha,mode=max,scope=arima-rust-api
+
+      - name: Build outbox worker candidate image locally
+        id: worker-local
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: Dockerfile.outbox-worker
+          push: false
+          load: true
+          platforms: linux/amd64
+          tags: arima-outbox-worker:ci-candidate-${{ github.run_id }}-${{ github.run_attempt }}
+          labels: |
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.version=${{ inputs.version }}
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.title=ARIMA Outbox Worker
+            org.opencontainers.image.description=ARIMA Operations Platform Outbox Worker
+          provenance: false
+          sbom: false
+          cache-from: type=gha,scope=arima-outbox-worker
+          cache-to: type=gha,mode=max,scope=arima-outbox-worker
+
+      - name: Cache pinned Trivy archive
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/arima-ci/trivy
+          key: trivy-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/ci/install-trivy.sh') }}
+
+      - name: Install pinned Trivy
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          TRIVY_CACHE_DIR="${HOME}/.cache/arima-ci/trivy" \
+            bash scripts/ci/install-trivy.sh "${RUNNER_TEMP}/trivy"
+
+      - name: Scan candidate images for critical vulnerabilities before push
+        env:
+          API_CANDIDATE_IMAGE: arima-rust-api:ci-candidate-${{ github.run_id }}-${{ github.run_attempt }}
+          WORKER_CANDIDATE_IMAGE: arima-outbox-worker:ci-candidate-${{ github.run_id }}-${{ github.run_attempt }}
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          bash scripts/ci/scan-container-images.sh \
+            "${API_CANDIDATE_IMAGE}" \
+            "${WORKER_CANDIDATE_IMAGE}"
+
+      - name: Log in to GHCR
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+
+      - name: Build and push Rust API image
+        id: api
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: rust-api/Dockerfile
+          push: true
+          platforms: linux/amd64
+          tags: ${{ inputs.api-tags }}
+          labels: |
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.version=${{ inputs.version }}
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.title=ARIMA Rust API
+            org.opencontainers.image.description=ARIMA Operations Platform Rust API
+          provenance: true
+          sbom: true
+          cache-from: type=gha,scope=arima-rust-api
+          cache-to: type=gha,mode=max,scope=arima-rust-api
+
+      - name: Build and push outbox worker image
+        id: worker
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: Dockerfile.outbox-worker
+          push: true
+          platforms: linux/amd64
+          tags: ${{ inputs.worker-tags }}
+          labels: |
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.version=${{ inputs.version }}
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.title=ARIMA Outbox Worker
+            org.opencontainers.image.description=ARIMA Operations Platform Outbox Worker
+          provenance: true
+          sbom: true
+          cache-from: type=gha,scope=arima-outbox-worker
+          cache-to: type=gha,mode=max,scope=arima-outbox-worker
+
+      - name: Verify registry digests and record summary
+        env:
+          API_DIGEST: ${{ steps.api.outputs.digest }}
+          WORKER_DIGEST: ${{ steps.worker.outputs.digest }}
+          API_TAGS: ${{ inputs.api-tags }}
+          WORKER_TAGS: ${{ inputs.worker-tags }}
+          DEPLOYMENT_INSTRUCTIONS: ${{ inputs.deployment-instructions }}
+          RELEASE_VERSION: ${{ inputs.version }}
+          RELEASE_SHA: ${{ github.sha }}
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          [[ "$API_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]
+          [[ "$WORKER_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]
+          verify_tag_digest() {
+            local expected_digest="$1" tag="$2" observed
+            observed="$(docker buildx imagetools inspect "$tag" | awk '/^Digest:/ {print $2; exit}')"
+            if [[ "$observed" != "$expected_digest" ]]; then
+              echo "::error::Registry digest mismatch for ${tag}: expected ${expected_digest}, got ${observed:-<none>}"
+              exit 1
+            fi
+          }
+          while IFS= read -r tag; do
+            if [[ -n "$tag" ]]; then
+              verify_tag_digest "$API_DIGEST" "$tag"
+            fi
+          done <<< "$API_TAGS"
+          while IFS= read -r tag; do
+            if [[ -n "$tag" ]]; then
+              verify_tag_digest "$WORKER_DIGEST" "$tag"
+            fi
+          done <<< "$WORKER_TAGS"
+          {
+            echo "### Published container images"
+            echo
+            echo "- Rust API digest: \`${API_DIGEST}\`"
+            echo "- Outbox worker digest: \`${WORKER_DIGEST}\`"
+            if [[ -n "$RELEASE_VERSION" ]]; then
+              echo "- Version: \`${RELEASE_VERSION}\`"
+            fi
+            echo "- Revision: \`${RELEASE_SHA}\`"
+            echo
+            echo "Published tags:"
+            while IFS= read -r tag; do
+              if [[ -n "$tag" ]]; then
+                echo "- \`${tag}\`"
+              fi
+            done < <(printf '%s\n%s\n' "$API_TAGS" "$WORKER_TAGS")
+            if [[ -n "$DEPLOYMENT_INSTRUCTIONS" ]]; then
+              echo
+              echo "$DEPLOYMENT_INSTRUCTIONS"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"

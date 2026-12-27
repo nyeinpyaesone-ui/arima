@@ -2,7 +2,7 @@
 
 A small Composer library for PHP applications that integrate with the canonical
 ARIMA Rust/Axum API. It is an HTTP client only: it does not implement ERP
-business rules, connect to PostgreSQL, call Supabase tables, or provision
+business rules, connect to PostgreSQL, call provider tables, or provision
 tenant memberships.
 
 ## Requirements
@@ -50,10 +50,10 @@ $api = new Client(
 );
 ```
 
-Use the user's Supabase OIDC access token. The client forwards it unchanged as
+Use the user's OIDC access token. The client forwards it unchanged as
 a bearer token; it does not decode or trust tenant claims. Rust verifies the
 signature, issuer, audience, expiry, subject and tenant claim, then resolves
-local tenant membership and permissions. Do not use a Supabase service-role
+local tenant membership and permissions. Do not use a provider service-role
 key as a user token.
 
 ## Requests
@@ -73,7 +73,7 @@ Identity is currently exposed at `/api/v1/me`; ERP business routes such as
 `/api/v1/procurement/suppliers`, `/api/v1/sales/orders`, and
 `/api/v1/finance/receivables` are mounted beneath `/api/v1`. The client
 preserves those paths exactly. See
-[`docs/integration/API-CONTRACT.md`](../../docs/integration/API-CONTRACT.md).
+[`docs/software/integration/API-CONTRACT.md`](../../docs/software/integration/API-CONTRACT.md).
 
 ## Safety behavior
 
@@ -97,6 +97,8 @@ composer validate --strict
 composer test
 ```
 
-Tests use Guzzle's mock handler; they do not require a live ERP or Supabase
-environment. API integration and tenant-isolation qualification must still be
+Tests use Guzzle's mock handler; they do not require a live ERP or identity-provider
+environment. `OpenApiEndpointTest` exercises every client-facing operation in
+`api/openapi.yaml` and checks method, path, bearer-token and mutation-header
+preservation. API integration and tenant-isolation qualification must still be
 run against a disposable ARIMA staging stack before production use.

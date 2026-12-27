@@ -1,134 +1,56 @@
 # AGENTS.md — ARIMA Operations Platform
 
-Compact repo guidance. Detailed rules live in `README*`, `docs/` (lifecycle/review: `docs/development/ENGINEERING-PLAYBOOK.md`), and global workspace standards (`~/.config/opencode/AGENTS.md`).
+Compact, high-signal instructions for agents working in this repo. `README.md` is orientation; `docs/agents/` owns engineering policy; `docs/software/user/` is end-user guidance. Keep this file stable: volatile facts (toolchain versions, migration head) are referenced, not duplicated, so routine changes don't churn it.
 
-## Architecture (v0.1.0 MVP target)
+## Canonical stack (modular monolith)
 
-- **Rust (Axum/Tokio/SQLx)** in `rust-api/` (crate `arima-api`, edition 2024) is the canonical backend; toolchain pinned by `rust-toolchain.toml` (1.100.1, rustfmt + clippy).
-- One module per domain under `rust-api/src/`; `main.rs` = composition root. Outbox worker = `rust-api/src/bin/outbox-worker.rs`.
-- `web/` (vanilla HTML/CSS/JS) embedded via `include_str!` in `main.rs`, served at `/app/` — **rebuild Rust after edits** (a test asserts asset linkage).
-- `app/` (Python/FastAPI) = compatibility/parity reference until cutover gates pass. Root `Dockerfile` stays Python for production on Railway (`ARIMA Ops / production`).
-- `integrations/php-client/` = separate PHP 8.5 Composer package (HTTP client only); tested by path-filtered `php-integration.yml` via `composer update` (no committed lockfile) + `composer install` + `composer test` inside that directory.
-- **Modular monolith only** — no services, broker, K8s, frontend tree, or single-crate→workspace/module-crate split without accepted ADR. ADR-009/010 Accepted for v0.1.0; ADR-011 (K8s staging) uses inert placeholders.
-- **PostgreSQL authoritative**. `migrations/` (Alembic) = single schema lineage (head `0026_supplier_advances_force_rls`). Never rename/reorder/edit applied revisions. `supabase/migrations/` = separate Supabase CLI lineage for auth/RLS — do not confuse or reapply hosted migrations.
-- `api/openapi.yaml` = OpenAPI contract. Every `.route(...)` needs matching method+path+operation. Coverage script `scripts/qualification/check-openapi-coverage.sh` (needs python3) parses `.route(...)` calls textually in `rust-api/src` and fails on any undocumented method+path — it never starts the server, and its scope is **method+path only**: no schema-validation test exists, so a green gate does not prove spec↔handler shape parity.
-- SQLx 0.9: `sqlx::query` requires `SqlSafeStr` — dynamic SQL only via audited `sqlx::AssertSqlSafe(...)` with branch-selected identifiers, all values bound as parameters. Postgres-only (`default-features=false`; no `query!` macros).
-- jsonwebtoken 12: exactly one crypto backend (`rust_crypto` here); `from_secret`/key constructors return `Result` — propagate, don't unwrap on production paths.
+- `rust-api/` — bin-only Axum crate `arima-api` v0.1.0 (`publish = false`). Canonical backend. `rust-api/src/bin/outbox-worker.rs` is a separate binary built by root `Dockerfile.outbox-worker`.
+- `app/` — Python/FastAPI v1.0.0 parity runtime, cutover roadmap-gated.
+- `web/` — vanilla HTML/CSS/JS embedded with `include_str!`, served at `/app/`.
+- PostgreSQL is authoritative; Alembic `migrations/` is the single schema lineage. SQLx is the Rust data-access layer — not a second migration system. Do not add SQLx migrations.
 
-## Commands (run from repo root, use `--locked`)
+## Local development
 
-```bash
-# Rust fmt/clippy/test/build
-cargo fmt --manifest-path rust-api/Cargo.toml --all -- --check
-cargo clippy --manifest-path rust-api/Cargo.toml --locked --all-targets --all-features -- -D warnings
-cargo test --manifest-path rust-api/Cargo.toml --locked --all-targets --all-features
-cargo build --manifest-path rust-api/Cargo.toml --locked --release --bin arima-api
-cargo build --manifest-path rust-api/Cargo.toml --locked --release --bin outbox-worker
+All commands run from the repo root. The Dev Container stacks app-1/app-2/nginx behind PostgreSQL 17; `.devcontainer/.env` is gitignored and created by `scripts/dev-env-setup.sh --generate-env-only`.
 
-# Single tests
-cargo test --manifest-path rust-api/Cargo.toml --locked <name-substring>
-.venv/bin/pytest tests/test_health.py::test_liveness_endpoint   # node id; testpaths = tests/
-
-# Qualification (need DB/env)
-bash scripts/qualification/check-openapi-coverage.sh
-bash scripts/qualification/run-rust-qualification.sh      # needs RUST_DATABASE_URL, psql, pg_isready
-bash scripts/qualification/test-outbox-worker.sh          # needs ARIMA_DB_ADMIN_URL + ARIMA_OUTBOX_DATABASE_URL
-MIGRATION_DATABASE_URL=... .venv/bin/alembic upgrade head
-
-# Python parity (use .venv from bootstrap)
-.venv/bin/ruff check app migrations tests                 # every repo .py lives under these three dirs
-.venv/bin/pytest
-
-# Dev Container workflow
-bash scripts/arima-rust.sh setup     # credentials, DB, migrations, checks
-bash scripts/arima-rust.sh build     # release binary
-bash scripts/arima-rust.sh check     # fmt, clippy, DB-backed tests
-bash scripts/arima-rust.sh up        # setup + build + start both APIs behind Nginx
-bash scripts/arima-rust.sh logs      # follow API + Nginx logs
-bash scripts/arima-rust.sh down      # stop, preserve PG volume
+```
+bash scripts/arima-rust.sh up     # setup + build + start both API instances (8080/app, 8000/app-1, readiness 8080/health/ready)
+bash scripts/arima-rust.sh check  # cargo fmt --check && clippy -D warnings && cargo test (DB-backed)
+bash scripts/arima-rust.sh down   # stop API+nginx, preserve postgres volume
+bash scripts/arima-rust.sh logs   # follow app-1/app-2/nginx logs
 ```
 
-- `arima-rust.sh` `build`/`check`/`run` only `compose exec app-1` — the Compose stack must be up first; `setup`/`start`/`up` bring it up themselves (`prepare` → `compose up -d app-1 app-2 nginx`).
-- CI's Compose smoke runs `dev-env-setup.sh --in-container --skip-rust-checks` so the containerized run doesn't re-run cargo fmt/clippy/test that the workflow's dedicated Rust jobs/steps cover.
+`check` runs inside `app-1` via Compose and needs `RUST_DATABASE_URL`. DB-backed `cargo test` fails closed when required DB env is missing: `RUST_DATABASE_URL` for readiness/handler tests, `ARIMA_DB_ADMIN_URL` for direct-DB fixtures, `ARIMA_OUTBOX_DATABASE_URL` for outbox tests. Pytest DB tests skip without DB env; `ARIMA_REQUIRE_DB_TESTS=1` / `ARIMA_REQUIRE_OUTBOX_TEST=1` turns skips into failures. Qualification: `scripts/qualification/run-rust-qualification.sh` (needs `RUST_DATABASE_URL`, `cargo`, `psql`, `pg_isready`).
 
-## Local Stack
+`arima-rust.sh` auto-detects Docker Compose v2, then Podman; force with `ARIMA_CONTAINER_RUNTIME=docker|podman`. Never publish PostgreSQL on a public interface; never put admin/migrator credentials in the API container; never commit `.devcontainer/.env` (unique local credentials, regenerate with `--generate-env-only`); do not remove the `arima-postgres-data` volume (destroys local DB state).
 
-- Requires Docker Engine + Compose v2. Bootstrap creates `.devcontainer/.env`.
-- Host: `bash scripts/dev-env-setup.sh --generate-env-only` → open in Dev Container (`postCreateCommand` runs `--in-container`).
-- Topology: 2 Rust API instances behind Nginx (least-conn, passive failover). API direct `127.0.0.1:8000`, Nginx `127.0.0.1:8080`. Both share PG (no per-process state). **Do not remove `arima-postgres-data` volume to reset.**
-- Direct `cargo run` binds `PORT` (default 10000) → preview at `localhost:10000/app/` vs `localhost:8080/app/` via Compose/Nginx.
-- Outbox worker = opt-in via `outbox` Compose profile; needs `ARIMA_OUTBOX_DATABASE_URL`, `ARIMA_OUTBOX_WEBHOOK_URL` (HTTPS, no creds/query/fragment), `ARIMA_OUTBOX_WEBHOOK_SECRET` (≥32 chars).
+## Testing & quality
 
-## Route Mounting
+- `cargo fmt --manifest-path rust-api/Cargo.toml --all -- --check`
+- `cargo clippy --manifest-path rust-api/Cargo.toml --locked --all-targets --all-features -- -D warnings`
+- `cargo test --manifest-path rust-api/Cargo.toml --locked --all-targets --all-features` (DB-backed; see prerequisites above)
+- `.venv/bin/ruff check app migrations tests` and `.venv/bin/pytest` (`testpaths = ["tests"]`, `pythonpath = ["."]`, ruff line-length 100)
 
-- REST resources under `/api/v1`. Business routes declared **without** `/api/v1` in `.route(...)`; `main.rs` nests all business routers under `/api/v1`. Service routes (`/`, `/health/*`, `/app/*`, `/api/v1/me`) top-level. Preview registered as `/app/` but spec path = `/app` (no trailing slash).
-- OpenAPI documents business paths **with** `/api/v1` prefix; coverage script accepts either.
+`cargo test` / `cargo clippy` require `--locked`. The crate is bin-only: not-yet-wired public scaffolding needs `#[allow(dead_code)]` plus tests. Run a single Rust test with `cargo test --manifest-path rust-api/Cargo.toml --locked --all-targets --all-features -- <name-substring>`; run a single Python test with `.venv/bin/pytest <node-id>` (e.g. `tests/test_health.py::test_liveness_endpoint`). Build the separate outbox-worker binary with `cargo build --manifest-path rust-api/Cargo.toml --locked --release --bin outbox-worker`.
 
-## Environment
+## Data fetching & network boundaries
 
-| Var | Purpose |
-|-----|---------|
-| `RUST_DATABASE_URL` (or `DATABASE_URL`) | Rust API DB |
-| `MIGRATION_DATABASE_URL` | Alembic |
-| `ARIMA_OUTBOX_DATABASE_URL` | Outbox worker |
-| `ARIMA_DB_ADMIN_URL` | Rust DB-backed tests (admin) |
-| `SUPABASE_URL` / `ARIMA_OIDC_ISSUER` | OIDC issuer |
-| `ARIMA_OIDC_AUDIENCE` | OIDC audience (default `authenticated`) |
-| `ARIMA_OIDC_TENANT_CLAIM` | Tenant claim (default `tenant_id`) |
-| `PORT` | Bind port (default 10000) |
+- Frontend business calls go through `procurementRequest()` in `web/app.js` (Bearer token, automatic `Idempotency-Key` on mutations, 12s timeout, `/api/v1` prefix). Do not add raw `fetch()` for business endpoints; direct `fetch` only for health, `/app/config.json`, OIDC discovery/token.
+- Rust outbound HTTP (JWKS `auth.rs`, `ai_provider.rs`, outbox delivery) uses bounded `reqwest` clients: explicit timeout + `redirect(Policy::none())`.
+- Never hold a DB transaction across a network call: token/JWKS verification completes before `pool.begin()`; AI provider calls happen after commit; outbox claim commits before HTTP delivery.
 
-- API starts without OIDC; protected requests fail closed.
-- Supabase tenant-claim hook (disabled locally): trusted admin provisions `public.arima_tenant_memberships` + `auth.users.raw_app_meta_data.active_tenant_id`; memberships keyed by `(auth_user_id, tenant_id)`, only `status='active'` selected; never use `user_metadata`; missing/malformed/suspended/revoked/unknown membership → token issuance fails closed. Hook emits only `tenant_id` (UUID); permissions resolved from API's DB after issuer/subject/tenant verification.
+## OpenCode commands & permissions
 
-## Testing
+`opencode.json` defines `/arima-check`, `/arima-qualify`, `/arima-review` and loads `docs/agents/CODING-STANDARDS.md` as instructions. Permissions: `git push *` = ask (agent cannot push without user), `cargo publish *` = deny. `gh workflow run *`, `gh pr merge *`, `docker compose down *`, `rm -rf *` = ask.
 
-- **Rust DB-backed tests panic (`NotPresent`) without env vars** — environment failure, not code failure. Exception: the outbox integration test (below) skips instead of panicking.
-  - Unit tests: `ARIMA_DB_ADMIN_URL`
-  - Readiness/handler tests: `RUST_DATABASE_URL`
-  - Outbox integration (`rust-api/tests/outbox_worker.rs`): `ARIMA_DB_ADMIN_URL` + `ARIMA_OUTBOX_DATABASE_URL` — **skips with a print, does not fail**, when unset; green `cargo test` without them ≠ outbox covered
-  - `GET /health/ready` = `SELECT 1`; `GET /health/live` = no DB
-- Python `pytest` **skips** (not fails) DB integration tests when `DATABASE_URL`/`RUST_DATABASE_URL` unset (`tests/conftest.py`) — a bare green run proves only unit tests.
-- Passing Rust health/auth slice test ≠ full backend parity. Parity = Python suite + CI PG-backed readiness + Dev Container Compose smoke.
-- Qualification entrypoints: `scripts/qualification/` (wired by `.github/workflows/`). CI applies full Alembic up/down/up, verifies head `0026_supplier_advances_force_rls`. Recovery smoke compares restored vs source revision dynamically.
+## CI
 
-## Git & CI Discipline
+GitHub-hosted `ubuntu-24.04` with digest-pinned Postgres:17 + Redis:7.4 service containers. Main workflow: `.github/workflows/arima-core-qualification.yml`. Others: `rust-clippy.yml`, `secret-scan.yml`, `dockerhub-publish.yml`, `kubernetes-staging-manifest-validation.yml`, `php-integration.yml`, `redis-qualification.yml`, `release.yml`, `hadolint.yml`, `security-scans.yml`, `dependency-security.yml`. Staging deploy target is Kubernetes (ADR-011, ADR-014); `.ship/` owns gate state — never hand-edit gate fields.
 
-- `main` ruleset (`gh api repos/…/arima/rulesets`): PR required, **0 approvals**, required checks = `Rust compile and release build` + `Rust and PostgreSQL qualification`, `bypass_actors: []`, **`enforcement: active`** (re-enabled 2026-12-15; had been found `disabled` on 2026-12-14 — verify current enforcement via the API before assuming PRs are gated). Break-glass: disable ruleset via API/UI (audit-logged), make the change, restore enforcement.
-- Core qualification triggers on PRs to `main`/`arima`, pushes to `main`/`arima`/`ci/fix-core-qualification-runner`, merge groups. Green run on stale head proves nothing for new head.
-- **All repo-defined workflow runs fail `startup_failure` since 2026-12-15 ~13:05 UTC** (0–2s, no jobs; last repo workflow green 01:04; GitHub's "workflow file issue" hint is misleading — the YAML is valid). Content-independent for `workflow_dispatch` on unmodified `origin/main` (`ci/dispatch-probe`); the `pull_request` failures are on the docs/workflow branch, so a red run does **not** implicate your diff — don't diff-hunt. GitHub-hosted dynamic CodeQL runs still succeed; delete this bullet only once the repo-defined qualification workflows run green again. Prime suspect: `gh api repos/…/arima/actions/permissions` → `allowed_actions: "local_only"`, which blocks the `actions/checkout`-style actions every workflow here uses. Required checks can't report while runs die at startup → PRs (incl. #94) are unmergeable. Re-verify with `gh run list`.
-- **Sign commits (GPG)**. Use GitHub `…@users.noreply.github.com` for author/committer email — private primary email → GH007 push rejection; signing key UID email ≠ commit email → Unverified (`bad_email`).
-- Work in clean worktree/branch off `origin/main`; stage explicit paths only; check `git diff --cached --stat` — never sweep unrelated changes.
-- Workflow hygiene (all `.github/workflows/*`): explicit least-privilege `permissions` (`contents: read` everywhere except `release.yml`; k8s manifest check adds `packages: read`), third-party actions SHA-pinned, no `pull_request_target`, only `secrets.GITHUB_TOKEN` (no custom/org secrets), no `${{ }}` inside `run:` (hoist interpolations into `env:`). Keep it that way.
-- `release.yml` is the by-design exception: tag/dispatch-triggered, `contents: write` + `packages: write` for GHCR login.
-- Never embed real private keys/tokens in tests/fixtures or workflows; generate ephemeral credentials in-workflow. (`#[cfg(test)] TEST_OIDC_PRIVATE_KEY` in `auth.rs` is a known test-only signing fixture, not a real credential — don't "fix" it and don't copy the pattern for real secrets.)
-- No local workflow linter exists (`actionlint`/`shellcheck`/`yamllint` absent) — validate edits with `python3 -c "import yaml; yaml.safe_load(open(f))"` and let CI judge the rest. This dev box is **aarch64**: fetch `*_linux_arm64` release assets (x86-64 binaries die here with `Illegal instruction`).
+## Non-negotiable constraints
 
-## Constraints (Non-Negotiable)
+Exact `NUMERIC` for money/rates/stock/payroll; zero-padded SHA-256 hex digests (`{:02x}` per byte, 64 lowercase chars); tenant scope + transaction-local tenant context; at-least-once outbox delivery; audit on sensitive mutations/privileged reads; fail-closed authorization; no floating-point for money.
 
-- Financial/inventory writes: tenant-scoped, permission-checked, idempotent, audited **in same transaction**; posted journals, stock movements, audit records **immutable**.
-- Tenant context: transaction-local via `set_config('app.tenant_id', ...)` — no session-persistent tenant state with pooled connections.
-- Outbox delivery: at-least-once; destination dedupes on `Idempotency-Key` / `X-Arima-Event-Id`. Webhook credentials in secret manager (`ARIMA_OUTBOX_WEBHOOK_SECRET` ≥32 chars), never in `.devcontainer/.env`.
-- Outbox worker: independent Rust process; reads via `arima_outbox_*` DB functions; signs short-lived HS256 JWT in `X-Arima-Delivery-Token`; max 8 concurrent deliveries; lease (default 60s, min 30s) > 10s HTTP timeout.
-- Money/quantities: exact decimal (`NUMERIC`) end-to-end — **never float** for ledger/stock.
-- SHA-256 hex digests: zero-padded 64-char lowercase hex (`{:02x}` per byte) — encoding changes silently break idempotency replay and signed payload claims.
+## Key references
 
-## Known gaps vs the engineering plan (verified 2026-12-15)
-
-Facts that *look* present but aren't — re-verify before relying on them; `docs/architecture/ARIMA-TARGET-ARCHITECTURE.md` owns the broader gap register, but its implementation-status rows (and `repository-structure.md`'s worker notes) predate the outbox worker and `web/` — trust code/CI.
-
-- Error envelope carries `trace_id` (`rust-api/src/contract.rs`), but nothing populates it — no request-id/correlation middleware exists anywhere, and `tracing-subscriber` runs with `fmt` only (no `json` feature). Don't assume structured logs or working correlation IDs.
-- Health = `/health/live` + `/health/ready` only (`main.rs:156-157`): no `/health/startup`, no `/metrics` route, and health responses lack version/build digest (root `GET /` returns only `name`, `version`, and `status`). Outbox metrics exist as `arima_outbox_metrics()`, logged by the worker each cycle (`outbox-worker.rs:169-184`); the runtime role is denied `EXECUTE` (`verify-runtime-security.sql:101`), so an API `/metrics` cannot call it.
-- AI boundary (`rust-api/src/ai_agent.rs`) is app-layer only: operation allowlist + `ai_agent_runs` audit exist, but no provenance tag, and `scripts/db/grant-runtime-privileges.sql` grants blanket DML with no `journal_entries` carve-out — "policy says AI can't write, DB role can" currently holds.
-- `idempotency_keys` (migration `0001`) has a `created_at` index but no TTL/pruning anywhere. Dead-letter creation is tested (`rust-api/tests/outbox_worker.rs:74`); `docs/operations/outbox-worker.md:57-111` documents an audited operator-only SQL requeue (runtime API role must not expose it), but no automated replay script/test exists and the `integrations.outbox.reconcile` permission from migration `0020` is unused.
-- CI has no dependency/image scan stage (no cargo-audit, no trivy); `release.yml` pushes `:latest` (`:531,:546`) with `make_latest: true` (`:496`) and emits no digest outputs, release manifest, or explicit SBOM/provenance attestation step (only buildx's default `mode=min` provenance).
-
-## Key References
-
-- `docs/architecture/ARIMA-TARGET-ARCHITECTURE.md` — target blueprint, boundaries, cutover gates
-- `docs/operations/ERP-IMPLEMENTATION-ROADMAP.md` — maintained v0.1.0 checklist; historical PR #11/#41 "current" checkpoints are stale and some checkboxes lag code — verify against repo/CI (`MASTER-`/`REMAINING-IMPLEMENTATION-PLAN.md` are retired snapshots)
-- `docs/architecture/repository-structure.md` — repo structure, module boundaries
-- `docs/integration/API-CONTRACT.md` — Python-vs-Rust parity contract
-- `docs/operations/environment-variables.md` — env/secret contract
-- `docs/development/ENGINEERING-PLAYBOOK.md` — lifecycle/review procedure
-- `docs/development/CODING-STANDARDS.md` — coding standards
-- `docs/development/DEVELOPER-GUIDE.md` — developer guide
+`docs/agents/CODING-STANDARDS.md`, `docs/agents/DEVELOPER-GUIDE.md`, `docs/agents/local-runtime.md`, `docs/agents/ENGINEERING-PLAYBOOK.md`, `docs/software/operations/environment-variables.md`, `docs/software/operations/github-actions.md`, `docs/software/integration/API-CONTRACT.md`, `docs/software/operations/outbox-worker.md`, `docs/software/operations/KUBERNETES-STAGING-PLAN.md`.

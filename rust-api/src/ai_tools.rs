@@ -1,10 +1,13 @@
-use axum::http::{HeaderMap, StatusCode};
+use axum::http::StatusCode;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sqlx::{PgPool, Row};
 use uuid::Uuid;
 
 use crate::domain;
+
+pub const SEARCH_SUPPLIERS_TOOL: &str = "procurement.search_suppliers";
+pub const SUPPLIERS_READ_PERMISSION: &str = "procurement.suppliers.read";
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -25,23 +28,100 @@ pub struct ToolExecution {
     pub executed: bool,
 }
 
+pub struct ToolAuditContext {
+    pub entity_type: &'static str,
+    pub entity_id: Uuid,
+    pub executed_action: &'static str,
+    pub denied_action: &'static str,
+}
+
+impl ToolAuditContext {
+    pub fn ai_agent_run(run_id: Uuid) -> Self {
+        Self {
+            entity_type: "ai_agent_run",
+            entity_id: run_id,
+            executed_action: "ai.agent.tool.executed",
+            denied_action: "ai.agent.tool.denied",
+        }
+    }
+
+    /// For the MCP tool-call surface, which audits against its own entity
+    /// rather than an `ai_agent_run`. Unused until that surface lands.
+    #[allow(dead_code)]
+    pub fn mcp_tool_call(call_id: Uuid) -> Self {
+        Self {
+            entity_type: "mcp_tool_call",
+            entity_id: call_id,
+            executed_action: "mcp.tool.executed",
+            denied_action: "mcp.tool.denied",
+        }
+    }
+}
+
+pub fn is_registered_tool(name: &str) -> bool {
+    name == SEARCH_SUPPLIERS_TOOL
+}
+
+#[allow(dead_code)]
+pub fn can_use_tool(name: &str, permissions: &[String]) -> bool {
+    match name {
+        SEARCH_SUPPLIERS_TOOL => permissions
+            .iter()
+            .any(|permission| permission == SUPPLIERS_READ_PERMISSION || permission == "admin:*"),
+        _ => false,
+    }
+}
+
+#[allow(dead_code)]
+pub fn tool_descriptors(permissions: &[String]) -> Vec<Value> {
+    let mut tools = Vec::new();
+    if can_use_tool(SEARCH_SUPPLIERS_TOOL, permissions) {
+        tools.push(json!({
+            "name": SEARCH_SUPPLIERS_TOOL,
+            "title": "Search suppliers",
+            "description": "Search the caller's tenant-scoped suppliers by code or name. Requires procurement.suppliers.read and returns at most 20 rows. Read-only; never creates or changes ERP records.",
+            "inputSchema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["query"],
+                "properties": {
+                    "query": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 120,
+                        "description": "Supplier code or name substring to search for."
+                    }
+                }
+            },
+            "annotations": {
+                "readOnlyHint": true,
+                "destructiveHint": false,
+                "idempotentHint": true,
+                "openWorldHint": false
+            }
+        }));
+    }
+    tools
+}
+
 pub fn validate_tool_call(call: &ToolCall) -> bool {
-    if call.name != "procurement.search_suppliers" {
+    if !is_registered_tool(&call.name) {
         return false;
     }
     let Ok(args) = serde_json::from_value::<SupplierSearchArgs>(call.arguments.clone()) else {
         return false;
     };
-    !args.query.trim().is_empty() && args.query.trim().len() <= 120
+    !args.query.trim().is_empty() && args.query.len() <= 120
 }
 
 pub async fn execute_read_tool(
     pool: &PgPool,
+    ai_pool: Option<&PgPool>,
     tenant: Uuid,
     actor: Uuid,
-    headers: &HeaderMap,
-    run_id: Uuid,
+    principal: &crate::auth::Principal,
     call: &ToolCall,
+    audit: ToolAuditContext,
 ) -> Result<ToolExecution, StatusCode> {
     if !validate_tool_call(call) {
         return Err(StatusCode::BAD_REQUEST);
@@ -59,17 +139,17 @@ pub async fn execute_read_tool(
     domain::set_tenant(&mut tx, tenant)
         .await
         .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
-    match domain::authorize_in_transaction(headers, &mut tx, "procurement.suppliers.read").await {
-        Ok(principal) if principal.tenant_id == tenant && principal.user_id == actor => {}
+    match domain::authorize_principal(principal, SUPPLIERS_READ_PERMISSION) {
+        Ok(checked) if checked.tenant_id == tenant && checked.user_id == actor => {}
         Ok(_) => return Err(StatusCode::FORBIDDEN),
         Err(StatusCode::FORBIDDEN) => {
             domain::audit(
                 &mut tx,
                 tenant,
                 actor,
-                "ai.agent.tool.denied",
-                "ai_agent_run",
-                run_id,
+                audit.denied_action,
+                audit.entity_type,
+                audit.entity_id,
                 json!({"tool":&call.name,"reason":"permission_denied","query_hash":query_hash}),
             )
             .await
@@ -86,18 +166,49 @@ pub async fn execute_read_tool(
         Err(status) => return Err(status),
     }
 
-    let rows = sqlx::query(
-        "SELECT id,code,name,is_active
-         FROM suppliers
-         WHERE tenant_id=$1 AND (code ILIKE $2 OR name ILIKE $2)
-         ORDER BY code
-         LIMIT 20",
-    )
-    .bind(tenant)
-    .bind(pattern)
-    .fetch_all(&mut *tx)
-    .await
-    .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+    // The suppliers SELECT runs through the least-privilege AI database role
+    // when a separate AI pool is configured; otherwise it falls back to the
+    // main application pool. Tenant context is transaction-local on either
+    // connection.
+    let rows = if let Some(ai_pool) = ai_pool {
+        let mut ai_tx = ai_pool
+            .begin()
+            .await
+            .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+        domain::set_tenant(&mut ai_tx, tenant)
+            .await
+            .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+        let fetched = sqlx::query(
+            "SELECT id,code,name,is_active
+             FROM suppliers
+             WHERE tenant_id=$1 AND (code ILIKE $2 OR name ILIKE $2)
+             ORDER BY code
+             LIMIT 20",
+        )
+        .bind(tenant)
+        .bind(pattern)
+        .fetch_all(&mut *ai_tx)
+        .await
+        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+        ai_tx
+            .commit()
+            .await
+            .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+        fetched
+    } else {
+        sqlx::query(
+            "SELECT id,code,name,is_active
+             FROM suppliers
+             WHERE tenant_id=$1 AND (code ILIKE $2 OR name ILIKE $2)
+             ORDER BY code
+             LIMIT 20",
+        )
+        .bind(tenant)
+        .bind(pattern)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?
+    };
     let suppliers = rows
         .iter()
         .map(|row| {
@@ -110,20 +221,58 @@ pub async fn execute_read_tool(
         })
         .collect::<Vec<_>>();
     let result_count = suppliers.len();
-    domain::audit(
+    let audit_result = domain::audit(
         &mut tx,
         tenant,
         actor,
-        "ai.agent.tool.executed",
-        "ai_agent_run",
-        run_id,
+        audit.executed_action,
+        audit.entity_type,
+        audit.entity_id,
         json!({"tool":call.name,"result_count":result_count,"query_hash":query_hash}),
     )
-    .await
-    .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
-    tx.commit()
-        .await
-        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+    .await;
+    match audit_result {
+        Ok(()) => {
+            if tx.commit().await.is_err() {
+                if ai_pool.is_none() {
+                    return Err(StatusCode::SERVICE_UNAVAILABLE);
+                }
+                // On the separate ai_pool path the read-only SELECT has
+                // already committed on the AI connection. Treat the
+                // main-pool audit failure as non-fatal and emit a structured
+                // fallback log instead of discarding the read result.
+                tracing::error!(
+                    tenant = %tenant,
+                    actor = %actor,
+                    tool = %call.name,
+                    entity_type = audit.entity_type,
+                    entity_id = %audit.entity_id,
+                    action = audit.executed_action,
+                    result_count,
+                    query_hash = %query_hash,
+                    "AI tool audit commit failed after ai_pool read"
+                );
+            }
+        }
+        Err(error) => {
+            if ai_pool.is_none() {
+                return Err(StatusCode::SERVICE_UNAVAILABLE);
+            }
+            tracing::error!(
+                error = %error,
+                tenant = %tenant,
+                actor = %actor,
+                tool = %call.name,
+                entity_type = audit.entity_type,
+                entity_id = %audit.entity_id,
+                action = audit.executed_action,
+                result_count,
+                query_hash = %query_hash,
+                "AI tool audit write failed after ai_pool read"
+            );
+            let _ = tx.rollback().await;
+        }
+    }
     Ok(ToolExecution {
         result: json!({"suppliers":suppliers,"count":result_count}),
         tool_name: call.name.clone(),
@@ -162,5 +311,38 @@ mod tests {
             arguments: json!({"query":"x".repeat(121)}),
         };
         assert!(!validate_tool_call(&long));
+    }
+
+    #[test]
+    fn mcp_tool_descriptors_filter_by_caller_permission_and_stay_read_only() {
+        let allowed = vec!["procurement.suppliers.read".to_owned()];
+        let tools = tool_descriptors(&allowed);
+        assert_eq!(tools.len(), 1);
+        assert_eq!(tools[0]["name"], SEARCH_SUPPLIERS_TOOL);
+        assert_eq!(tools[0]["annotations"]["readOnlyHint"], true);
+        assert_eq!(tools[0]["inputSchema"]["additionalProperties"], false);
+
+        assert!(tool_descriptors(&["ai.agent.use".to_owned()]).is_empty());
+        assert_eq!(
+            tool_descriptors(&["admin:*".to_owned()])[0]["name"],
+            SEARCH_SUPPLIERS_TOOL
+        );
+    }
+
+    #[test]
+    fn audit_contexts_pin_their_own_entity_and_action_names() {
+        let run_id = Uuid::new_v4();
+        let run = ToolAuditContext::ai_agent_run(run_id);
+        assert_eq!(run.entity_type, "ai_agent_run");
+        assert_eq!(run.entity_id, run_id);
+        assert_eq!(run.executed_action, "ai.agent.tool.executed");
+        assert_eq!(run.denied_action, "ai.agent.tool.denied");
+
+        let call_id = Uuid::new_v4();
+        let call = ToolAuditContext::mcp_tool_call(call_id);
+        assert_eq!(call.entity_type, "mcp_tool_call");
+        assert_eq!(call.entity_id, call_id);
+        assert_eq!(call.executed_action, "mcp.tool.executed");
+        assert_eq!(call.denied_action, "mcp.tool.denied");
     }
 }

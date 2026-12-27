@@ -13,7 +13,8 @@ use sqlx::{PgPool, Row};
 use tokio::sync::RwLock;
 use uuid::Uuid;
 
-const JWKS_TTL: Duration = Duration::from_secs(300);
+const JWKS_TTL: Duration = Duration::from_secs(10800); // 3h
+const JWKS_REFRESH_COOLDOWN: Duration = Duration::from_secs(30);
 const MAX_TOKEN_BYTES: usize = 16_384;
 #[cfg(test)]
 const TEST_OIDC_PRIVATE_KEY: &str = r#"-----BEGIN PRIVATE KEY-----
@@ -105,13 +106,16 @@ pub(crate) async fn signed_test_oidc_token(
         env::set_var("ARIMA_OIDC_ISSUER", &issuer);
         env::set_var("ARIMA_OIDC_AUDIENCE", "arima-test");
         env::set_var("ARIMA_OIDC_TENANT_CLAIM", "tenant_id");
-        env::set_var("SUPABASE_JWKS_URL", &jwks_url);
+        env::set_var("ARIMA_OIDC_JWKS_URL", &jwks_url);
     }
     cache().write().await.insert(
         issuer.clone(),
         CachedJwks {
             expires_at: tokio::time::Instant::now() + JWKS_TTL,
-            set: serde_json::from_str(r#"{"keys":[]}"#).expect("parse empty JWKS cache fixture"),
+            last_refresh_attempt: tokio::time::Instant::now() - JWKS_REFRESH_COOLDOWN,
+            set: Some(
+                serde_json::from_str(r#"{"keys":[]}"#).expect("parse empty JWKS cache fixture"),
+            ),
         },
     );
     let claims = Claims {
@@ -132,6 +136,36 @@ pub(crate) async fn signed_test_oidc_token(
     )
     .expect("sign isolated OIDC test token");
     (token, issuer, server)
+}
+
+#[cfg(test)]
+pub(crate) async fn test_select_issuer(issuer: &str) {
+    // Re-point the process-global OIDC env at a previously-seeded test identity's issuer and
+    // evict its (possibly empty) JWKS cache entry so the next validation fetches the live
+    // JWKS from that identity's test server.
+    //
+    // `signed_test_oidc_token` clobbers `ARIMA_OIDC_ISSUER`/`ARIMA_OIDC_JWKS_URL` per call, so
+    // after seeding several identities the env only matches the last one. Without this, a
+    // token signed for an earlier identity fails `verified_claims`' `set_issuer` check with
+    // `AuthError::InvalidToken` (HTTP 401) instead of reaching authorization (HTTP 403).
+    // The cached empty JWKS entry (inserted by `signed_test_oidc_token`) must also be
+    // removed, otherwise its 30s refresh cooldown blocks the fresh fetch and returns 401 too.
+    let jwks_url = issuer.replace("/issuer", "/jwks");
+    unsafe {
+        env::set_var("ARIMA_OIDC_ISSUER", issuer);
+        env::set_var("ARIMA_OIDC_JWKS_URL", &jwks_url);
+    }
+    // Evict only an empty (unrefreshed) JWKS cache entry so it is lazily replaced with a
+    // live fetch. Never evict an entry that already holds real keys: each test JWKS server
+    // handles exactly one request, and re-fetching would fail once the server has already
+    // responded and shut down. Empty entries are safe to replace because their refresh
+    // cooldown has elapsed by the time they are first used.
+    let mut guard = cache().write().await;
+    if let Some(entry) = guard.get(issuer)
+        && entry.set.is_none()
+    {
+        guard.remove(issuer);
+    }
 }
 
 fn trusted_issuer_url(value: &str) -> bool {
@@ -163,7 +197,8 @@ fn jwks_url_matches_issuer(issuer: &str, jwks_url: &str) -> bool {
 #[derive(Clone)]
 struct CachedJwks {
     expires_at: tokio::time::Instant,
-    set: JwkSet,
+    last_refresh_attempt: tokio::time::Instant,
+    set: Option<JwkSet>,
 }
 
 static JWKS_CACHE: OnceLock<RwLock<HashMap<String, CachedJwks>>> = OnceLock::new();
@@ -181,7 +216,7 @@ struct Discovery {
     jwks_uri: String,
 }
 
-#[derive(serde::Serialize)]
+#[derive(Clone, serde::Serialize)]
 pub struct Principal {
     pub user_id: Uuid,
     pub tenant_id: Uuid,
@@ -192,50 +227,18 @@ fn cache() -> &'static RwLock<HashMap<String, CachedJwks>> {
     JWKS_CACHE.get_or_init(|| RwLock::new(HashMap::new()))
 }
 
-fn supabase_issuer(project_url: &str) -> Result<String, AuthError> {
-    let base = project_url.trim_end_matches('/');
-    if !base.starts_with("https://") || base.len() <= "https://".len() {
-        return Err(AuthError::Configuration);
-    }
-
-    if base.ends_with("/auth/v1") {
-        Ok(base.to_owned())
-    } else {
-        Ok(format!("{base}/auth/v1"))
-    }
-}
-
-fn configured_issuer() -> Result<String, AuthError> {
-    if let Some(issuer) = env::var("ARIMA_OIDC_ISSUER")
+pub(crate) fn configured_issuer() -> Result<String, AuthError> {
+    env::var("ARIMA_OIDC_ISSUER")
         .ok()
         .filter(|value| !value.trim().is_empty())
-    {
-        return Ok(issuer);
-    }
-
-    let project_url = env::var("SUPABASE_URL")
-        .ok()
-        .filter(|value| !value.trim().is_empty())
-        .ok_or(AuthError::Configuration)?;
-    supabase_issuer(&project_url)
+        .ok_or(AuthError::Configuration)
 }
 
 fn configured_audience() -> Result<String, AuthError> {
-    if let Some(audience) = env::var("ARIMA_OIDC_AUDIENCE")
+    env::var("ARIMA_OIDC_AUDIENCE")
         .ok()
         .filter(|value| !value.trim().is_empty())
-    {
-        return Ok(audience);
-    }
-
-    if env::var("SUPABASE_URL")
-        .ok()
-        .is_some_and(|value| !value.trim().is_empty())
-    {
-        return Ok("authenticated".to_owned());
-    }
-
-    Err(AuthError::Configuration)
+        .ok_or(AuthError::Configuration)
 }
 
 async fn fetch_jwks(issuer: &str) -> Result<JwkSet, AuthError> {
@@ -245,7 +248,7 @@ async fn fetch_jwks(issuer: &str) -> Result<JwkSet, AuthError> {
         .build()
         .map_err(|_| AuthError::Configuration)?;
 
-    if let Some(jwks_url) = env::var("SUPABASE_JWKS_URL")
+    if let Some(jwks_url) = env::var("ARIMA_OIDC_JWKS_URL")
         .ok()
         .filter(|value| !value.trim().is_empty())
     {
@@ -296,28 +299,68 @@ async fn fetch_jwks(issuer: &str) -> Result<JwkSet, AuthError> {
         .map_err(|_| AuthError::Configuration)
 }
 
+fn cached_key(
+    entry: &CachedJwks,
+    kid: &str,
+    now: tokio::time::Instant,
+) -> Option<jsonwebtoken::jwk::Jwk> {
+    if entry.expires_at <= now {
+        return None;
+    }
+    entry.set.as_ref().and_then(|set| set.find(kid).cloned())
+}
+
 async fn signing_key(issuer: &str, kid: &str) -> Result<jsonwebtoken::jwk::Jwk, AuthError> {
+    let now = tokio::time::Instant::now();
     {
         let guard = cache().read().await;
-        if let Some(entry) = guard.get(issuer)
-            && entry.expires_at > tokio::time::Instant::now()
-            && let Some(key) = entry.set.find(kid)
-        {
-            return Ok(key.clone());
+        if let Some(entry) = guard.get(issuer) {
+            if let Some(key) = cached_key(entry, kid, now) {
+                return Ok(key);
+            }
+            if now.duration_since(entry.last_refresh_attempt) < JWKS_REFRESH_COOLDOWN {
+                return Err(AuthError::InvalidToken);
+            }
         }
     }
 
-    // Refresh on expiry and once on an unknown kid to support provider key rotation.
+    // Claim the refresh attempt under the cache lock before the networked fetch so
+    // repeated unknown kids or failed refreshes cannot force a request storm.
+    {
+        let mut guard = cache().write().await;
+        let now = tokio::time::Instant::now();
+        if let Some(entry) = guard.get_mut(issuer) {
+            if let Some(key) = cached_key(entry, kid, now) {
+                return Ok(key);
+            }
+            if now.duration_since(entry.last_refresh_attempt) < JWKS_REFRESH_COOLDOWN {
+                return Err(AuthError::InvalidToken);
+            }
+            entry.last_refresh_attempt = now;
+        } else {
+            guard.insert(
+                issuer.to_owned(),
+                CachedJwks {
+                    expires_at: now,
+                    last_refresh_attempt: now,
+                    set: None,
+                },
+            );
+        }
+    }
+
     let set = fetch_jwks(issuer).await?;
-    let key = set.find(kid).cloned().ok_or(AuthError::InvalidToken)?;
+    let fetched_at = tokio::time::Instant::now();
+    let key = set.find(kid).cloned();
     cache().write().await.insert(
         issuer.to_owned(),
         CachedJwks {
-            expires_at: tokio::time::Instant::now() + JWKS_TTL,
-            set,
+            expires_at: fetched_at + JWKS_TTL,
+            last_refresh_attempt: fetched_at,
+            set: Some(set),
         },
     );
-    Ok(key)
+    key.ok_or(AuthError::InvalidToken)
 }
 
 fn supported_algorithm(algorithm: Algorithm) -> bool {
@@ -325,7 +368,7 @@ fn supported_algorithm(algorithm: Algorithm) -> bool {
 }
 
 fn tenant_from_claim(claims: &Value, claim_name: &str) -> Result<Uuid, AuthError> {
-    // Supabase app_metadata is admin-controlled; user_metadata is user-editable
+    // Provider app_metadata is admin-controlled; user_metadata is user-editable
     // and must never be accepted as an authorization claim.
     if claim_name == "user_metadata" || claim_name.starts_with("user_metadata.") {
         return Err(AuthError::InvalidToken);
@@ -367,6 +410,9 @@ async fn verified_claims(token: &str) -> Result<(String, Uuid), AuthError> {
         .into_iter()
         .map(str::to_owned)
         .collect();
+    // Enforce `nbf` whenever a token carries it, without requiring it: OIDC
+    // does not mandate `nbf` and many compliant providers omit it.
+    validation.validate_nbf = true;
 
     let claims = decode::<Value>(token, &key, &validation)
         .map_err(|_| AuthError::InvalidToken)?
@@ -396,22 +442,28 @@ pub async fn authenticate(
     authorization: Option<&str>,
     pool: &PgPool,
 ) -> Result<Principal, AuthError> {
-    let mut tx = pool.begin().await.map_err(|_| AuthError::Database)?;
-    let principal = authenticate_in_transaction(authorization, &mut tx).await?;
-    tx.commit().await.map_err(|_| AuthError::Database)?;
-    Ok(principal)
-}
-
-pub async fn authenticate_in_transaction(
-    authorization: Option<&str>,
-    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
-) -> Result<Principal, AuthError> {
+    // Token verification may fetch JWKS over HTTP on a cache miss; never hold
+    // a pooled connection across that network call, so verify before begin().
     let token = authorization
         .and_then(|value| value.strip_prefix("Bearer "))
         .ok_or(AuthError::InvalidToken)?;
     let issuer = configured_issuer()?;
     let (subject, tenant_id) = verified_claims(token).await?;
+    let mut tx = pool.begin().await.map_err(|_| AuthError::Database)?;
+    let principal = load_principal_in_transaction(&issuer, subject, tenant_id, &mut tx).await?;
+    tx.commit().await.map_err(|_| AuthError::Database)?;
+    Ok(principal)
+}
 
+// The DB-side half of authentication. Kept separate from the HTTP entry point
+// so token verification (and any JWKS fetch) completes before a transaction
+// exists; callers must never persist this check inside an open transaction.
+async fn load_principal_in_transaction(
+    issuer: &str,
+    subject: String,
+    tenant_id: Uuid,
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+) -> Result<Principal, AuthError> {
     sqlx::query("SELECT set_config('app.tenant_id', $1, true)")
         .bind(tenant_id.to_string())
         .execute(&mut **tx)
@@ -426,7 +478,7 @@ pub async fn authenticate_in_transaction(
          WHERE i.tenant_id = $1 AND i.issuer = $2 AND i.subject = $3",
     )
     .bind(tenant_id)
-    .bind(&issuer)
+    .bind(issuer)
     .bind(&subject)
     .fetch_optional(&mut **tx)
     .await
@@ -476,18 +528,6 @@ pub async fn authenticate_in_transaction(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn derives_the_supabase_auth_issuer_from_project_url() {
-        assert_eq!(
-            supabase_issuer("https://example.supabase.co").unwrap(),
-            "https://example.supabase.co/auth/v1"
-        );
-        assert_eq!(
-            supabase_issuer("https://example.supabase.co/auth/v1/").unwrap(),
-            "https://example.supabase.co/auth/v1"
-        );
-    }
 
     #[test]
     fn accepts_only_asymmetric_oidc_signing_algorithms() {
@@ -568,14 +608,15 @@ mod tests {
             env::set_var("ARIMA_OIDC_ISSUER", &issuer);
             env::set_var("ARIMA_OIDC_AUDIENCE", "arima-test");
             env::set_var("ARIMA_OIDC_TENANT_CLAIM", "tenant_id");
-            env::set_var("SUPABASE_JWKS_URL", &jwks_url);
+            env::set_var("ARIMA_OIDC_JWKS_URL", &jwks_url);
         }
         let empty: JwkSet = serde_json::from_str(r#"{"keys":[]}"#).unwrap();
         cache().write().await.insert(
             issuer.clone(),
             CachedJwks {
                 expires_at: tokio::time::Instant::now() + JWKS_TTL,
-                set: empty,
+                last_refresh_attempt: tokio::time::Instant::now() - JWKS_REFRESH_COOLDOWN,
+                set: Some(empty),
             },
         );
         let claims = Claims {
@@ -672,18 +713,121 @@ mod tests {
             env::remove_var("ARIMA_OIDC_ISSUER");
             env::remove_var("ARIMA_OIDC_AUDIENCE");
             env::remove_var("ARIMA_OIDC_TENANT_CLAIM");
-            env::remove_var("SUPABASE_JWKS_URL");
+            env::remove_var("ARIMA_OIDC_JWKS_URL");
+        }
+        cache().write().await.remove(&issuer);
+    }
+
+    #[tokio::test]
+    async fn throttles_repeated_unknown_kid_refreshes() {
+        use jsonwebtoken::{EncodingKey, Header, encode};
+        use serde::Serialize;
+        use tokio::{
+            io::{AsyncReadExt, AsyncWriteExt},
+            net::TcpListener,
+        };
+
+        #[derive(Serialize)]
+        struct Claims {
+            iss: String,
+            aud: String,
+            exp: u64,
+            iat: u64,
+            sub: String,
+            tenant_id: String,
+        }
+
+        let _guard = TEST_AUTH_ENV_LOCK.lock().await;
+        let tenant = Uuid::new_v4();
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_secs();
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let issuer = format!("http://127.0.0.1:{}/issuer", address.port());
+        let jwks_url = format!("http://127.0.0.1:{}/jwks", address.port());
+        let jwks = TEST_OIDC_JWKS;
+
+        let server = tokio::spawn(async move {
+            let (mut socket, _) = listener.accept().await.expect("first JWKS request");
+            let mut request = [0u8; 2048];
+            let _ = socket.read(&mut request).await.expect("read JWKS request");
+            let response = format!(
+                "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{}",
+                jwks.len(),
+                jwks
+            );
+            socket
+                .write_all(response.as_bytes())
+                .await
+                .expect("write JWKS response");
+            assert!(
+                tokio::time::timeout(Duration::from_millis(200), listener.accept())
+                    .await
+                    .is_err(),
+                "a repeated unknown kid must not trigger another JWKS request"
+            );
+        });
+        unsafe {
+            env::set_var("ARIMA_TEST_ALLOW_HTTP", "1");
+            env::set_var("ARIMA_OIDC_ISSUER", &issuer);
+            env::set_var("ARIMA_OIDC_AUDIENCE", "arima-test");
+            env::set_var("ARIMA_OIDC_TENANT_CLAIM", "tenant_id");
+            env::set_var("ARIMA_OIDC_JWKS_URL", &jwks_url);
+        }
+        let empty: JwkSet = serde_json::from_str(r#"{"keys":[]}"#).unwrap();
+        let cached_at = tokio::time::Instant::now();
+        cache().write().await.insert(
+            issuer.clone(),
+            CachedJwks {
+                expires_at: cached_at + JWKS_TTL,
+                last_refresh_attempt: cached_at - JWKS_REFRESH_COOLDOWN,
+                set: Some(empty),
+            },
+        );
+        let claims = Claims {
+            iss: issuer.clone(),
+            aud: "arima-test".into(),
+            exp: now + 300,
+            iat: now,
+            sub: "test-subject".into(),
+            tenant_id: tenant.to_string(),
+        };
+        let mut header = Header::new(Algorithm::RS256);
+        header.kid = Some("missing-kid".into());
+        let token = encode(
+            &header,
+            &claims,
+            &EncodingKey::from_rsa_pem(TEST_OIDC_PRIVATE_KEY.as_bytes()).unwrap(),
+        )
+        .unwrap();
+        assert!(matches!(
+            verified_claims(&token).await,
+            Err(AuthError::InvalidToken)
+        ));
+        assert!(matches!(
+            verified_claims(&token).await,
+            Err(AuthError::InvalidToken)
+        ));
+        server.await.unwrap();
+        unsafe {
+            env::remove_var("ARIMA_TEST_ALLOW_HTTP");
+            env::remove_var("ARIMA_OIDC_ISSUER");
+            env::remove_var("ARIMA_OIDC_AUDIENCE");
+            env::remove_var("ARIMA_OIDC_TENANT_CLAIM");
+            env::remove_var("ARIMA_OIDC_JWKS_URL");
         }
         cache().write().await.remove(&issuer);
     }
 
     #[test]
     fn jwks_endpoint_must_share_issuer_origin_and_reject_unsafe_url_parts() {
-        let issuer = "https://tenant.supabase.co/auth/v1";
+        let issuer = "https://tenant.example.com/auth/v1";
 
         assert!(jwks_url_matches_issuer(
             issuer,
-            "https://tenant.supabase.co/auth/v1/.well-known/jwks.json"
+            "https://tenant.example.com/auth/v1/.well-known/jwks.json"
         ));
         assert!(!jwks_url_matches_issuer(
             issuer,
@@ -691,24 +835,19 @@ mod tests {
         ));
         assert!(!jwks_url_matches_issuer(
             issuer,
-            "https://tenant.supabase.co.attacker.example/.well-known/jwks.json"
+            "https://tenant.example.com.attacker.example/.well-known/jwks.json"
         ));
         assert!(!jwks_url_matches_issuer(
             issuer,
-            "https://tenant.supabase.co/auth/v1/.well-known/jwks.json?host=attacker.example"
+            "https://tenant.example.com/auth/v1/.well-known/jwks.json?host=attacker.example"
         ));
         assert!(!jwks_url_matches_issuer(
             issuer,
-            "https://user@tenant.supabase.co/auth/v1/.well-known/jwks.json"
+            "https://user@tenant.example.com/auth/v1/.well-known/jwks.json"
         ));
         assert!(!jwks_url_matches_issuer(
             issuer,
-            "http://tenant.supabase.co/auth/v1/.well-known/jwks.json"
+            "http://tenant.example.com/auth/v1/.well-known/jwks.json"
         ));
-    }
-
-    #[test]
-    fn rejects_non_https_supabase_project_urls() {
-        assert!(supabase_issuer("http://example.supabase.co").is_err());
     }
 }

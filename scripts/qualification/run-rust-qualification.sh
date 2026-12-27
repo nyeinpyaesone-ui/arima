@@ -53,7 +53,27 @@ cargo fmt --manifest-path rust-api/Cargo.toml --all -- --check
 echo "Running Clippy with warnings denied..."
 cargo clippy --manifest-path rust-api/Cargo.toml --locked --all-targets --all-features -- -D warnings
 
+if [[ "${ARIMA_REQUIRE_OUTBOX_TEST:-0}" == "1" ]]; then
+  : "${ARIMA_DB_ADMIN_URL:?ARIMA_DB_ADMIN_URL is required when ARIMA_REQUIRE_OUTBOX_TEST=1}"
+  : "${ARIMA_OUTBOX_DATABASE_URL:?ARIMA_OUTBOX_DATABASE_URL is required when ARIMA_REQUIRE_OUTBOX_TEST=1}"
+fi
+
 echo "Running Rust unit and PostgreSQL connectivity tests..."
-cargo test --manifest-path rust-api/Cargo.toml --locked --all-targets --all-features
+test_log="$(mktemp)"
+trap 'rm -f "$test_log"' EXIT
+cargo test --manifest-path rust-api/Cargo.toml --locked --all-targets --all-features 2>&1 \
+  | tee "$test_log"
+
+if [[ "${ARIMA_REQUIRE_OUTBOX_TEST:-0}" == "1" ]]; then
+  if grep -F "skipping PostgreSQL outbox integration test" "$test_log" >/dev/null; then
+    echo "Required PostgreSQL outbox integration test skipped." >&2
+    exit 1
+  fi
+  if ! grep -F "test outbox_worker_enforces_claim_fencing_retry_and_dead_letter ... ok" \
+    "$test_log" >/dev/null; then
+    echo "Required PostgreSQL outbox integration test did not run and pass." >&2
+    exit 1
+  fi
+fi
 
 echo "Rust core qualification completed."

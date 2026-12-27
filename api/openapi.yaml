@@ -4971,6 +4971,9 @@ components:
           format: 'uuid'
         quantity:
           $ref: '#/components/schemas/DecimalString'
+        uom_id:
+          type: ['string', 'null']
+          format: 'uuid'
     GoodsReceiptCreateRequest:
       type: 'object'
       additionalProperties: false
@@ -5000,6 +5003,9 @@ components:
           $ref: '#/components/schemas/DecimalString'
         unit_price:
           $ref: '#/components/schemas/DecimalString'
+        uom_id:
+          type: ['string', 'null']
+          format: 'uuid'
     PurchaseOrderCreateRequest:
       type: 'object'
       additionalProperties: false

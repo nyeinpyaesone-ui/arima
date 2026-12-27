@@ -15,7 +15,7 @@ All commands run from the repo root. The Dev Container stacks app-1/app-2/nginx 
 
 ```
 bash scripts/arima-rust.sh up     # setup + build + start both API instances (8080/app, 8000/app-1, readiness 8080/health/ready)
-bash scripts/arima-rust.sh check  # cargo fmt --check && clippy -D warnings && cargo test (DB-backed) && release build
+bash scripts/arima-rust.sh check  # cargo fmt --check && clippy -D warnings && cargo test (DB-backed)
 bash scripts/arima-rust.sh down   # stop API+nginx, preserve postgres volume
 bash scripts/arima-rust.sh logs   # follow app-1/app-2/nginx logs
 ```

@@ -2,18 +2,15 @@ use axum::{
     Json, Router,
     extract::{Path, State},
     http::{HeaderMap, StatusCode},
-    response::{IntoResponse, Response},
+    response::IntoResponse,
     routing::{get, post},
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
-use sqlx::{PgPool, Row};
+use sqlx::Row;
 use uuid::Uuid;
 
-use crate::{
-    AppState, auth,
-    domain::{self, IdempotencyResult},
-};
+use crate::{AppState, domain};
 
 #[derive(Deserialize)]
 struct AccountInput {
@@ -48,45 +45,6 @@ struct JournalInput {
     lines: Vec<JournalLineInput>,
 }
 
-fn idempotency_key(h: &HeaderMap) -> Result<&str, StatusCode> {
-    h.get("idempotency-key")
-        .and_then(|v| v.to_str().ok())
-        .filter(|v| !v.trim().is_empty())
-        .ok_or(StatusCode::BAD_REQUEST)
-}
-
-async fn principal(
-    headers: &HeaderMap,
-    pool: &PgPool,
-    permission: &str,
-) -> Result<auth::Principal, Response> {
-    let authorization = headers
-        .get(axum::http::header::AUTHORIZATION)
-        .and_then(|v| v.to_str().ok());
-    let p = auth::authenticate(authorization, pool)
-        .await
-        .map_err(|e| match e {
-            auth::AuthError::Configuration | auth::AuthError::Database => domain::error_response(
-                StatusCode::SERVICE_UNAVAILABLE,
-                "identity service unavailable",
-            ),
-            auth::AuthError::InvalidToken => {
-                domain::error_response(StatusCode::UNAUTHORIZED, "invalid access token")
-            }
-        })?;
-    if !p
-        .permissions
-        .iter()
-        .any(|v| v == permission || v == "admin:*")
-    {
-        return Err(domain::error_response(
-            StatusCode::FORBIDDEN,
-            "permission denied",
-        ));
-    }
-    Ok(p)
-}
-
 async fn set_tenant(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     tenant: Uuid,
@@ -96,18 +54,6 @@ async fn set_tenant(
         .execute(&mut **tx)
         .await?;
     Ok(())
-}
-
-async fn audit(
-    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
-    tenant: Uuid,
-    actor: Uuid,
-    action: &str,
-    entity: &str,
-    id: Uuid,
-    data: Value,
-) -> Result<(), sqlx::Error> {
-    domain::audit(tx, tenant, actor, action, entity, id, data).await
 }
 
 pub(crate) fn routes() -> Router<AppState> {
@@ -131,7 +77,7 @@ async fn list_accounts(State(s): State<AppState>, h: HeaderMap) -> impl IntoResp
         return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable")
             .into_response();
     };
-    let p = match principal(&h, &pool, "accounting.accounts.read").await {
+    let p = match domain::require_principal(&h, &pool, "accounting.accounts.read").await {
         Ok(p) => p,
         Err(e) => return e.into_response(),
     };
@@ -169,11 +115,11 @@ async fn create_account(
         return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable")
             .into_response();
     };
-    let p = match principal(&h, &pool, "accounting.accounts.create").await {
+    let p = match domain::require_principal(&h, &pool, "accounting.accounts.create").await {
         Ok(p) => p,
         Err(e) => return e.into_response(),
     };
-    let idem = match idempotency_key(&h) {
+    let idem = match domain::idempotency_key(&h) {
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "Idempotency-Key required").into_response(),
     };
@@ -204,19 +150,9 @@ async fn create_account(
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "idempotency conflict").into_response(),
     };
-    if let IdempotencyResult::Replay(status, b) = &claim {
-        return (
-            StatusCode::from_u16(*status).unwrap_or(StatusCode::OK),
-            Json(b.clone()),
-        )
-            .into_response();
-    }
-    let IdempotencyResult::New(iid) = claim else {
-        return domain::error_response(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "idempotency outcome unavailable",
-        )
-        .into_response();
+    let iid = match claim.into_new_id() {
+        Ok(value) => value,
+        Err(response) => return response,
     };
     let result=sqlx::query("INSERT INTO accounts(id,tenant_id,code,name,account_type,normal_balance) VALUES($1,$2,$3,$4,$5,$6)")
         .bind(id).bind(p.tenant_id).bind(input.code.trim()).bind(input.name.trim()).bind(input.account_type.to_uppercase()).bind(input.normal_balance.to_uppercase()).execute(&mut *tx).await;
@@ -228,7 +164,7 @@ async fn create_account(
         .into_response();
     }
     let response = json!({"id":id,"code":input.code,"name":input.name,"account_type":input.account_type.to_uppercase(),"normal_balance":input.normal_balance.to_uppercase()});
-    if audit(
+    if domain::audit(
         &mut tx,
         p.tenant_id,
         p.user_id,
@@ -261,7 +197,7 @@ async fn list_periods(State(s): State<AppState>, h: HeaderMap) -> impl IntoRespo
         return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable")
             .into_response();
     };
-    let p = match principal(&h, &pool, "accounting.periods.read").await {
+    let p = match domain::require_principal(&h, &pool, "accounting.periods.read").await {
         Ok(p) => p,
         Err(e) => return e.into_response(),
     };
@@ -296,11 +232,11 @@ async fn create_period(
         return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable")
             .into_response();
     };
-    let p = match principal(&h, &pool, "accounting.periods.create").await {
+    let p = match domain::require_principal(&h, &pool, "accounting.periods.create").await {
         Ok(p) => p,
         Err(e) => return e.into_response(),
     };
-    let idem = match idempotency_key(&h) {
+    let idem = match domain::idempotency_key(&h) {
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "Idempotency-Key required").into_response(),
     };
@@ -327,19 +263,9 @@ async fn create_period(
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "idempotency conflict").into_response(),
     };
-    if let IdempotencyResult::Replay(status, b) = &claim {
-        return (
-            StatusCode::from_u16(*status).unwrap_or(StatusCode::OK),
-            Json(b.clone()),
-        )
-            .into_response();
-    }
-    let IdempotencyResult::New(iid) = claim else {
-        return domain::error_response(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "idempotency outcome unavailable",
-        )
-        .into_response();
+    let iid = match claim.into_new_id() {
+        Ok(value) => value,
+        Err(response) => return response,
     };
     let r=sqlx::query("INSERT INTO accounting_periods(id,tenant_id,name,starts_on,ends_on) VALUES($1,$2,$3,$4::date,$5::date)")
         .bind(id).bind(p.tenant_id).bind(input.name.trim()).bind(&input.starts_on).bind(&input.ends_on).execute(&mut *tx).await;
@@ -348,7 +274,7 @@ async fn create_period(
             .into_response();
     }
     let response = json!({"id":id,"name":input.name,"starts_on":input.starts_on,"ends_on":input.ends_on,"status":"OPEN"});
-    if audit(
+    if domain::audit(
         &mut tx,
         p.tenant_id,
         p.user_id,
@@ -385,11 +311,11 @@ async fn close_period(
         return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable")
             .into_response();
     };
-    let p = match principal(&h, &pool, "accounting.periods.close").await {
+    let p = match domain::require_principal(&h, &pool, "accounting.periods.close").await {
         Ok(p) => p,
         Err(e) => return e.into_response(),
     };
-    let idem = match idempotency_key(&h) {
+    let idem = match domain::idempotency_key(&h) {
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "Idempotency-Key required").into_response(),
     };
@@ -415,19 +341,9 @@ async fn close_period(
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "idempotency conflict").into_response(),
     };
-    if let IdempotencyResult::Replay(status, b) = &claim {
-        return (
-            StatusCode::from_u16(*status).unwrap_or(StatusCode::OK),
-            Json(b.clone()),
-        )
-            .into_response();
-    }
-    let IdempotencyResult::New(iid) = claim else {
-        return domain::error_response(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "idempotency outcome unavailable",
-        )
-        .into_response();
+    let iid = match claim.into_new_id() {
+        Ok(value) => value,
+        Err(response) => return response,
     };
     let period = sqlx::query(
         "SELECT id,name,status FROM accounting_periods WHERE tenant_id=$1 AND id=$2 FOR UPDATE",
@@ -473,7 +389,7 @@ async fn close_period(
             .into_response();
         }
         status = "CLOSED".to_owned();
-        if audit(
+        if domain::audit(
             &mut tx,
             p.tenant_id,
             p.user_id,
@@ -509,7 +425,7 @@ async fn list_journals(State(s): State<AppState>, h: HeaderMap) -> impl IntoResp
         return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable")
             .into_response();
     };
-    let p = match principal(&h, &pool, "accounting.journals.read").await {
+    let p = match domain::require_principal(&h, &pool, "accounting.journals.read").await {
         Ok(p) => p,
         Err(e) => return e.into_response(),
     };
@@ -544,11 +460,11 @@ async fn create_journal(
         return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable")
             .into_response();
     };
-    let p = match principal(&h, &pool, "accounting.journals.create").await {
+    let p = match domain::require_principal(&h, &pool, "accounting.journals.create").await {
         Ok(p) => p,
         Err(e) => return e.into_response(),
     };
-    let idem = match idempotency_key(&h) {
+    let idem = match domain::idempotency_key(&h) {
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "Idempotency-Key required").into_response(),
     };
@@ -584,19 +500,9 @@ async fn create_journal(
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "idempotency conflict").into_response(),
     };
-    if let IdempotencyResult::Replay(status, b) = &claim {
-        return (
-            StatusCode::from_u16(*status).unwrap_or(StatusCode::OK),
-            Json(b.clone()),
-        )
-            .into_response();
-    }
-    let IdempotencyResult::New(iid) = claim else {
-        return domain::error_response(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "idempotency outcome unavailable",
-        )
-        .into_response();
+    let iid = match claim.into_new_id() {
+        Ok(value) => value,
+        Err(response) => return response,
     };
     let period=sqlx::query("SELECT status,($3::date BETWEEN starts_on AND ends_on) AS date_valid FROM accounting_periods WHERE tenant_id=$1 AND id=$2 FOR UPDATE")
         .bind(p.tenant_id).bind(input.period_id).bind(&input.effective_date).fetch_optional(&mut *tx).await;
@@ -657,7 +563,7 @@ async fn create_journal(
         }
     }
     let response = json!({"id":id,"journal_number":input.journal_number,"status":"DRAFT","currency":currency,"line_count":input.lines.len()});
-    if audit(
+    if domain::audit(
         &mut tx,
         p.tenant_id,
         p.user_id,
@@ -694,7 +600,7 @@ async fn get_journal(
         return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable")
             .into_response();
     };
-    let p = match principal(&h, &pool, "accounting.journals.read").await {
+    let p = match domain::require_principal(&h, &pool, "accounting.journals.read").await {
         Ok(p) => p,
         Err(e) => return e.into_response(),
     };
@@ -740,11 +646,11 @@ async fn post_journal(
         return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable")
             .into_response();
     };
-    let p = match principal(&h, &pool, "accounting.journals.post").await {
+    let p = match domain::require_principal(&h, &pool, "accounting.journals.post").await {
         Ok(p) => p,
         Err(e) => return e.into_response(),
     };
-    let idem = match idempotency_key(&h) {
+    let idem = match domain::idempotency_key(&h) {
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "Idempotency-Key required").into_response(),
     };
@@ -770,19 +676,9 @@ async fn post_journal(
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "idempotency conflict").into_response(),
     };
-    if let IdempotencyResult::Replay(status, b) = &claim {
-        return (
-            StatusCode::from_u16(*status).unwrap_or(StatusCode::OK),
-            Json(b.clone()),
-        )
-            .into_response();
-    }
-    let IdempotencyResult::New(iid) = claim else {
-        return domain::error_response(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "idempotency outcome unavailable",
-        )
-        .into_response();
+    let iid = match claim.into_new_id() {
+        Ok(value) => value,
+        Err(response) => return response,
     };
     let r=sqlx::query("UPDATE journal_entries SET status='POSTED',posted_at=now() WHERE tenant_id=$1 AND id=$2 AND status='DRAFT' RETURNING id,journal_number")
         .bind(p.tenant_id).bind(journal_id).fetch_optional(&mut *tx).await;
@@ -804,7 +700,7 @@ async fn post_journal(
         }
     };
     let response = json!({"id":journal_id,"status":"POSTED"});
-    if audit(
+    if domain::audit(
         &mut tx,
         p.tenant_id,
         p.user_id,

@@ -4,6 +4,8 @@ use crate::{
     AppState,
     domain::{self, IdempotencyResult},
 };
+
+use crate::validation::{currency_or_default, decimal};
 use axum::{
     Json, Router,
     extract::State,
@@ -63,33 +65,6 @@ struct SupplierPaymentInput {
     paid_on: String,
 }
 
-fn key(h: &HeaderMap) -> Result<&str, StatusCode> {
-    h.get("idempotency-key")
-        .and_then(|v| v.to_str().ok())
-        .filter(|v| (8..=200).contains(&v.trim().len()))
-        .ok_or(StatusCode::BAD_REQUEST)
-}
-fn decimal(v: &str, positive: bool) -> bool {
-    if v.is_empty() || v.starts_with('-') || v.starts_with('+') {
-        return false;
-    }
-    let mut p = v.split('.');
-    let w = p.next().unwrap_or_default();
-    let f = p.next();
-    if p.next().is_some()
-        || w.is_empty()
-        || w.len() > 16
-        || !w.bytes().all(|b| b.is_ascii_digit())
-        || f.is_some_and(|x| x.is_empty() || x.len() > 4 || !x.bytes().all(|b| b.is_ascii_digit()))
-    {
-        return false;
-    }
-    !positive || w.bytes().any(|b| b != b'0') || f.is_some_and(|x| x.bytes().any(|b| b != b'0'))
-}
-fn currency(v: Option<&str>) -> Option<String> {
-    let c = v.unwrap_or("MMK").to_uppercase();
-    (c.len() == 3 && c.bytes().all(|b| b.is_ascii_uppercase())).then_some(c)
-}
 fn invoice_source_state_valid(table: &str, status: &str) -> bool {
     match table {
         "sales_invoices" => status == "CONFIRMED",
@@ -413,11 +388,11 @@ async fn create_sales_invoice(
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "authorization failed"),
     };
-    let idem = match key(&h) {
+    let idem = match domain::idempotency_key(&h) {
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "Idempotency-Key required"),
     };
-    let curr = match currency(i.currency.as_deref()) {
+    let curr = match currency_or_default(i.currency.as_deref()) {
         Some(v) => v,
         None => return domain::error_response(StatusCode::BAD_REQUEST, "invalid currency"),
     };
@@ -486,11 +461,11 @@ async fn create_supplier_invoice(
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "authorization failed"),
     };
-    let idem = match key(&h) {
+    let idem = match domain::idempotency_key(&h) {
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "Idempotency-Key required"),
     };
-    let curr = match currency(i.currency.as_deref()) {
+    let curr = match currency_or_default(i.currency.as_deref()) {
         Some(v) => v,
         None => return domain::error_response(StatusCode::BAD_REQUEST, "invalid currency"),
     };
@@ -626,11 +601,11 @@ async fn create_payment(s: AppState, h: HeaderMap, input: PaymentCreate<'_>) -> 
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "authorization failed"),
     };
-    let idem = match key(&h) {
+    let idem = match domain::idempotency_key(&h) {
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "Idempotency-Key required"),
     };
-    let curr = match currency(curr) {
+    let curr = match currency_or_default(curr) {
         Some(v) => v,
         None => return domain::error_response(StatusCode::BAD_REQUEST, "invalid currency"),
     };
@@ -653,14 +628,9 @@ async fn create_payment(s: AppState, h: HeaderMap, input: PaymentCreate<'_>) -> 
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "idempotency conflict"),
     };
-    if let IdempotencyResult::Replay(st, b) = claim {
-        return (StatusCode::from_u16(st).unwrap_or(StatusCode::OK), Json(b)).into_response();
-    }
-    let IdempotencyResult::New(iid) = claim else {
-        return domain::error_response(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "idempotency outcome unavailable",
-        );
+    let iid = match claim.into_new_id() {
+        Ok(value) => value,
+        Err(response) => return response,
     };
     let sql = format!(
         "INSERT INTO {table}(id,tenant_id,{party_col},{number_col},currency,amount,{date_col},created_by) VALUES($1,$2,$3,$4,$5,$6::numeric,$7::date,$8)"

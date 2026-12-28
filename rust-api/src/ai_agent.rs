@@ -320,14 +320,9 @@ async fn create_run(
         Ok(value) => value,
         Err(status) => return domain::error_response(status, "authorization failed"),
     };
-    let key = match headers
-        .get("idempotency-key")
-        .and_then(|value| value.to_str().ok())
-        .map(str::trim)
-        .filter(|value| (8..=200).contains(&value.len()))
-    {
-        Some(value) => value,
-        None => {
+    let key = match domain::idempotency_key(&headers) {
+        Ok(value) => value,
+        Err(_) => {
             return domain::error_response(
                 StatusCode::BAD_REQUEST,
                 "valid Idempotency-Key required",

@@ -9,35 +9,9 @@ use serde_json::{Value, json};
 use sqlx::Row;
 use uuid::Uuid;
 
-use crate::{
-    AppState,
-    domain::{self, IdempotencyResult},
-};
+use crate::{AppState, domain};
 
-fn idempotency_key(headers: &HeaderMap) -> Result<&str, StatusCode> {
-    headers
-        .get("idempotency-key")
-        .and_then(|v| v.to_str().ok())
-        .filter(|v| (8..=200).contains(&v.len()))
-        .ok_or(StatusCode::BAD_REQUEST)
-}
-
-fn valid_amount(value: &str) -> bool {
-    if value.is_empty() || value.starts_with('-') || value.starts_with('+') {
-        return false;
-    }
-    let mut parts = value.split('.');
-    let whole = parts.next().unwrap_or_default();
-    let fraction = parts.next();
-    if parts.next().is_some()
-        || whole.is_empty()
-        || !whole.bytes().all(|b| b.is_ascii_digit())
-        || whole.len() > 16
-    {
-        return false;
-    }
-    fraction.is_none_or(|f| !f.is_empty() && f.len() <= 4 && f.bytes().all(|b| b.is_ascii_digit()))
-}
+use crate::validation::{currency_or_default, nonnegative_decimal};
 
 async fn list_documents(
     state: AppState,
@@ -100,7 +74,7 @@ async fn create_document(
         Ok(p) => p,
         Err(status) => return domain::error_response(status, "authorization failed"),
     };
-    let key = match idempotency_key(&headers) {
+    let key = match domain::idempotency_key(&headers) {
         Ok(key) => key,
         Err(status) => return domain::error_response(status, "valid Idempotency-Key required"),
     };
@@ -116,7 +90,7 @@ async fn create_document(
     };
     let amount = match input.get("amount") {
         None => "0",
-        Some(Value::String(value)) if valid_amount(value) => value.as_str(),
+        Some(Value::String(value)) if nonnegative_decimal(value) => value.as_str(),
         Some(_) => {
             return domain::error_response(
                 StatusCode::BAD_REQUEST,
@@ -124,17 +98,12 @@ async fn create_document(
             );
         }
     };
-    let currency = input
-        .get("currency")
-        .and_then(Value::as_str)
-        .unwrap_or("MMK")
-        .to_uppercase();
-    if currency.len() != 3 || !currency.chars().all(|c| c.is_ascii_uppercase()) {
+    let Some(currency) = currency_or_default(input.get("currency").and_then(Value::as_str)) else {
         return domain::error_response(
             StatusCode::BAD_REQUEST,
             "currency must be a three-letter ISO-style code",
         );
-    }
+    };
     let party_id = input
         .get("party_id")
         .and_then(Value::as_str)
@@ -172,18 +141,9 @@ async fn create_document(
         Ok(v) => v,
         Err(status) => return domain::error_response(status, "idempotency conflict"),
     };
-    if let IdempotencyResult::Replay(status, body) = claim {
-        return (
-            StatusCode::from_u16(status).unwrap_or(StatusCode::OK),
-            Json(body),
-        )
-            .into_response();
-    }
-    let IdempotencyResult::New(idem_id) = claim else {
-        return domain::error_response(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "idempotency outcome unavailable",
-        );
+    let idem_id = match claim.into_new_id() {
+        Ok(value) => value,
+        Err(response) => return response,
     };
     let id = Uuid::new_v4();
     let inserted = sqlx::query("INSERT INTO operational_documents(id,tenant_id,document_type,document_number,party_id,source_warehouse_id,target_warehouse_id,amount,currency,payload,created_by) VALUES($1,$2,$3,$4,$5,$6,$7,$8::numeric,$9,$10,$11)")
@@ -286,27 +246,27 @@ pub(crate) fn routes() -> Router<AppState> {
 
 #[cfg(test)]
 mod tests {
-    use super::valid_amount;
+    use crate::validation::nonnegative_decimal;
 
     #[test]
     fn validates_non_negative_fixed_precision_amounts() {
-        assert!(valid_amount("0"));
-        assert!(valid_amount("0.0000"));
-        assert!(valid_amount("12.3400"));
-        assert!(valid_amount("9999999999999999.9999"));
-        assert!(valid_amount("0001.2"));
+        assert!(nonnegative_decimal("0"));
+        assert!(nonnegative_decimal("0.0000"));
+        assert!(nonnegative_decimal("12.3400"));
+        assert!(nonnegative_decimal("9999999999999999.9999"));
+        assert!(nonnegative_decimal("0001.2"));
 
-        assert!(!valid_amount(""));
-        assert!(!valid_amount("-1"));
-        assert!(!valid_amount("-0.0001"));
-        assert!(!valid_amount("+1"));
-        assert!(!valid_amount("1."));
-        assert!(!valid_amount(".1"));
-        assert!(!valid_amount("1.2.3"));
-        assert!(!valid_amount("1.00000"));
-        assert!(!valid_amount("1e3"));
-        assert!(!valid_amount(" 1"));
-        assert!(!valid_amount("1,000"));
-        assert!(!valid_amount("10000000000000000"));
+        assert!(!nonnegative_decimal(""));
+        assert!(!nonnegative_decimal("-1"));
+        assert!(!nonnegative_decimal("-0.0001"));
+        assert!(!nonnegative_decimal("+1"));
+        assert!(!nonnegative_decimal("1."));
+        assert!(!nonnegative_decimal(".1"));
+        assert!(!nonnegative_decimal("1.2.3"));
+        assert!(!nonnegative_decimal("1.00000"));
+        assert!(!nonnegative_decimal("1e3"));
+        assert!(!nonnegative_decimal(" 1"));
+        assert!(!nonnegative_decimal("1,000"));
+        assert!(!nonnegative_decimal("10000000000000000"));
     }
 }

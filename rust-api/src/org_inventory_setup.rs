@@ -1,7 +1,6 @@
-use crate::{
-    AppState,
-    domain::{self, IdempotencyResult},
-};
+use crate::{AppState, domain};
+
+use crate::validation::valid_unsigned_decimal;
 use axum::{
     Json, Router,
     extract::{Path, State},
@@ -33,24 +32,6 @@ struct ConversionInput {
     to_uom_id: Uuid,
     factor: String,
 }
-fn key(h: &HeaderMap) -> Result<&str, StatusCode> {
-    h.get("idempotency-key")
-        .and_then(|v| v.to_str().ok())
-        .filter(|v| (8..=200).contains(&v.trim().len()))
-        .ok_or(StatusCode::BAD_REQUEST)
-}
-fn positive(v: &str) -> bool {
-    let mut p = v.split('.');
-    let w = p.next().unwrap_or_default();
-    let f = p.next();
-    p.next().is_none()
-        && !w.is_empty()
-        && w.len() <= 12
-        && w.bytes().all(|b| b.is_ascii_digit())
-        && f.is_none_or(|x| !x.is_empty() && x.len() <= 8 && x.bytes().all(|b| b.is_ascii_digit()))
-        && (w.bytes().any(|b| b != b'0') || f.is_some_and(|x| x.bytes().any(|b| b != b'0')))
-}
-
 pub(crate) fn routes() -> Router<AppState> {
     Router::new()
         .route(
@@ -98,7 +79,7 @@ async fn create_branch(
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "authorization failed"),
     };
-    let idem = match key(&h) {
+    let idem = match domain::idempotency_key(&h) {
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "Idempotency-Key required"),
     };
@@ -128,14 +109,9 @@ async fn create_branch(
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "idempotency conflict"),
     };
-    if let IdempotencyResult::Replay(st, b) = claim {
-        return (StatusCode::from_u16(st).unwrap_or(StatusCode::OK), Json(b)).into_response();
-    }
-    let IdempotencyResult::New(iid) = claim else {
-        return domain::error_response(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "idempotency outcome unavailable",
-        );
+    let iid = match claim.into_new_id() {
+        Ok(value) => value,
+        Err(response) => return response,
     };
     let id = Uuid::new_v4();
     if sqlx::query("INSERT INTO branches(id,tenant_id,code,name,address) VALUES($1,$2,$3,$4,$5)")
@@ -191,7 +167,7 @@ async fn assign_warehouse(
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "authorization failed"),
     };
-    let idem = match key(&h) {
+    let idem = match domain::idempotency_key(&h) {
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "Idempotency-Key required"),
     };
@@ -208,14 +184,9 @@ async fn assign_warehouse(
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "idempotency conflict"),
     };
-    if let IdempotencyResult::Replay(st, b) = claim {
-        return (StatusCode::from_u16(st).unwrap_or(StatusCode::OK), Json(b)).into_response();
-    }
-    let IdempotencyResult::New(iid) = claim else {
-        return domain::error_response(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "idempotency outcome unavailable",
-        );
+    let iid = match claim.into_new_id() {
+        Ok(value) => value,
+        Err(response) => return response,
     };
     let ok=sqlx::query("SELECT (SELECT is_active FROM branches WHERE tenant_id=$1 AND id=$2) AND (SELECT is_active FROM warehouses WHERE tenant_id=$1 AND id=$3)").bind(p.tenant_id).bind(branch_id).bind(warehouse_id).fetch_one(&mut *tx).await;
     if ok.map_or(true, |r| !r.get::<Option<bool>, _>(0).unwrap_or(false)) {
@@ -293,7 +264,7 @@ async fn create_uom(State(s): State<AppState>, h: HeaderMap, Json(i): Json<UomIn
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "authorization failed"),
     };
-    let idem = match key(&h) {
+    let idem = match domain::idempotency_key(&h) {
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "Idempotency-Key required"),
     };
@@ -324,14 +295,9 @@ async fn create_uom(State(s): State<AppState>, h: HeaderMap, Json(i): Json<UomIn
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "idempotency conflict"),
     };
-    if let IdempotencyResult::Replay(st, b) = claim {
-        return (StatusCode::from_u16(st).unwrap_or(StatusCode::OK), Json(b)).into_response();
-    }
-    let IdempotencyResult::New(iid) = claim else {
-        return domain::error_response(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "idempotency outcome unavailable",
-        );
+    let iid = match claim.into_new_id() {
+        Ok(value) => value,
+        Err(response) => return response,
     };
     let id = Uuid::new_v4();
     if sqlx::query(
@@ -408,11 +374,11 @@ async fn create_conversion(
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "authorization failed"),
     };
-    let idem = match key(&h) {
+    let idem = match domain::idempotency_key(&h) {
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "Idempotency-Key required"),
     };
-    if i.from_uom_id == i.to_uom_id || !positive(&i.factor) {
+    if i.from_uom_id == i.to_uom_id || !valid_unsigned_decimal(&i.factor, 12, 8, false) {
         return domain::error_response(
             StatusCode::BAD_REQUEST,
             "conversion requires distinct units and a positive factor",
@@ -434,14 +400,9 @@ async fn create_conversion(
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "idempotency conflict"),
     };
-    if let IdempotencyResult::Replay(st, b) = claim {
-        return (StatusCode::from_u16(st).unwrap_or(StatusCode::OK), Json(b)).into_response();
-    }
-    let IdempotencyResult::New(iid) = claim else {
-        return domain::error_response(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "idempotency outcome unavailable",
-        );
+    let iid = match claim.into_new_id() {
+        Ok(value) => value,
+        Err(response) => return response,
     };
     let dims=sqlx::query("SELECT f.dimension=t.dimension AND f.is_active AND t.is_active FROM units_of_measure f JOIN units_of_measure t ON t.tenant_id=f.tenant_id WHERE f.tenant_id=$1 AND f.id=$2 AND t.id=$3").bind(p.tenant_id).bind(i.from_uom_id).bind(i.to_uom_id).fetch_optional(&mut *tx).await;
     if !matches!(dims,Ok(Some(row)) if row.get::<bool,_>(0)) {

@@ -8,12 +8,9 @@ use serde_json::{Value, json};
 use sqlx::Row;
 use uuid::Uuid;
 
-use crate::{
-    AppState,
-    domain::{self, IdempotencyResult},
-};
+use crate::{AppState, domain, validation::normalize_currency_or_default};
 
-use super::{PurchaseOrderInput, idempotency_key};
+use super::PurchaseOrderInput;
 
 pub(super) async fn create_purchase_order(
     State(state): State<AppState>,
@@ -31,7 +28,7 @@ pub(super) async fn create_purchase_order(
                 return domain::error_response(status, "authorization failed").into_response();
             }
         };
-    let key = match idempotency_key(&headers) {
+    let key = match domain::idempotency_key(&headers) {
         Ok(value) => value,
         Err(status) => {
             return domain::error_response(status, "Idempotency-Key required").into_response();
@@ -79,19 +76,9 @@ pub(super) async fn create_purchase_order(
             return domain::error_response(status, "idempotency conflict").into_response();
         }
     };
-    if let IdempotencyResult::Replay(status, body) = claim {
-        return (
-            StatusCode::from_u16(status).unwrap_or(StatusCode::OK),
-            Json(body),
-        )
-            .into_response();
-    }
-    let IdempotencyResult::New(idem_id) = claim else {
-        return domain::error_response(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "idempotency outcome unavailable",
-        )
-        .into_response();
+    let idem_id = match claim.into_new_id() {
+        Ok(value) => value,
+        Err(response) => return response,
     };
     let supplier_active = sqlx::query_scalar::<_, bool>(
         "SELECT is_active FROM suppliers WHERE tenant_id=$1 AND id=$2 FOR UPDATE",
@@ -108,7 +95,7 @@ pub(super) async fn create_purchase_order(
         .into_response();
     }
     let order_id = Uuid::new_v4();
-    let currency = input.currency.as_deref().unwrap_or("MMK").to_uppercase();
+    let currency = normalize_currency_or_default(input.currency.as_deref());
     let inserted = sqlx::query("INSERT INTO purchase_orders(id,tenant_id,supplier_id,order_number,currency,created_by) VALUES($1,$2,$3,$4,$5,$6)")
         .bind(order_id).bind(principal.tenant_id).bind(input.supplier_id)
         .bind(input.order_number.trim()).bind(&currency).bind(principal.user_id).execute(&mut *tx).await;
@@ -311,7 +298,7 @@ pub(super) async fn approve_purchase_order(
                 return domain::error_response(status, "authorization failed").into_response();
             }
         };
-    let key = match idempotency_key(&headers) {
+    let key = match domain::idempotency_key(&headers) {
         Ok(value) => value,
         Err(status) => {
             return domain::error_response(status, "Idempotency-Key required").into_response();
@@ -337,19 +324,9 @@ pub(super) async fn approve_purchase_order(
             return domain::error_response(status, "idempotency conflict").into_response();
         }
     };
-    if let IdempotencyResult::Replay(status, body) = claim {
-        return (
-            StatusCode::from_u16(status).unwrap_or(StatusCode::OK),
-            Json(body),
-        )
-            .into_response();
-    }
-    let IdempotencyResult::New(idem_id) = claim else {
-        return domain::error_response(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "idempotency outcome unavailable",
-        )
-        .into_response();
+    let idem_id = match claim.into_new_id() {
+        Ok(value) => value,
+        Err(response) => return response,
     };
     let row = sqlx::query("UPDATE purchase_orders SET status='APPROVED',approved_by=$3,approved_at=now() WHERE tenant_id=$1 AND id=$2 AND status='DRAFT' AND EXISTS (SELECT 1 FROM purchase_order_lines WHERE tenant_id=$1 AND purchase_order_id=$2) RETURNING id,order_number")
         .bind(principal.tenant_id).bind(order_id).bind(principal.user_id).fetch_optional(&mut *tx).await;

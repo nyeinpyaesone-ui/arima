@@ -12,10 +12,9 @@ use serde_json::json;
 use sqlx::Row;
 use uuid::Uuid;
 
-use crate::{
-    AppState,
-    domain::{self, IdempotencyResult},
-};
+use crate::{AppState, domain};
+
+use crate::validation::positive_decimal;
 
 #[derive(Debug, Deserialize)]
 struct Allocation {
@@ -29,41 +28,6 @@ struct SettlementInput {
     control_account_id: Uuid,
     period_id: Uuid,
     allocations: Vec<Allocation>,
-}
-
-fn key(headers: &HeaderMap) -> Result<&str, StatusCode> {
-    headers
-        .get("idempotency-key")
-        .and_then(|v| v.to_str().ok())
-        .map(str::trim)
-        .filter(|v| (8..=200).contains(&v.len()))
-        .ok_or(StatusCode::BAD_REQUEST)
-}
-
-fn positive_decimal(value: &str) -> bool {
-    if value.is_empty() || value.starts_with('-') || value.starts_with('+') {
-        return false;
-    }
-
-    let mut parts = value.split('.');
-    let whole = parts.next().unwrap_or_default();
-    let fraction = parts.next();
-
-    if parts.next().is_some()
-        || whole.is_empty()
-        || whole.len() > 16
-        || !whole.bytes().all(|byte| byte.is_ascii_digit())
-        || fraction.is_some_and(|digits| {
-            digits.is_empty()
-                || digits.len() > 4
-                || !digits.bytes().all(|byte| byte.is_ascii_digit())
-        })
-    {
-        return false;
-    }
-
-    whole.bytes().any(|byte| byte != b'0')
-        || fraction.is_some_and(|digits| digits.bytes().any(|byte| byte != b'0'))
 }
 
 pub(crate) fn routes() -> Router<AppState> {
@@ -154,7 +118,7 @@ async fn post_settlement(
         Ok(p) => p,
         Err(status) => return domain::error_response(status, "authorization failed"),
     };
-    let idem = match key(&headers) {
+    let idem = match domain::idempotency_key(&headers) {
         Ok(v) => v,
         Err(status) => return domain::error_response(status, "valid Idempotency-Key required"),
     };
@@ -201,18 +165,9 @@ async fn post_settlement(
         Ok(v) => v,
         Err(status) => return domain::error_response(status, "idempotency conflict"),
     };
-    if let IdempotencyResult::Replay(status, body) = claim {
-        return (
-            StatusCode::from_u16(status).unwrap_or(StatusCode::OK),
-            Json(body),
-        )
-            .into_response();
-    }
-    let IdempotencyResult::New(idempotency_id) = claim else {
-        return domain::error_response(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "idempotency outcome unavailable",
-        );
+    let idempotency_id = match claim.into_new_id() {
+        Ok(value) => value,
+        Err(response) => return response,
     };
 
     let header_sql = settlement_header_sql(table, party_col, date_col, receipt);
@@ -539,7 +494,8 @@ async fn post_settlement(
 
 #[cfg(test)]
 mod tests {
-    use super::{positive_decimal, settlement_header_sql};
+    use super::settlement_header_sql;
+    use crate::validation::positive_decimal;
 
     #[test]
     fn settlement_header_query_only_selects_approval_status_for_supplier_payments() {

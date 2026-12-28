@@ -1,6 +1,7 @@
 use axum::{
+    Json,
     http::{HeaderMap, StatusCode},
-    response::Response,
+    response::{IntoResponse, Response},
 };
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -24,9 +25,32 @@ fn normalize_idempotency_key(key: &str) -> Option<&str> {
     (8..=200).contains(&key.len()).then_some(key)
 }
 
+/// Extract and normalize the `Idempotency-Key` header.
+pub fn idempotency_key(headers: &HeaderMap) -> Result<&str, StatusCode> {
+    headers
+        .get("idempotency-key")
+        .and_then(|value| value.to_str().ok())
+        .and_then(normalize_idempotency_key)
+        .ok_or(StatusCode::BAD_REQUEST)
+}
+
 pub enum IdempotencyResult {
     New(Uuid),
     Replay(u16, Value),
+}
+
+impl IdempotencyResult {
+    /// Return the new claim id, or the replay response for an existing claim.
+    pub fn into_new_id(self) -> Result<Uuid, Response> {
+        match self {
+            Self::New(id) => Ok(id),
+            Self::Replay(status, body) => Err((
+                StatusCode::from_u16(status).unwrap_or(StatusCode::OK),
+                Json(body),
+            )
+                .into_response()),
+        }
+    }
 }
 
 pub async fn authorize(
@@ -37,20 +61,36 @@ pub async fn authorize(
     let token = headers
         .get(axum::http::header::AUTHORIZATION)
         .and_then(|v| v.to_str().ok());
-    let p = auth::authenticate(token, pool).await.map_err(|e| match e {
-        auth::AuthError::Configuration | auth::AuthError::Database => {
-            StatusCode::SERVICE_UNAVAILABLE
-        }
-        auth::AuthError::InvalidToken => StatusCode::UNAUTHORIZED,
-    })?;
-    if p.permissions
-        .iter()
-        .any(|v| v == permission || v == "admin:*")
-    {
-        Ok(p)
-    } else {
-        Err(StatusCode::FORBIDDEN)
+    let principal = auth::authenticate(token, pool)
+        .await
+        .map_err(|error| match error {
+            auth::AuthError::Configuration | auth::AuthError::Database => {
+                StatusCode::SERVICE_UNAVAILABLE
+            }
+            auth::AuthError::InvalidToken => StatusCode::UNAUTHORIZED,
+        })?;
+    authorize_principal(&principal, permission)
+}
+
+fn auth_error_detail(status: StatusCode) -> &'static str {
+    match status {
+        StatusCode::UNAUTHORIZED => "invalid access token",
+        StatusCode::FORBIDDEN => "permission denied",
+        StatusCode::SERVICE_UNAVAILABLE => "identity service unavailable",
+        _ => "authorization failed",
     }
+}
+
+/// Authenticate and authorize a request, returning a contract error response
+/// with authentication-specific details.
+pub async fn require_principal(
+    headers: &HeaderMap,
+    pool: &sqlx::PgPool,
+    permission: &str,
+) -> Result<Principal, Response> {
+    authorize(headers, pool, permission)
+        .await
+        .map_err(|status| error_response(status, auth_error_detail(status)))
 }
 
 /// Check a permission against an already-authenticated principal.
@@ -200,8 +240,69 @@ mod tests {
             normalize_idempotency_key(" request-key-123 "),
             Some("request-key-123")
         );
-        assert_eq!(normalize_idempotency_key("  short "), None);
         assert_eq!(normalize_idempotency_key(&"x".repeat(201)), None);
+        assert_eq!(normalize_idempotency_key(""), None);
+        assert_eq!(normalize_idempotency_key("short"), None);
+        assert_eq!(normalize_idempotency_key("valid-key"), Some("valid-key"));
+        assert_eq!(
+            normalize_idempotency_key(&"x".repeat(200)).map(str::len),
+            Some(200)
+        );
+        assert_eq!(normalize_idempotency_key("        "), None);
+    }
+
+    #[test]
+    fn idempotency_key_header_is_extracted_trimmed_and_bounded() {
+        let mut headers = HeaderMap::new();
+        assert_eq!(idempotency_key(&headers), Err(StatusCode::BAD_REQUEST));
+
+        headers.insert("idempotency-key", " request-key-123 ".parse().unwrap());
+        assert_eq!(idempotency_key(&headers), Ok("request-key-123"));
+
+        headers.insert("idempotency-key", "short".parse().unwrap());
+        assert_eq!(idempotency_key(&headers), Err(StatusCode::BAD_REQUEST));
+
+        headers.insert("idempotency-key", "x".repeat(201).parse().unwrap());
+        assert_eq!(idempotency_key(&headers), Err(StatusCode::BAD_REQUEST));
+
+        headers.insert(
+            "idempotency-key",
+            axum::http::HeaderValue::from_bytes(b"bad\xffkey").unwrap(),
+        );
+        assert_eq!(idempotency_key(&headers), Err(StatusCode::BAD_REQUEST));
+    }
+
+    #[tokio::test]
+    async fn idempotency_result_into_new_id_handles_new_and_replay() {
+        let id = Uuid::new_v4();
+        assert_eq!(IdempotencyResult::New(id).into_new_id().unwrap(), id);
+
+        let replay = IdempotencyResult::Replay(201, serde_json::json!({"status":"created"}));
+        let response = replay.into_new_id().unwrap_err();
+        assert_eq!(response.status(), StatusCode::CREATED);
+        let body = axum::body::to_bytes(response.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        assert_eq!(
+            serde_json::from_slice::<Value>(&body).unwrap(),
+            serde_json::json!({"status":"created"})
+        );
+    }
+
+    #[test]
+    fn auth_error_detail_maps_identity_statuses() {
+        assert_eq!(
+            auth_error_detail(StatusCode::UNAUTHORIZED),
+            "invalid access token"
+        );
+        assert_eq!(
+            auth_error_detail(StatusCode::FORBIDDEN),
+            "permission denied"
+        );
+        assert_eq!(
+            auth_error_detail(StatusCode::SERVICE_UNAVAILABLE),
+            "identity service unavailable"
+        );
     }
 
     #[tokio::test]

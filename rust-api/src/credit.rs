@@ -214,18 +214,10 @@ async fn credit_exposure(
         Ok(value) => value,
         Err(status) => return domain::error_response(status, "authorization failed"),
     };
-    let mut tx = match pool.begin().await {
+    let mut tx = match domain::begin_tenant(&pool, principal.tenant_id).await {
         Ok(value) => value,
-        Err(_) => {
-            return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
-        }
+        Err(status) => return domain::error_response(status, "database unavailable"),
     };
-    if domain::set_tenant(&mut tx, principal.tenant_id)
-        .await
-        .is_err()
-    {
-        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
-    }
     let p = match domain::authorize_principal(&principal, "finance.receivables.read") {
         Ok(value) => value,
         Err(status) => return domain::error_response(status, "authorization failed"),

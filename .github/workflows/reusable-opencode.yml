@@ -35,16 +35,34 @@ jobs:
     # Environment-scoped secrets resolve here; the calling job cannot set
     # `environment` itself. The development environment's deployment branch
     # policy applies to the caller's GITHUB_REF.
+    # The development environment protection rules restrict deployment refs to
+    # trusted branches; callers must use base/default-branch triggers
+    # (pull_request_target, issue_comment, schedule, workflow_dispatch).
     environment: development
     steps:
-      - name: Check out source
+      - name: Check out trusted source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          # Never check out pull-request head or merge commits: use the base
+          # commit for pull_request_target and the default branch otherwise.
+          ref: ${{ github.event.pull_request.base.sha || github.sha }}
           fetch-depth: 1
           persist-credentials: false
 
-      - name: Install OpenCode CLI
-        run: npm install --global @opencode/cli@2.6.7
+      - name: Verify and install OpenCode CLI
+        env:
+          OPENCODE_CLI_VERSION: 2.6.7
+          OPENCODE_CLI_INTEGRITY: sha512-T+EDqxKaa84+A3nfkIGPg6V6GTpHe8lCbeSGCMDELCbX3D9B+IzOW4+i9diM8sOx45HVUWwgrtdYBTQQz3cTkA==
+        run: |
+          set -euo pipefail
+          tarball="$(npm pack "@opencode/cli@${OPENCODE_CLI_VERSION}" --silent | tail -n 1)"
+          trap 'rm -f "$tarball"' EXIT
+          actual="sha512-$(openssl dgst -sha512 -binary "$tarball" | base64 -w0)"
+          if [ "$actual" != "$OPENCODE_CLI_INTEGRITY" ]; then
+            echo "OpenCode CLI tarball integrity mismatch" >&2
+            exit 1
+          fi
+          npm install --global "./$tarball" --no-audit --no-fund
 
       - name: Run agent
         env:

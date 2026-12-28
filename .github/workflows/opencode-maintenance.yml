@@ -13,7 +13,7 @@ jobs:
       issues: write
     uses: ./.github/workflows/reusable-opencode.yml
     with:
-      agent: plan
+      agent: ci-maintenance
       timeout-minutes: 25
       prompt: |
         Compare the engineering docs against the current code and report drift

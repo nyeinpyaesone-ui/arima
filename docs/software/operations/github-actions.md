@@ -36,15 +36,22 @@ jobs:
 ### OpenCode agent workflows
 
 `reusable-opencode.yml` runs the pinned OpenCode CLI through `workflow_call`.
-Callers (`opencode-maintenance.yml`, `opencode-mention.yml`,
-`opencode-pr-review.yml`) grant only the job permissions they need
-(`contents: read` plus `issues: write` or `pull-requests: write`), pass only
-`ANTHROPIC_API_KEY`, and expose the short-lived `github.token` as `GH_TOKEN`
-(no long-lived repository token secret). Maintenance is scheduled/manual and
-opens or updates one tracking issue; mention responds to `/oc` or `/opencode`
-issue comments from owners/members/collaborators; PR review runs only on
-non-draft same-repository pull requests. Never pass `--auto`; treat issue and PR
-text as untrusted input and never print secrets or environment variables.
+It verifies the npm tarball sha512 integrity before installing, checks out only
+the trusted base commit (explicit `ref`, never PR head/merge), and runs with
+caller-granted permissions. Callers (`opencode-maintenance.yml`,
+`opencode-mention.yml`, `opencode-pr-review.yml`) grant only the job
+permissions they need (`contents: read` plus `issues: write` or
+`pull-requests: write`), pass only `ANTHROPIC_API_KEY`, and expose the
+short-lived `github.token` as `GH_TOKEN` (no long-lived repository token
+secret). Maintenance is scheduled/manual and opens or updates one tracking
+issue; mention matches an exact `/oc` or `/opencode` command token in issue
+comments from owners/members/collaborators; PR review uses
+`pull_request_target` so the workflow definition comes from the base branch and
+runs only on non-draft same-repository pull requests. CI agents (`ci-review`,
+`ci-mention`, `ci-maintenance`) deny edit, network tools, and general shell,
+allowing only their specific `gh` command patterns; the built-in `plan` agent
+also denies shell. Never pass `--auto`; treat issue and PR text as untrusted
+input and never print secrets or environment variables.
 
 ### Matrix builds
 

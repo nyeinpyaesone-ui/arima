@@ -1,7 +1,12 @@
 name: OpenCode PR Review
 
 on:
-  pull_request:
+  # pull_request_target runs the workflow definition from the trusted base
+  # branch, unlike pull_request which runs the PR-controlled workflow and would
+  # let a pull request modify the reusable workflow or checked-out config with
+  # access to secrets and a write token. The reusable workflow checks out only
+  # the base commit; untrusted PR content is read through the GitHub API.
+  pull_request_target:
     types: [opened, synchronize, reopened, ready_for_review]
 
 concurrency:
@@ -19,13 +24,14 @@ jobs:
       github.event.pull_request.head.repo.full_name == github.repository
     uses: ./.github/workflows/reusable-opencode.yml
     with:
-      agent: plan
+      agent: ci-review
       timeout-minutes: 15
       prompt: |
         Review pull request #${{ github.event.pull_request.number }} for Arima
         (Rust/Axum + Tokio + SQLx + Postgres; Python/FastAPI is a compatibility
-        reference only). The checkout is a single-commit merge tree, so read the
-        change with `gh pr view` / `gh pr diff` (authenticated as GH_TOKEN).
+        reference only). The checkout is the trusted base branch, not PR code;
+        do not check out or execute pull-request code. Read the change with
+        `gh pr view` / `gh pr diff` (authenticated as GH_TOKEN).
 
         Flag:
         - module-boundary violations and logic errors

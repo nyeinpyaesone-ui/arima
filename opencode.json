@@ -22,6 +22,57 @@
     { "action": "shell", "resource": "cargo publish *", "effect": "deny" }
   ],
   "agents": {
+    "plan": {
+      "permissions": [
+        { "action": "edit", "resource": "*", "effect": "deny" },
+        { "action": "shell", "resource": "*", "effect": "deny" },
+        { "action": "subagent", "resource": "*", "effect": "deny" },
+        { "action": "webfetch", "resource": "*", "effect": "deny" },
+        { "action": "websearch", "resource": "*", "effect": "deny" }
+      ]
+    },
+    "ci-review": {
+      "description": "Read-only CI pull request reviewer with a narrow gh allowlist",
+      "mode": "all",
+      "permissions": [
+        { "action": "edit", "resource": "*", "effect": "deny" },
+        { "action": "subagent", "resource": "*", "effect": "deny" },
+        { "action": "webfetch", "resource": "*", "effect": "deny" },
+        { "action": "websearch", "resource": "*", "effect": "deny" },
+        { "action": "shell", "resource": "*", "effect": "deny" },
+        { "action": "shell", "resource": "gh pr view *", "effect": "allow" },
+        { "action": "shell", "resource": "gh pr diff *", "effect": "allow" },
+        { "action": "shell", "resource": "gh pr comment *", "effect": "allow" }
+      ]
+    },
+    "ci-mention": {
+      "description": "Read-only CI issue mention responder with a narrow gh allowlist",
+      "mode": "all",
+      "permissions": [
+        { "action": "edit", "resource": "*", "effect": "deny" },
+        { "action": "subagent", "resource": "*", "effect": "deny" },
+        { "action": "webfetch", "resource": "*", "effect": "deny" },
+        { "action": "websearch", "resource": "*", "effect": "deny" },
+        { "action": "shell", "resource": "*", "effect": "deny" },
+        { "action": "shell", "resource": "gh issue view *", "effect": "allow" },
+        { "action": "shell", "resource": "gh issue comment *", "effect": "allow" }
+      ]
+    },
+    "ci-maintenance": {
+      "description": "Read-only CI maintenance sweep with a narrow gh allowlist",
+      "mode": "all",
+      "permissions": [
+        { "action": "edit", "resource": "*", "effect": "deny" },
+        { "action": "subagent", "resource": "*", "effect": "deny" },
+        { "action": "webfetch", "resource": "*", "effect": "deny" },
+        { "action": "websearch", "resource": "*", "effect": "deny" },
+        { "action": "shell", "resource": "*", "effect": "deny" },
+        { "action": "shell", "resource": "gh issue list *", "effect": "allow" },
+        { "action": "shell", "resource": "gh issue view *", "effect": "allow" },
+        { "action": "shell", "resource": "gh issue create *", "effect": "allow" },
+        { "action": "shell", "resource": "gh issue comment *", "effect": "allow" }
+      ]
+    },
     "arima-reviewer": {
       "description": "Read-only reviewer for arima engineering rules",
       "mode": "subagent",

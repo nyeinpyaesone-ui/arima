@@ -149,9 +149,8 @@ async fn create_approval_rule(
     let id = Uuid::new_v4();
     let mut tx = match domain::begin_tenant(&pool, p.tenant_id).await {
         Ok(t) => t,
-        Err(_) => {
-            return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable")
-                .into_response();
+        Err(status) => {
+            return domain::error_response(status, "database unavailable").into_response();
         }
     };
     let p = match domain::authorize_principal(&p, "finance.ap.approval_rules.configure") {
@@ -231,9 +230,8 @@ async fn list_approval_rules(State(s): State<AppState>, h: HeaderMap) -> Respons
     };
     let mut tx = match domain::begin_tenant(&pool, p.tenant_id).await {
         Ok(t) => t,
-        Err(_) => {
-            return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable")
-                .into_response();
+        Err(status) => {
+            return domain::error_response(status, "database unavailable").into_response();
         }
     };
     let p = match domain::authorize_principal(&p, "finance.ap.approval_rules.configure") {
@@ -336,9 +334,8 @@ async fn vote_on_payment(
     }
     let mut tx = match domain::begin_tenant(&pool, p.tenant_id).await {
         Ok(t) => t,
-        Err(_) => {
-            return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable")
-                .into_response();
+        Err(status) => {
+            return domain::error_response(status, "database unavailable").into_response();
         }
     };
     let p = match domain::authorize_principal(&p, permission) {
@@ -606,9 +603,8 @@ async fn hold_payment(
     }
     let mut tx = match domain::begin_tenant(&pool, p.tenant_id).await {
         Ok(t) => t,
-        Err(_) => {
-            return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable")
-                .into_response();
+        Err(status) => {
+            return domain::error_response(status, "database unavailable").into_response();
         }
     };
     let p = match domain::authorize_principal(&p, "finance.supplier_payments.hold") {
@@ -726,9 +722,8 @@ async fn release_hold(
     };
     let mut tx = match domain::begin_tenant(&pool, p.tenant_id).await {
         Ok(t) => t,
-        Err(_) => {
-            return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable")
-                .into_response();
+        Err(status) => {
+            return domain::error_response(status, "database unavailable").into_response();
         }
     };
     let p = match domain::authorize_principal(&p, "finance.supplier_payments.release_hold") {
@@ -839,9 +834,8 @@ async fn list_vendor_bank_detail_changes(State(s): State<AppState>, h: HeaderMap
     };
     let mut tx = match domain::begin_tenant(&pool, p.tenant_id).await {
         Ok(t) => t,
-        Err(_) => {
-            return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable")
-                .into_response();
+        Err(status) => {
+            return domain::error_response(status, "database unavailable").into_response();
         }
     };
     let p = match domain::authorize_principal(&p, "finance.ap.bank_details.verify") {
@@ -919,9 +913,8 @@ async fn verify_vendor_bank_detail_change(
     }
     let mut tx = match domain::begin_tenant(&pool, p.tenant_id).await {
         Ok(t) => t,
-        Err(_) => {
-            return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable")
-                .into_response();
+        Err(status) => {
+            return domain::error_response(status, "database unavailable").into_response();
         }
     };
     let p = match domain::authorize_principal(&p, "finance.ap.bank_details.verify") {

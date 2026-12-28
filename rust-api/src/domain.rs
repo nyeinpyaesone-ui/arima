@@ -131,20 +131,34 @@ pub(crate) fn error_response(status: StatusCode, detail: &'static str) -> Respon
     contract::error_response(status, detail)
 }
 
+/// Begin a tenant-scoped transaction and preserve the failure detail for
+/// callers that distinguish connection failure from tenant-context failure.
+pub async fn begin_tenant_detailed(
+    pool: &PgPool,
+    tenant: Uuid,
+) -> Result<Transaction<'_, Postgres>, (StatusCode, &'static str)> {
+    let mut tx = pool
+        .begin()
+        .await
+        .map_err(|_| (StatusCode::SERVICE_UNAVAILABLE, "database unavailable"))?;
+    set_tenant(&mut tx, tenant).await.map_err(|_| {
+        (
+            StatusCode::SERVICE_UNAVAILABLE,
+            "tenant context unavailable",
+        )
+    })?;
+    Ok(tx)
+}
+
 /// Begin a tenant-scoped transaction. Extracted once because every module
-/// repeated `pool.begin()` + `set_tenant` + `SERVICE_UNAVAILABLE` mapping.
+/// repeated `pool.begin()` + `set_tenant()` + `SERVICE_UNAVAILABLE` mapping.
 pub async fn begin_tenant(
     pool: &PgPool,
     tenant: Uuid,
 ) -> Result<Transaction<'_, Postgres>, StatusCode> {
-    let mut tx = pool
-        .begin()
+    begin_tenant_detailed(pool, tenant)
         .await
-        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
-    set_tenant(&mut tx, tenant)
-        .await
-        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
-    Ok(tx)
+        .map_err(|(status, _)| status)
 }
 
 pub async fn audit(

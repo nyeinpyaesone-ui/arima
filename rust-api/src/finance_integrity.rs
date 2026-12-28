@@ -23,9 +23,9 @@ async fn posting_integrity(State(state): State<AppState>, headers: HeaderMap) ->
         Ok(value) => value,
         Err(status) => return domain::error_response(status, "authorization failed"),
     };
-    let mut tx = match domain::begin_tenant(&pool, principal.tenant_id).await {
+    let mut tx = match domain::begin_tenant_detailed(&pool, principal.tenant_id).await {
         Ok(value) => value,
-        Err(status) => return domain::error_response(status, "database unavailable"),
+        Err((status, detail)) => return domain::error_response(status, detail),
     };
     if let Err(status) = domain::authorize_principal(&principal, "accounting.journals.read") {
         return domain::error_response(status, "authorization failed");

@@ -72,9 +72,8 @@ async fn list_accounts(State(s): State<AppState>, h: HeaderMap) -> impl IntoResp
     };
     let mut tx = match domain::begin_tenant(&pool, p.tenant_id).await {
         Ok(t) => t,
-        Err(_) => {
-            return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable")
-                .into_response();
+        Err(status) => {
+            return domain::error_response(status, "database unavailable").into_response();
         }
     };
     let p = match domain::authorize_principal(&p, "accounting.accounts.read") {
@@ -115,9 +114,8 @@ async fn create_account(
     let id = Uuid::new_v4();
     let mut tx = match domain::begin_tenant(&pool, p.tenant_id).await {
         Ok(t) => t,
-        Err(_) => {
-            return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable")
-                .into_response();
+        Err(status) => {
+            return domain::error_response(status, "database unavailable").into_response();
         }
     };
     let p = match domain::authorize_principal(&p, "accounting.accounts.create") {
@@ -184,9 +182,8 @@ async fn list_periods(State(s): State<AppState>, h: HeaderMap) -> impl IntoRespo
     };
     let mut tx = match domain::begin_tenant(&pool, p.tenant_id).await {
         Ok(t) => t,
-        Err(_) => {
-            return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable")
-                .into_response();
+        Err(status) => {
+            return domain::error_response(status, "database unavailable").into_response();
         }
     };
     let p = match domain::authorize_principal(&p, "accounting.periods.read") {
@@ -220,9 +217,8 @@ async fn create_period(
     let id = Uuid::new_v4();
     let mut tx = match domain::begin_tenant(&pool, p.tenant_id).await {
         Ok(t) => t,
-        Err(_) => {
-            return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable")
-                .into_response();
+        Err(status) => {
+            return domain::error_response(status, "database unavailable").into_response();
         }
     };
     let p = match domain::authorize_principal(&p, "accounting.periods.create") {
@@ -294,9 +290,8 @@ async fn close_period(
     };
     let mut tx = match domain::begin_tenant(&pool, p.tenant_id).await {
         Ok(t) => t,
-        Err(_) => {
-            return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable")
-                .into_response();
+        Err(status) => {
+            return domain::error_response(status, "database unavailable").into_response();
         }
     };
     let p = match domain::authorize_principal(&p, "accounting.periods.close") {
@@ -400,9 +395,8 @@ async fn list_journals(State(s): State<AppState>, h: HeaderMap) -> impl IntoResp
     };
     let mut tx = match domain::begin_tenant(&pool, p.tenant_id).await {
         Ok(t) => t,
-        Err(_) => {
-            return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable")
-                .into_response();
+        Err(status) => {
+            return domain::error_response(status, "database unavailable").into_response();
         }
     };
     let p = match domain::authorize_principal(&p, "accounting.journals.read") {
@@ -445,9 +439,8 @@ async fn create_journal(
         .to_uppercase();
     let mut tx = match domain::begin_tenant(&pool, p.tenant_id).await {
         Ok(t) => t,
-        Err(_) => {
-            return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable")
-                .into_response();
+        Err(status) => {
+            return domain::error_response(status, "database unavailable").into_response();
         }
     };
     let p = match domain::authorize_principal(&p, "accounting.journals.create") {
@@ -567,9 +560,8 @@ async fn get_journal(
     };
     let mut tx = match domain::begin_tenant(&pool, p.tenant_id).await {
         Ok(t) => t,
-        Err(_) => {
-            return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable")
-                .into_response();
+        Err(status) => {
+            return domain::error_response(status, "database unavailable").into_response();
         }
     };
     let p = match domain::authorize_principal(&p, "accounting.journals.read") {
@@ -613,9 +605,8 @@ async fn post_journal(
     };
     let mut tx = match domain::begin_tenant(&pool, p.tenant_id).await {
         Ok(t) => t,
-        Err(_) => {
-            return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable")
-                .into_response();
+        Err(status) => {
+            return domain::error_response(status, "database unavailable").into_response();
         }
     };
     let p = match domain::authorize_principal(&p, "accounting.journals.post") {

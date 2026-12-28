@@ -24,9 +24,9 @@ async fn begin<'a>(
     pool: &'a PgPool,
     tenant: Uuid,
 ) -> Result<sqlx::Transaction<'a, sqlx::Postgres>, Response> {
-    domain::begin_tenant(pool, tenant)
+    domain::begin_tenant_detailed(pool, tenant)
         .await
-        .map_err(|status| domain::error_response(status, "database unavailable"))
+        .map_err(|(status, detail)| domain::error_response(status, detail))
 }
 
 async fn actor(

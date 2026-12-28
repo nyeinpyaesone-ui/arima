@@ -14,7 +14,7 @@
 
 Protected endpoints require `Authorization: Bearer <OIDC access token>`. The token must pass issuer, audience, signature, expiry, subject and tenant-claim validation. The API resolves the issuer/subject mapping to an active local user and tenant, then checks tenant-scoped permissions.
 
-Every mutation requires an `Idempotency-Key` (8–200 characters). Reuse it only to retry the same logical request. Decimal quantities and prices are strings; PostgreSQL NUMERIC is authoritative. Never use floating-point arithmetic for money or stock quantities.
+Every mutation requires an `Idempotency-Key` (8–200 characters). After authentication (and JSON parsing for endpoints with a request body), missing, blank, or invalid keys are rejected with `400` (`INVALID_REQUEST`) before request-body field validation. Reuse a key only to retry the same logical request. Decimal quantities and prices are strings; PostgreSQL NUMERIC is authoritative. Never use floating-point arithmetic for money or stock quantities.
 
 ## Versioning, correlation and errors
 

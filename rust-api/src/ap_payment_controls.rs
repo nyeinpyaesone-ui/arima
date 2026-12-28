@@ -47,17 +47,6 @@ struct VerifyBankDetailInput {
     comment: Option<String>,
 }
 
-async fn set_tenant(
-    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
-    tenant: Uuid,
-) -> Result<(), sqlx::Error> {
-    sqlx::query("SELECT set_config('app.tenant_id', $1, true)")
-        .bind(tenant.to_string())
-        .execute(&mut **tx)
-        .await?;
-    Ok(())
-}
-
 pub(crate) fn routes() -> Router<AppState> {
     Router::new()
         .route(
@@ -158,17 +147,12 @@ async fn create_approval_rule(
     let min = input.min_amount.trim();
     let max = input.max_amount.trim();
     let id = Uuid::new_v4();
-    let mut tx = match pool.begin().await {
+    let mut tx = match domain::begin_tenant(&pool, p.tenant_id).await {
         Ok(t) => t,
-        Err(_) => {
-            return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable")
-                .into_response();
+        Err(status) => {
+            return domain::error_response(status, "database unavailable").into_response();
         }
     };
-    if set_tenant(&mut tx, p.tenant_id).await.is_err() {
-        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable")
-            .into_response();
-    }
     let p = match domain::authorize_principal(&p, "finance.ap.approval_rules.configure") {
         Ok(p) => p,
         Err(status) => {
@@ -244,17 +228,12 @@ async fn list_approval_rules(State(s): State<AppState>, h: HeaderMap) -> Respons
         Ok(p) => p,
         Err(e) => return e.into_response(),
     };
-    let mut tx = match pool.begin().await {
+    let mut tx = match domain::begin_tenant(&pool, p.tenant_id).await {
         Ok(t) => t,
-        Err(_) => {
-            return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable")
-                .into_response();
+        Err(status) => {
+            return domain::error_response(status, "database unavailable").into_response();
         }
     };
-    if set_tenant(&mut tx, p.tenant_id).await.is_err() {
-        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable")
-            .into_response();
-    }
     let p = match domain::authorize_principal(&p, "finance.ap.approval_rules.configure") {
         Ok(p) => p,
         Err(status) => {
@@ -353,17 +332,12 @@ async fn vote_on_payment(
     if comment.len() > 1000 {
         return domain::error_response(StatusCode::BAD_REQUEST, "comment is too long");
     }
-    let mut tx = match pool.begin().await {
+    let mut tx = match domain::begin_tenant(&pool, p.tenant_id).await {
         Ok(t) => t,
-        Err(_) => {
-            return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable")
-                .into_response();
+        Err(status) => {
+            return domain::error_response(status, "database unavailable").into_response();
         }
     };
-    if set_tenant(&mut tx, p.tenant_id).await.is_err() {
-        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable")
-            .into_response();
-    }
     let p = match domain::authorize_principal(&p, permission) {
         Ok(p) => p,
         Err(status) => {
@@ -627,17 +601,12 @@ async fn hold_payment(
             "hold reason is required (1-1000 chars)",
         );
     }
-    let mut tx = match pool.begin().await {
+    let mut tx = match domain::begin_tenant(&pool, p.tenant_id).await {
         Ok(t) => t,
-        Err(_) => {
-            return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable")
-                .into_response();
+        Err(status) => {
+            return domain::error_response(status, "database unavailable").into_response();
         }
     };
-    if set_tenant(&mut tx, p.tenant_id).await.is_err() {
-        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable")
-            .into_response();
-    }
     let p = match domain::authorize_principal(&p, "finance.supplier_payments.hold") {
         Ok(p) => p,
         Err(status) => {
@@ -751,17 +720,12 @@ async fn release_hold(
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "Idempotency-Key required").into_response(),
     };
-    let mut tx = match pool.begin().await {
+    let mut tx = match domain::begin_tenant(&pool, p.tenant_id).await {
         Ok(t) => t,
-        Err(_) => {
-            return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable")
-                .into_response();
+        Err(status) => {
+            return domain::error_response(status, "database unavailable").into_response();
         }
     };
-    if set_tenant(&mut tx, p.tenant_id).await.is_err() {
-        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable")
-            .into_response();
-    }
     let p = match domain::authorize_principal(&p, "finance.supplier_payments.release_hold") {
         Ok(p) => p,
         Err(status) => {
@@ -868,17 +832,12 @@ async fn list_vendor_bank_detail_changes(State(s): State<AppState>, h: HeaderMap
         Ok(p) => p,
         Err(e) => return e.into_response(),
     };
-    let mut tx = match pool.begin().await {
+    let mut tx = match domain::begin_tenant(&pool, p.tenant_id).await {
         Ok(t) => t,
-        Err(_) => {
-            return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable")
-                .into_response();
+        Err(status) => {
+            return domain::error_response(status, "database unavailable").into_response();
         }
     };
-    if set_tenant(&mut tx, p.tenant_id).await.is_err() {
-        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable")
-            .into_response();
-    }
     let p = match domain::authorize_principal(&p, "finance.ap.bank_details.verify") {
         Ok(p) => p,
         Err(status) => {
@@ -952,17 +911,12 @@ async fn verify_vendor_bank_detail_change(
     if comment.len() > 1000 {
         return domain::error_response(StatusCode::BAD_REQUEST, "comment is too long");
     }
-    let mut tx = match pool.begin().await {
+    let mut tx = match domain::begin_tenant(&pool, p.tenant_id).await {
         Ok(t) => t,
-        Err(_) => {
-            return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable")
-                .into_response();
+        Err(status) => {
+            return domain::error_response(status, "database unavailable").into_response();
         }
     };
-    if set_tenant(&mut tx, p.tenant_id).await.is_err() {
-        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable")
-            .into_response();
-    }
     let p = match domain::authorize_principal(&p, "finance.ap.bank_details.verify") {
         Ok(p) => p,
         Err(status) => {
@@ -1064,7 +1018,280 @@ async fn verify_vendor_bank_detail_change(
 
 #[cfg(test)]
 mod tests {
-    use super::{approval_rule_min_amount, positive_decimal, required_approvals};
+    use super::{
+        AppState, StatusCode, approval_rule_min_amount, positive_decimal, required_approvals,
+        routes,
+    };
+    use crate::test_support::{connect_pools, seed_identity, send_json};
+    use axum::{Router, http::Method};
+    use serde_json::json;
+    use sqlx::{PgPool, Row};
+    use uuid::Uuid;
+
+    async fn seed_creator(admin: &PgPool, tenant: Uuid) -> Uuid {
+        let creator = Uuid::new_v4();
+        sqlx::query(
+            "INSERT INTO users(id,tenant_id,email,password_hash,display_name)
+             VALUES($1,$2,$3,'test-only','Payment creator')",
+        )
+        .bind(creator)
+        .bind(tenant)
+        .bind(format!("creator-{creator}@example.test"))
+        .execute(admin)
+        .await
+        .expect("seed payment creator");
+        creator
+    }
+
+    async fn seed_supplier(admin: &PgPool, tenant: Uuid) -> Uuid {
+        let supplier = Uuid::new_v4();
+        sqlx::query("INSERT INTO suppliers(id,tenant_id,code,name) VALUES($1,$2,$3,'AP fixture')")
+            .bind(supplier)
+            .bind(tenant)
+            .bind(format!("SUP-{}", supplier.simple()))
+            .execute(admin)
+            .await
+            .expect("seed supplier");
+        supplier
+    }
+
+    async fn seed_approval_rule(
+        admin: &PgPool,
+        tenant: Uuid,
+        created_by: Uuid,
+        min_amount: &str,
+        max_amount: &str,
+        auto_approve: bool,
+    ) {
+        sqlx::query(
+            "INSERT INTO ap_payment_approval_rules
+                (id,tenant_id,min_amount,max_amount,requires_dual_approval,auto_approve,created_by)
+             VALUES($1,$2,$3::numeric,$4::numeric,false,$5,$6)",
+        )
+        .bind(Uuid::new_v4())
+        .bind(tenant)
+        .bind(min_amount)
+        .bind(max_amount)
+        .bind(auto_approve)
+        .bind(created_by)
+        .execute(admin)
+        .await
+        .expect("seed approval rule");
+    }
+
+    async fn seed_supplier_payment(
+        admin: &PgPool,
+        tenant: Uuid,
+        supplier: Uuid,
+        created_by: Uuid,
+        amount: &str,
+    ) -> Uuid {
+        let payment = Uuid::new_v4();
+        sqlx::query(
+            "INSERT INTO supplier_payments
+                (id,tenant_id,supplier_id,payment_number,currency,amount,paid_on,created_by)
+             VALUES($1,$2,$3,$4,'MMK',$5::numeric,CURRENT_DATE,$6)",
+        )
+        .bind(payment)
+        .bind(tenant)
+        .bind(supplier)
+        .bind(format!("PAY-{}", payment.simple()))
+        .bind(amount)
+        .bind(created_by)
+        .execute(admin)
+        .await
+        .expect("seed supplier payment");
+        payment
+    }
+
+    #[tokio::test]
+    async fn auto_approve_never_overrides_rejection_or_allows_posting() {
+        let _guard = crate::auth::TEST_AUTH_ENV_LOCK.lock().await;
+        let (admin, runtime) = connect_pools().await;
+        let identity = seed_identity(
+            &admin,
+            "ap-auto-reject",
+            &[
+                "finance.supplier_payments.approve",
+                "finance.supplier_payments.post",
+            ],
+        )
+        .await;
+        let tenant = identity.tenant;
+        let creator = seed_creator(&admin, tenant).await;
+        let supplier = seed_supplier(&admin, tenant).await;
+        seed_approval_rule(&admin, tenant, identity.user, "0", "1000", true).await;
+        let payment = seed_supplier_payment(&admin, tenant, supplier, creator, "100.0000").await;
+        let app = Router::new()
+            .merge(routes())
+            .merge(crate::settlement::routes())
+            .with_state(AppState {
+                database: Some(runtime.clone()),
+                ..AppState::default()
+            });
+
+        let (status, rejected) = send_json(
+            &app,
+            Method::POST,
+            &format!("/finance/supplier-payments/{payment}/reject"),
+            &identity.token,
+            Some("ap-reject-auto-0001"),
+            Some(json!({"comment": "explicit rejection"})),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "reject response: {rejected}");
+        assert_eq!(rejected["decision"], "REJECTED");
+        assert_eq!(rejected["approval_status"], "REJECTED");
+
+        let row = sqlx::query(
+            "SELECT approval_status,approved_by,approved_at IS NOT NULL AS has_approved_at
+               FROM supplier_payments WHERE tenant_id=$1 AND id=$2",
+        )
+        .bind(tenant)
+        .bind(payment)
+        .fetch_one(&admin)
+        .await
+        .expect("read payment approval state");
+        assert_eq!(row.get::<String, _>("approval_status"), "REJECTED");
+        assert!(row.get::<Option<Uuid>, _>("approved_by").is_none());
+        assert!(!row.get::<bool, _>("has_approved_at"));
+
+        let (status, posting) = send_json(
+            &app,
+            Method::POST,
+            &format!("/finance/supplier-payments/{payment}/post"),
+            &identity.token,
+            Some("ap-post-rejected-0001"),
+            Some(json!({
+                "bank_account_id": Uuid::new_v4(),
+                "control_account_id": Uuid::new_v4(),
+                "period_id": Uuid::new_v4(),
+                "allocations": [{"invoice_id": Uuid::new_v4(), "amount": "100.0000"}]
+            })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CONFLICT, "post response: {posting}");
+        assert_eq!(
+            posting["detail"],
+            "payment was rejected and cannot be posted"
+        );
+
+        identity.finish().await;
+        admin.close().await;
+        runtime.close().await;
+    }
+
+    #[tokio::test]
+    async fn approval_paths_record_approved_by_and_timestamp() {
+        let _guard = crate::auth::TEST_AUTH_ENV_LOCK.lock().await;
+        let (admin, runtime) = connect_pools().await;
+        let identity = seed_identity(
+            &admin,
+            "ap-approved-by",
+            &["finance.supplier_payments.approve"],
+        )
+        .await;
+        let tenant = identity.tenant;
+        let creator = seed_creator(&admin, tenant).await;
+        let supplier = seed_supplier(&admin, tenant).await;
+        seed_approval_rule(&admin, tenant, identity.user, "0", "1000", true).await;
+        seed_approval_rule(&admin, tenant, identity.user, "1001", "2000", false).await;
+        let auto_payment =
+            seed_supplier_payment(&admin, tenant, supplier, creator, "100.0000").await;
+        let manual_payment =
+            seed_supplier_payment(&admin, tenant, supplier, creator, "1500.0000").await;
+        let app = Router::new().merge(routes()).with_state(AppState {
+            database: Some(runtime.clone()),
+            ..AppState::default()
+        });
+
+        for (payment, key) in [
+            (auto_payment, "ap-approve-auto-0001"),
+            (manual_payment, "ap-approve-manual-0001"),
+        ] {
+            let (status, approved) = send_json(
+                &app,
+                Method::POST,
+                &format!("/finance/supplier-payments/{payment}/approve"),
+                &identity.token,
+                Some(key),
+                Some(json!({"comment": "approved"})),
+            )
+            .await;
+            assert_eq!(status, StatusCode::OK, "approve response: {approved}");
+            assert_eq!(approved["approval_status"], "APPROVED");
+
+            let row = sqlx::query(
+                "SELECT approval_status,approved_by,approved_at IS NOT NULL AS has_approved_at
+                   FROM supplier_payments WHERE tenant_id=$1 AND id=$2",
+            )
+            .bind(tenant)
+            .bind(payment)
+            .fetch_one(&admin)
+            .await
+            .expect("read approved payment state");
+            assert_eq!(row.get::<String, _>("approval_status"), "APPROVED");
+            assert_eq!(
+                row.get::<Option<Uuid>, _>("approved_by"),
+                Some(identity.user)
+            );
+            assert!(row.get::<bool, _>("has_approved_at"));
+        }
+
+        identity.finish().await;
+        admin.close().await;
+        runtime.close().await;
+    }
+
+    #[tokio::test]
+    async fn invalid_idempotency_key_is_rejected_before_body_validation() {
+        let _guard = crate::auth::TEST_AUTH_ENV_LOCK.lock().await;
+        let (admin, runtime) = connect_pools().await;
+        let identity = seed_identity(
+            &admin,
+            "ap-idempotency",
+            &["finance.ap.approval_rules.configure"],
+        )
+        .await;
+        let app = Router::new().merge(routes()).with_state(AppState {
+            database: Some(runtime.clone()),
+            ..AppState::default()
+        });
+        let body = json!({
+            "min_amount": "not-a-decimal",
+            "max_amount": "not-a-decimal"
+        });
+        let (status, response) = send_json(
+            &app,
+            Method::POST,
+            "/finance/ap/approval-rules",
+            &identity.token,
+            Some("short"),
+            Some(body.clone()),
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert_eq!(response["detail"], "Idempotency-Key required");
+
+        let (status, response) = send_json(
+            &app,
+            Method::POST,
+            "/finance/ap/approval-rules",
+            &identity.token,
+            Some("ap-approval-rule-key-001"),
+            Some(body),
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert_eq!(
+            response["detail"],
+            "min_amount must be a nonnegative decimal and max_amount a positive decimal"
+        );
+
+        identity.finish().await;
+        admin.close().await;
+        runtime.close().await;
+    }
 
     #[test]
     fn positive_decimal_rejects_invalid_and_negative() {

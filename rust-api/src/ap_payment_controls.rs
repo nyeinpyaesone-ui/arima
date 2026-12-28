@@ -1025,6 +1025,223 @@ mod tests {
     use crate::test_support::{connect_pools, seed_identity, send_json};
     use axum::{Router, http::Method};
     use serde_json::json;
+    use sqlx::{PgPool, Row};
+    use uuid::Uuid;
+
+    async fn seed_creator(admin: &PgPool, tenant: Uuid) -> Uuid {
+        let creator = Uuid::new_v4();
+        sqlx::query(
+            "INSERT INTO users(id,tenant_id,email,password_hash,display_name)
+             VALUES($1,$2,$3,'test-only','Payment creator')",
+        )
+        .bind(creator)
+        .bind(tenant)
+        .bind(format!("creator-{creator}@example.test"))
+        .execute(admin)
+        .await
+        .expect("seed payment creator");
+        creator
+    }
+
+    async fn seed_supplier(admin: &PgPool, tenant: Uuid) -> Uuid {
+        let supplier = Uuid::new_v4();
+        sqlx::query("INSERT INTO suppliers(id,tenant_id,code,name) VALUES($1,$2,$3,'AP fixture')")
+            .bind(supplier)
+            .bind(tenant)
+            .bind(format!("SUP-{}", supplier.simple()))
+            .execute(admin)
+            .await
+            .expect("seed supplier");
+        supplier
+    }
+
+    async fn seed_approval_rule(
+        admin: &PgPool,
+        tenant: Uuid,
+        created_by: Uuid,
+        min_amount: &str,
+        max_amount: &str,
+        auto_approve: bool,
+    ) {
+        sqlx::query(
+            "INSERT INTO ap_payment_approval_rules
+                (id,tenant_id,min_amount,max_amount,requires_dual_approval,auto_approve,created_by)
+             VALUES($1,$2,$3::numeric,$4::numeric,false,$5,$6)",
+        )
+        .bind(Uuid::new_v4())
+        .bind(tenant)
+        .bind(min_amount)
+        .bind(max_amount)
+        .bind(auto_approve)
+        .bind(created_by)
+        .execute(admin)
+        .await
+        .expect("seed approval rule");
+    }
+
+    async fn seed_supplier_payment(
+        admin: &PgPool,
+        tenant: Uuid,
+        supplier: Uuid,
+        created_by: Uuid,
+        amount: &str,
+    ) -> Uuid {
+        let payment = Uuid::new_v4();
+        sqlx::query(
+            "INSERT INTO supplier_payments
+                (id,tenant_id,supplier_id,payment_number,currency,amount,paid_on,created_by)
+             VALUES($1,$2,$3,$4,'MMK',$5::numeric,CURRENT_DATE,$6)",
+        )
+        .bind(payment)
+        .bind(tenant)
+        .bind(supplier)
+        .bind(format!("PAY-{}", payment.simple()))
+        .bind(amount)
+        .bind(created_by)
+        .execute(admin)
+        .await
+        .expect("seed supplier payment");
+        payment
+    }
+
+    #[tokio::test]
+    async fn auto_approve_never_overrides_rejection_or_allows_posting() {
+        let _guard = crate::auth::TEST_AUTH_ENV_LOCK.lock().await;
+        let (admin, runtime) = connect_pools().await;
+        let identity = seed_identity(
+            &admin,
+            "ap-auto-reject",
+            &[
+                "finance.supplier_payments.approve",
+                "finance.supplier_payments.post",
+            ],
+        )
+        .await;
+        let tenant = identity.tenant;
+        let creator = seed_creator(&admin, tenant).await;
+        let supplier = seed_supplier(&admin, tenant).await;
+        seed_approval_rule(&admin, tenant, identity.user, "0", "1000", true).await;
+        let payment = seed_supplier_payment(&admin, tenant, supplier, creator, "100.0000").await;
+        let app = Router::new()
+            .merge(routes())
+            .merge(crate::settlement::routes())
+            .with_state(AppState {
+                database: Some(runtime.clone()),
+                ..AppState::default()
+            });
+
+        let (status, rejected) = send_json(
+            &app,
+            Method::POST,
+            &format!("/finance/supplier-payments/{payment}/reject"),
+            &identity.token,
+            Some("ap-reject-auto-0001"),
+            Some(json!({"comment": "explicit rejection"})),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "reject response: {rejected}");
+        assert_eq!(rejected["decision"], "REJECTED");
+        assert_eq!(rejected["approval_status"], "REJECTED");
+
+        let row = sqlx::query(
+            "SELECT approval_status,approved_by,approved_at IS NOT NULL AS has_approved_at
+               FROM supplier_payments WHERE tenant_id=$1 AND id=$2",
+        )
+        .bind(tenant)
+        .bind(payment)
+        .fetch_one(&admin)
+        .await
+        .expect("read payment approval state");
+        assert_eq!(row.get::<String, _>("approval_status"), "REJECTED");
+        assert!(row.get::<Option<Uuid>, _>("approved_by").is_none());
+        assert!(!row.get::<bool, _>("has_approved_at"));
+
+        let (status, posting) = send_json(
+            &app,
+            Method::POST,
+            &format!("/finance/supplier-payments/{payment}/post"),
+            &identity.token,
+            Some("ap-post-rejected-0001"),
+            Some(json!({
+                "bank_account_id": Uuid::new_v4(),
+                "control_account_id": Uuid::new_v4(),
+                "period_id": Uuid::new_v4(),
+                "allocations": [{"invoice_id": Uuid::new_v4(), "amount": "100.0000"}]
+            })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CONFLICT, "post response: {posting}");
+        assert_eq!(
+            posting["detail"],
+            "payment was rejected and cannot be posted"
+        );
+
+        identity.finish().await;
+        admin.close().await;
+        runtime.close().await;
+    }
+
+    #[tokio::test]
+    async fn approval_paths_record_approved_by_and_timestamp() {
+        let _guard = crate::auth::TEST_AUTH_ENV_LOCK.lock().await;
+        let (admin, runtime) = connect_pools().await;
+        let identity = seed_identity(
+            &admin,
+            "ap-approved-by",
+            &["finance.supplier_payments.approve"],
+        )
+        .await;
+        let tenant = identity.tenant;
+        let creator = seed_creator(&admin, tenant).await;
+        let supplier = seed_supplier(&admin, tenant).await;
+        seed_approval_rule(&admin, tenant, identity.user, "0", "1000", true).await;
+        seed_approval_rule(&admin, tenant, identity.user, "1001", "2000", false).await;
+        let auto_payment =
+            seed_supplier_payment(&admin, tenant, supplier, creator, "100.0000").await;
+        let manual_payment =
+            seed_supplier_payment(&admin, tenant, supplier, creator, "1500.0000").await;
+        let app = Router::new().merge(routes()).with_state(AppState {
+            database: Some(runtime.clone()),
+            ..AppState::default()
+        });
+
+        for (payment, key) in [
+            (auto_payment, "ap-approve-auto-0001"),
+            (manual_payment, "ap-approve-manual-0001"),
+        ] {
+            let (status, approved) = send_json(
+                &app,
+                Method::POST,
+                &format!("/finance/supplier-payments/{payment}/approve"),
+                &identity.token,
+                Some(key),
+                Some(json!({"comment": "approved"})),
+            )
+            .await;
+            assert_eq!(status, StatusCode::OK, "approve response: {approved}");
+            assert_eq!(approved["approval_status"], "APPROVED");
+
+            let row = sqlx::query(
+                "SELECT approval_status,approved_by,approved_at IS NOT NULL AS has_approved_at
+                   FROM supplier_payments WHERE tenant_id=$1 AND id=$2",
+            )
+            .bind(tenant)
+            .bind(payment)
+            .fetch_one(&admin)
+            .await
+            .expect("read approved payment state");
+            assert_eq!(row.get::<String, _>("approval_status"), "APPROVED");
+            assert_eq!(
+                row.get::<Option<Uuid>, _>("approved_by"),
+                Some(identity.user)
+            );
+            assert!(row.get::<bool, _>("has_approved_at"));
+        }
+
+        identity.finish().await;
+        admin.close().await;
+        runtime.close().await;
+    }
 
     #[tokio::test]
     async fn invalid_idempotency_key_is_rejected_before_body_validation() {

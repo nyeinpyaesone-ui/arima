@@ -368,7 +368,193 @@ async fn trial_balance(
 
 #[cfg(test)]
 mod tests {
-    use super::advance_allocation_expression;
+    use super::{advance_allocation_expression, begin_report};
+    use crate::test_support::connect_pools;
+    use sqlx::{PgPool, Postgres, Transaction};
+    use uuid::Uuid;
+
+    async fn seed_posted_journal(
+        admin: &PgPool,
+        tenant: Uuid,
+        user: Uuid,
+        period: Uuid,
+        debit_account: Uuid,
+        credit_account: Uuid,
+        amount: &str,
+    ) {
+        let mut tx = admin.begin().await.expect("begin journal fixture");
+        sqlx::query("SELECT set_config('app.tenant_id',$1,true)")
+            .bind(tenant.to_string())
+            .execute(&mut *tx)
+            .await
+            .expect("set tenant context for journal fixture");
+        let journal = Uuid::new_v4();
+        sqlx::query(
+            "INSERT INTO journal_entries
+                (id,tenant_id,period_id,created_by,journal_number,effective_date,description,currency)
+             VALUES($1,$2,$3,$4,$5,CURRENT_DATE,'Report snapshot fixture','MMK')",
+        )
+        .bind(journal)
+        .bind(tenant)
+        .bind(period)
+        .bind(user)
+        .bind(format!("J-{}", journal.simple()))
+        .execute(&mut *tx)
+        .await
+        .expect("seed fixture draft journal");
+        for (line, account, debit, credit) in [
+            (1, debit_account, amount, "0"),
+            (2, credit_account, "0", amount),
+        ] {
+            sqlx::query(
+                "INSERT INTO journal_lines
+                    (id,tenant_id,journal_id,account_id,line_number,debit,credit)
+                 VALUES($1,$2,$3,$4,$5,$6::numeric,$7::numeric)",
+            )
+            .bind(Uuid::new_v4())
+            .bind(tenant)
+            .bind(journal)
+            .bind(account)
+            .bind(line)
+            .bind(debit)
+            .bind(credit)
+            .execute(&mut *tx)
+            .await
+            .expect("seed fixture journal line");
+        }
+        sqlx::query(
+            "UPDATE journal_entries SET status='POSTED', posted_at=now() WHERE tenant_id=$1 AND id=$2",
+        )
+        .bind(tenant)
+        .bind(journal)
+        .execute(&mut *tx)
+        .await
+        .expect("post fixture journal");
+        tx.commit().await.expect("commit journal fixture");
+    }
+
+    async fn posted_debit_total(tx: &mut Transaction<'_, Postgres>, tenant: Uuid) -> String {
+        sqlx::query_scalar(
+            "SELECT COALESCE(SUM(l.debit),0)::text
+               FROM journal_lines l
+               JOIN journal_entries j ON j.tenant_id=l.tenant_id AND j.id=l.journal_id
+              WHERE l.tenant_id=$1 AND j.status='POSTED'",
+        )
+        .bind(tenant)
+        .fetch_one(&mut **tx)
+        .await
+        .expect("sum posted debits")
+    }
+
+    #[tokio::test]
+    async fn begin_report_holds_one_repeatable_read_snapshot_across_statements() {
+        let (admin, runtime) = connect_pools().await;
+        let tenant = Uuid::new_v4();
+        let user = Uuid::new_v4();
+        sqlx::query("INSERT INTO tenants(id,name,slug) VALUES($1,$2,$3)")
+            .bind(tenant)
+            .bind("Report snapshot fixture")
+            .bind(format!("report-snapshot-{tenant}"))
+            .execute(&admin)
+            .await
+            .expect("create report fixture tenant");
+        sqlx::query(
+            "INSERT INTO users(id,tenant_id,email,password_hash,display_name)
+             VALUES($1,$2,$3,'test-only','Report fixture user')",
+        )
+        .bind(user)
+        .bind(tenant)
+        .bind(format!("report-{user}@example.test"))
+        .execute(&admin)
+        .await
+        .expect("create report fixture user");
+
+        let period = Uuid::new_v4();
+        let debit_account = Uuid::new_v4();
+        let credit_account = Uuid::new_v4();
+        let mut setup = admin.begin().await.expect("begin report ledger fixture");
+        sqlx::query("SELECT set_config('app.tenant_id',$1,true)")
+            .bind(tenant.to_string())
+            .execute(&mut *setup)
+            .await
+            .expect("set tenant context for report fixture");
+        sqlx::query(
+            "INSERT INTO accounting_periods(id,tenant_id,name,starts_on,ends_on)
+             VALUES($1,$2,$3,CURRENT_DATE,CURRENT_DATE)",
+        )
+        .bind(period)
+        .bind(tenant)
+        .bind(format!("Report snapshot {period}"))
+        .execute(&mut *setup)
+        .await
+        .expect("seed report accounting period");
+        for (account, code, name, account_type, normal_balance) in [
+            (debit_account, "1000", "Cash", "ASSET", "DEBIT"),
+            (credit_account, "2000", "Payable", "LIABILITY", "CREDIT"),
+        ] {
+            sqlx::query(
+                "INSERT INTO accounts(id,tenant_id,code,name,account_type,normal_balance)
+                 VALUES($1,$2,$3,$4,$5,$6)",
+            )
+            .bind(account)
+            .bind(tenant)
+            .bind(code)
+            .bind(name)
+            .bind(account_type)
+            .bind(normal_balance)
+            .execute(&mut *setup)
+            .await
+            .expect("seed report ledger account");
+        }
+        setup.commit().await.expect("commit report ledger fixture");
+
+        seed_posted_journal(
+            &admin,
+            tenant,
+            user,
+            period,
+            debit_account,
+            credit_account,
+            "100.0000",
+        )
+        .await;
+
+        let mut report = begin_report(&runtime, tenant)
+            .await
+            .expect("begin report transaction");
+        assert_eq!(posted_debit_total(&mut report, tenant).await, "100.0000");
+        let isolation: String = sqlx::query_scalar("SHOW transaction_isolation")
+            .fetch_one(&mut *report)
+            .await
+            .expect("read report transaction isolation");
+        assert_eq!(isolation, "repeatable read");
+
+        seed_posted_journal(
+            &admin,
+            tenant,
+            user,
+            period,
+            debit_account,
+            credit_account,
+            "50.0000",
+        )
+        .await;
+
+        assert_eq!(posted_debit_total(&mut report, tenant).await, "100.0000");
+        report.commit().await.expect("commit report transaction");
+
+        let mut fresh = begin_report(&runtime, tenant)
+            .await
+            .expect("begin fresh report transaction");
+        assert_eq!(posted_debit_total(&mut fresh, tenant).await, "150.0000");
+        fresh
+            .commit()
+            .await
+            .expect("commit fresh report transaction");
+
+        admin.close().await;
+        runtime.close().await;
+    }
 
     #[test]
     fn payables_aging_subtracts_only_posted_advance_applications_effective_as_of_date() {

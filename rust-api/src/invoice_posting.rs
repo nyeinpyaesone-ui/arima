@@ -10,10 +10,7 @@ use serde_json::{Value, json};
 use sqlx::Row;
 use uuid::Uuid;
 
-use crate::{
-    AppState,
-    domain::{self, IdempotencyResult},
-};
+use crate::{AppState, domain};
 
 #[derive(Debug, Deserialize)]
 struct InvoicePostingInput {
@@ -22,15 +19,6 @@ struct InvoicePostingInput {
     debit_account_id: Uuid,
     credit_account_id: Uuid,
     tax_account_id: Option<Uuid>,
-}
-
-fn idempotency_key(headers: &HeaderMap) -> Result<&str, StatusCode> {
-    headers
-        .get("idempotency-key")
-        .and_then(|v| v.to_str().ok())
-        .map(str::trim)
-        .filter(|v| (8..=200).contains(&v.len()))
-        .ok_or(StatusCode::BAD_REQUEST)
 }
 
 pub(crate) fn routes() -> Router<AppState> {
@@ -194,7 +182,7 @@ async fn post_invoice(
         Ok(p) => p,
         Err(status) => return domain::error_response(status, "authorization failed"),
     };
-    let idem = match idempotency_key(&headers) {
+    let idem = match domain::idempotency_key(&headers) {
         Ok(v) => v,
         Err(status) => return domain::error_response(status, "valid Idempotency-Key required"),
     };
@@ -228,18 +216,9 @@ async fn post_invoice(
         Ok(v) => v,
         Err(status) => return domain::error_response(status, "idempotency conflict"),
     };
-    if let IdempotencyResult::Replay(status, body) = claim {
-        return (
-            StatusCode::from_u16(status).unwrap_or(StatusCode::OK),
-            Json(body),
-        )
-            .into_response();
-    }
-    let IdempotencyResult::New(idempotency_id) = claim else {
-        return domain::error_response(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "idempotency outcome unavailable",
-        );
+    let idempotency_id = match claim.into_new_id() {
+        Ok(value) => value,
+        Err(response) => return response,
     };
 
     let invoice_sql = format!(

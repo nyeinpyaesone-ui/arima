@@ -19,10 +19,9 @@ use serde_json::{Value, json};
 use sqlx::Row;
 use uuid::Uuid;
 
-use crate::{
-    AppState,
-    domain::{self, IdempotencyResult},
-};
+use crate::{AppState, domain};
+
+use crate::validation::positive_decimal;
 
 #[derive(Debug, Deserialize)]
 struct AsOfQuery {
@@ -57,36 +56,6 @@ struct CreateCustomerPromise {
 struct ResolveCustomerPromise {
     status: String,
     resolution_note: Option<String>,
-}
-
-fn key(headers: &HeaderMap) -> Result<&str, StatusCode> {
-    headers
-        .get("idempotency-key")
-        .and_then(|value| value.to_str().ok())
-        .map(str::trim)
-        .filter(|value| (8..=200).contains(&value.len()))
-        .ok_or(StatusCode::BAD_REQUEST)
-}
-
-fn positive_decimal(value: &str) -> bool {
-    if value.is_empty() || value.starts_with('-') || value.starts_with('+') {
-        return false;
-    }
-    let mut parts = value.split('.');
-    let whole = parts.next().unwrap_or_default();
-    let fraction = parts.next();
-    if parts.next().is_some()
-        || whole.is_empty()
-        || whole.len() > 16
-        || !whole.bytes().all(|byte| byte.is_ascii_digit())
-        || fraction.is_some_and(|part| {
-            part.is_empty() || part.len() > 4 || !part.bytes().all(|byte| byte.is_ascii_digit())
-        })
-    {
-        return false;
-    }
-    whole.bytes().any(|byte| byte != b'0')
-        || fraction.is_some_and(|part| part.bytes().any(|byte| byte != b'0'))
 }
 
 fn valid_date_shape(value: &str) -> bool {
@@ -409,7 +378,7 @@ async fn create_dunning_level(
         Ok(value) => value,
         Err(status) => return domain::error_response(status, "authorization failed"),
     };
-    let idem = match key(&headers) {
+    let idem = match domain::idempotency_key(&headers) {
         Ok(value) => value,
         Err(status) => return domain::error_response(status, "Idempotency-Key required"),
     };
@@ -443,18 +412,9 @@ async fn create_dunning_level(
         Ok(value) => value,
         Err(status) => return domain::error_response(status, "idempotency conflict"),
     };
-    if let IdempotencyResult::Replay(status, body) = claim {
-        return (
-            StatusCode::from_u16(status).unwrap_or(StatusCode::OK),
-            Json(body),
-        )
-            .into_response();
-    }
-    let IdempotencyResult::New(iid) = claim else {
-        return domain::error_response(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "idempotency outcome unavailable",
-        );
+    let iid = match claim.into_new_id() {
+        Ok(value) => value,
+        Err(response) => return response,
     };
     let id = Uuid::new_v4();
     let created_at = match sqlx::query(
@@ -528,7 +488,7 @@ async fn deactivate_dunning_level(
         Ok(value) => value,
         Err(status) => return domain::error_response(status, "authorization failed"),
     };
-    let idem = match key(&headers) {
+    let idem = match domain::idempotency_key(&headers) {
         Ok(value) => value,
         Err(status) => return domain::error_response(status, "Idempotency-Key required"),
     };
@@ -546,18 +506,9 @@ async fn deactivate_dunning_level(
         Ok(value) => value,
         Err(status) => return domain::error_response(status, "idempotency conflict"),
     };
-    if let IdempotencyResult::Replay(status, body) = claim {
-        return (
-            StatusCode::from_u16(status).unwrap_or(StatusCode::OK),
-            Json(body),
-        )
-            .into_response();
-    }
-    let IdempotencyResult::New(iid) = claim else {
-        return domain::error_response(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "idempotency outcome unavailable",
-        );
+    let iid = match claim.into_new_id() {
+        Ok(value) => value,
+        Err(response) => return response,
     };
     let row = match sqlx::query(
         "SELECT level_number, name, days_overdue_min, is_active,
@@ -707,7 +658,7 @@ async fn create_dunning_action(
         Ok(value) => value,
         Err(status) => return domain::error_response(status, "authorization failed"),
     };
-    let idem = match key(&headers) {
+    let idem = match domain::idempotency_key(&headers) {
         Ok(value) => value,
         Err(status) => return domain::error_response(status, "Idempotency-Key required"),
     };
@@ -741,18 +692,9 @@ async fn create_dunning_action(
         Ok(value) => value,
         Err(status) => return domain::error_response(status, "idempotency conflict"),
     };
-    if let IdempotencyResult::Replay(status, body) = claim {
-        return (
-            StatusCode::from_u16(status).unwrap_or(StatusCode::OK),
-            Json(body),
-        )
-            .into_response();
-    }
-    let IdempotencyResult::New(iid) = claim else {
-        return domain::error_response(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "idempotency outcome unavailable",
-        );
+    let iid = match claim.into_new_id() {
+        Ok(value) => value,
+        Err(response) => return response,
     };
     let invoice = match sqlx::query(
         "SELECT i.status,
@@ -975,7 +917,7 @@ async fn create_customer_promise(
             Ok(value) => value,
             Err(status) => return domain::error_response(status, "authorization failed"),
         };
-    let idem = match key(&headers) {
+    let idem = match domain::idempotency_key(&headers) {
         Ok(value) => value,
         Err(status) => return domain::error_response(status, "Idempotency-Key required"),
     };
@@ -1011,18 +953,9 @@ async fn create_customer_promise(
         Ok(value) => value,
         Err(status) => return domain::error_response(status, "idempotency conflict"),
     };
-    if let IdempotencyResult::Replay(status, body) = claim {
-        return (
-            StatusCode::from_u16(status).unwrap_or(StatusCode::OK),
-            Json(body),
-        )
-            .into_response();
-    }
-    let IdempotencyResult::New(iid) = claim else {
-        return domain::error_response(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "idempotency outcome unavailable",
-        );
+    let iid = match claim.into_new_id() {
+        Ok(value) => value,
+        Err(response) => return response,
     };
     let invoice = match sqlx::query(
         "SELECT i.status,
@@ -1166,7 +1099,7 @@ async fn resolve_customer_promise(
             Ok(value) => value,
             Err(status) => return domain::error_response(status, "authorization failed"),
         };
-    let idem = match key(&headers) {
+    let idem = match domain::idempotency_key(&headers) {
         Ok(value) => value,
         Err(status) => return domain::error_response(status, "Idempotency-Key required"),
     };
@@ -1198,18 +1131,9 @@ async fn resolve_customer_promise(
         Ok(value) => value,
         Err(status) => return domain::error_response(status, "idempotency conflict"),
     };
-    if let IdempotencyResult::Replay(status, body) = claim {
-        return (
-            StatusCode::from_u16(status).unwrap_or(StatusCode::OK),
-            Json(body),
-        )
-            .into_response();
-    }
-    let IdempotencyResult::New(iid) = claim else {
-        return domain::error_response(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "idempotency outcome unavailable",
-        );
+    let iid = match claim.into_new_id() {
+        Ok(value) => value,
+        Err(response) => return response,
     };
     let existing = match sqlx::query(
         "SELECT status FROM customer_promises

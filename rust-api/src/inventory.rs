@@ -10,10 +10,9 @@ use serde_json::{Value, json};
 use sqlx::Row;
 use uuid::Uuid;
 
-use crate::{
-    AppState,
-    domain::{self, IdempotencyResult},
-};
+use crate::{AppState, domain};
+
+use crate::validation::nonnegative_decimal;
 
 #[derive(Deserialize)]
 struct WarehouseInput {
@@ -69,17 +68,6 @@ fn repair_reason(value: &str) -> Option<&str> {
     let value = value.trim();
     (!value.is_empty() && value.chars().count() <= 500).then_some(value)
 }
-fn valid_idempotency_key(value: &str) -> bool {
-    (8..=200).contains(&value.trim().len())
-}
-
-fn key(h: &HeaderMap) -> Result<&str, StatusCode> {
-    h.get("idempotency-key")
-        .and_then(|v| v.to_str().ok())
-        .filter(|v| valid_idempotency_key(v))
-        .ok_or(StatusCode::BAD_REQUEST)
-}
-
 pub(crate) fn routes() -> Router<AppState> {
     Router::new()
         .route(
@@ -167,7 +155,7 @@ async fn create_warehouse(
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "authorization failed").into_response(),
     };
-    let idem = match key(&h) {
+    let idem = match domain::idempotency_key(&h) {
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "Idempotency-Key required").into_response(),
     };
@@ -184,19 +172,9 @@ async fn create_warehouse(
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "idempotency conflict").into_response(),
     };
-    if let IdempotencyResult::Replay(status, b) = &claim {
-        return (
-            StatusCode::from_u16(*status).unwrap_or(StatusCode::OK),
-            Json(b.clone()),
-        )
-            .into_response();
-    }
-    let IdempotencyResult::New(iid) = claim else {
-        return domain::error_response(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "idempotency outcome unavailable",
-        )
-        .into_response();
+    let iid = match claim.into_new_id() {
+        Ok(value) => value,
+        Err(response) => return response,
     };
     let id = Uuid::new_v4();
     let r = sqlx::query(
@@ -279,7 +257,7 @@ async fn create_item(
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "authorization failed").into_response(),
     };
-    let idem = match key(&h) {
+    let idem = match domain::idempotency_key(&h) {
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "Idempotency-Key required").into_response(),
     };
@@ -296,19 +274,9 @@ async fn create_item(
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "idempotency conflict").into_response(),
     };
-    if let IdempotencyResult::Replay(status, b) = claim {
-        return (
-            StatusCode::from_u16(status).unwrap_or(StatusCode::OK),
-            Json(b),
-        )
-            .into_response();
-    }
-    let IdempotencyResult::New(iid) = claim else {
-        return domain::error_response(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "idempotency outcome unavailable",
-        )
-        .into_response();
+    let iid = match claim.into_new_id() {
+        Ok(value) => value,
+        Err(response) => return response,
     };
     let id = Uuid::new_v4();
     let r=sqlx::query("INSERT INTO inventory_items(id,tenant_id,sku,name,base_uom,reorder_point,safety_stock) VALUES($1,$2,$3,$4,$5,$6::numeric,$7::numeric)")
@@ -373,7 +341,7 @@ async fn movement(
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "authorization failed").into_response(),
     };
-    let idem = match key(&h) {
+    let idem = match domain::idempotency_key(&h) {
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "Idempotency-Key required").into_response(),
     };
@@ -397,19 +365,9 @@ async fn movement(
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "idempotency conflict").into_response(),
     };
-    if let IdempotencyResult::Replay(status, b) = claim {
-        return (
-            StatusCode::from_u16(status).unwrap_or(StatusCode::OK),
-            Json(b),
-        )
-            .into_response();
-    }
-    let IdempotencyResult::New(iid) = claim else {
-        return domain::error_response(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "idempotency outcome unavailable",
-        )
-        .into_response();
+    let iid = match claim.into_new_id() {
+        Ok(value) => value,
+        Err(response) => return response,
     };
     let id = Uuid::new_v4();
     let active=sqlx::query_scalar::<_,i64>("SELECT count(*) FROM warehouses w JOIN inventory_items i ON i.tenant_id=w.tenant_id WHERE w.tenant_id=$1 AND w.id=$2 AND i.id=$3 AND w.is_active AND i.is_active")
@@ -522,7 +480,7 @@ async fn reserve_stock(
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "authorization failed").into_response(),
     };
-    let idem = match key(&h) {
+    let idem = match domain::idempotency_key(&h) {
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "Idempotency-Key required").into_response(),
     };
@@ -539,19 +497,9 @@ async fn reserve_stock(
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "idempotency conflict").into_response(),
     };
-    if let IdempotencyResult::Replay(status, b) = claim {
-        return (
-            StatusCode::from_u16(status).unwrap_or(StatusCode::OK),
-            Json(b),
-        )
-            .into_response();
-    }
-    let IdempotencyResult::New(iid) = claim else {
-        return domain::error_response(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "idempotency outcome unavailable",
-        )
-        .into_response();
+    let iid = match claim.into_new_id() {
+        Ok(value) => value,
+        Err(response) => return response,
     };
     let active=sqlx::query_scalar::<_,i64>("SELECT count(*) FROM warehouses w JOIN inventory_items i ON i.tenant_id=w.tenant_id WHERE w.tenant_id=$1 AND w.id=$2 AND i.id=$3 AND w.is_active AND i.is_active")
         .bind(p.tenant_id).bind(input.warehouse_id).bind(input.item_id).fetch_one(&mut *tx).await;
@@ -625,7 +573,7 @@ async fn change_reservation(
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "authorization failed").into_response(),
     };
-    let idem = match key(&h) {
+    let idem = match domain::idempotency_key(&h) {
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "Idempotency-Key required").into_response(),
     };
@@ -649,19 +597,9 @@ async fn change_reservation(
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "idempotency conflict").into_response(),
     };
-    if let IdempotencyResult::Replay(status, b) = claim {
-        return (
-            StatusCode::from_u16(status).unwrap_or(StatusCode::OK),
-            Json(b),
-        )
-            .into_response();
-    }
-    let IdempotencyResult::New(iid) = claim else {
-        return domain::error_response(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "idempotency outcome unavailable",
-        )
-        .into_response();
+    let iid = match claim.into_new_id() {
+        Ok(value) => value,
+        Err(response) => return response,
     };
     let status = if action == "release" {
         "RELEASED"
@@ -905,7 +843,7 @@ async fn create_cycle_count(
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "authorization failed").into_response(),
     };
-    let idem = match key(&h) {
+    let idem = match domain::idempotency_key(&h) {
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "Idempotency-Key required").into_response(),
     };
@@ -930,19 +868,9 @@ async fn create_cycle_count(
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "idempotency conflict").into_response(),
     };
-    if let IdempotencyResult::Replay(status, b) = claim {
-        return (
-            StatusCode::from_u16(status).unwrap_or(StatusCode::OK),
-            Json(b.clone()),
-        )
-            .into_response();
-    }
-    let IdempotencyResult::New(iid) = claim else {
-        return domain::error_response(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "idempotency outcome unavailable",
-        )
-        .into_response();
+    let iid = match claim.into_new_id() {
+        Ok(value) => value,
+        Err(response) => return response,
     };
     let id = Uuid::new_v4();
     let r = sqlx::query(
@@ -989,21 +917,6 @@ async fn create_cycle_count(
 /// Strict non-negative decimal string shape (no floats): digits with an
 /// optional fractional part of at most 4 digits, matching NUMERIC(20, 4).
 /// Zero is a valid counted quantity; exponent notation is rejected.
-fn nonnegative_decimal(value: &str) -> bool {
-    if value.is_empty() || value.starts_with('-') || value.starts_with('+') {
-        return false;
-    }
-    let mut parts = value.split('.');
-    let whole = parts.next().unwrap_or_default();
-    let fraction = parts.next();
-    parts.next().is_none()
-        && !whole.is_empty()
-        && whole.len() <= 16
-        && whole.bytes().all(|b| b.is_ascii_digit())
-        && fraction
-            .is_none_or(|f| !f.is_empty() && f.len() <= 4 && f.bytes().all(|b| b.is_ascii_digit()))
-}
-
 async fn add_cycle_count_line(
     Path(id): Path<Uuid>,
     State(s): State<AppState>,
@@ -1018,7 +931,7 @@ async fn add_cycle_count_line(
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "authorization failed").into_response(),
     };
-    let idem = match key(&h) {
+    let idem = match domain::idempotency_key(&h) {
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "Idempotency-Key required").into_response(),
     };
@@ -1035,19 +948,9 @@ async fn add_cycle_count_line(
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "idempotency conflict").into_response(),
     };
-    if let IdempotencyResult::Replay(status, b) = claim {
-        return (
-            StatusCode::from_u16(status).unwrap_or(StatusCode::OK),
-            Json(b.clone()),
-        )
-            .into_response();
-    }
-    let IdempotencyResult::New(iid) = claim else {
-        return domain::error_response(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "idempotency outcome unavailable",
-        )
-        .into_response();
+    let iid = match claim.into_new_id() {
+        Ok(value) => value,
+        Err(response) => return response,
     };
     let cc = sqlx::query(
         "SELECT status FROM inventory_cycle_counts WHERE tenant_id=$1 AND id=$2 FOR UPDATE",
@@ -1172,7 +1075,7 @@ async fn post_cycle_count(
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "authorization failed").into_response(),
     };
-    let idem = match key(&h) {
+    let idem = match domain::idempotency_key(&h) {
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "Idempotency-Key required").into_response(),
     };
@@ -1189,19 +1092,9 @@ async fn post_cycle_count(
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "idempotency conflict").into_response(),
     };
-    if let IdempotencyResult::Replay(status, b) = claim {
-        return (
-            StatusCode::from_u16(status).unwrap_or(StatusCode::OK),
-            Json(b.clone()),
-        )
-            .into_response();
-    }
-    let IdempotencyResult::New(iid) = claim else {
-        return domain::error_response(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "idempotency outcome unavailable",
-        )
-        .into_response();
+    let iid = match claim.into_new_id() {
+        Ok(value) => value,
+        Err(response) => return response,
     };
     let cc = sqlx::query(
         "SELECT status,warehouse_id FROM inventory_cycle_counts WHERE tenant_id=$1 AND id=$2 FOR UPDATE",
@@ -1337,7 +1230,7 @@ async fn approve_cycle_count(
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "authorization failed").into_response(),
     };
-    let idem = match key(&h) {
+    let idem = match domain::idempotency_key(&h) {
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "Idempotency-Key required").into_response(),
     };
@@ -1354,19 +1247,9 @@ async fn approve_cycle_count(
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "idempotency conflict").into_response(),
     };
-    if let IdempotencyResult::Replay(status, b) = claim {
-        return (
-            StatusCode::from_u16(status).unwrap_or(StatusCode::OK),
-            Json(b.clone()),
-        )
-            .into_response();
-    }
-    let IdempotencyResult::New(iid) = claim else {
-        return domain::error_response(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "idempotency outcome unavailable",
-        )
-        .into_response();
+    let iid = match claim.into_new_id() {
+        Ok(value) => value,
+        Err(response) => return response,
     };
     let cc = sqlx::query(
         "SELECT status FROM inventory_cycle_counts WHERE tenant_id=$1 AND id=$2 FOR UPDATE",
@@ -1455,7 +1338,7 @@ async fn reject_cycle_count(
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "authorization failed").into_response(),
     };
-    let idem = match key(&h) {
+    let idem = match domain::idempotency_key(&h) {
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "Idempotency-Key required").into_response(),
     };
@@ -1472,19 +1355,9 @@ async fn reject_cycle_count(
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "idempotency conflict").into_response(),
     };
-    if let IdempotencyResult::Replay(status, b) = claim {
-        return (
-            StatusCode::from_u16(status).unwrap_or(StatusCode::OK),
-            Json(b.clone()),
-        )
-            .into_response();
-    }
-    let IdempotencyResult::New(iid) = claim else {
-        return domain::error_response(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "idempotency outcome unavailable",
-        )
-        .into_response();
+    let iid = match claim.into_new_id() {
+        Ok(value) => value,
+        Err(response) => return response,
     };
     let cc = sqlx::query(
         "SELECT status FROM inventory_cycle_counts WHERE tenant_id=$1 AND id=$2 FOR UPDATE",
@@ -1655,7 +1528,7 @@ async fn repair_stock_balances(
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "authorization failed"),
     };
-    let idem = match key(&h) {
+    let idem = match domain::idempotency_key(&h) {
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "Idempotency-Key required"),
     };
@@ -1693,18 +1566,9 @@ async fn repair_stock_balances(
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "idempotency conflict"),
     };
-    if let IdempotencyResult::Replay(status, body) = claim {
-        return (
-            StatusCode::from_u16(status).unwrap_or(StatusCode::OK),
-            Json(body),
-        )
-            .into_response();
-    }
-    let IdempotencyResult::New(iid) = claim else {
-        return domain::error_response(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "idempotency outcome unavailable",
-        );
+    let iid = match claim.into_new_id() {
+        Ok(value) => value,
+        Err(response) => return response,
     };
     let rows = sqlx::query(
         "SELECT out_warehouse_id AS warehouse_id,
@@ -2147,23 +2011,8 @@ mod tests {
 }
 
 #[cfg(test)]
-mod idempotency_key_tests {
-    use super::valid_idempotency_key;
-
-    #[test]
-    fn idempotency_keys_must_be_between_8_and_200_characters() {
-        assert!(!valid_idempotency_key(""));
-        assert!(!valid_idempotency_key("short"));
-        assert!(valid_idempotency_key("valid-key"));
-        assert!(valid_idempotency_key(&"x".repeat(200)));
-        assert!(!valid_idempotency_key(&"x".repeat(201)));
-        assert!(!valid_idempotency_key("        "));
-    }
-}
-
-#[cfg(test)]
 mod nonnegative_decimal_tests {
-    use super::nonnegative_decimal;
+    use crate::validation::nonnegative_decimal;
 
     #[test]
     fn accepts_non_negative_decimals() {

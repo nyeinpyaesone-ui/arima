@@ -10,12 +10,9 @@ use serde_json::{Value, json};
 use sqlx::Row;
 use uuid::Uuid;
 
-use crate::{
-    AppState,
-    domain::{self, IdempotencyResult},
-};
+use crate::{AppState, domain};
 
-use super::{GoodsReceiptInput, idempotency_key};
+use super::GoodsReceiptInput;
 
 pub(super) async fn post_goods_receipt(
     State(state): State<AppState>,
@@ -33,7 +30,7 @@ pub(super) async fn post_goods_receipt(
                 return domain::error_response(status, "authorization failed").into_response();
             }
         };
-    let key = match idempotency_key(&headers) {
+    let key = match domain::idempotency_key(&headers) {
         Ok(value) => value,
         Err(status) => {
             return domain::error_response(status, "Idempotency-Key required").into_response();
@@ -88,19 +85,9 @@ pub(super) async fn post_goods_receipt(
             return domain::error_response(status, "idempotency conflict").into_response();
         }
     };
-    if let IdempotencyResult::Replay(status, body) = claim {
-        return (
-            StatusCode::from_u16(status).unwrap_or(StatusCode::OK),
-            Json(body),
-        )
-            .into_response();
-    }
-    let IdempotencyResult::New(idem_id) = claim else {
-        return domain::error_response(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "idempotency outcome unavailable",
-        )
-        .into_response();
+    let idem_id = match claim.into_new_id() {
+        Ok(value) => value,
+        Err(response) => return response,
     };
     let order =
         sqlx::query("SELECT status FROM purchase_orders WHERE tenant_id=$1 AND id=$2 FOR UPDATE")

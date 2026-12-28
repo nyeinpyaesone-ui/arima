@@ -10,10 +10,9 @@ use serde_json::json;
 use sqlx::Row;
 use uuid::Uuid;
 
-use crate::{
-    AppState,
-    domain::{self, IdempotencyResult},
-};
+use crate::{AppState, domain};
+
+use crate::validation::{nonnegative_decimal, positive_decimal};
 
 #[derive(Deserialize)]
 struct CloseSessionInput {
@@ -21,36 +20,8 @@ struct CloseSessionInput {
     note: Option<String>,
 }
 
-fn valid_amount(value: &str) -> bool {
-    if value.is_empty() || value.starts_with('-') || value.starts_with('+') {
-        return false;
-    }
-    let mut parts = value.split('.');
-    let whole = parts.next().unwrap_or_default();
-    let fraction = parts.next();
-    parts.next().is_none()
-        && !whole.is_empty()
-        && whole.len() <= 16
-        && whole.bytes().all(|b| b.is_ascii_digit())
-        && fraction
-            .is_none_or(|v| !v.is_empty() && v.len() <= 4 && v.bytes().all(|b| b.is_ascii_digit()))
-}
-
-fn positive_amount(value: &str) -> bool {
-    valid_amount(value) && value.bytes().any(|b| b.is_ascii_digit() && b != b'0')
-}
-
 fn manual_acceptance_allowed(tender_type: &str) -> bool {
     tender_type == "CASH"
-}
-
-fn idempotency_key(headers: &HeaderMap) -> Result<&str, StatusCode> {
-    headers
-        .get("idempotency-key")
-        .and_then(|v| v.to_str().ok())
-        .map(str::trim)
-        .filter(|v| (8..=200).contains(&v.len()))
-        .ok_or(StatusCode::BAD_REQUEST)
 }
 
 pub(crate) fn routes() -> Router<AppState> {
@@ -76,11 +47,13 @@ async fn close_session(
         Ok(value) => value,
         Err(status) => return domain::error_response(status, "authorization failed"),
     };
-    let key = match idempotency_key(&headers) {
+    let key = match domain::idempotency_key(&headers) {
         Ok(value) => value,
         Err(status) => return domain::error_response(status, "valid Idempotency-Key required"),
     };
-    if !valid_amount(&input.closing_cash) || input.note.as_ref().is_some_and(|v| v.len() > 500) {
+    if !nonnegative_decimal(&input.closing_cash)
+        || input.note.as_ref().is_some_and(|v| v.len() > 500)
+    {
         return domain::error_response(
             StatusCode::BAD_REQUEST,
             "closing_cash must be a non-negative decimal and note must be at most 500 characters",
@@ -104,18 +77,9 @@ async fn close_session(
         Ok(value) => value,
         Err(status) => return domain::error_response(status, "idempotency conflict"),
     };
-    if let IdempotencyResult::Replay(status, body) = claim {
-        return (
-            StatusCode::from_u16(status).unwrap_or(StatusCode::OK),
-            Json(body),
-        )
-            .into_response();
-    }
-    let IdempotencyResult::New(idempotency_id) = claim else {
-        return domain::error_response(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "idempotency outcome unavailable",
-        );
+    let idempotency_id = match claim.into_new_id() {
+        Ok(value) => value,
+        Err(response) => return response,
     };
 
     let session = sqlx::query(
@@ -232,7 +196,7 @@ async fn accept_tender(
         Ok(value) => value,
         Err(status) => return domain::error_response(status, "authorization failed"),
     };
-    let key = match idempotency_key(&headers) {
+    let key = match domain::idempotency_key(&headers) {
         Ok(value) => value,
         Err(status) => return domain::error_response(status, "valid Idempotency-Key required"),
     };
@@ -249,18 +213,9 @@ async fn accept_tender(
         Ok(value) => value,
         Err(status) => return domain::error_response(status, "idempotency conflict"),
     };
-    if let IdempotencyResult::Replay(status, body) = claim {
-        return (
-            StatusCode::from_u16(status).unwrap_or(StatusCode::OK),
-            Json(body),
-        )
-            .into_response();
-    }
-    let IdempotencyResult::New(idempotency_id) = claim else {
-        return domain::error_response(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "idempotency outcome unavailable",
-        );
+    let idempotency_id = match claim.into_new_id() {
+        Ok(value) => value,
+        Err(response) => return response,
     };
 
     let row = sqlx::query(
@@ -441,14 +396,14 @@ async fn create_cash_movement(
         Ok(value) => value,
         Err(status) => return domain::error_response(status, "authorization failed"),
     };
-    let key = match idempotency_key(&headers) {
+    let key = match domain::idempotency_key(&headers) {
         Ok(value) => value,
         Err(status) => return domain::error_response(status, "valid Idempotency-Key required"),
     };
     if !matches!(
         input.movement_type.as_str(),
         "CASH_IN" | "CASH_OUT" | "REFUND"
-    ) || !positive_amount(&input.amount)
+    ) || !positive_decimal(&input.amount)
         || input.note.as_ref().is_some_and(|v| v.len() > 255)
     {
         return domain::error_response(
@@ -474,18 +429,9 @@ async fn create_cash_movement(
         Ok(value) => value,
         Err(status) => return domain::error_response(status, "idempotency conflict"),
     };
-    if let IdempotencyResult::Replay(status, body) = claim {
-        return (
-            StatusCode::from_u16(status).unwrap_or(StatusCode::OK),
-            Json(body),
-        )
-            .into_response();
-    }
-    let IdempotencyResult::New(idempotency_id) = claim else {
-        return domain::error_response(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "idempotency outcome unavailable",
-        );
+    let idempotency_id = match claim.into_new_id() {
+        Ok(value) => value,
+        Err(response) => return response,
     };
     let session =
         sqlx::query("SELECT status FROM pos_sessions WHERE tenant_id=$1 AND id=$2 FOR UPDATE")
@@ -568,13 +514,13 @@ mod tests {
 
     #[test]
     fn cash_count_parser_rejects_negative_and_excess_precision() {
-        assert!(valid_amount("1000"));
-        assert!(valid_amount("1000.2500"));
-        assert!(!valid_amount("-1"));
-        assert!(!valid_amount("1.00000"));
-        assert!(!valid_amount("1."));
-        assert!(positive_amount("0.0001"));
-        assert!(!positive_amount("0.0000"));
+        assert!(nonnegative_decimal("1000"));
+        assert!(nonnegative_decimal("1000.2500"));
+        assert!(!nonnegative_decimal("-1"));
+        assert!(!nonnegative_decimal("1.00000"));
+        assert!(!nonnegative_decimal("1."));
+        assert!(positive_decimal("0.0001"));
+        assert!(!positive_decimal("0.0000"));
     }
 
     #[tokio::test]

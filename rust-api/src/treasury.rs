@@ -13,8 +13,8 @@ use sqlx::Row;
 use uuid::Uuid;
 
 use crate::{
-    AppState,
-    domain::{self, IdempotencyResult},
+    AppState, domain,
+    validation::{currency_or_default, valid_signed_decimal},
 };
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -41,29 +41,6 @@ struct StatementLineInput {
 struct StatementImportInput {
     bank_account_id: Uuid,
     lines: Vec<StatementLineInput>,
-}
-
-fn key(h: &HeaderMap) -> Result<&str, StatusCode> {
-    h.get("idempotency-key")
-        .and_then(|v| v.to_str().ok())
-        .filter(|v| (8..=200).contains(&v.trim().len()))
-        .ok_or(StatusCode::BAD_REQUEST)
-}
-fn money(v: &str, allow_negative: bool) -> bool {
-    if v.is_empty() || v.starts_with('+') || (!allow_negative && v.starts_with('-')) {
-        return false;
-    }
-    let raw = v.strip_prefix('-').unwrap_or(v);
-    let mut p = raw.split('.');
-    let whole = p.next().unwrap_or_default();
-    let frac = p.next();
-    !whole.is_empty()
-        && whole.len() <= 16
-        && whole.bytes().all(|b| b.is_ascii_digit())
-        && p.next().is_none()
-        && frac
-            .is_none_or(|x| !x.is_empty() && x.len() <= 4 && x.bytes().all(|b| b.is_ascii_digit()))
-        && raw.bytes().any(|b| b.is_ascii_digit() && b != b'0')
 }
 
 pub(crate) fn routes() -> Router<AppState> {
@@ -99,7 +76,7 @@ async fn map_ledger_account(
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "authorization failed"),
     };
-    let idem = match key(&h) {
+    let idem = match domain::idempotency_key(&h) {
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "valid Idempotency-Key required"),
     };
@@ -117,18 +94,9 @@ async fn map_ledger_account(
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "idempotency conflict"),
     };
-    if let IdempotencyResult::Replay(status, body) = claim {
-        return (
-            StatusCode::from_u16(status).unwrap_or(StatusCode::OK),
-            Json(body),
-        )
-            .into_response();
-    }
-    let IdempotencyResult::New(iid) = claim else {
-        return domain::error_response(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "idempotency outcome unavailable",
-        );
+    let iid = match claim.into_new_id() {
+        Ok(value) => value,
+        Err(response) => return response,
     };
     let account = sqlx::query(
         "SELECT account_type,is_active FROM accounts WHERE tenant_id=$1 AND id=$2 FOR UPDATE",
@@ -208,17 +176,23 @@ async fn create_account(
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "authorization failed"),
     };
-    let idem = match key(&h) {
+    let idem = match domain::idempotency_key(&h) {
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "valid Idempotency-Key required"),
     };
-    let currency = input.currency.as_deref().unwrap_or("MMK").to_uppercase();
+    let currency = match currency_or_default(input.currency.as_deref()) {
+        Some(currency) => currency,
+        None => {
+            return domain::error_response(
+                StatusCode::BAD_REQUEST,
+                "bank account fields and a three-letter currency are required",
+            );
+        }
+    };
     if input.code.trim().is_empty()
         || input.name.trim().is_empty()
         || input.bank_name.trim().is_empty()
         || input.account_reference.trim().is_empty()
-        || currency.len() != 3
-        || !currency.bytes().all(|b| b.is_ascii_uppercase())
     {
         return domain::error_response(
             StatusCode::BAD_REQUEST,
@@ -241,18 +215,9 @@ async fn create_account(
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "idempotency conflict"),
     };
-    if let IdempotencyResult::Replay(status, body) = claim {
-        return (
-            StatusCode::from_u16(status).unwrap_or(StatusCode::OK),
-            Json(body),
-        )
-            .into_response();
-    }
-    let IdempotencyResult::New(iid) = claim else {
-        return domain::error_response(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "idempotency outcome unavailable",
-        );
+    let iid = match claim.into_new_id() {
+        Ok(value) => value,
+        Err(response) => return response,
     };
     let id = Uuid::new_v4();
     if sqlx::query("INSERT INTO bank_accounts(id,tenant_id,code,name,bank_name,account_reference,currency) VALUES($1,$2,$3,$4,$5,$6,$7)")
@@ -315,7 +280,7 @@ async fn import_statement_lines(
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "authorization failed"),
     };
-    let idem = match key(&h) {
+    let idem = match domain::idempotency_key(&h) {
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "valid Idempotency-Key required"),
     };
@@ -324,7 +289,7 @@ async fn import_statement_lines(
         || input.lines.iter().any(|l| {
             l.external_reference.trim().is_empty()
                 || l.external_reference.len() > 120
-                || !money(&l.amount, true)
+                || !valid_signed_decimal(&l.amount, true, false)
                 || l.currency.len() != 3
                 || !l.currency.bytes().all(|b| b.is_ascii_uppercase())
         })
@@ -363,18 +328,9 @@ async fn import_statement_lines(
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "idempotency conflict"),
     };
-    if let IdempotencyResult::Replay(status, body) = claim {
-        return (
-            StatusCode::from_u16(status).unwrap_or(StatusCode::OK),
-            Json(body),
-        )
-            .into_response();
-    }
-    let IdempotencyResult::New(iid) = claim else {
-        return domain::error_response(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "idempotency outcome unavailable",
-        );
+    let iid = match claim.into_new_id() {
+        Ok(value) => value,
+        Err(response) => return response,
     };
     let mut ids = Vec::with_capacity(input.lines.len());
     for line in &input.lines {
@@ -429,23 +385,6 @@ struct ReconciliationInput {
     matches: Vec<ReconciliationMatch>,
 }
 
-fn balance_value(value: &str) -> bool {
-    if value.is_empty() || value.starts_with('+') {
-        return false;
-    }
-    let raw = value.strip_prefix('-').unwrap_or(value);
-    let mut parts = raw.split('.');
-    let whole = parts.next().unwrap_or_default();
-    let fraction = parts.next();
-    !whole.is_empty()
-        && whole.len() <= 16
-        && whole.bytes().all(|byte| byte.is_ascii_digit())
-        && parts.next().is_none()
-        && fraction.is_none_or(|part| {
-            !part.is_empty() && part.len() <= 4 && part.bytes().all(|byte| byte.is_ascii_digit())
-        })
-}
-
 fn has_duplicate_reconciliation_ids(matches: &[ReconciliationMatch]) -> bool {
     let mut statement_ids = HashSet::with_capacity(matches.len());
     let mut journal_ids = HashSet::with_capacity(matches.len());
@@ -493,15 +432,15 @@ async fn create_reconciliation(
             Ok(value) => value,
             Err(status) => return domain::error_response(status, "authorization failed"),
         };
-    let idempotency_key = match key(&headers) {
+    let idempotency_key = match domain::idempotency_key(&headers) {
         Ok(value) => value,
         Err(status) => return domain::error_response(status, "valid Idempotency-Key required"),
     };
 
     if input.statement_start.trim().is_empty()
         || input.statement_end.trim().is_empty()
-        || !balance_value(&input.opening_balance)
-        || !balance_value(&input.closing_balance)
+        || !valid_signed_decimal(&input.opening_balance, true, true)
+        || !valid_signed_decimal(&input.closing_balance, true, true)
         || input.matches.is_empty()
         || input.matches.len() > 1000
     {
@@ -556,18 +495,9 @@ async fn create_reconciliation(
             Ok(value) => value,
             Err(status) => return domain::error_response(status, "idempotency conflict"),
         };
-    if let IdempotencyResult::Replay(status, body) = claim {
-        return (
-            StatusCode::from_u16(status).unwrap_or(StatusCode::OK),
-            Json(body),
-        )
-            .into_response();
-    }
-    let IdempotencyResult::New(idempotency_id) = claim else {
-        return domain::error_response(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "idempotency outcome unavailable",
-        );
+    let idempotency_id = match claim.into_new_id() {
+        Ok(value) => value,
+        Err(response) => return response,
     };
 
     let bank = sqlx::query(
@@ -972,13 +902,13 @@ mod reconciliation_tests {
 
     #[test]
     fn reconciliation_balance_parser_accepts_zero_and_signed_decimal_values() {
-        assert!(balance_value("0"));
-        assert!(balance_value("0.0000"));
-        assert!(balance_value("-125.50"));
-        assert!(!balance_value("+1.00"));
-        assert!(!balance_value("1.00000"));
-        assert!(!balance_value("1e3"));
-        assert!(!balance_value(""));
+        assert!(valid_signed_decimal("0", true, true));
+        assert!(valid_signed_decimal("0.0000", true, true));
+        assert!(valid_signed_decimal("-125.50", true, true));
+        assert!(!valid_signed_decimal("+1.00", true, true));
+        assert!(!valid_signed_decimal("1.00000", true, true));
+        assert!(!valid_signed_decimal("1e3", true, true));
+        assert!(!valid_signed_decimal("", true, true));
     }
 
     #[test]
@@ -1199,11 +1129,11 @@ mod tests {
     use super::*;
     #[test]
     fn bank_amount_parser_accepts_signed_nonzero_decimal_values() {
-        assert!(money("-125.50", true));
-        assert!(money("125.50", true));
-        assert!(!money("0.00", true));
-        assert!(!money("-0", true));
-        assert!(!money("1.00000", true));
-        assert!(!money("-1", false));
+        assert!(valid_signed_decimal("-125.50", true, false));
+        assert!(valid_signed_decimal("125.50", true, false));
+        assert!(!valid_signed_decimal("0.00", true, false));
+        assert!(!valid_signed_decimal("-0", true, false));
+        assert!(!valid_signed_decimal("1.00000", true, false));
+        assert!(!valid_signed_decimal("-1", false, false));
     }
 }

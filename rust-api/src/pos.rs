@@ -1,7 +1,6 @@
-use crate::{
-    AppState,
-    domain::{self, IdempotencyResult},
-};
+use crate::{AppState, domain};
+
+use crate::validation::{currency_or_default, decimal};
 use axum::{
     Json, Router,
     extract::{Path, State},
@@ -49,12 +48,6 @@ struct TenderInput {
     reference: Option<String>,
 }
 
-fn key(h: &HeaderMap) -> Result<&str, StatusCode> {
-    h.get("idempotency-key")
-        .and_then(|v| v.to_str().ok())
-        .filter(|v| (8..=200).contains(&v.trim().len()))
-        .ok_or(StatusCode::BAD_REQUEST)
-}
 fn cash_tender_creation_enabled(tender_type: &str) -> bool {
     tender_type == "CASH"
 }
@@ -62,24 +55,6 @@ fn cash_tender_creation_enabled(tender_type: &str) -> bool {
 fn non_cash_tender_rejection(tender_type: &str) -> Option<StatusCode> {
     (!cash_tender_creation_enabled(tender_type)).then_some(StatusCode::CONFLICT)
 }
-fn decimal(v: &str, positive: bool) -> bool {
-    if v.is_empty() || v.starts_with('-') || v.starts_with('+') {
-        return false;
-    }
-    let mut p = v.split('.');
-    let w = p.next().unwrap_or_default();
-    let f = p.next();
-    if p.next().is_some()
-        || w.is_empty()
-        || w.len() > 16
-        || !w.bytes().all(|b| b.is_ascii_digit())
-        || f.is_some_and(|x| x.is_empty() || x.len() > 4 || !x.bytes().all(|b| b.is_ascii_digit()))
-    {
-        return false;
-    }
-    !positive || w.bytes().any(|b| b != b'0') || f.is_some_and(|x| x.bytes().any(|b| b != b'0'))
-}
-
 pub(crate) fn routes() -> Router<AppState> {
     Router::new()
         .route("/pos/registers", get(list_registers).post(create_register))
@@ -121,7 +96,7 @@ async fn create_register(
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "authorization failed"),
     };
-    let idem = match key(&h) {
+    let idem = match domain::idempotency_key(&h) {
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "Idempotency-Key required"),
     };
@@ -147,14 +122,9 @@ async fn create_register(
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "idempotency conflict"),
     };
-    if let IdempotencyResult::Replay(st, b) = claim {
-        return (StatusCode::from_u16(st).unwrap_or(StatusCode::OK), Json(b)).into_response();
-    }
-    let IdempotencyResult::New(iid) = claim else {
-        return domain::error_response(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "idempotency outcome unavailable",
-        );
+    let iid = match claim.into_new_id() {
+        Ok(value) => value,
+        Err(response) => return response,
     };
     let assigned=sqlx::query_scalar::<_,bool>("SELECT EXISTS(SELECT 1 FROM branch_warehouses WHERE tenant_id=$1 AND branch_id=$2 AND warehouse_id=$3)").bind(p.tenant_id).bind(i.branch_id).bind(i.warehouse_id).fetch_one(&mut *tx).await;
     if !matches!(assigned, Ok(true)) {
@@ -222,7 +192,7 @@ async fn open_session(
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "authorization failed"),
     };
-    let idem = match key(&h) {
+    let idem = match domain::idempotency_key(&h) {
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "Idempotency-Key required"),
     };
@@ -248,14 +218,9 @@ async fn open_session(
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "idempotency conflict"),
     };
-    if let IdempotencyResult::Replay(st, b) = claim {
-        return (StatusCode::from_u16(st).unwrap_or(StatusCode::OK), Json(b)).into_response();
-    }
-    let IdempotencyResult::New(iid) = claim else {
-        return domain::error_response(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "idempotency outcome unavailable",
-        );
+    let iid = match claim.into_new_id() {
+        Ok(value) => value,
+        Err(response) => return response,
     };
     let active = sqlx::query_scalar::<_, bool>(
         "SELECT is_active FROM pos_registers WHERE tenant_id=$1 AND id=$2 FOR UPDATE",
@@ -326,17 +291,17 @@ async fn create_sale(
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "authorization failed"),
     };
-    let idem = match key(&h) {
+    let idem = match domain::idempotency_key(&h) {
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "Idempotency-Key required"),
     };
-    let curr = i.currency.as_deref().unwrap_or("MMK").to_uppercase();
+    let Some(curr) = currency_or_default(i.currency.as_deref()) else {
+        return domain::error_response(StatusCode::BAD_REQUEST, "invalid sale header or lines");
+    };
     let tax = i.tax_amount.as_deref().unwrap_or("0");
     if i.sale_number.trim().is_empty()
         || i.lines.is_empty()
         || i.lines.len() > 300
-        || curr.len() != 3
-        || !curr.bytes().all(|b| b.is_ascii_uppercase())
         || !decimal(tax, false)
         || i.lines.iter().any(|l| {
             !decimal(&l.quantity, true)
@@ -362,14 +327,9 @@ async fn create_sale(
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "idempotency conflict"),
     };
-    if let IdempotencyResult::Replay(st, b) = claim {
-        return (StatusCode::from_u16(st).unwrap_or(StatusCode::OK), Json(b)).into_response();
-    }
-    let IdempotencyResult::New(iid) = claim else {
-        return domain::error_response(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "idempotency outcome unavailable",
-        );
+    let iid = match claim.into_new_id() {
+        Ok(value) => value,
+        Err(response) => return response,
     };
     let session=sqlx::query("SELECT r.warehouse_id,s.status FROM pos_sessions s JOIN pos_registers r ON r.tenant_id=s.tenant_id AND r.id=s.register_id WHERE s.tenant_id=$1 AND s.id=$2 FOR UPDATE OF s").bind(p.tenant_id).bind(i.session_id).fetch_optional(&mut *tx).await;
     let Ok(Some(session)) = session else {
@@ -465,7 +425,7 @@ async fn add_tender(
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "authorization failed"),
     };
-    let idem = match key(&h) {
+    let idem = match domain::idempotency_key(&h) {
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "Idempotency-Key required"),
     };
@@ -495,14 +455,9 @@ async fn add_tender(
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "idempotency conflict"),
     };
-    if let IdempotencyResult::Replay(st, b) = claim {
-        return (StatusCode::from_u16(st).unwrap_or(StatusCode::OK), Json(b)).into_response();
-    }
-    let IdempotencyResult::New(iid) = claim else {
-        return domain::error_response(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "idempotency outcome unavailable",
-        );
+    let iid = match claim.into_new_id() {
+        Ok(value) => value,
+        Err(response) => return response,
     };
     let sale = sqlx::query("SELECT status FROM pos_sales WHERE tenant_id=$1 AND id=$2 FOR UPDATE")
         .bind(p.tenant_id)

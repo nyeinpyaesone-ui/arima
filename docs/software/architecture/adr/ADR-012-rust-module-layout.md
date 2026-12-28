@@ -24,6 +24,7 @@ invariant, and staging qualification gates that remain open for v0.1.0.
    |---|---|---|
    | HTTP/composition | `main.rs`, `contract.rs`, `observability.rs`, `logging.rs` | Wiring, middleware, health/metrics and shared transport contracts only; no domain rules |
    | Identity/authorization | `auth.rs`, `domain.rs` | OIDC/JWKS verification, tenant context, RBAC, audit/idempotency primitives |
+   | Shared input validation | `validation.rs` | Exact-decimal, currency, and bounded-text validators shared by handlers; no business writes |
    | Accounting/finance | `finance.rs`, `finance_ops.rs`, `finance_reports.rs`, `finance_integrity.rs`, `finance_statement_reports.rs`, `invoice_posting.rs`, `settlement.rs`, `supplier_advances.rs`, `treasury.rs` | Ledger, period, invoice posting, settlement and treasury rules |
    | Inventory/operations | `inventory.rs`, `stock_ops.rs`, `procurement.rs`, `operations.rs`, `org_inventory_setup.rs` | Stock, procurement, operational documents and setup |
    | Sales/fulfillment/POS | `commerce.rs`, `fulfillment.rs`, `pos.rs`, `pos_close.rs`, `erp_extensions.rs` | Customers, orders, shipments, returns, POS and extension records |

@@ -23,21 +23,10 @@ async fn posting_integrity(State(state): State<AppState>, headers: HeaderMap) ->
         Ok(value) => value,
         Err(status) => return domain::error_response(status, "authorization failed"),
     };
-    let mut tx = match pool.begin().await {
+    let mut tx = match domain::begin_tenant_detailed(&pool, principal.tenant_id).await {
         Ok(value) => value,
-        Err(_) => {
-            return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
-        }
+        Err((status, detail)) => return domain::error_response(status, detail),
     };
-    if domain::set_tenant(&mut tx, principal.tenant_id)
-        .await
-        .is_err()
-    {
-        return domain::error_response(
-            StatusCode::SERVICE_UNAVAILABLE,
-            "tenant context unavailable",
-        );
-    }
     if let Err(status) = domain::authorize_principal(&principal, "accounting.journals.read") {
         return domain::error_response(status, "authorization failed");
     }

@@ -1064,7 +1064,63 @@ async fn verify_vendor_bank_detail_change(
 
 #[cfg(test)]
 mod tests {
-    use super::{approval_rule_min_amount, positive_decimal, required_approvals};
+    use super::{
+        AppState, StatusCode, approval_rule_min_amount, positive_decimal, required_approvals,
+        routes,
+    };
+    use crate::test_support::{connect_pools, seed_identity, send_json};
+    use axum::{Router, http::Method};
+    use serde_json::json;
+
+    #[tokio::test]
+    async fn invalid_idempotency_key_is_rejected_before_body_validation() {
+        let _guard = crate::auth::TEST_AUTH_ENV_LOCK.lock().await;
+        let (admin, runtime) = connect_pools().await;
+        let identity = seed_identity(
+            &admin,
+            "ap-idempotency",
+            &["finance.ap.approval_rules.configure"],
+        )
+        .await;
+        let app = Router::new().merge(routes()).with_state(AppState {
+            database: Some(runtime.clone()),
+            ..AppState::default()
+        });
+        let body = json!({
+            "min_amount": "not-a-decimal",
+            "max_amount": "not-a-decimal"
+        });
+        let (status, response) = send_json(
+            &app,
+            Method::POST,
+            "/finance/ap/approval-rules",
+            &identity.token,
+            Some("short"),
+            Some(body.clone()),
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert_eq!(response["detail"], "Idempotency-Key required");
+
+        let (status, response) = send_json(
+            &app,
+            Method::POST,
+            "/finance/ap/approval-rules",
+            &identity.token,
+            Some("ap-approval-rule-key-001"),
+            Some(body),
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert_eq!(
+            response["detail"],
+            "min_amount must be a nonnegative decimal and max_amount a positive decimal"
+        );
+
+        identity.finish().await;
+        admin.close().await;
+        runtime.close().await;
+    }
 
     #[test]
     fn positive_decimal_rejects_invalid_and_negative() {

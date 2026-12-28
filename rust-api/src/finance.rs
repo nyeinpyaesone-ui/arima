@@ -727,3 +727,106 @@ async fn post_journal(
     }
     Json(response).into_response()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test_support::{connect_pools, seed_identity, send_json};
+    use axum::{Router, http::Method};
+
+    #[tokio::test]
+    async fn invalid_idempotency_keys_are_rejected_before_body_validation() {
+        let _guard = crate::auth::TEST_AUTH_ENV_LOCK.lock().await;
+        let (admin, runtime) = connect_pools().await;
+        let identity = seed_identity(
+            &admin,
+            "finance-idempotency",
+            &["accounting.accounts.create"],
+        )
+        .await;
+        let app = Router::new().merge(routes()).with_state(AppState {
+            database: Some(runtime.clone()),
+            ..AppState::default()
+        });
+        let body = json!({
+            "code": "",
+            "name": "",
+            "account_type": "ASSET",
+            "normal_balance": "DEBIT"
+        });
+        let overlong = "x".repeat(201);
+        for key in [None, Some("short".to_owned()), Some(overlong)] {
+            let (status, response) = send_json(
+                &app,
+                Method::POST,
+                "/accounting/accounts",
+                &identity.token,
+                key.as_deref(),
+                Some(body.clone()),
+            )
+            .await;
+            assert_eq!(status, StatusCode::BAD_REQUEST);
+            assert_eq!(response["detail"], "Idempotency-Key required");
+        }
+
+        let (status, response) = send_json(
+            &app,
+            Method::POST,
+            "/accounting/accounts",
+            &identity.token,
+            Some("finance-valid-key-001"),
+            Some(body),
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert_eq!(response["detail"], "code and name are required");
+
+        identity.finish().await;
+        admin.close().await;
+        runtime.close().await;
+    }
+
+    #[tokio::test]
+    async fn require_principal_preserves_auth_error_details() {
+        let _guard = crate::auth::TEST_AUTH_ENV_LOCK.lock().await;
+        let (admin, runtime) = connect_pools().await;
+        let identity = seed_identity(&admin, "finance-auth", &[]).await;
+        let app = Router::new().merge(routes()).with_state(AppState {
+            database: Some(runtime.clone()),
+            ..AppState::default()
+        });
+        let body = json!({
+            "code": "",
+            "name": "",
+            "account_type": "ASSET",
+            "normal_balance": "DEBIT"
+        });
+        let (forbidden_status, forbidden) = send_json(
+            &app,
+            Method::POST,
+            "/accounting/accounts",
+            &identity.token,
+            Some("finance-auth-forbidden-001"),
+            Some(body.clone()),
+        )
+        .await;
+        assert_eq!(forbidden_status, StatusCode::FORBIDDEN);
+        assert_eq!(forbidden["detail"], "permission denied");
+
+        let (unauthorized_status, unauthorized) = send_json(
+            &app,
+            Method::POST,
+            "/accounting/accounts",
+            "not-a-jwt",
+            Some("finance-auth-invalid-token-001"),
+            Some(body),
+        )
+        .await;
+        assert_eq!(unauthorized_status, StatusCode::UNAUTHORIZED);
+        assert_eq!(unauthorized["detail"], "invalid access token");
+
+        identity.finish().await;
+        admin.close().await;
+        runtime.close().await;
+    }
+}

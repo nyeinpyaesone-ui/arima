@@ -1,0 +1,63 @@
+name: Reusable OpenCode Agent
+
+on:
+  workflow_call:
+    inputs:
+      model:
+        description: "Model for opencode run (provider/model, optional #variant)"
+        required: false
+        type: string
+        default: "anthropic/claude-sonnet-5-5"
+      agent:
+        description: "OpenCode agent to run; plan is read-only and never pushes"
+        required: false
+        type: string
+        default: "plan"
+      prompt:
+        description: "Prompt passed to opencode run through the environment"
+        required: true
+        type: string
+      timeout-minutes:
+        description: "Job timeout in minutes"
+        required: false
+        type: number
+        default: 20
+    secrets:
+      ANTHROPIC_API_KEY:
+        description: "Anthropic API key for the OpenCode agent"
+        required: true
+
+jobs:
+  run:
+    name: OpenCode ${{ inputs.agent }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: ${{ inputs.timeout-minutes }}
+    # Environment-scoped secrets resolve here; the calling job cannot set
+    # `environment` itself. The development environment's deployment branch
+    # policy applies to the caller's GITHUB_REF.
+    environment: development
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Install OpenCode CLI
+        run: npm install --global @opencode/cli@2.6.7
+
+      - name: Run agent
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          # Use the short-lived GITHUB_TOKEN with the caller job's least-privilege
+          # permissions instead of a long-lived repository secret.
+          GH_TOKEN: ${{ github.token }}
+          MODEL: ${{ inputs.model }}
+          AGENT: ${{ inputs.agent }}
+          OPENCODE_PROMPT: ${{ inputs.prompt }}
+        # No --auto: repository "ask" permissions (git push, gh pr merge,
+        # gh workflow run, ...) must keep failing closed in non-interactive runs.
+        run: |
+          opencode run --standalone --archived \
+            --model "$MODEL" --agent "$AGENT" \
+            "$OPENCODE_PROMPT"

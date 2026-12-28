@@ -33,6 +33,19 @@ jobs:
       run-tests: true
 ```
 
+### OpenCode agent workflows
+
+`reusable-opencode.yml` runs the pinned OpenCode CLI through `workflow_call`.
+Callers (`opencode-maintenance.yml`, `opencode-mention.yml`,
+`opencode-pr-review.yml`) grant only the job permissions they need
+(`contents: read` plus `issues: write` or `pull-requests: write`), pass only
+`ANTHROPIC_API_KEY`, and expose the short-lived `github.token` as `GH_TOKEN`
+(no long-lived repository token secret). Maintenance is scheduled/manual and
+opens or updates one tracking issue; mention responds to `/oc` or `/opencode`
+issue comments from owners/members/collaborators; PR review runs only on
+non-draft same-repository pull requests. Never pass `--auto`; treat issue and PR
+text as untrusted input and never print secrets or environment variables.
+
 ### Matrix builds
 
 Use `strategy.matrix` with `fail-fast: false`, an `include` entry for variants,

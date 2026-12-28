@@ -1,0 +1,31 @@
+name: OpenCode Maintenance Sweep
+
+on:
+  schedule:
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+
+jobs:
+  sweep:
+    name: Docs and CI drift sweep
+    permissions:
+      contents: read
+      issues: write
+    uses: ./.github/workflows/reusable-opencode.yml
+    with:
+      agent: plan
+      timeout-minutes: 25
+      prompt: |
+        Compare the engineering docs against the current code and report drift
+        only:
+        - claims in docs vs actual CI config
+        - maintenance checklist vs .github/workflows
+        - staging plan vs manifests in repo
+        - any "incomplete" lists vs actual endpoints
+
+        Search first for an existing open tracking issue
+        (`gh issue list --state open --search "OpenCode maintenance sweep in:title"`).
+        Update it with a comment if one is open; otherwise open one tracking
+        issue with a checklist (`gh issue create`). Do not modify files.
+    secrets:
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}

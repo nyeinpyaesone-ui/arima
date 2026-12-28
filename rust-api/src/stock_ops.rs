@@ -10,10 +10,9 @@ use serde_json::{Value, json};
 use sqlx::Row;
 use uuid::Uuid;
 
-use crate::{
-    AppState,
-    domain::{self, IdempotencyResult},
-};
+use crate::{AppState, domain};
+
+use crate::validation::decimal;
 
 #[derive(Debug, Deserialize, Serialize)]
 struct TransferLine {
@@ -43,38 +42,6 @@ struct AdjustmentInput {
     warehouse_id: Uuid,
     reason: String,
     lines: Vec<AdjustmentLine>,
-}
-
-fn key(headers: &HeaderMap) -> Result<&str, StatusCode> {
-    headers
-        .get("idempotency-key")
-        .and_then(|v| v.to_str().ok())
-        .filter(|v| (8..=200).contains(&v.trim().len()))
-        .ok_or(StatusCode::BAD_REQUEST)
-}
-
-fn decimal(value: &str, positive: bool) -> bool {
-    if value.is_empty() || value.starts_with('-') || value.starts_with('+') {
-        return false;
-    }
-    let mut parts = value.split('.');
-    let whole = parts.next().unwrap_or_default();
-    let fraction = parts.next();
-    if parts.next().is_some()
-        || whole.is_empty()
-        || whole.len() > 16
-        || !whole.bytes().all(|b| b.is_ascii_digit())
-    {
-        return false;
-    }
-    if fraction
-        .is_some_and(|v| v.is_empty() || v.len() > 4 || !v.bytes().all(|b| b.is_ascii_digit()))
-    {
-        return false;
-    }
-    !positive
-        || whole.bytes().any(|b| b != b'0')
-        || fraction.is_some_and(|v| v.bytes().any(|b| b != b'0'))
 }
 
 pub(crate) fn routes() -> Router<AppState> {
@@ -127,7 +94,7 @@ async fn create_transfer(
         Ok(v) => v,
         Err(s) => return domain::error_response(s, "authorization failed"),
     };
-    let idem = match key(&headers) {
+    let idem = match domain::idempotency_key(&headers) {
         Ok(v) => v,
         Err(s) => return domain::error_response(s, "valid Idempotency-Key required"),
     };
@@ -159,18 +126,9 @@ async fn create_transfer(
         Ok(v) => v,
         Err(s) => return domain::error_response(s, "idempotency conflict"),
     };
-    if let IdempotencyResult::Replay(status, body) = claim {
-        return (
-            StatusCode::from_u16(status).unwrap_or(StatusCode::OK),
-            Json(body),
-        )
-            .into_response();
-    }
-    let IdempotencyResult::New(iid) = claim else {
-        return domain::error_response(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "idempotency outcome unavailable",
-        );
+    let iid = match claim.into_new_id() {
+        Ok(value) => value,
+        Err(response) => return response,
     };
     let warehouses = sqlx::query(
         "SELECT id FROM warehouses WHERE tenant_id=$1 AND is_active AND id=ANY($2) FOR UPDATE",
@@ -248,7 +206,7 @@ async fn post_transfer(
         Ok(v) => v,
         Err(s) => return domain::error_response(s, "authorization failed"),
     };
-    let idem = match key(&headers) {
+    let idem = match domain::idempotency_key(&headers) {
         Ok(v) => v,
         Err(s) => return domain::error_response(s, "valid Idempotency-Key required"),
     };
@@ -265,18 +223,9 @@ async fn post_transfer(
         Ok(v) => v,
         Err(s) => return domain::error_response(s, "idempotency conflict"),
     };
-    if let IdempotencyResult::Replay(status, body) = claim {
-        return (
-            StatusCode::from_u16(status).unwrap_or(StatusCode::OK),
-            Json(body),
-        )
-            .into_response();
-    }
-    let IdempotencyResult::New(iid) = claim else {
-        return domain::error_response(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "idempotency outcome unavailable",
-        );
+    let iid = match claim.into_new_id() {
+        Ok(value) => value,
+        Err(response) => return response,
     };
     let header=sqlx::query("SELECT transfer_number,source_warehouse_id,target_warehouse_id,status FROM stock_transfers WHERE tenant_id=$1 AND id=$2 FOR UPDATE")
         .bind(p.tenant_id).bind(id).fetch_optional(&mut *tx).await;
@@ -387,7 +336,7 @@ async fn create_adjustment(
         Ok(v) => v,
         Err(s) => return domain::error_response(s, "authorization failed"),
     };
-    let idem = match key(&headers) {
+    let idem = match domain::idempotency_key(&headers) {
         Ok(v) => v,
         Err(s) => return domain::error_response(s, "valid Idempotency-Key required"),
     };
@@ -423,18 +372,9 @@ async fn create_adjustment(
         Ok(v) => v,
         Err(s) => return domain::error_response(s, "idempotency conflict"),
     };
-    if let IdempotencyResult::Replay(status, body) = claim {
-        return (
-            StatusCode::from_u16(status).unwrap_or(StatusCode::OK),
-            Json(body),
-        )
-            .into_response();
-    }
-    let IdempotencyResult::New(iid) = claim else {
-        return domain::error_response(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "idempotency outcome unavailable",
-        );
+    let iid = match claim.into_new_id() {
+        Ok(value) => value,
+        Err(response) => return response,
     };
     let warehouse = sqlx::query_scalar::<_, bool>(
         "SELECT is_active FROM warehouses WHERE tenant_id=$1 AND id=$2 FOR UPDATE",
@@ -510,7 +450,7 @@ async fn post_adjustment(
         Ok(v) => v,
         Err(s) => return domain::error_response(s, "authorization failed"),
     };
-    let idem = match key(&headers) {
+    let idem = match domain::idempotency_key(&headers) {
         Ok(v) => v,
         Err(s) => return domain::error_response(s, "valid Idempotency-Key required"),
     };
@@ -527,18 +467,9 @@ async fn post_adjustment(
         Ok(v) => v,
         Err(s) => return domain::error_response(s, "idempotency conflict"),
     };
-    if let IdempotencyResult::Replay(status, body) = claim {
-        return (
-            StatusCode::from_u16(status).unwrap_or(StatusCode::OK),
-            Json(body),
-        )
-            .into_response();
-    }
-    let IdempotencyResult::New(iid) = claim else {
-        return domain::error_response(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "idempotency outcome unavailable",
-        );
+    let iid = match claim.into_new_id() {
+        Ok(value) => value,
+        Err(response) => return response,
     };
     let header = sqlx::query(
         "SELECT warehouse_id,status FROM stock_adjustments WHERE tenant_id=$1 AND id=$2 FOR UPDATE",

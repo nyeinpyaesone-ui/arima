@@ -10,10 +10,9 @@ use serde_json::{Value, json};
 use sqlx::Row;
 use uuid::Uuid;
 
-use crate::{
-    AppState,
-    domain::{self, IdempotencyResult},
-};
+use crate::{AppState, domain};
+
+use crate::validation::{currency_or_default, decimal};
 
 #[derive(Debug, Deserialize, Serialize)]
 struct CustomerInput {
@@ -42,40 +41,6 @@ struct SalesOrderInput {
     currency: Option<String>,
     notes: Option<String>,
     lines: Vec<SalesOrderLineInput>,
-}
-
-fn decimal(value: &str, positive: bool) -> bool {
-    if value.is_empty() || value.starts_with('-') || value.starts_with('+') {
-        return false;
-    }
-    let mut parts = value.split('.');
-    let whole = parts.next().unwrap_or_default();
-    let fraction = parts.next();
-    if parts.next().is_some()
-        || whole.is_empty()
-        || !whole.bytes().all(|b| b.is_ascii_digit())
-        || whole.len() > 16
-    {
-        return false;
-    }
-    if fraction
-        .is_some_and(|v| v.is_empty() || v.len() > 4 || !v.bytes().all(|b| b.is_ascii_digit()))
-    {
-        return false;
-    }
-    if positive {
-        whole.bytes().any(|b| b != b'0') || fraction.is_some_and(|v| v.bytes().any(|b| b != b'0'))
-    } else {
-        true
-    }
-}
-
-fn key(headers: &HeaderMap) -> Result<&str, StatusCode> {
-    headers
-        .get("idempotency-key")
-        .and_then(|v| v.to_str().ok())
-        .filter(|v| (8..=200).contains(&v.trim().len()))
-        .ok_or(StatusCode::BAD_REQUEST)
 }
 
 pub(crate) fn routes() -> Router<AppState> {
@@ -133,7 +98,7 @@ async fn create_customer(
         Ok(v) => v,
         Err(s) => return domain::error_response(s, "authorization failed"),
     };
-    let idem = match key(&headers) {
+    let idem = match domain::idempotency_key(&headers) {
         Ok(v) => v,
         Err(s) => return domain::error_response(s, "valid Idempotency-Key required"),
     };
@@ -147,13 +112,12 @@ async fn create_customer(
             "customer code and name are required and must fit their limits",
         );
     }
-    let currency = input.currency.as_deref().unwrap_or("MMK").to_uppercase();
-    if currency.len() != 3 || !currency.chars().all(|c| c.is_ascii_uppercase()) {
+    let Some(currency) = currency_or_default(input.currency.as_deref()) else {
         return domain::error_response(
             StatusCode::BAD_REQUEST,
             "currency must be a three-letter code",
         );
-    }
+    };
     let request = match serde_json::to_value(&input) {
         Ok(v) => v,
         Err(_) => return domain::error_response(StatusCode::BAD_REQUEST, "invalid request"),
@@ -170,18 +134,9 @@ async fn create_customer(
         Ok(v) => v,
         Err(s) => return domain::error_response(s, "idempotency conflict"),
     };
-    if let IdempotencyResult::Replay(status, body) = claim {
-        return (
-            StatusCode::from_u16(status).unwrap_or(StatusCode::OK),
-            Json(body),
-        )
-            .into_response();
-    }
-    let IdempotencyResult::New(idem_id) = claim else {
-        return domain::error_response(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "idempotency outcome unavailable",
-        );
+    let idem_id = match claim.into_new_id() {
+        Ok(value) => value,
+        Err(response) => return response,
     };
     let id = Uuid::new_v4();
     let inserted = sqlx::query("INSERT INTO customers(id,tenant_id,code,name,email,phone,tax_identifier,credit_limit,currency) VALUES($1,$2,$3,$4,$5,$6,$7,$8::numeric,$9)")
@@ -263,7 +218,7 @@ async fn create_sales_order(
         Ok(v) => v,
         Err(s) => return domain::error_response(s, "authorization failed"),
     };
-    let idem = match key(&headers) {
+    let idem = match domain::idempotency_key(&headers) {
         Ok(v) => v,
         Err(s) => return domain::error_response(s, "valid Idempotency-Key required"),
     };
@@ -277,13 +232,12 @@ async fn create_sales_order(
             "order number and 1..=500 order lines are required",
         );
     }
-    let currency = input.currency.as_deref().unwrap_or("MMK").to_uppercase();
-    if currency.len() != 3 || !currency.chars().all(|c| c.is_ascii_uppercase()) {
+    let Some(currency) = currency_or_default(input.currency.as_deref()) else {
         return domain::error_response(
             StatusCode::BAD_REQUEST,
             "currency must be a three-letter code",
         );
-    }
+    };
     for line in &input.lines {
         if !decimal(&line.quantity, true)
             || !decimal(&line.unit_price, false)
@@ -311,18 +265,9 @@ async fn create_sales_order(
         Ok(v) => v,
         Err(s) => return domain::error_response(s, "idempotency conflict"),
     };
-    if let IdempotencyResult::Replay(status, body) = claim {
-        return (
-            StatusCode::from_u16(status).unwrap_or(StatusCode::OK),
-            Json(body),
-        )
-            .into_response();
-    }
-    let IdempotencyResult::New(idem_id) = claim else {
-        return domain::error_response(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "idempotency outcome unavailable",
-        );
+    let idem_id = match claim.into_new_id() {
+        Ok(value) => value,
+        Err(response) => return response,
     };
     let customer = sqlx::query_scalar::<_, bool>(
         "SELECT is_active FROM customers WHERE tenant_id=$1 AND id=$2 FOR UPDATE",
@@ -411,7 +356,7 @@ async fn confirm_sales_order(
         Ok(v) => v,
         Err(s) => return domain::error_response(s, "authorization failed"),
     };
-    let idem = match key(&headers) {
+    let idem = match domain::idempotency_key(&headers) {
         Ok(v) => v,
         Err(s) => return domain::error_response(s, "valid Idempotency-Key required"),
     };
@@ -428,14 +373,9 @@ async fn confirm_sales_order(
         Ok(v) => v,
         Err(s) => return domain::error_response(s, "idempotency conflict"),
     };
-    if let IdempotencyResult::Replay(st, b) = claim {
-        return (StatusCode::from_u16(st).unwrap_or(StatusCode::OK), Json(b)).into_response();
-    }
-    let IdempotencyResult::New(iid) = claim else {
-        return domain::error_response(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "idempotency outcome unavailable",
-        );
+    let iid = match claim.into_new_id() {
+        Ok(value) => value,
+        Err(response) => return response,
     };
     let row =
         sqlx::query("SELECT status, customer_id, currency FROM sales_orders WHERE tenant_id=$1 AND id=$2 FOR UPDATE")

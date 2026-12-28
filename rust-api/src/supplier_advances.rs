@@ -10,10 +10,9 @@ use serde_json::{Value, json};
 use sqlx::Row;
 use uuid::Uuid;
 
-use crate::{
-    AppState,
-    domain::{self, IdempotencyResult},
-};
+use crate::{AppState, domain};
+
+use crate::validation::{currency_code, positive_decimal};
 
 #[derive(Debug, Deserialize)]
 struct CreateAdvance {
@@ -37,39 +36,6 @@ struct ApplyAdvance {
     amount: String,
     period_id: Uuid,
     applied_on: String,
-}
-
-fn key(headers: &HeaderMap) -> Result<&str, StatusCode> {
-    headers
-        .get("idempotency-key")
-        .and_then(|v| v.to_str().ok())
-        .map(str::trim)
-        .filter(|v| (8..=200).contains(&v.len()))
-        .ok_or(StatusCode::BAD_REQUEST)
-}
-
-fn positive_decimal(value: &str) -> bool {
-    if value.is_empty() || value.starts_with('-') || value.starts_with('+') {
-        return false;
-    }
-    let mut parts = value.split('.');
-    let whole = parts.next().unwrap_or_default();
-    let fraction = parts.next();
-    if parts.next().is_some()
-        || whole.is_empty()
-        || whole.len() > 16
-        || !whole.bytes().all(|b| b.is_ascii_digit())
-        || fraction
-            .is_some_and(|f| f.is_empty() || f.len() > 4 || !f.bytes().all(|b| b.is_ascii_digit()))
-    {
-        return false;
-    }
-    whole.bytes().any(|b| b != b'0') || fraction.is_some_and(|f| f.bytes().any(|b| b != b'0'))
-}
-
-fn currency(value: &str) -> Option<String> {
-    let value = value.to_uppercase();
-    (value.len() == 3 && value.bytes().all(|b| b.is_ascii_uppercase())).then_some(value)
 }
 
 pub(crate) fn routes() -> Router<AppState> {
@@ -136,11 +102,11 @@ async fn create_advance(
             Ok(p) => p,
             Err(s) => return domain::error_response(s, "authorization failed"),
         };
-    let idem = match key(&headers) {
+    let idem = match domain::idempotency_key(&headers) {
         Ok(v) => v,
         Err(s) => return domain::error_response(s, "Idempotency-Key required"),
     };
-    let currency = match currency(&input.currency) {
+    let currency = match currency_code(&input.currency) {
         Some(v) => v,
         None => return domain::error_response(StatusCode::BAD_REQUEST, "invalid currency"),
     };
@@ -168,18 +134,9 @@ async fn create_advance(
         Ok(v) => v,
         Err(s) => return domain::error_response(s, "idempotency conflict"),
     };
-    if let IdempotencyResult::Replay(status, body) = claim {
-        return (
-            StatusCode::from_u16(status).unwrap_or(StatusCode::OK),
-            Json(body),
-        )
-            .into_response();
-    }
-    let IdempotencyResult::New(iid) = claim else {
-        return domain::error_response(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "idempotency outcome unavailable",
-        );
+    let iid = match claim.into_new_id() {
+        Ok(value) => value,
+        Err(response) => return response,
     };
     let id = Uuid::new_v4();
     if sqlx::query("INSERT INTO supplier_advances(id,tenant_id,supplier_id,advance_number,currency,amount,status,requested_by) VALUES($1,$2,$3,$4,$5,$6::numeric,'REQUESTED',$7)")
@@ -227,7 +184,7 @@ async fn approve_advance(
             Ok(p) => p,
             Err(s) => return domain::error_response(s, "authorization failed"),
         };
-    let idem = match key(&headers) {
+    let idem = match domain::idempotency_key(&headers) {
         Ok(v) => v,
         Err(s) => return domain::error_response(s, "Idempotency-Key required"),
     };
@@ -245,18 +202,9 @@ async fn approve_advance(
         Ok(v) => v,
         Err(s) => return domain::error_response(s, "idempotency conflict"),
     };
-    if let IdempotencyResult::Replay(status, body) = claim {
-        return (
-            StatusCode::from_u16(status).unwrap_or(StatusCode::OK),
-            Json(body),
-        )
-            .into_response();
-    }
-    let IdempotencyResult::New(iid) = claim else {
-        return domain::error_response(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "idempotency outcome unavailable",
-        );
+    let iid = match claim.into_new_id() {
+        Ok(value) => value,
+        Err(response) => return response,
     };
     let row = match sqlx::query("SELECT status,requested_by,advance_number FROM supplier_advances WHERE tenant_id=$1 AND id=$2 FOR UPDATE")
         .bind(principal.tenant_id).bind(advance_id).fetch_optional(&mut *tx).await {
@@ -315,7 +263,7 @@ async fn pay_advance(
         Ok(p) => p,
         Err(s) => return domain::error_response(s, "authorization failed"),
     };
-    let idem = match key(&headers) {
+    let idem = match domain::idempotency_key(&headers) {
         Ok(v) => v,
         Err(s) => return domain::error_response(s, "Idempotency-Key required"),
     };
@@ -332,18 +280,9 @@ async fn pay_advance(
         Ok(v) => v,
         Err(s) => return domain::error_response(s, "idempotency conflict"),
     };
-    if let IdempotencyResult::Replay(status, body) = claim {
-        return (
-            StatusCode::from_u16(status).unwrap_or(StatusCode::OK),
-            Json(body),
-        )
-            .into_response();
-    }
-    let IdempotencyResult::New(iid) = claim else {
-        return domain::error_response(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "idempotency outcome unavailable",
-        );
+    let iid = match claim.into_new_id() {
+        Ok(value) => value,
+        Err(response) => return response,
     };
     let advance=match sqlx::query("SELECT supplier_id,advance_number,currency,amount::text,status FROM supplier_advances WHERE tenant_id=$1 AND id=$2 FOR UPDATE").bind(principal.tenant_id).bind(advance_id).fetch_optional(&mut *tx).await{
         Ok(Some(r))=>r,Ok(None)=>return domain::error_response(StatusCode::NOT_FOUND,"supplier advance not found"),Err(_)=>return domain::error_response(StatusCode::SERVICE_UNAVAILABLE,"database unavailable")
@@ -461,7 +400,7 @@ async fn apply_advance(
             Ok(p) => p,
             Err(s) => return domain::error_response(s, "authorization failed"),
         };
-    let idem = match key(&headers) {
+    let idem = match domain::idempotency_key(&headers) {
         Ok(v) => v,
         Err(s) => return domain::error_response(s, "Idempotency-Key required"),
     };
@@ -485,18 +424,9 @@ async fn apply_advance(
         Ok(v) => v,
         Err(s) => return domain::error_response(s, "idempotency conflict"),
     };
-    if let IdempotencyResult::Replay(status, body) = claim {
-        return (
-            StatusCode::from_u16(status).unwrap_or(StatusCode::OK),
-            Json(body),
-        )
-            .into_response();
-    }
-    let IdempotencyResult::New(iid) = claim else {
-        return domain::error_response(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "idempotency outcome unavailable",
-        );
+    let iid = match claim.into_new_id() {
+        Ok(value) => value,
+        Err(response) => return response,
     };
     let advance=match sqlx::query("SELECT supplier_id,currency,amount::text,status,advance_account_id FROM supplier_advances WHERE tenant_id=$1 AND id=$2 FOR UPDATE").bind(principal.tenant_id).bind(advance_id).fetch_optional(&mut *tx).await{
         Ok(Some(r))=>r,Ok(None)=>return domain::error_response(StatusCode::NOT_FOUND,"supplier advance not found"),Err(_)=>return domain::error_response(StatusCode::SERVICE_UNAVAILABLE,"database unavailable")
@@ -665,7 +595,7 @@ async fn apply_advance(
 
 #[cfg(test)]
 mod tests {
-    use super::{currency, positive_decimal};
+    use crate::validation::{currency_code, positive_decimal};
 
     #[test]
     fn advance_amounts_match_numeric_20_4_and_reject_non_decimal_values() {
@@ -680,8 +610,8 @@ mod tests {
 
     #[test]
     fn advance_currency_is_three_uppercase_ascii_letters() {
-        assert_eq!(currency("mmk").as_deref(), Some("MMK"));
-        assert_eq!(currency("US1"), None);
-        assert_eq!(currency("USDT"), None);
+        assert_eq!(currency_code("mmk").as_deref(), Some("MMK"));
+        assert_eq!(currency_code("US1"), None);
+        assert_eq!(currency_code("USDT"), None);
     }
 }

@@ -8,12 +8,10 @@ use serde_json::{Value, json};
 use sqlx::{Column, Row};
 use uuid::Uuid;
 
-use crate::{
-    AppState,
-    domain::{self, IdempotencyResult},
-};
+use crate::{AppState, domain};
 
-use super::{ReturnInput, key, qty};
+use super::ReturnInput;
+use crate::validation::positive_decimal;
 
 pub(super) async fn list_sales_returns(State(s): State<AppState>, h: HeaderMap) -> Response {
     list_return_headers(s,h,"sales.returns.read","SELECT id,return_number,sales_order_id,shipment_id,reason,status,created_at::text FROM sales_returns WHERE tenant_id=$1 ORDER BY created_at DESC LIMIT 500").await
@@ -92,7 +90,7 @@ async fn create_return(
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "authorization failed"),
     };
-    let idem = match key(&h) {
+    let idem = match domain::idempotency_key(&h) {
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "Idempotency-Key required"),
     };
@@ -102,7 +100,7 @@ async fn create_return(
         || i.reason.trim().chars().count() > 255
         || i.lines.is_empty()
         || i.lines.len() > 500
-        || i.lines.iter().any(|l| !qty(&l.quantity))
+        || i.lines.iter().any(|l| !positive_decimal(&l.quantity))
     {
         return domain::error_response(
             StatusCode::BAD_REQUEST,
@@ -125,14 +123,9 @@ async fn create_return(
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "idempotency conflict"),
     };
-    if let IdempotencyResult::Replay(st, b) = claim {
-        return (StatusCode::from_u16(st).unwrap_or(StatusCode::OK), Json(b)).into_response();
-    }
-    let IdempotencyResult::New(iid) = claim else {
-        return domain::error_response(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "idempotency outcome unavailable",
-        );
+    let iid = match claim.into_new_id() {
+        Ok(value) => value,
+        Err(response) => return response,
     };
     let source_table = if is_sales {
         "sales_shipments"
@@ -316,7 +309,7 @@ async fn post_return(
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "authorization failed"),
     };
-    let idem = match key(&h) {
+    let idem = match domain::idempotency_key(&h) {
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "Idempotency-Key required"),
     };
@@ -333,14 +326,9 @@ async fn post_return(
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "idempotency conflict"),
     };
-    if let IdempotencyResult::Replay(st, b) = claim {
-        return (StatusCode::from_u16(st).unwrap_or(StatusCode::OK), Json(b)).into_response();
-    }
-    let IdempotencyResult::New(iid) = claim else {
-        return domain::error_response(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "idempotency outcome unavailable",
-        );
+    let iid = match claim.into_new_id() {
+        Ok(value) => value,
+        Err(response) => return response,
     };
     let source_col = if is_sales {
         "shipment_id"

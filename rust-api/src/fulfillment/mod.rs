@@ -1,14 +1,15 @@
 //! Fulfillment: shipment posting and sales/purchase return posting.
 
-use axum::{
-    Router,
-    http::{HeaderMap, StatusCode},
-    routing::get,
-};
+use axum::{Router, routing::get};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::AppState;
+
+#[cfg(test)]
+use crate::validation::positive_decimal;
+#[cfg(test)]
+use axum::http::StatusCode;
 
 mod returns;
 mod shipment;
@@ -37,27 +38,6 @@ struct ReturnInput {
     reason: String,
     lines: Vec<ReturnLine>,
 }
-fn key(h: &HeaderMap) -> Result<&str, StatusCode> {
-    h.get("idempotency-key")
-        .and_then(|v| v.to_str().ok())
-        .filter(|v| (8..=200).contains(&v.trim().len()))
-        .ok_or(StatusCode::BAD_REQUEST)
-}
-fn qty(v: &str) -> bool {
-    if v.is_empty() || v.starts_with('-') || v.starts_with('+') {
-        return false;
-    }
-    let mut p = v.split('.');
-    let w = p.next().unwrap_or_default();
-    let f = p.next();
-    p.next().is_none()
-        && !w.is_empty()
-        && w.len() <= 16
-        && w.bytes().all(|b| b.is_ascii_digit())
-        && f.is_none_or(|x| !x.is_empty() && x.len() <= 4 && x.bytes().all(|b| b.is_ascii_digit()))
-        && (w.bytes().any(|b| b != b'0') || f.is_some_and(|x| x.bytes().any(|b| b != b'0')))
-}
-
 pub(crate) fn routes() -> Router<AppState> {
     Router::new()
         .route(
@@ -94,11 +74,11 @@ mod tests {
 
     #[test]
     fn fulfillment_quantities_require_positive_fixed_precision_decimals() {
-        assert!(qty("1.2500"));
-        assert!(!qty("0"));
-        assert!(!qty("-1"));
-        assert!(!qty("1.00000"));
-        assert!(!qty("1e4"));
+        assert!(positive_decimal("1.2500"));
+        assert!(!positive_decimal("0"));
+        assert!(!positive_decimal("-1"));
+        assert!(!positive_decimal("1.00000"));
+        assert!(!positive_decimal("1e4"));
     }
 
     #[tokio::test]

@@ -20,6 +20,7 @@ separate repository-trait or service layer, by accepted decision.
 | Process composition, shared `AppState`, service routes (health/metrics/preview/me), router nesting under `/api/v1`, middleware layer | `main.rs`, `observability.rs`, `logging.rs`, `contract.rs` |
 | OIDC/JWKS authentication, principal/tenant resolution, token tests | `auth.rs` |
 | Shared authorization-in-transaction, transaction-local tenant config, audit, idempotency claim/complete, SHA-256 helper | `domain.rs` |
+| Shared input validation helpers (exact decimals, currency normalization, bounded text) | `validation.rs` |
 | Finance, ledger, invoice posting, settlement, treasury, reports, integrity | `finance.rs`, `finance_ops.rs`, `finance_reports.rs`, `finance_statement_reports.rs`, `finance_integrity.rs`, `invoice_posting.rs`, `settlement.rs`, `supplier_advances.rs`, `treasury.rs` |
 | Inventory, stock operations, procurement, organization setup | `inventory.rs`, `stock_ops.rs`, `procurement/` (`mod.rs`, `suppliers.rs`, `purchase_orders.rs`, `goods_receipts.rs`), `org_inventory_setup.rs` |
 | Sales/commerce, fulfillment/returns, POS, ERP extensions | `commerce.rs`, `fulfillment/` (`mod.rs`, `shipment.rs`, `returns.rs`), `pos.rs`, `pos_close.rs`, `erp_extensions.rs`, `operations.rs` |
@@ -44,21 +45,24 @@ or worker delivery paths; remaining occurrences are inside `#[cfg(test)]` fixtur
 (e.g. `auth.rs` test OIDC helper, DB-backed test setup) or are non-panicking
 `unwrap_or_else`/`unwrap_or_default` fallbacks for clock/JSON envelope safety.
 
-### 2. Idempotency `unreachable!()` exception — accepted
+### 2. Idempotency outcome handling — centralized
 
-Forty-seven handlers use the pattern:
+Handlers normalize the header with `domain::idempotency_key` (trimmed, 8..=200 bytes per
+`api/openapi.yaml`) and unwrap the claim through `IdempotencyResult::into_new_id()`:
 
 ```rust
-if let IdempotencyResult::Replay(status, body) = claim { return ...; }
-let IdempotencyResult::New(id) = claim else { unreachable!() };
+let iid = match claim.into_new_id() {
+    Ok(id) => id,
+    Err(response) => return response,
+};
 ```
 
-`IdempotencyResult` has exactly two variants (`New`, `Replay`) in `domain.rs`; the `Replay`
-variant always returns before the `let-else`. This is not request-controlled: no input can
-reach the `unreachable!()` branch without changing the enum. It is recorded as an accepted
-exception rather than a mass handler rewrite. If a third `IdempotencyResult` variant is ever
-added, the enum/helper should be redesigned (for example a method returning the new id or a
-replay response) so the compiler enforces exhaustiveness at every call site.
+`into_new_id()` returns the new claim id or converts the `Replay` status/body directly into a
+`Response`. There are no `unreachable!()` macros on request paths. `domain.rs` exhaustively
+matches both variants in its DB-backed test, `finance_ops.rs` keeps a `Result<_, StatusCode>`
+match for its internal helper signature, and `ai_agent.rs` matches explicitly so it can wrap
+replayed bodies with response provenance; both matches remain compiler-checked if the enum
+gains a variant.
 
 ### 3. Error transport — consistent after migration
 

@@ -16,13 +16,12 @@ use axum::{
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
-use sqlx::{PgPool, Row};
+use sqlx::Row;
 use uuid::Uuid;
 
-use crate::{
-    AppState, auth,
-    domain::{self, IdempotencyResult},
-};
+use crate::{AppState, domain};
+
+use crate::validation::positive_decimal;
 
 #[derive(Deserialize)]
 struct ApprovalRuleInput {
@@ -46,57 +45,6 @@ struct HoldInput {
 struct VerifyBankDetailInput {
     decision: String, // VERIFIED or REJECTED
     comment: Option<String>,
-}
-
-async fn principal(
-    headers: &HeaderMap,
-    pool: &PgPool,
-    permission: &str,
-) -> Result<auth::Principal, Response> {
-    let authorization = headers
-        .get(axum::http::header::AUTHORIZATION)
-        .and_then(|v| v.to_str().ok());
-    let p = auth::authenticate(authorization, pool)
-        .await
-        .map_err(|e| match e {
-            auth::AuthError::Configuration | auth::AuthError::Database => domain::error_response(
-                StatusCode::SERVICE_UNAVAILABLE,
-                "identity service unavailable",
-            ),
-            auth::AuthError::InvalidToken => {
-                domain::error_response(StatusCode::UNAUTHORIZED, "invalid access token")
-            }
-        })?;
-    if !p
-        .permissions
-        .iter()
-        .any(|v| v == permission || v == "admin:*")
-    {
-        return Err(domain::error_response(
-            StatusCode::FORBIDDEN,
-            "permission denied",
-        ));
-    }
-    Ok(p)
-}
-
-async fn audit(
-    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
-    tenant: Uuid,
-    actor: Uuid,
-    action: &str,
-    entity: &str,
-    id: Uuid,
-    data: Value,
-) -> Result<(), sqlx::Error> {
-    domain::audit(tx, tenant, actor, action, entity, id, data).await
-}
-
-fn idempotency_key(h: &HeaderMap) -> Result<&str, StatusCode> {
-    h.get("idempotency-key")
-        .and_then(|v| v.to_str().ok())
-        .filter(|v| !v.trim().is_empty())
-        .ok_or(StatusCode::BAD_REQUEST)
 }
 
 pub(crate) fn routes() -> Router<AppState> {
@@ -166,34 +114,11 @@ fn required_approvals(requires_dual: bool) -> i64 {
     if requires_dual { 2 } else { 1 }
 }
 
-// positive_decimal: string-based exact-decimal validation (no float).
-fn positive_decimal(value: &str) -> bool {
-    if value.is_empty() || value.starts_with('-') || value.starts_with('+') {
-        return false;
-    }
-    let mut parts = value.split('.');
-    let whole = parts.next().unwrap_or_default();
-    let fraction = parts.next();
-    if parts.next().is_some()
-        || whole.is_empty()
-        || whole.len() > 16
-        || !whole.bytes().all(|byte| byte.is_ascii_digit())
-        || fraction.is_some_and(|part| {
-            part.is_empty() || part.len() > 4 || !part.bytes().all(|byte| byte.is_ascii_digit())
-        })
-    {
-        return false;
-    }
-    whole.bytes().any(|byte| byte != b'0')
-        || fraction.is_some_and(|part| part.bytes().any(|byte| byte != b'0'))
-}
-
-// nonnegative_decimal: like positive_decimal but allows exactly "0".
-fn nonnegative_decimal(value: &str) -> bool {
-    if value == "0" || value == "0.0000" {
-        return true;
-    }
-    positive_decimal(value)
+// Approval-rule minimum amounts historically accepted only "0" or "0.0000" as
+// zero (plus any positive decimal); keep that exact contract instead of
+// broadening it to every zero spelling.
+fn approval_rule_min_amount(value: &str) -> bool {
+    value == "0" || value == "0.0000" || positive_decimal(value)
 }
 
 async fn create_approval_rule(
@@ -204,15 +129,16 @@ async fn create_approval_rule(
     let Some(pool) = s.database else {
         return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
     };
-    let p = match principal(&h, &pool, "finance.ap.approval_rules.configure").await {
+    let p = match domain::require_principal(&h, &pool, "finance.ap.approval_rules.configure").await
+    {
         Ok(p) => p,
         Err(e) => return e.into_response(),
     };
-    let idem = match idempotency_key(&h) {
+    let idem = match domain::idempotency_key(&h) {
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "Idempotency-Key required").into_response(),
     };
-    if !nonnegative_decimal(&input.min_amount) || !positive_decimal(&input.max_amount) {
+    if !approval_rule_min_amount(&input.min_amount) || !positive_decimal(&input.max_amount) {
         return domain::error_response(
             StatusCode::BAD_REQUEST,
             "min_amount must be a nonnegative decimal and max_amount a positive decimal",
@@ -241,18 +167,9 @@ async fn create_approval_rule(
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "idempotency conflict").into_response(),
     };
-    if let IdempotencyResult::Replay(status, b) = &claim {
-        return (
-            StatusCode::from_u16(*status).unwrap_or(StatusCode::OK),
-            Json(b.clone()),
-        )
-            .into_response();
-    }
-    let IdempotencyResult::New(iid) = claim else {
-        return domain::error_response(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "idempotency outcome unavailable",
-        );
+    let iid = match claim.into_new_id() {
+        Ok(value) => value,
+        Err(response) => return response,
     };
     let result = sqlx::query(
         "INSERT INTO ap_payment_approval_rules(id,tenant_id,min_amount,max_amount,requires_dual_approval,auto_approve,created_by)
@@ -275,7 +192,7 @@ async fn create_approval_rule(
         .into_response();
     }
     let response = json!({"id":id,"min_amount":min,"max_amount":max,"requires_dual_approval":dual,"auto_approve":auto,"is_active":true});
-    if audit(
+    if domain::audit(
         &mut tx,
         p.tenant_id,
         p.user_id,
@@ -307,7 +224,8 @@ async fn list_approval_rules(State(s): State<AppState>, h: HeaderMap) -> Respons
     let Some(pool) = s.database else {
         return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
     };
-    let p = match principal(&h, &pool, "finance.ap.approval_rules.configure").await {
+    let p = match domain::require_principal(&h, &pool, "finance.ap.approval_rules.configure").await
+    {
         Ok(p) => p,
         Err(e) => return e.into_response(),
     };
@@ -404,11 +322,11 @@ async fn vote_on_payment(
         return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
     };
     // Authenticate first so p.tenant_id is available to set RLS before the in-transaction check.
-    let p = match principal(&h, &pool, permission).await {
+    let p = match domain::require_principal(&h, &pool, permission).await {
         Ok(p) => p,
         Err(e) => return e.into_response(),
     };
-    let idem = match idempotency_key(&h) {
+    let idem = match domain::idempotency_key(&h) {
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "Idempotency-Key required").into_response(),
     };
@@ -434,18 +352,9 @@ async fn vote_on_payment(
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "idempotency conflict").into_response(),
     };
-    if let IdempotencyResult::Replay(status, b) = &claim {
-        return (
-            StatusCode::from_u16(*status).unwrap_or(StatusCode::OK),
-            Json(b.clone()),
-        )
-            .into_response();
-    }
-    let IdempotencyResult::New(iid) = claim else {
-        return domain::error_response(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "idempotency outcome unavailable",
-        );
+    let iid = match claim.into_new_id() {
+        Ok(value) => value,
+        Err(response) => return response,
     };
     // Lock the payment and reject if not in a votable state.
     let row = sqlx::query(
@@ -539,7 +448,7 @@ async fn vote_on_payment(
         Err(status) => return domain::error_response(status, "approval status recompute failed"),
     };
     let response = json!({"id":payment_id,"decision":decision,"approval_status":new_status});
-    if audit(
+    if domain::audit(
         &mut tx,
         p.tenant_id,
         p.user_id,
@@ -680,11 +589,11 @@ async fn hold_payment(
     let Some(pool) = s.database else {
         return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
     };
-    let p = match principal(&h, &pool, "finance.supplier_payments.hold").await {
+    let p = match domain::require_principal(&h, &pool, "finance.supplier_payments.hold").await {
         Ok(p) => p,
         Err(e) => return e.into_response(),
     };
-    let idem = match idempotency_key(&h) {
+    let idem = match domain::idempotency_key(&h) {
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "Idempotency-Key required").into_response(),
     };
@@ -713,18 +622,9 @@ async fn hold_payment(
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "idempotency conflict").into_response(),
     };
-    if let IdempotencyResult::Replay(status, b) = &claim {
-        return (
-            StatusCode::from_u16(*status).unwrap_or(StatusCode::OK),
-            Json(b.clone()),
-        )
-            .into_response();
-    }
-    let IdempotencyResult::New(iid) = claim else {
-        return domain::error_response(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "idempotency outcome unavailable",
-        );
+    let iid = match claim.into_new_id() {
+        Ok(value) => value,
+        Err(response) => return response,
     };
     let row = sqlx::query(
         "SELECT tenant_id,status,approval_status FROM supplier_payments WHERE id=$1 FOR UPDATE",
@@ -777,7 +677,7 @@ async fn hold_payment(
     }
     let response =
         json!({"id":payment_id,"approval_status":"HELD","hold_reason":reason,"hold_by":p.user_id});
-    if audit(
+    if domain::audit(
         &mut tx,
         p.tenant_id,
         p.user_id,
@@ -814,11 +714,13 @@ async fn release_hold(
     let Some(pool) = s.database else {
         return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
     };
-    let p = match principal(&h, &pool, "finance.supplier_payments.release_hold").await {
+    let p = match domain::require_principal(&h, &pool, "finance.supplier_payments.release_hold")
+        .await
+    {
         Ok(p) => p,
         Err(e) => return e.into_response(),
     };
-    let idem = match idempotency_key(&h) {
+    let idem = match domain::idempotency_key(&h) {
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "Idempotency-Key required").into_response(),
     };
@@ -840,18 +742,9 @@ async fn release_hold(
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "idempotency conflict").into_response(),
     };
-    if let IdempotencyResult::Replay(status, b) = &claim {
-        return (
-            StatusCode::from_u16(*status).unwrap_or(StatusCode::OK),
-            Json(b.clone()),
-        )
-            .into_response();
-    }
-    let IdempotencyResult::New(iid) = claim else {
-        return domain::error_response(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "idempotency outcome unavailable",
-        );
+    let iid = match claim.into_new_id() {
+        Ok(value) => value,
+        Err(response) => return response,
     };
     let row = sqlx::query(
         "SELECT tenant_id,status,approval_status,hold_by FROM supplier_payments WHERE id=$1 FOR UPDATE",
@@ -908,7 +801,7 @@ async fn release_hold(
     }
     let response =
         json!({"id":payment_id,"approval_status":"PENDING","hold_reason":null,"hold_by":null});
-    if audit(
+    if domain::audit(
         &mut tx,
         p.tenant_id,
         p.user_id,
@@ -940,7 +833,7 @@ async fn list_vendor_bank_detail_changes(State(s): State<AppState>, h: HeaderMap
     let Some(pool) = s.database else {
         return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
     };
-    let p = match principal(&h, &pool, "finance.ap.bank_details.verify").await {
+    let p = match domain::require_principal(&h, &pool, "finance.ap.bank_details.verify").await {
         Ok(p) => p,
         Err(e) => return e.into_response(),
     };
@@ -1005,11 +898,11 @@ async fn verify_vendor_bank_detail_change(
     let Some(pool) = s.database else {
         return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
     };
-    let p = match principal(&h, &pool, "finance.ap.bank_details.verify").await {
+    let p = match domain::require_principal(&h, &pool, "finance.ap.bank_details.verify").await {
         Ok(p) => p,
         Err(e) => return e.into_response(),
     };
-    let idem = match idempotency_key(&h) {
+    let idem = match domain::idempotency_key(&h) {
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "Idempotency-Key required").into_response(),
     };
@@ -1042,18 +935,9 @@ async fn verify_vendor_bank_detail_change(
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "idempotency conflict").into_response(),
     };
-    if let IdempotencyResult::Replay(status, b) = &claim {
-        return (
-            StatusCode::from_u16(*status).unwrap_or(StatusCode::OK),
-            Json(b.clone()),
-        )
-            .into_response();
-    }
-    let IdempotencyResult::New(iid) = claim else {
-        return domain::error_response(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "idempotency outcome unavailable",
-        );
+    let iid = match claim.into_new_id() {
+        Ok(value) => value,
+        Err(response) => return response,
     };
     let row = sqlx::query(
         "SELECT tenant_id,status FROM ap_vendor_bank_detail_changes WHERE id=$1 FOR UPDATE",
@@ -1111,7 +995,7 @@ async fn verify_vendor_bank_detail_change(
         .into_response();
     }
     let response = json!({"id":change_id,"status":new_status,"verified_by":p.user_id.to_string()});
-    if audit(
+    if domain::audit(
         &mut tx,
         p.tenant_id,
         p.user_id,
@@ -1141,7 +1025,7 @@ async fn verify_vendor_bank_detail_change(
 
 #[cfg(test)]
 mod tests {
-    use super::{nonnegative_decimal, positive_decimal, required_approvals};
+    use super::{approval_rule_min_amount, positive_decimal, required_approvals};
 
     #[test]
     fn positive_decimal_rejects_invalid_and_negative() {
@@ -1159,12 +1043,18 @@ mod tests {
     }
 
     #[test]
-    fn nonnegative_decimal_allows_zero() {
-        assert!(nonnegative_decimal("0"));
-        assert!(nonnegative_decimal("0.0000"));
-        assert!(nonnegative_decimal("100"));
-        assert!(!nonnegative_decimal("-1"));
-        assert!(!nonnegative_decimal("abc"));
+    fn approval_rule_min_amount_accepts_only_legacy_zero_shapes() {
+        assert!(approval_rule_min_amount("0"));
+        assert!(approval_rule_min_amount("0.0000"));
+        assert!(approval_rule_min_amount("100"));
+        assert!(approval_rule_min_amount("0.0001"));
+        assert!(!approval_rule_min_amount("0.0"));
+        assert!(!approval_rule_min_amount("0.00"));
+        assert!(!approval_rule_min_amount("00"));
+        assert!(!approval_rule_min_amount("0000"));
+        assert!(!approval_rule_min_amount("0.00000"));
+        assert!(!approval_rule_min_amount("-1"));
+        assert!(!approval_rule_min_amount("abc"));
     }
 
     #[test]

@@ -1,12 +1,13 @@
 use axum::{
     Router,
-    http::{HeaderMap, StatusCode},
     routing::{get, post},
 };
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::AppState;
+#[cfg(test)]
+use axum::http::StatusCode;
 
 mod goods_receipts;
 mod purchase_orders;
@@ -50,18 +51,6 @@ struct GoodsReceiptInput {
     lines: Vec<GoodsReceiptLineInput>,
 }
 
-fn valid_idempotency_key(value: &str) -> bool {
-    (8..=200).contains(&value.trim().len())
-}
-
-fn idempotency_key(headers: &HeaderMap) -> Result<&str, StatusCode> {
-    headers
-        .get("idempotency-key")
-        .and_then(|value| value.to_str().ok())
-        .filter(|value| valid_idempotency_key(value))
-        .ok_or(StatusCode::BAD_REQUEST)
-}
-
 pub(crate) fn routes() -> Router<AppState> {
     Router::new()
         .route(
@@ -90,16 +79,6 @@ pub(crate) fn routes() -> Router<AppState> {
 mod tests {
     use super::*;
     use serde_json::json;
-
-    #[test]
-    fn idempotency_keys_must_be_between_8_and_200_characters() {
-        assert!(!valid_idempotency_key(""));
-        assert!(!valid_idempotency_key("short"));
-        assert!(valid_idempotency_key("valid-key"));
-        assert!(valid_idempotency_key(&"x".repeat(200)));
-        assert!(!valid_idempotency_key(&"x".repeat(201)));
-        assert!(!valid_idempotency_key("        "));
-    }
 
     #[tokio::test]
     async fn goods_receipts_and_purchase_returns_enforce_caps_idempotency_and_tenant_isolation() {

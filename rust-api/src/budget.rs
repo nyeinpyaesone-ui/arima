@@ -10,10 +10,9 @@ use serde_json::{Value, json};
 use sqlx::Row;
 use uuid::Uuid;
 
-use crate::{
-    AppState,
-    domain::{self, IdempotencyResult},
-};
+use crate::{AppState, domain};
+
+use crate::validation::positive_decimal;
 
 #[derive(Deserialize)]
 struct BudgetInput {
@@ -37,29 +36,6 @@ struct EncumbranceInput {
 struct EncumbranceLineInput {
     budget_line_id: Uuid,
     amount: String,
-}
-
-fn key(h: &HeaderMap) -> Result<&str, StatusCode> {
-    h.get("idempotency-key")
-        .and_then(|v| v.to_str().ok())
-        .filter(|v| (8..=200).contains(&v.trim().len()))
-        .ok_or(StatusCode::BAD_REQUEST)
-}
-
-fn positive_decimal(v: &str) -> bool {
-    if v.is_empty() || v.starts_with('-') || v.starts_with('+') {
-        return false;
-    }
-    let mut parts = v.split('.');
-    let whole = parts.next().unwrap_or_default();
-    let fraction = parts.next();
-    parts.next().is_none()
-        && !whole.is_empty()
-        && whole.len() <= 16
-        && whole.bytes().all(|b| b.is_ascii_digit())
-        && fraction
-            .is_none_or(|f| !f.is_empty() && f.len() <= 4 && f.bytes().all(|b| b.is_ascii_digit()))
-        && v.bytes().any(|b| b.is_ascii_digit() && b != b'0')
 }
 
 pub(crate) fn routes() -> Router<AppState> {
@@ -205,7 +181,7 @@ async fn create_budget(
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "authorization failed").into_response(),
     };
-    let idem = match key(&h) {
+    let idem = match domain::idempotency_key(&h) {
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "Idempotency-Key required").into_response(),
     };
@@ -236,19 +212,9 @@ async fn create_budget(
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "idempotency conflict").into_response(),
     };
-    if let IdempotencyResult::Replay(status, b) = claim {
-        return (
-            StatusCode::from_u16(status).unwrap_or(StatusCode::OK),
-            Json(b.clone()),
-        )
-            .into_response();
-    }
-    let IdempotencyResult::New(iid) = claim else {
-        return domain::error_response(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "idempotency outcome unavailable",
-        )
-        .into_response();
+    let iid = match claim.into_new_id() {
+        Ok(value) => value,
+        Err(response) => return response,
     };
     let id = Uuid::new_v4();
     let r = sqlx::query(
@@ -306,7 +272,7 @@ async fn add_budget_line(
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "authorization failed").into_response(),
     };
-    let idem = match key(&h) {
+    let idem = match domain::idempotency_key(&h) {
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "Idempotency-Key required").into_response(),
     };
@@ -330,19 +296,9 @@ async fn add_budget_line(
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "idempotency conflict").into_response(),
     };
-    if let IdempotencyResult::Replay(status, b) = claim {
-        return (
-            StatusCode::from_u16(status).unwrap_or(StatusCode::OK),
-            Json(b.clone()),
-        )
-            .into_response();
-    }
-    let IdempotencyResult::New(iid) = claim else {
-        return domain::error_response(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "idempotency outcome unavailable",
-        )
-        .into_response();
+    let iid = match claim.into_new_id() {
+        Ok(value) => value,
+        Err(response) => return response,
     };
     let b = sqlx::query("SELECT status FROM budgets WHERE tenant_id=$1 AND id=$2 FOR UPDATE")
         .bind(p.tenant_id)
@@ -432,7 +388,7 @@ async fn approve_budget(
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "authorization failed").into_response(),
     };
-    let idem = match key(&h) {
+    let idem = match domain::idempotency_key(&h) {
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "Idempotency-Key required").into_response(),
     };
@@ -449,19 +405,9 @@ async fn approve_budget(
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "idempotency conflict").into_response(),
     };
-    if let IdempotencyResult::Replay(status, b) = claim {
-        return (
-            StatusCode::from_u16(status).unwrap_or(StatusCode::OK),
-            Json(b.clone()),
-        )
-            .into_response();
-    }
-    let IdempotencyResult::New(iid) = claim else {
-        return domain::error_response(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "idempotency outcome unavailable",
-        )
-        .into_response();
+    let iid = match claim.into_new_id() {
+        Ok(value) => value,
+        Err(response) => return response,
     };
     let b = sqlx::query("SELECT status FROM budgets WHERE tenant_id=$1 AND id=$2 FOR UPDATE")
         .bind(p.tenant_id)
@@ -544,7 +490,7 @@ async fn lock_budget(
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "authorization failed").into_response(),
     };
-    let idem = match key(&h) {
+    let idem = match domain::idempotency_key(&h) {
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "Idempotency-Key required").into_response(),
     };
@@ -561,19 +507,9 @@ async fn lock_budget(
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "idempotency conflict").into_response(),
     };
-    if let IdempotencyResult::Replay(status, b) = claim {
-        return (
-            StatusCode::from_u16(status).unwrap_or(StatusCode::OK),
-            Json(b.clone()),
-        )
-            .into_response();
-    }
-    let IdempotencyResult::New(iid) = claim else {
-        return domain::error_response(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "idempotency outcome unavailable",
-        )
-        .into_response();
+    let iid = match claim.into_new_id() {
+        Ok(value) => value,
+        Err(response) => return response,
     };
     let b = sqlx::query("SELECT status FROM budgets WHERE tenant_id=$1 AND id=$2 FOR UPDATE")
         .bind(p.tenant_id)
@@ -760,7 +696,7 @@ async fn create_encumbrance(
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "authorization failed").into_response(),
     };
-    let idem = match key(&h) {
+    let idem = match domain::idempotency_key(&h) {
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "Idempotency-Key required").into_response(),
     };
@@ -784,19 +720,9 @@ async fn create_encumbrance(
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "idempotency conflict").into_response(),
     };
-    if let IdempotencyResult::Replay(status, b) = claim {
-        return (
-            StatusCode::from_u16(status).unwrap_or(StatusCode::OK),
-            Json(b.clone()),
-        )
-            .into_response();
-    }
-    let IdempotencyResult::New(iid) = claim else {
-        return domain::error_response(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "idempotency outcome unavailable",
-        )
-        .into_response();
+    let iid = match claim.into_new_id() {
+        Ok(value) => value,
+        Err(response) => return response,
     };
     let b = sqlx::query("SELECT status FROM budgets WHERE tenant_id=$1 AND id=$2 FOR UPDATE")
         .bind(p.tenant_id)
@@ -878,7 +804,7 @@ async fn add_encumbrance_line(
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "authorization failed").into_response(),
     };
-    let idem = match key(&h) {
+    let idem = match domain::idempotency_key(&h) {
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "Idempotency-Key required").into_response(),
     };
@@ -903,19 +829,9 @@ async fn add_encumbrance_line(
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "idempotency conflict").into_response(),
     };
-    if let IdempotencyResult::Replay(status, b) = claim {
-        return (
-            StatusCode::from_u16(status).unwrap_or(StatusCode::OK),
-            Json(b.clone()),
-        )
-            .into_response();
-    }
-    let IdempotencyResult::New(iid) = claim else {
-        return domain::error_response(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "idempotency outcome unavailable",
-        )
-        .into_response();
+    let iid = match claim.into_new_id() {
+        Ok(value) => value,
+        Err(response) => return response,
     };
     let e = sqlx::query(
         "SELECT status,budget_id FROM encumbrances WHERE tenant_id=$1 AND id=$2 FOR UPDATE",

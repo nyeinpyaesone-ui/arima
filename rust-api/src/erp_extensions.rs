@@ -10,19 +10,9 @@ use serde_json::{Value, json};
 use sqlx::{PgPool, Row};
 use uuid::Uuid;
 
-use crate::{
-    AppState,
-    domain::{self, IdempotencyResult},
-};
+use crate::{AppState, domain};
 
-fn idempotency_key(headers: &HeaderMap) -> Result<&str, StatusCode> {
-    headers
-        .get("idempotency-key")
-        .and_then(|v| v.to_str().ok())
-        .map(str::trim)
-        .filter(|v| (8..=200).contains(&v.len()))
-        .ok_or(StatusCode::BAD_REQUEST)
-}
+use crate::validation::{positive_decimal, valid_text};
 
 async fn pool(state: &AppState) -> Result<PgPool, Response> {
     state.database.clone().ok_or_else(|| {
@@ -69,37 +59,6 @@ async fn enqueue_outbox(
         .bind(Uuid::new_v4()).bind(tenant).bind(event_type).bind(aggregate_type).bind(aggregate_id).bind(payload)
         .execute(&mut **tx).await?;
     Ok(())
-}
-
-fn replay(claim: IdempotencyResult) -> Result<Uuid, Response> {
-    match claim {
-        IdempotencyResult::New(id) => Ok(id),
-        IdempotencyResult::Replay(status, body) => Err((
-            StatusCode::from_u16(status).unwrap_or(StatusCode::OK),
-            Json(body),
-        )
-            .into_response()),
-    }
-}
-
-fn valid_text(value: &str, max: usize) -> bool {
-    !value.trim().is_empty() && value.trim().len() <= max
-}
-
-fn valid_quantity(value: &str) -> bool {
-    if value.is_empty() || value.starts_with('-') || value.starts_with('+') {
-        return false;
-    }
-    let mut parts = value.split('.');
-    let whole = parts.next().unwrap_or_default();
-    let fraction = parts.next();
-    parts.next().is_none()
-        && !whole.is_empty()
-        && whole.len() <= 16
-        && whole.bytes().all(|b| b.is_ascii_digit())
-        && fraction
-            .is_none_or(|f| !f.is_empty() && f.len() <= 4 && f.bytes().all(|b| b.is_ascii_digit()))
-        && value.bytes().any(|b| b.is_ascii_digit() && b != b'0')
 }
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -221,7 +180,7 @@ async fn create_employee(
         Ok(v) => v,
         Err(e) => return e,
     };
-    let key = match idempotency_key(&headers) {
+    let key = match domain::idempotency_key(&headers) {
         Ok(v) => v,
         Err(_) => {
             return domain::error_response(
@@ -257,7 +216,7 @@ async fn create_employee(
         Ok(v) => v,
         Err(s) => return domain::error_response(s, "idempotency conflict"),
     };
-    let idem = match replay(claim) {
+    let idem = match claim.into_new_id() {
         Ok(v) => v,
         Err(r) => return r,
     };
@@ -352,7 +311,7 @@ async fn record_attendance(
         Ok(v) => v,
         Err(e) => return e,
     };
-    let key = match idempotency_key(&headers) {
+    let key = match domain::idempotency_key(&headers) {
         Ok(v) => v,
         Err(_) => {
             return domain::error_response(
@@ -390,7 +349,7 @@ async fn record_attendance(
         Ok(v) => v,
         Err(s) => return domain::error_response(s, "idempotency conflict"),
     };
-    let idem = match replay(claim) {
+    let idem = match claim.into_new_id() {
         Ok(v) => v,
         Err(r) => return r,
     };
@@ -479,7 +438,7 @@ async fn create_bom(
         Ok(v) => v,
         Err(e) => return e,
     };
-    let key = match idempotency_key(&headers) {
+    let key = match domain::idempotency_key(&headers) {
         Ok(v) => v,
         Err(_) => {
             return domain::error_response(
@@ -490,11 +449,11 @@ async fn create_bom(
     };
     if !valid_text(&input.code, 48)
         || !valid_text(&input.name, 180)
-        || !valid_quantity(&input.output_quantity)
+        || !positive_decimal(&input.output_quantity)
         || input.lines.is_empty()
         || input.lines.len() > 500
         || input.lines.iter().any(|l| {
-            !valid_quantity(&l.quantity)
+            !positive_decimal(&l.quantity)
                 || (!l.scrap_percent.is_empty() && !valid_nonnegative_percent(&l.scrap_percent))
         })
     {
@@ -529,7 +488,7 @@ async fn create_bom(
         Ok(v) => v,
         Err(s) => return domain::error_response(s, "idempotency conflict"),
     };
-    let idem = match replay(claim) {
+    let idem = match claim.into_new_id() {
         Ok(v) => v,
         Err(r) => return r,
     };
@@ -621,7 +580,7 @@ async fn activate_bom(
         Ok(v) => v,
         Err(e) => return e,
     };
-    let key = match idempotency_key(&headers) {
+    let key = match domain::idempotency_key(&headers) {
         Ok(v) => v,
         Err(_) => {
             return domain::error_response(
@@ -643,7 +602,7 @@ async fn activate_bom(
         Ok(v) => v,
         Err(s) => return domain::error_response(s, "idempotency conflict"),
     };
-    let idem = match replay(claim) {
+    let idem = match claim.into_new_id() {
         Ok(v) => v,
         Err(r) => return r,
     };
@@ -794,7 +753,7 @@ async fn create_work_order(
         Ok(v) => v,
         Err(e) => return e,
     };
-    let key = match idempotency_key(&headers) {
+    let key = match domain::idempotency_key(&headers) {
         Ok(v) => v,
         Err(_) => {
             return domain::error_response(
@@ -804,7 +763,7 @@ async fn create_work_order(
         }
     };
     if !valid_text(&input.order_number, 48)
-        || !valid_quantity(&input.planned_quantity)
+        || !positive_decimal(&input.planned_quantity)
         || input
             .planned_start
             .as_deref()
@@ -832,7 +791,7 @@ async fn create_work_order(
         Ok(v) => v,
         Err(s) => return domain::error_response(s, "idempotency conflict"),
     };
-    let idem = match replay(claim) {
+    let idem = match claim.into_new_id() {
         Ok(v) => v,
         Err(r) => return r,
     };
@@ -909,7 +868,7 @@ async fn release_work_order(
         Ok(v) => v,
         Err(e) => return e,
     };
-    let key = match idempotency_key(&headers) {
+    let key = match domain::idempotency_key(&headers) {
         Ok(v) => v,
         Err(_) => {
             return domain::error_response(
@@ -931,7 +890,7 @@ async fn release_work_order(
         Ok(v) => v,
         Err(s) => return domain::error_response(s, "idempotency conflict"),
     };
-    let idem = match replay(claim) {
+    let idem = match claim.into_new_id() {
         Ok(v) => v,
         Err(r) => return r,
     };
@@ -1052,11 +1011,11 @@ mod tests {
     use super::*;
     #[test]
     fn rejects_nonpositive_or_exponent_quantities() {
-        assert!(valid_quantity("1.2500"));
-        assert!(!valid_quantity("0"));
-        assert!(!valid_quantity("-1"));
-        assert!(!valid_quantity("1e3"));
-        assert!(!valid_quantity("1.00000"));
+        assert!(positive_decimal("1.2500"));
+        assert!(!positive_decimal("0"));
+        assert!(!positive_decimal("-1"));
+        assert!(!positive_decimal("1e3"));
+        assert!(!positive_decimal("1.00000"));
     }
     #[test]
     fn validates_iso_date_and_timestamp_shapes() {

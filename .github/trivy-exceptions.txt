@@ -3,7 +3,7 @@
 #
 # Every CVE listed below has a matching exception record in
 # .github/security-exceptions.md (2026-12-21 batch: owner-approved via PR #129;
-# the 2026-12-29 glibc entry is pending owner review — see its record there).
+# the 2026-12-29 glibc entry: owner-approved via PR #175 — see its record there).
 # Do not add entries without a record there and an explicit owner review.
 # Expiry for all entries: 2027-06-30 — review before expiry; remove or renew explicitly.
 #

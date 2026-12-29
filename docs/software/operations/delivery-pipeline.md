@@ -33,8 +33,8 @@ state; update the pointers, not the rules, when ownership moves.
 - Parallel gates: `dependency-security.yml` (dependency changes, weekly,
   manual), `secret-scan.yml` (checksum-pinned gitleaks, full history),
   `security-scans.yml`, `redis-qualification.yml`, `php-integration.yml`.
-- `rust-clippy.yml` / `hadolint.yml` are advisory SARIF templates, not
-  qualification gates (`github-actions.md`).
+- `rust-clippy.yml` is an advisory SARIF template, not a qualification
+  gate (`github-actions.md`); `hadolint.yml` was removed.
 - `main` protection requires the checks named in `github-actions.md`
   §Repository settings; re-verify ruleset enforcement via the GitHub API
   before relying on a merge gate.

@@ -17,9 +17,9 @@ pub(super) async fn create_purchase_order(
     headers: HeaderMap,
     Json(input): Json<PurchaseOrderInput>,
 ) -> impl IntoResponse {
-    let Some(pool) = state.database else {
-        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable")
-            .into_response();
+    let pool = match domain::require_database(&state) {
+        Ok(pool) => pool,
+        Err(response) => return response,
     };
     let principal =
         match domain::authorize(&headers, &pool, "procurement.purchase_orders.create").await {
@@ -28,11 +28,9 @@ pub(super) async fn create_purchase_order(
                 return domain::error_response(status, "authorization failed").into_response();
             }
         };
-    let key = match domain::idempotency_key(&headers) {
+    let key = match domain::require_idempotency_key(&headers, "Idempotency-Key required") {
         Ok(value) => value,
-        Err(status) => {
-            return domain::error_response(status, "Idempotency-Key required").into_response();
-        }
+        Err(response) => return response,
     };
     if input.order_number.trim().is_empty()
         || input.order_number.trim().chars().count() > 48
@@ -70,13 +68,14 @@ pub(super) async fn create_purchase_order(
                 return domain::error_response(status, "authorization failed").into_response();
             }
         };
-    let claim = match domain::claim_idempotency(&mut tx, principal.tenant_id, key, &request).await {
-        Ok(value) => value,
-        Err(status) => {
-            return domain::error_response(status, "idempotency conflict").into_response();
-        }
-    };
-    let idem_id = match claim.into_new_id() {
+    let idem_id = match domain::claim_idempotency_or_replay(
+        &mut tx,
+        principal.tenant_id,
+        key,
+        &request,
+    )
+    .await
+    {
         Ok(value) => value,
         Err(response) => return response,
     };
@@ -160,9 +159,9 @@ pub(super) async fn list_purchase_orders(
     State(state): State<AppState>,
     headers: HeaderMap,
 ) -> impl IntoResponse {
-    let Some(pool) = state.database else {
-        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable")
-            .into_response();
+    let pool = match domain::require_database(&state) {
+        Ok(pool) => pool,
+        Err(response) => return response,
     };
     let principal =
         match domain::authorize(&headers, &pool, "procurement.purchase_orders.read").await {
@@ -201,9 +200,9 @@ pub(super) async fn get_purchase_order(
     State(state): State<AppState>,
     headers: HeaderMap,
 ) -> impl IntoResponse {
-    let Some(pool) = state.database else {
-        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable")
-            .into_response();
+    let pool = match domain::require_database(&state) {
+        Ok(pool) => pool,
+        Err(response) => return response,
     };
     let principal =
         match domain::authorize(&headers, &pool, "procurement.purchase_orders.read").await {
@@ -287,9 +286,9 @@ pub(super) async fn approve_purchase_order(
     State(state): State<AppState>,
     headers: HeaderMap,
 ) -> impl IntoResponse {
-    let Some(pool) = state.database else {
-        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable")
-            .into_response();
+    let pool = match domain::require_database(&state) {
+        Ok(pool) => pool,
+        Err(response) => return response,
     };
     let principal =
         match domain::authorize(&headers, &pool, "procurement.purchase_orders.approve").await {
@@ -298,11 +297,9 @@ pub(super) async fn approve_purchase_order(
                 return domain::error_response(status, "authorization failed").into_response();
             }
         };
-    let key = match domain::idempotency_key(&headers) {
+    let key = match domain::require_idempotency_key(&headers, "Idempotency-Key required") {
         Ok(value) => value,
-        Err(status) => {
-            return domain::error_response(status, "Idempotency-Key required").into_response();
-        }
+        Err(response) => return response,
     };
     let request = json!({"purchase_order_id":order_id,"action":"approve"});
     let mut tx = match domain::begin_tenant(&pool, principal.tenant_id).await {
@@ -318,13 +315,14 @@ pub(super) async fn approve_purchase_order(
                 return domain::error_response(status, "authorization failed").into_response();
             }
         };
-    let claim = match domain::claim_idempotency(&mut tx, principal.tenant_id, key, &request).await {
-        Ok(value) => value,
-        Err(status) => {
-            return domain::error_response(status, "idempotency conflict").into_response();
-        }
-    };
-    let idem_id = match claim.into_new_id() {
+    let idem_id = match domain::claim_idempotency_or_replay(
+        &mut tx,
+        principal.tenant_id,
+        key,
+        &request,
+    )
+    .await
+    {
         Ok(value) => value,
         Err(response) => return response,
     };

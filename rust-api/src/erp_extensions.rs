@@ -14,12 +14,6 @@ use crate::{AppState, domain};
 
 use crate::validation::{positive_decimal, valid_text};
 
-async fn pool(state: &AppState) -> Result<PgPool, Response> {
-    state.database.clone().ok_or_else(|| {
-        domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable")
-    })
-}
-
 async fn begin<'a>(
     pool: &'a PgPool,
     tenant: Uuid,
@@ -137,9 +131,9 @@ pub(crate) fn routes() -> Router<AppState> {
 }
 
 async fn list_employees(State(state): State<AppState>, headers: HeaderMap) -> Response {
-    let pool = match pool(&state).await {
-        Ok(v) => v,
-        Err(e) => return e,
+    let pool = match domain::require_database(&state) {
+        Ok(pool) => pool,
+        Err(response) => return response,
     };
     let principal = match actor(&headers, &pool, "people.employees.read").await {
         Ok(v) => v,
@@ -172,22 +166,17 @@ async fn create_employee(
     headers: HeaderMap,
     Json(input): Json<EmployeeInput>,
 ) -> Response {
-    let pool = match pool(&state).await {
-        Ok(v) => v,
-        Err(e) => return e,
+    let pool = match domain::require_database(&state) {
+        Ok(pool) => pool,
+        Err(response) => return response,
     };
     let principal = match actor(&headers, &pool, "people.employees.create").await {
         Ok(v) => v,
         Err(e) => return e,
     };
-    let key = match domain::idempotency_key(&headers) {
-        Ok(v) => v,
-        Err(_) => {
-            return domain::error_response(
-                StatusCode::BAD_REQUEST,
-                "valid Idempotency-Key required",
-            );
-        }
+    let key = match domain::require_idempotency_key(&headers, "valid Idempotency-Key required") {
+        Ok(value) => value,
+        Err(response) => return response,
     };
     if !valid_text(&input.employee_number, 40)
         || !valid_text(&input.first_name, 100)
@@ -212,13 +201,10 @@ async fn create_employee(
         Ok(v) => v,
         Err(e) => return e,
     };
-    let claim = match domain::claim_idempotency(&mut tx, p.tenant_id, key, &request).await {
-        Ok(v) => v,
-        Err(s) => return domain::error_response(s, "idempotency conflict"),
-    };
-    let idem = match claim.into_new_id() {
-        Ok(v) => v,
-        Err(r) => return r,
+    let idem = match domain::claim_idempotency_or_replay(&mut tx, p.tenant_id, key, &request).await
+    {
+        Ok(value) => value,
+        Err(response) => return response,
     };
     let id = Uuid::new_v4();
     let result = sqlx::query("INSERT INTO employees(id,tenant_id,employee_number,first_name,last_name,email,phone,department,job_title,hire_date,created_by) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::date,$11)")
@@ -269,9 +255,9 @@ async fn create_employee(
 }
 
 async fn list_attendance(State(state): State<AppState>, headers: HeaderMap) -> Response {
-    let pool = match pool(&state).await {
-        Ok(v) => v,
-        Err(e) => return e,
+    let pool = match domain::require_database(&state) {
+        Ok(pool) => pool,
+        Err(response) => return response,
     };
     let principal = match actor(&headers, &pool, "people.attendance.read").await {
         Ok(v) => v,
@@ -303,22 +289,17 @@ async fn record_attendance(
     headers: HeaderMap,
     Json(input): Json<AttendanceInput>,
 ) -> Response {
-    let pool = match pool(&state).await {
-        Ok(v) => v,
-        Err(e) => return e,
+    let pool = match domain::require_database(&state) {
+        Ok(pool) => pool,
+        Err(response) => return response,
     };
     let principal = match actor(&headers, &pool, "people.attendance.create").await {
         Ok(v) => v,
         Err(e) => return e,
     };
-    let key = match domain::idempotency_key(&headers) {
-        Ok(v) => v,
-        Err(_) => {
-            return domain::error_response(
-                StatusCode::BAD_REQUEST,
-                "valid Idempotency-Key required",
-            );
-        }
+    let key = match domain::require_idempotency_key(&headers, "valid Idempotency-Key required") {
+        Ok(value) => value,
+        Err(response) => return response,
     };
     if chrono_date_invalid(&input.work_date)
         || chrono_timestamp_invalid(&input.clock_in_at)
@@ -345,13 +326,10 @@ async fn record_attendance(
         Ok(v) => v,
         Err(e) => return e,
     };
-    let claim = match domain::claim_idempotency(&mut tx, p.tenant_id, key, &request).await {
-        Ok(v) => v,
-        Err(s) => return domain::error_response(s, "idempotency conflict"),
-    };
-    let idem = match claim.into_new_id() {
-        Ok(v) => v,
-        Err(r) => return r,
+    let idem = match domain::claim_idempotency_or_replay(&mut tx, p.tenant_id, key, &request).await
+    {
+        Ok(value) => value,
+        Err(response) => return response,
     };
     let id = Uuid::new_v4();
     let inserted = sqlx::query("INSERT INTO attendance_entries(id,tenant_id,employee_id,work_date,clock_in_at,clock_out_at,note,recorded_by) SELECT $1,$2,e.id,$4::date,$5::timestamptz,$6::timestamptz,$7,$8 FROM employees e WHERE e.tenant_id=$2 AND e.id=$3 AND e.employment_status='ACTIVE'")
@@ -401,9 +379,9 @@ async fn record_attendance(
 }
 
 async fn list_boms(State(state): State<AppState>, headers: HeaderMap) -> Response {
-    let pool = match pool(&state).await {
-        Ok(v) => v,
-        Err(e) => return e,
+    let pool = match domain::require_database(&state) {
+        Ok(pool) => pool,
+        Err(response) => return response,
     };
     let principal = match actor(&headers, &pool, "manufacturing.boms.read").await {
         Ok(v) => v,
@@ -430,22 +408,17 @@ async fn create_bom(
     headers: HeaderMap,
     Json(input): Json<BomInput>,
 ) -> Response {
-    let pool = match pool(&state).await {
-        Ok(v) => v,
-        Err(e) => return e,
+    let pool = match domain::require_database(&state) {
+        Ok(pool) => pool,
+        Err(response) => return response,
     };
     let principal = match actor(&headers, &pool, "manufacturing.boms.create").await {
         Ok(v) => v,
         Err(e) => return e,
     };
-    let key = match domain::idempotency_key(&headers) {
-        Ok(v) => v,
-        Err(_) => {
-            return domain::error_response(
-                StatusCode::BAD_REQUEST,
-                "valid Idempotency-Key required",
-            );
-        }
+    let key = match domain::require_idempotency_key(&headers, "valid Idempotency-Key required") {
+        Ok(value) => value,
+        Err(response) => return response,
     };
     if !valid_text(&input.code, 48)
         || !valid_text(&input.name, 180)
@@ -484,13 +457,10 @@ async fn create_bom(
         Ok(v) => v,
         Err(e) => return e,
     };
-    let claim = match domain::claim_idempotency(&mut tx, p.tenant_id, key, &request).await {
-        Ok(v) => v,
-        Err(s) => return domain::error_response(s, "idempotency conflict"),
-    };
-    let idem = match claim.into_new_id() {
-        Ok(v) => v,
-        Err(r) => return r,
+    let idem = match domain::claim_idempotency_or_replay(&mut tx, p.tenant_id, key, &request).await
+    {
+        Ok(value) => value,
+        Err(response) => return response,
     };
     let id = Uuid::new_v4();
     // Verify the output item belongs to this tenant before inserting the BOM.
@@ -572,22 +542,17 @@ async fn activate_bom(
     headers: HeaderMap,
     Path(id): Path<Uuid>,
 ) -> Response {
-    let pool = match pool(&state).await {
-        Ok(v) => v,
-        Err(e) => return e,
+    let pool = match domain::require_database(&state) {
+        Ok(pool) => pool,
+        Err(response) => return response,
     };
     let principal = match actor(&headers, &pool, "manufacturing.boms.activate").await {
         Ok(v) => v,
         Err(e) => return e,
     };
-    let key = match domain::idempotency_key(&headers) {
-        Ok(v) => v,
-        Err(_) => {
-            return domain::error_response(
-                StatusCode::BAD_REQUEST,
-                "valid Idempotency-Key required",
-            );
-        }
+    let key = match domain::require_idempotency_key(&headers, "valid Idempotency-Key required") {
+        Ok(value) => value,
+        Err(response) => return response,
     };
     let request = json!({"action":"activate_bom","id":id});
     let mut tx = match begin(&pool, principal.tenant_id).await {
@@ -598,13 +563,10 @@ async fn activate_bom(
         Ok(v) => v,
         Err(e) => return e,
     };
-    let claim = match domain::claim_idempotency(&mut tx, p.tenant_id, key, &request).await {
-        Ok(v) => v,
-        Err(s) => return domain::error_response(s, "idempotency conflict"),
-    };
-    let idem = match claim.into_new_id() {
-        Ok(v) => v,
-        Err(r) => return r,
+    let idem = match domain::claim_idempotency_or_replay(&mut tx, p.tenant_id, key, &request).await
+    {
+        Ok(value) => value,
+        Err(response) => return response,
     };
     // Serialize BOM activations within a tenant so concurrent activations cannot create a cycle.
     if sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1::text,0))")
@@ -716,9 +678,9 @@ async fn activate_bom(
 }
 
 async fn list_work_orders(State(state): State<AppState>, headers: HeaderMap) -> Response {
-    let pool = match pool(&state).await {
-        Ok(v) => v,
-        Err(e) => return e,
+    let pool = match domain::require_database(&state) {
+        Ok(pool) => pool,
+        Err(response) => return response,
     };
     let principal = match actor(&headers, &pool, "manufacturing.work_orders.read").await {
         Ok(v) => v,
@@ -745,22 +707,17 @@ async fn create_work_order(
     headers: HeaderMap,
     Json(input): Json<WorkOrderInput>,
 ) -> Response {
-    let pool = match pool(&state).await {
-        Ok(v) => v,
-        Err(e) => return e,
+    let pool = match domain::require_database(&state) {
+        Ok(pool) => pool,
+        Err(response) => return response,
     };
     let principal = match actor(&headers, &pool, "manufacturing.work_orders.create").await {
         Ok(v) => v,
         Err(e) => return e,
     };
-    let key = match domain::idempotency_key(&headers) {
-        Ok(v) => v,
-        Err(_) => {
-            return domain::error_response(
-                StatusCode::BAD_REQUEST,
-                "valid Idempotency-Key required",
-            );
-        }
+    let key = match domain::require_idempotency_key(&headers, "valid Idempotency-Key required") {
+        Ok(value) => value,
+        Err(response) => return response,
     };
     if !valid_text(&input.order_number, 48)
         || !positive_decimal(&input.planned_quantity)
@@ -787,13 +744,10 @@ async fn create_work_order(
         Ok(v) => v,
         Err(e) => return e,
     };
-    let claim = match domain::claim_idempotency(&mut tx, p.tenant_id, key, &request).await {
-        Ok(v) => v,
-        Err(s) => return domain::error_response(s, "idempotency conflict"),
-    };
-    let idem = match claim.into_new_id() {
-        Ok(v) => v,
-        Err(r) => return r,
+    let idem = match domain::claim_idempotency_or_replay(&mut tx, p.tenant_id, key, &request).await
+    {
+        Ok(value) => value,
+        Err(response) => return response,
     };
     let bom=sqlx::query("SELECT output_item_id,status FROM bills_of_material WHERE tenant_id=$1 AND id=$2 FOR UPDATE")
         .bind(p.tenant_id).bind(input.bom_id).fetch_optional(&mut *tx).await;
@@ -860,22 +814,17 @@ async fn release_work_order(
     headers: HeaderMap,
     Path(id): Path<Uuid>,
 ) -> Response {
-    let pool = match pool(&state).await {
-        Ok(v) => v,
-        Err(e) => return e,
+    let pool = match domain::require_database(&state) {
+        Ok(pool) => pool,
+        Err(response) => return response,
     };
     let principal = match actor(&headers, &pool, "manufacturing.work_orders.release").await {
         Ok(v) => v,
         Err(e) => return e,
     };
-    let key = match domain::idempotency_key(&headers) {
-        Ok(v) => v,
-        Err(_) => {
-            return domain::error_response(
-                StatusCode::BAD_REQUEST,
-                "valid Idempotency-Key required",
-            );
-        }
+    let key = match domain::require_idempotency_key(&headers, "valid Idempotency-Key required") {
+        Ok(value) => value,
+        Err(response) => return response,
     };
     let request = json!({"action":"release_work_order","id":id});
     let mut tx = match begin(&pool, principal.tenant_id).await {
@@ -886,13 +835,10 @@ async fn release_work_order(
         Ok(v) => v,
         Err(e) => return e,
     };
-    let claim = match domain::claim_idempotency(&mut tx, p.tenant_id, key, &request).await {
-        Ok(v) => v,
-        Err(s) => return domain::error_response(s, "idempotency conflict"),
-    };
-    let idem = match claim.into_new_id() {
-        Ok(v) => v,
-        Err(r) => return r,
+    let idem = match domain::claim_idempotency_or_replay(&mut tx, p.tenant_id, key, &request).await
+    {
+        Ok(value) => value,
+        Err(response) => return response,
     };
     let row = sqlx::query("SELECT status FROM work_orders WHERE tenant_id=$1 AND id=$2 FOR UPDATE")
         .bind(p.tenant_id)
@@ -958,9 +904,9 @@ async fn release_work_order(
 }
 
 async fn list_outbox(State(state): State<AppState>, headers: HeaderMap) -> Response {
-    let pool = match pool(&state).await {
-        Ok(v) => v,
-        Err(e) => return e,
+    let pool = match domain::require_database(&state) {
+        Ok(pool) => pool,
+        Err(response) => return response,
     };
     let principal = match actor(&headers, &pool, "integrations.outbox.read").await {
         Ok(v) => v,

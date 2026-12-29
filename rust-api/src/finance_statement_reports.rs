@@ -46,8 +46,9 @@ async fn income_statement(
     headers: HeaderMap,
     Query(query): Query<StatementQuery>,
 ) -> Response {
-    let Some(pool) = state.database else {
-        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+    let pool = match domain::require_database(&state) {
+        Ok(pool) => pool,
+        Err(response) => return response,
     };
     let (tenant_id, _, mut tx) = match authorized(&pool, &headers).await {
         Ok(value) => value,
@@ -176,8 +177,9 @@ async fn balance_sheet(
     headers: HeaderMap,
     Query(query): Query<StatementQuery>,
 ) -> Response {
-    let Some(pool) = state.database else {
-        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+    let pool = match domain::require_database(&state) {
+        Ok(pool) => pool,
+        Err(response) => return response,
     };
     let (tenant_id, _, mut tx) = match authorized(&pool, &headers).await {
         Ok(value) => value,
@@ -278,8 +280,9 @@ async fn account_activity(
     Path(account_id): Path<Uuid>,
     Query(query): Query<StatementQuery>,
 ) -> Response {
-    let Some(pool) = state.database else {
-        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+    let pool = match domain::require_database(&state) {
+        Ok(pool) => pool,
+        Err(response) => return response,
     };
     let (tenant_id, _, mut tx) = match authorized(&pool, &headers).await {
         Ok(value) => value,

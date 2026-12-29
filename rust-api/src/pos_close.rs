@@ -40,16 +40,17 @@ async fn close_session(
     Path(session_id): Path<Uuid>,
     Json(input): Json<CloseSessionInput>,
 ) -> Response {
-    let Some(pool) = state.database else {
-        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+    let pool = match domain::require_database(&state) {
+        Ok(pool) => pool,
+        Err(response) => return response,
     };
     let principal = match domain::authorize(&headers, &pool, "pos.sessions.close").await {
         Ok(value) => value,
         Err(status) => return domain::error_response(status, "authorization failed"),
     };
-    let key = match domain::idempotency_key(&headers) {
+    let key = match domain::require_idempotency_key(&headers, "valid Idempotency-Key required") {
         Ok(value) => value,
-        Err(status) => return domain::error_response(status, "valid Idempotency-Key required"),
+        Err(response) => return response,
     };
     if !nonnegative_decimal(&input.closing_cash)
         || input.note.as_ref().is_some_and(|v| v.len() > 500)
@@ -73,14 +74,11 @@ async fn close_session(
         Ok(value) => value,
         Err(status) => return domain::error_response(status, "authorization failed"),
     };
-    let claim = match domain::claim_idempotency(&mut tx, actor.tenant_id, key, &request).await {
-        Ok(value) => value,
-        Err(status) => return domain::error_response(status, "idempotency conflict"),
-    };
-    let idempotency_id = match claim.into_new_id() {
-        Ok(value) => value,
-        Err(response) => return response,
-    };
+    let idempotency_id =
+        match domain::claim_idempotency_or_replay(&mut tx, actor.tenant_id, key, &request).await {
+            Ok(value) => value,
+            Err(response) => return response,
+        };
 
     let session = sqlx::query(
         "SELECT status, opening_float::text FROM pos_sessions WHERE tenant_id=$1 AND id=$2 FOR UPDATE",
@@ -189,16 +187,17 @@ async fn accept_tender(
     headers: HeaderMap,
     Path(tender_id): Path<Uuid>,
 ) -> Response {
-    let Some(pool) = state.database else {
-        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+    let pool = match domain::require_database(&state) {
+        Ok(pool) => pool,
+        Err(response) => return response,
     };
     let principal = match domain::authorize(&headers, &pool, "pos.tenders.accept").await {
         Ok(value) => value,
         Err(status) => return domain::error_response(status, "authorization failed"),
     };
-    let key = match domain::idempotency_key(&headers) {
+    let key = match domain::require_idempotency_key(&headers, "valid Idempotency-Key required") {
         Ok(value) => value,
-        Err(status) => return domain::error_response(status, "valid Idempotency-Key required"),
+        Err(response) => return response,
     };
     let request = json!({"tender_id": tender_id, "action": "accept"});
     let mut tx = match domain::begin_tenant(&pool, principal.tenant_id).await {
@@ -209,14 +208,11 @@ async fn accept_tender(
         Ok(value) => value,
         Err(status) => return domain::error_response(status, "authorization failed"),
     };
-    let claim = match domain::claim_idempotency(&mut tx, actor.tenant_id, key, &request).await {
-        Ok(value) => value,
-        Err(status) => return domain::error_response(status, "idempotency conflict"),
-    };
-    let idempotency_id = match claim.into_new_id() {
-        Ok(value) => value,
-        Err(response) => return response,
-    };
+    let idempotency_id =
+        match domain::claim_idempotency_or_replay(&mut tx, actor.tenant_id, key, &request).await {
+            Ok(value) => value,
+            Err(response) => return response,
+        };
 
     let row = sqlx::query(
         "SELECT t.status AS tender_status, t.tender_type, t.amount::text AS tender_amount, t.sale_id,          s.status AS sale_status, s.session_id, s.total_amount::text AS total_amount,          ps.status AS session_status, r.warehouse_id          FROM pos_tenders t          JOIN pos_sales s ON s.tenant_id=t.tenant_id AND s.id=t.sale_id          JOIN pos_sessions ps ON ps.tenant_id=s.tenant_id AND ps.id=s.session_id          JOIN pos_registers r ON r.tenant_id=ps.tenant_id AND r.id=ps.register_id          WHERE t.tenant_id=$1 AND t.id=$2 FOR UPDATE OF t,s,ps",
@@ -389,16 +385,17 @@ async fn create_cash_movement(
     Path(session_id): Path<Uuid>,
     Json(input): Json<CashMovementInput>,
 ) -> Response {
-    let Some(pool) = state.database else {
-        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+    let pool = match domain::require_database(&state) {
+        Ok(pool) => pool,
+        Err(response) => return response,
     };
     let principal = match domain::authorize(&headers, &pool, "pos.cash_movements.create").await {
         Ok(value) => value,
         Err(status) => return domain::error_response(status, "authorization failed"),
     };
-    let key = match domain::idempotency_key(&headers) {
+    let key = match domain::require_idempotency_key(&headers, "valid Idempotency-Key required") {
         Ok(value) => value,
-        Err(status) => return domain::error_response(status, "valid Idempotency-Key required"),
+        Err(response) => return response,
     };
     if !matches!(
         input.movement_type.as_str(),
@@ -425,14 +422,11 @@ async fn create_cash_movement(
         Ok(value) => value,
         Err(status) => return domain::error_response(status, "authorization failed"),
     };
-    let claim = match domain::claim_idempotency(&mut tx, actor.tenant_id, key, &request).await {
-        Ok(value) => value,
-        Err(status) => return domain::error_response(status, "idempotency conflict"),
-    };
-    let idempotency_id = match claim.into_new_id() {
-        Ok(value) => value,
-        Err(response) => return response,
-    };
+    let idempotency_id =
+        match domain::claim_idempotency_or_replay(&mut tx, actor.tenant_id, key, &request).await {
+            Ok(value) => value,
+            Err(response) => return response,
+        };
     let session =
         sqlx::query("SELECT status FROM pos_sessions WHERE tenant_id=$1 AND id=$2 FOR UPDATE")
             .bind(actor.tenant_id)

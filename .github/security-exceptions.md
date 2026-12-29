@@ -111,3 +111,26 @@ Common record fields for all seven exceptions below (each per-CVE record adds on
 | Advisory / finding | CVE-2026-9538 / perl-Archive-Tar denial of service, `Trivy` |
 | Severity | HIGH — Debian status `fix_deferred` |
 | Justification | Perl is not used by the runtime services in either image |
+
+## Active exceptions — Trivy base-image findings (added 2026-12-29)
+
+The same digest-pinned `debian:bookworm-slim` runtime base (digest `sha256:8fc23199a66929a35c183c2592c022cd5a99f07fd512fc0e1b9cee4b7329fe2c`, debian 12.15) carries one further advisory for which Debian has published no fix (`vulnerable` in every release, including the security update). It was surfaced by the container vulnerability scan on PR #169 (the only open dependabot PR touching `rust-api/Cargo.lock`) and confirmed failing on `main` push scans on 2026-12-23 and 2026-12-27 — it is a pre-existing base-image finding, not caused by PR #169. It affects the `arima-rust-api` and `arima-outbox-worker` images and is ignored via the same scoped `--ignorefile .github/trivy-exceptions.txt` passed **only** to the container vulnerability scan job in `.github/workflows/security-scans.yml`. The core-qualification fixable-CRITICAL Trivy gate and the release-gate scans are unchanged.
+
+Common record fields for the exception below (per-CVE record adds only its finding-specific fields):
+
+| Field | Record |
+|---|---|
+| Scanner | Trivy v0.77.0, `HIGH,CRITICAL` gate (`security-scans.yml`) |
+| Affected artifact | `arima-rust-api` + `arima-outbox-worker` runtime stage, `debian:bookworm-slim@sha256:8fc23199…` (debian 12.15) |
+| Owner | Repository owner |
+| Expiry | 2027-06-30 — must be reviewed before expiry; expired entries fail review and must not linger. Any runtime-base change re-triggers this review |
+| Compensating control | Both images run non-root (uid/gid 10001, CI-verified invariant) with a minimal install: no package manager, systemd, or interactive shell at runtime (PID 1 is the API/worker binary). The finding is a local-only, high-complexity vector requiring CP1255-encoded input (see the per-CVE record); CISA SSVC records exploitation none and not automatable. Base image is digest-pinned |
+| Approval | Repository owner approved 2026-12-29 ("continue" instruction on the PR #175 discussion, after review of the record summary and its CI evidence: container scan passing via this exception, qualification green); record authored 2026-12-29, approval recorded in the follow-up commit on the same branch |
+
+### CVE-2026-146838 — `libc-bin`, `libc6` (Trivy, HIGH)
+
+| Field | Record |
+|---|---|
+| Advisory / finding | CVE-2026-146838 / glibc `wcrtomb`/`wcsrtombs` buffer overflow when the output buffer is sized from MB_CUR_MAX for the CP1255 charset — used only by the `yi_US` locale — `Trivy` |
+| Severity | HIGH (CVSS 3.1: 7.4, AV:L/AC:H) — NVD status `Awaiting Analysis`; CISA SSVC: exploitation none, automatable no |
+| Justification | The overflow requires local, high-complexity CP1255-encoded input through `wcrtomb`/`wcsrtombs`; CP1255 is used only by the `yi_US` locale, which the runtime images neither generate nor use (services run under C.UTF-8/POSIX and never handle CP1255 input). No vendor remediation exists: Debian bookworm is vulnerable in every release including the 2.36-9+deb12u15 security update (Debian bug #1157142); trixie is marked `<no-dsa>` (Minor issue); the fix (glibc 2.43-10) exists only in unstable — inapplicable to the pinned bookworm-slim base. Re-review if Debian ships a fixed bookworm glibc, the NVD status changes from `Awaiting Analysis`, or the runtime base changes |

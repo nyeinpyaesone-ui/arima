@@ -14,8 +14,9 @@ use super::ShipmentInput;
 use crate::validation::positive_decimal;
 
 pub(super) async fn list_shipments(State(s): State<AppState>, h: HeaderMap) -> Response {
-    let Some(pool) = s.database else {
-        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+    let pool = match domain::require_database(&s) {
+        Ok(pool) => pool,
+        Err(response) => return response,
     };
     let p = match domain::authorize(&h, &pool, "fulfillment.shipments.read").await {
         Ok(v) => v,
@@ -37,16 +38,17 @@ pub(super) async fn create_shipment(
     h: HeaderMap,
     Json(i): Json<ShipmentInput>,
 ) -> Response {
-    let Some(pool) = s.database else {
-        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+    let pool = match domain::require_database(&s) {
+        Ok(pool) => pool,
+        Err(response) => return response,
     };
     let p = match domain::authorize(&h, &pool, "fulfillment.shipments.create").await {
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "authorization failed"),
     };
-    let idem = match domain::idempotency_key(&h) {
-        Ok(v) => v,
-        Err(c) => return domain::error_response(c, "Idempotency-Key required"),
+    let idem = match domain::require_idempotency_key(&h, "Idempotency-Key required") {
+        Ok(value) => value,
+        Err(response) => return response,
     };
     if i.shipment_number.trim().is_empty()
         || i.lines.is_empty()
@@ -70,11 +72,7 @@ pub(super) async fn create_shipment(
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "authorization failed"),
     };
-    let claim = match domain::claim_idempotency(&mut tx, p.tenant_id, idem, &req).await {
-        Ok(v) => v,
-        Err(c) => return domain::error_response(c, "idempotency conflict"),
-    };
-    let iid = match claim.into_new_id() {
+    let iid = match domain::claim_idempotency_or_replay(&mut tx, p.tenant_id, idem, &req).await {
         Ok(value) => value,
         Err(response) => return response,
     };
@@ -143,16 +141,17 @@ pub(super) async fn post_shipment(
     h: HeaderMap,
     Path(id): Path<Uuid>,
 ) -> Response {
-    let Some(pool) = s.database else {
-        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+    let pool = match domain::require_database(&s) {
+        Ok(pool) => pool,
+        Err(response) => return response,
     };
     let p = match domain::authorize(&h, &pool, "fulfillment.shipments.create").await {
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "authorization failed"),
     };
-    let idem = match domain::idempotency_key(&h) {
-        Ok(v) => v,
-        Err(c) => return domain::error_response(c, "Idempotency-Key required"),
+    let idem = match domain::require_idempotency_key(&h, "Idempotency-Key required") {
+        Ok(value) => value,
+        Err(response) => return response,
     };
     let mut tx = match domain::begin_tenant(&pool, p.tenant_id).await {
         Ok(v) => v,
@@ -163,11 +162,7 @@ pub(super) async fn post_shipment(
         Err(c) => return domain::error_response(c, "authorization failed"),
     };
     let req = json!({"action":"post_shipment","id":id});
-    let claim = match domain::claim_idempotency(&mut tx, p.tenant_id, idem, &req).await {
-        Ok(v) => v,
-        Err(c) => return domain::error_response(c, "idempotency conflict"),
-    };
-    let iid = match claim.into_new_id() {
+    let iid = match domain::claim_idempotency_or_replay(&mut tx, p.tenant_id, idem, &req).await {
         Ok(value) => value,
         Err(response) => return response,
     };

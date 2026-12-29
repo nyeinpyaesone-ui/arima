@@ -34,6 +34,15 @@ pub fn idempotency_key(headers: &HeaderMap) -> Result<&str, StatusCode> {
         .ok_or(StatusCode::BAD_REQUEST)
 }
 
+/// Extract the `Idempotency-Key` header for a handler, preserving the route's
+/// existing validation detail in the contract error response.
+pub fn require_idempotency_key<'a>(
+    headers: &'a HeaderMap,
+    detail: &'static str,
+) -> Result<&'a str, Response> {
+    idempotency_key(headers).map_err(|status| error_response(status, detail))
+}
+
 pub enum IdempotencyResult {
     New(Uuid),
     Replay(u16, Value),
@@ -131,6 +140,15 @@ pub(crate) fn error_response(status: StatusCode, detail: &'static str) -> Respon
     contract::error_response(status, detail)
 }
 
+/// Return a cloned database pool for a handler, or the standard unavailable
+/// response when the application was started without a database pool.
+pub(crate) fn require_database(state: &crate::AppState) -> Result<PgPool, Response> {
+    state
+        .database
+        .clone()
+        .ok_or_else(|| error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable"))
+}
+
 /// Begin a tenant-scoped transaction and preserve the failure detail for
 /// callers that distinguish connection failure from tenant-context failure.
 pub async fn begin_tenant_detailed(
@@ -214,6 +232,22 @@ pub async fn claim_idempotency(
     }
 }
 
+/// Claim an idempotency key for an HTTP handler.
+///
+/// Returns the new claim id, or a `Response` containing either the stored
+/// replay or the contract error for a claim conflict/failure.
+pub async fn claim_idempotency_or_replay(
+    tx: &mut Transaction<'_, Postgres>,
+    tenant: Uuid,
+    key: &str,
+    request: &Value,
+) -> Result<Uuid, Response> {
+    claim_idempotency(tx, tenant, key, request)
+        .await
+        .map_err(|status| error_response(status, "idempotency conflict"))?
+        .into_new_id()
+}
+
 pub async fn complete_idempotency(
     tx: &mut Transaction<'_, Postgres>,
     id: Uuid,
@@ -284,6 +318,35 @@ mod tests {
             axum::http::HeaderValue::from_bytes(b"bad\xffkey").unwrap(),
         );
         assert_eq!(idempotency_key(&headers), Err(StatusCode::BAD_REQUEST));
+    }
+
+    #[tokio::test]
+    async fn require_idempotency_key_preserves_route_detail() {
+        let headers = HeaderMap::new();
+        for detail in ["Idempotency-Key required", "valid Idempotency-Key required"] {
+            let Err(response) = require_idempotency_key(&headers, detail) else {
+                panic!("missing idempotency key must be rejected");
+            };
+            assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+            let body = axum::body::to_bytes(response.into_body(), usize::MAX)
+                .await
+                .unwrap();
+            let body: Value = serde_json::from_slice(&body).unwrap();
+            assert_eq!(body["detail"], detail);
+        }
+    }
+
+    #[tokio::test]
+    async fn require_database_returns_service_unavailable_without_a_pool() {
+        let Err(response) = require_database(&crate::AppState::default()) else {
+            panic!("missing database pool must be rejected");
+        };
+        assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+        let body = axum::body::to_bytes(response.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        let body: Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(body["detail"], "database unavailable");
     }
 
     #[tokio::test]

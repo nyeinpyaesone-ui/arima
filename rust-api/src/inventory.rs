@@ -117,9 +117,9 @@ pub(crate) fn routes() -> Router<AppState> {
 }
 
 async fn list_warehouses(State(s): State<AppState>, h: HeaderMap) -> impl IntoResponse {
-    let Some(pool) = s.database else {
-        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable")
-            .into_response();
+    let pool = match domain::require_database(&s) {
+        Ok(pool) => pool,
+        Err(response) => return response,
     };
     let p = match domain::authorize(&h, &pool, "inventory.warehouses.read").await {
         Ok(v) => v,
@@ -147,17 +147,17 @@ async fn create_warehouse(
     h: HeaderMap,
     Json(input): Json<WarehouseInput>,
 ) -> impl IntoResponse {
-    let Some(pool) = s.database else {
-        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable")
-            .into_response();
+    let pool = match domain::require_database(&s) {
+        Ok(pool) => pool,
+        Err(response) => return response,
     };
     let p = match domain::authorize(&h, &pool, "inventory.warehouses.create").await {
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "authorization failed").into_response(),
     };
-    let idem = match domain::idempotency_key(&h) {
-        Ok(v) => v,
-        Err(c) => return domain::error_response(c, "Idempotency-Key required").into_response(),
+    let idem = match domain::require_idempotency_key(&h, "Idempotency-Key required") {
+        Ok(value) => value,
+        Err(response) => return response,
     };
     let body = json!({"code":&input.code,"name":&input.name,"location":&input.location});
     let mut tx = match domain::begin_tenant(&pool, p.tenant_id).await {
@@ -168,11 +168,7 @@ async fn create_warehouse(
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "authorization failed").into_response(),
     };
-    let claim = match domain::claim_idempotency(&mut tx, p.tenant_id, idem, &body).await {
-        Ok(v) => v,
-        Err(c) => return domain::error_response(c, "idempotency conflict").into_response(),
-    };
-    let iid = match claim.into_new_id() {
+    let iid = match domain::claim_idempotency_or_replay(&mut tx, p.tenant_id, idem, &body).await {
         Ok(value) => value,
         Err(response) => return response,
     };
@@ -224,9 +220,9 @@ async fn create_warehouse(
 }
 
 async fn list_items(State(s): State<AppState>, h: HeaderMap) -> impl IntoResponse {
-    let Some(pool) = s.database else {
-        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable")
-            .into_response();
+    let pool = match domain::require_database(&s) {
+        Ok(pool) => pool,
+        Err(response) => return response,
     };
     let p = match domain::authorize(&h, &pool, "inventory.items.read").await {
         Ok(v) => v,
@@ -249,17 +245,17 @@ async fn create_item(
     h: HeaderMap,
     Json(input): Json<ItemInput>,
 ) -> impl IntoResponse {
-    let Some(pool) = s.database else {
-        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable")
-            .into_response();
+    let pool = match domain::require_database(&s) {
+        Ok(pool) => pool,
+        Err(response) => return response,
     };
     let p = match domain::authorize(&h, &pool, "inventory.items.create").await {
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "authorization failed").into_response(),
     };
-    let idem = match domain::idempotency_key(&h) {
-        Ok(v) => v,
-        Err(c) => return domain::error_response(c, "Idempotency-Key required").into_response(),
+    let idem = match domain::require_idempotency_key(&h, "Idempotency-Key required") {
+        Ok(value) => value,
+        Err(response) => return response,
     };
     let body = json!({"sku":&input.sku,"name":&input.name,"base_uom":&input.base_uom,"reorder_point":&input.reorder_point,"safety_stock":&input.safety_stock});
     let mut tx = match domain::begin_tenant(&pool, p.tenant_id).await {
@@ -270,11 +266,7 @@ async fn create_item(
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "authorization failed").into_response(),
     };
-    let claim = match domain::claim_idempotency(&mut tx, p.tenant_id, idem, &body).await {
-        Ok(v) => v,
-        Err(c) => return domain::error_response(c, "idempotency conflict").into_response(),
-    };
-    let iid = match claim.into_new_id() {
+    let iid = match domain::claim_idempotency_or_replay(&mut tx, p.tenant_id, idem, &body).await {
         Ok(value) => value,
         Err(response) => return response,
     };
@@ -323,9 +315,9 @@ async fn movement(
     input: MovementInput,
     kind: &'static str,
 ) -> impl IntoResponse {
-    let Some(pool) = s.database else {
-        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable")
-            .into_response();
+    let pool = match domain::require_database(&s) {
+        Ok(pool) => pool,
+        Err(response) => return response,
     };
     let p = match domain::authorize(
         &h,
@@ -341,9 +333,9 @@ async fn movement(
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "authorization failed").into_response(),
     };
-    let idem = match domain::idempotency_key(&h) {
-        Ok(v) => v,
-        Err(c) => return domain::error_response(c, "Idempotency-Key required").into_response(),
+    let idem = match domain::require_idempotency_key(&h, "Idempotency-Key required") {
+        Ok(value) => value,
+        Err(response) => return response,
     };
     let body = json!({"warehouse_id":input.warehouse_id,"item_id":input.item_id,"quantity":&input.quantity,"unit_cost":&input.unit_cost,"source_type":&input.source_type,"source_id":&input.source_id,"kind":kind});
     let mut tx = match domain::begin_tenant(&pool, p.tenant_id).await {
@@ -361,11 +353,7 @@ async fn movement(
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "authorization failed").into_response(),
     };
-    let claim = match domain::claim_idempotency(&mut tx, p.tenant_id, idem, &body).await {
-        Ok(v) => v,
-        Err(c) => return domain::error_response(c, "idempotency conflict").into_response(),
-    };
-    let iid = match claim.into_new_id() {
+    let iid = match domain::claim_idempotency_or_replay(&mut tx, p.tenant_id, idem, &body).await {
         Ok(value) => value,
         Err(response) => return response,
     };
@@ -472,17 +460,17 @@ async fn reserve_stock(
     h: HeaderMap,
     Json(input): Json<ReservationInput>,
 ) -> impl IntoResponse {
-    let Some(pool) = s.database else {
-        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable")
-            .into_response();
+    let pool = match domain::require_database(&s) {
+        Ok(pool) => pool,
+        Err(response) => return response,
     };
     let p = match domain::authorize(&h, &pool, "inventory.stock.reserve").await {
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "authorization failed").into_response(),
     };
-    let idem = match domain::idempotency_key(&h) {
-        Ok(v) => v,
-        Err(c) => return domain::error_response(c, "Idempotency-Key required").into_response(),
+    let idem = match domain::require_idempotency_key(&h, "Idempotency-Key required") {
+        Ok(value) => value,
+        Err(response) => return response,
     };
     let body = json!({"warehouse_id":input.warehouse_id,"item_id":input.item_id,"reference_type":&input.reference_type,"reference_id":&input.reference_id,"quantity":&input.quantity});
     let mut tx = match domain::begin_tenant(&pool, p.tenant_id).await {
@@ -493,11 +481,7 @@ async fn reserve_stock(
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "authorization failed").into_response(),
     };
-    let claim = match domain::claim_idempotency(&mut tx, p.tenant_id, idem, &body).await {
-        Ok(v) => v,
-        Err(c) => return domain::error_response(c, "idempotency conflict").into_response(),
-    };
-    let iid = match claim.into_new_id() {
+    let iid = match domain::claim_idempotency_or_replay(&mut tx, p.tenant_id, idem, &body).await {
         Ok(value) => value,
         Err(response) => return response,
     };
@@ -555,9 +539,9 @@ async fn change_reservation(
     id: Uuid,
     action: &'static str,
 ) -> impl IntoResponse {
-    let Some(pool) = s.database else {
-        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable")
-            .into_response();
+    let pool = match domain::require_database(&s) {
+        Ok(pool) => pool,
+        Err(response) => return response,
     };
     let p = match domain::authorize(
         &h,
@@ -573,9 +557,9 @@ async fn change_reservation(
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "authorization failed").into_response(),
     };
-    let idem = match domain::idempotency_key(&h) {
-        Ok(v) => v,
-        Err(c) => return domain::error_response(c, "Idempotency-Key required").into_response(),
+    let idem = match domain::require_idempotency_key(&h, "Idempotency-Key required") {
+        Ok(value) => value,
+        Err(response) => return response,
     };
     let body = json!({"reservation_id":id,"action":action});
     let mut tx = match domain::begin_tenant(&pool, p.tenant_id).await {
@@ -593,11 +577,7 @@ async fn change_reservation(
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "authorization failed").into_response(),
     };
-    let claim = match domain::claim_idempotency(&mut tx, p.tenant_id, idem, &body).await {
-        Ok(v) => v,
-        Err(c) => return domain::error_response(c, "idempotency conflict").into_response(),
-    };
-    let iid = match claim.into_new_id() {
+    let iid = match domain::claim_idempotency_or_replay(&mut tx, p.tenant_id, idem, &body).await {
         Ok(value) => value,
         Err(response) => return response,
     };
@@ -678,9 +658,9 @@ async fn consume_reservation(
 }
 
 async fn list_balances(State(s): State<AppState>, h: HeaderMap) -> impl IntoResponse {
-    let Some(pool) = s.database else {
-        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable")
-            .into_response();
+    let pool = match domain::require_database(&s) {
+        Ok(pool) => pool,
+        Err(response) => return response,
     };
     let p = match domain::authorize(&h, &pool, "inventory.stock.read").await {
         Ok(v) => v,
@@ -698,9 +678,9 @@ async fn list_balances(State(s): State<AppState>, h: HeaderMap) -> impl IntoResp
     match rows{Ok(v)=>Json(Value::Array(v.iter().map(|r|json!({"warehouse_id":r.get::<Uuid,_>("warehouse_id"),"item_id":r.get::<Uuid,_>("item_id"),"quantity_on_hand":r.get::<String,_>("quantity_on_hand"),"quantity_reserved":r.get::<String,_>("quantity_reserved"),"available":r.get::<String,_>("available")})).collect())).into_response(),Err(_)=>domain::error_response(StatusCode::SERVICE_UNAVAILABLE,"database unavailable").into_response()}
 }
 async fn list_movements(State(s): State<AppState>, h: HeaderMap) -> impl IntoResponse {
-    let Some(pool) = s.database else {
-        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable")
-            .into_response();
+    let pool = match domain::require_database(&s) {
+        Ok(pool) => pool,
+        Err(response) => return response,
     };
     let p = match domain::authorize(&h, &pool, "inventory.stock.read").await {
         Ok(v) => v,
@@ -719,9 +699,9 @@ async fn list_movements(State(s): State<AppState>, h: HeaderMap) -> impl IntoRes
 }
 
 async fn list_cycle_counts(State(s): State<AppState>, h: HeaderMap) -> impl IntoResponse {
-    let Some(pool) = s.database else {
-        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable")
-            .into_response();
+    let pool = match domain::require_database(&s) {
+        Ok(pool) => pool,
+        Err(response) => return response,
     };
     let p = match domain::authorize(&h, &pool, "inventory.cycle_counts.read").await {
         Ok(v) => v,
@@ -769,9 +749,9 @@ async fn get_cycle_count(
     State(s): State<AppState>,
     h: HeaderMap,
 ) -> impl IntoResponse {
-    let Some(pool) = s.database else {
-        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable")
-            .into_response();
+    let pool = match domain::require_database(&s) {
+        Ok(pool) => pool,
+        Err(response) => return response,
     };
     let p = match domain::authorize(&h, &pool, "inventory.cycle_counts.read").await {
         Ok(v) => v,
@@ -835,17 +815,17 @@ async fn create_cycle_count(
     h: HeaderMap,
     Json(input): Json<CycleCountInput>,
 ) -> impl IntoResponse {
-    let Some(pool) = s.database else {
-        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable")
-            .into_response();
+    let pool = match domain::require_database(&s) {
+        Ok(pool) => pool,
+        Err(response) => return response,
     };
     let p = match domain::authorize(&h, &pool, "inventory.cycle_counts.create").await {
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "authorization failed").into_response(),
     };
-    let idem = match domain::idempotency_key(&h) {
-        Ok(v) => v,
-        Err(c) => return domain::error_response(c, "Idempotency-Key required").into_response(),
+    let idem = match domain::require_idempotency_key(&h, "Idempotency-Key required") {
+        Ok(value) => value,
+        Err(response) => return response,
     };
     let count_type = input.count_type.as_deref().unwrap_or("BLIND");
     if count_type != "BLIND" && count_type != "PHYSICAL" {
@@ -864,11 +844,7 @@ async fn create_cycle_count(
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "authorization failed").into_response(),
     };
-    let claim = match domain::claim_idempotency(&mut tx, p.tenant_id, idem, &body).await {
-        Ok(v) => v,
-        Err(c) => return domain::error_response(c, "idempotency conflict").into_response(),
-    };
-    let iid = match claim.into_new_id() {
+    let iid = match domain::claim_idempotency_or_replay(&mut tx, p.tenant_id, idem, &body).await {
         Ok(value) => value,
         Err(response) => return response,
     };
@@ -923,17 +899,17 @@ async fn add_cycle_count_line(
     h: HeaderMap,
     Json(input): Json<CycleCountLineInput>,
 ) -> impl IntoResponse {
-    let Some(pool) = s.database else {
-        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable")
-            .into_response();
+    let pool = match domain::require_database(&s) {
+        Ok(pool) => pool,
+        Err(response) => return response,
     };
     let p = match domain::authorize(&h, &pool, "inventory.cycle_counts.create").await {
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "authorization failed").into_response(),
     };
-    let idem = match domain::idempotency_key(&h) {
-        Ok(v) => v,
-        Err(c) => return domain::error_response(c, "Idempotency-Key required").into_response(),
+    let idem = match domain::require_idempotency_key(&h, "Idempotency-Key required") {
+        Ok(value) => value,
+        Err(response) => return response,
     };
     let body = json!({"cycle_count_id":id,"item_id":input.item_id,"counted_quantity":input.counted_quantity,"variance_reason":input.variance_reason});
     let mut tx = match domain::begin_tenant(&pool, p.tenant_id).await {
@@ -944,11 +920,7 @@ async fn add_cycle_count_line(
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "authorization failed").into_response(),
     };
-    let claim = match domain::claim_idempotency(&mut tx, p.tenant_id, idem, &body).await {
-        Ok(v) => v,
-        Err(c) => return domain::error_response(c, "idempotency conflict").into_response(),
-    };
-    let iid = match claim.into_new_id() {
+    let iid = match domain::claim_idempotency_or_replay(&mut tx, p.tenant_id, idem, &body).await {
         Ok(value) => value,
         Err(response) => return response,
     };
@@ -1067,17 +1039,17 @@ async fn post_cycle_count(
     State(s): State<AppState>,
     h: HeaderMap,
 ) -> impl IntoResponse {
-    let Some(pool) = s.database else {
-        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable")
-            .into_response();
+    let pool = match domain::require_database(&s) {
+        Ok(pool) => pool,
+        Err(response) => return response,
     };
     let p = match domain::authorize(&h, &pool, "inventory.cycle_counts.post").await {
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "authorization failed").into_response(),
     };
-    let idem = match domain::idempotency_key(&h) {
-        Ok(v) => v,
-        Err(c) => return domain::error_response(c, "Idempotency-Key required").into_response(),
+    let idem = match domain::require_idempotency_key(&h, "Idempotency-Key required") {
+        Ok(value) => value,
+        Err(response) => return response,
     };
     let body = json!({"action":"post_cycle_count","id":id});
     let mut tx = match domain::begin_tenant(&pool, p.tenant_id).await {
@@ -1088,11 +1060,7 @@ async fn post_cycle_count(
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "authorization failed").into_response(),
     };
-    let claim = match domain::claim_idempotency(&mut tx, p.tenant_id, idem, &body).await {
-        Ok(v) => v,
-        Err(c) => return domain::error_response(c, "idempotency conflict").into_response(),
-    };
-    let iid = match claim.into_new_id() {
+    let iid = match domain::claim_idempotency_or_replay(&mut tx, p.tenant_id, idem, &body).await {
         Ok(value) => value,
         Err(response) => return response,
     };
@@ -1222,17 +1190,17 @@ async fn approve_cycle_count(
     State(s): State<AppState>,
     h: HeaderMap,
 ) -> impl IntoResponse {
-    let Some(pool) = s.database else {
-        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable")
-            .into_response();
+    let pool = match domain::require_database(&s) {
+        Ok(pool) => pool,
+        Err(response) => return response,
     };
     let p = match domain::authorize(&h, &pool, "inventory.cycle_counts.approve").await {
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "authorization failed").into_response(),
     };
-    let idem = match domain::idempotency_key(&h) {
-        Ok(v) => v,
-        Err(c) => return domain::error_response(c, "Idempotency-Key required").into_response(),
+    let idem = match domain::require_idempotency_key(&h, "Idempotency-Key required") {
+        Ok(value) => value,
+        Err(response) => return response,
     };
     let body = json!({"action":"approve_cycle_count","id":id});
     let mut tx = match domain::begin_tenant(&pool, p.tenant_id).await {
@@ -1243,11 +1211,7 @@ async fn approve_cycle_count(
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "authorization failed").into_response(),
     };
-    let claim = match domain::claim_idempotency(&mut tx, p.tenant_id, idem, &body).await {
-        Ok(v) => v,
-        Err(c) => return domain::error_response(c, "idempotency conflict").into_response(),
-    };
-    let iid = match claim.into_new_id() {
+    let iid = match domain::claim_idempotency_or_replay(&mut tx, p.tenant_id, idem, &body).await {
         Ok(value) => value,
         Err(response) => return response,
     };
@@ -1330,17 +1294,17 @@ async fn reject_cycle_count(
     State(s): State<AppState>,
     h: HeaderMap,
 ) -> impl IntoResponse {
-    let Some(pool) = s.database else {
-        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable")
-            .into_response();
+    let pool = match domain::require_database(&s) {
+        Ok(pool) => pool,
+        Err(response) => return response,
     };
     let p = match domain::authorize(&h, &pool, "inventory.cycle_counts.reject").await {
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "authorization failed").into_response(),
     };
-    let idem = match domain::idempotency_key(&h) {
-        Ok(v) => v,
-        Err(c) => return domain::error_response(c, "Idempotency-Key required").into_response(),
+    let idem = match domain::require_idempotency_key(&h, "Idempotency-Key required") {
+        Ok(value) => value,
+        Err(response) => return response,
     };
     let body = json!({"action":"reject_cycle_count","id":id});
     let mut tx = match domain::begin_tenant(&pool, p.tenant_id).await {
@@ -1351,11 +1315,7 @@ async fn reject_cycle_count(
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "authorization failed").into_response(),
     };
-    let claim = match domain::claim_idempotency(&mut tx, p.tenant_id, idem, &body).await {
-        Ok(v) => v,
-        Err(c) => return domain::error_response(c, "idempotency conflict").into_response(),
-    };
-    let iid = match claim.into_new_id() {
+    let iid = match domain::claim_idempotency_or_replay(&mut tx, p.tenant_id, idem, &body).await {
         Ok(value) => value,
         Err(response) => return response,
     };
@@ -1433,9 +1393,9 @@ async fn reject_cycle_count(
 }
 
 async fn reconcile_stock_balances(State(s): State<AppState>, h: HeaderMap) -> impl IntoResponse {
-    let Some(pool) = s.database else {
-        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable")
-            .into_response();
+    let pool = match domain::require_database(&s) {
+        Ok(pool) => pool,
+        Err(response) => return response,
     };
     let principal = match domain::authorize(&h, &pool, "inventory.stock.read").await {
         Ok(value) => value,
@@ -1521,16 +1481,17 @@ async fn repair_stock_balances(
     h: HeaderMap,
     Json(input): Json<StockRepairInput>,
 ) -> Response {
-    let Some(pool) = s.database else {
-        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+    let pool = match domain::require_database(&s) {
+        Ok(pool) => pool,
+        Err(response) => return response,
     };
     let principal = match domain::authorize(&h, &pool, "inventory.stock.reconcile").await {
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "authorization failed"),
     };
-    let idem = match domain::idempotency_key(&h) {
-        Ok(v) => v,
-        Err(c) => return domain::error_response(c, "Idempotency-Key required"),
+    let idem = match domain::require_idempotency_key(&h, "Idempotency-Key required") {
+        Ok(value) => value,
+        Err(response) => return response,
     };
     let Some(reason) = repair_reason(&input.reason) else {
         return domain::error_response(
@@ -1562,11 +1523,8 @@ async fn repair_stock_balances(
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "authorization failed"),
     };
-    let claim = match domain::claim_idempotency(&mut tx, p.tenant_id, idem, &request).await {
-        Ok(v) => v,
-        Err(c) => return domain::error_response(c, "idempotency conflict"),
-    };
-    let iid = match claim.into_new_id() {
+    let iid = match domain::claim_idempotency_or_replay(&mut tx, p.tenant_id, idem, &request).await
+    {
         Ok(value) => value,
         Err(response) => return response,
     };

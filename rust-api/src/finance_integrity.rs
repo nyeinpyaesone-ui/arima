@@ -16,8 +16,9 @@ pub(crate) fn routes() -> Router<AppState> {
 }
 
 async fn posting_integrity(State(state): State<AppState>, headers: HeaderMap) -> Response {
-    let Some(pool) = state.database else {
-        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+    let pool = match domain::require_database(&state) {
+        Ok(pool) => pool,
+        Err(response) => return response,
     };
     let principal = match domain::authorize(&headers, &pool, "accounting.journals.read").await {
         Ok(value) => value,

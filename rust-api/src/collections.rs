@@ -122,8 +122,9 @@ async fn worklist(
     headers: HeaderMap,
     Query(query): Query<AsOfQuery>,
 ) -> Response {
-    let Some(pool) = state.database else {
-        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+    let pool = match domain::require_database(&state) {
+        Ok(pool) => pool,
+        Err(response) => return response,
     };
     let as_of = match query.as_of.as_deref() {
         Some(value) => {
@@ -314,8 +315,9 @@ async fn worklist(
 }
 
 async fn list_dunning_levels(State(state): State<AppState>, headers: HeaderMap) -> Response {
-    let Some(pool) = state.database else {
-        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+    let pool = match domain::require_database(&state) {
+        Ok(pool) => pool,
+        Err(response) => return response,
     };
     let principal = match domain::authorize(&headers, &pool, "finance.collections.read").await {
         Ok(value) => value,
@@ -370,17 +372,18 @@ async fn create_dunning_level(
     headers: HeaderMap,
     Json(input): Json<CreateDunningLevel>,
 ) -> Response {
-    let Some(pool) = state.database else {
-        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+    let pool = match domain::require_database(&state) {
+        Ok(pool) => pool,
+        Err(response) => return response,
     };
     let principal = match domain::authorize(&headers, &pool, "finance.collections.configure").await
     {
         Ok(value) => value,
         Err(status) => return domain::error_response(status, "authorization failed"),
     };
-    let idem = match domain::idempotency_key(&headers) {
+    let idem = match domain::require_idempotency_key(&headers, "Idempotency-Key required") {
         Ok(value) => value,
-        Err(status) => return domain::error_response(status, "Idempotency-Key required"),
+        Err(response) => return response,
     };
     let name = input.name.trim();
     if !(1..=10).contains(&input.level_number)
@@ -407,15 +410,13 @@ async fn create_dunning_level(
         "name": name,
         "days_overdue_min": input.days_overdue_min
     });
-    let claim = match domain::claim_idempotency(&mut tx, principal.tenant_id, idem, &request).await
-    {
-        Ok(value) => value,
-        Err(status) => return domain::error_response(status, "idempotency conflict"),
-    };
-    let iid = match claim.into_new_id() {
-        Ok(value) => value,
-        Err(response) => return response,
-    };
+    let iid =
+        match domain::claim_idempotency_or_replay(&mut tx, principal.tenant_id, idem, &request)
+            .await
+        {
+            Ok(value) => value,
+            Err(response) => return response,
+        };
     let id = Uuid::new_v4();
     let created_at = match sqlx::query(
         "INSERT INTO dunning_levels
@@ -480,17 +481,18 @@ async fn deactivate_dunning_level(
     headers: HeaderMap,
     Path(level_id): Path<Uuid>,
 ) -> Response {
-    let Some(pool) = state.database else {
-        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+    let pool = match domain::require_database(&state) {
+        Ok(pool) => pool,
+        Err(response) => return response,
     };
     let principal = match domain::authorize(&headers, &pool, "finance.collections.configure").await
     {
         Ok(value) => value,
         Err(status) => return domain::error_response(status, "authorization failed"),
     };
-    let idem = match domain::idempotency_key(&headers) {
+    let idem = match domain::require_idempotency_key(&headers, "Idempotency-Key required") {
         Ok(value) => value,
-        Err(status) => return domain::error_response(status, "Idempotency-Key required"),
+        Err(response) => return response,
     };
     let mut tx = match domain::begin_tenant(&pool, principal.tenant_id).await {
         Ok(value) => value,
@@ -501,15 +503,13 @@ async fn deactivate_dunning_level(
         Err(status) => return domain::error_response(status, "authorization failed"),
     };
     let request = json!({"operation": "deactivate_dunning_level", "level_id": level_id});
-    let claim = match domain::claim_idempotency(&mut tx, principal.tenant_id, idem, &request).await
-    {
-        Ok(value) => value,
-        Err(status) => return domain::error_response(status, "idempotency conflict"),
-    };
-    let iid = match claim.into_new_id() {
-        Ok(value) => value,
-        Err(response) => return response,
-    };
+    let iid =
+        match domain::claim_idempotency_or_replay(&mut tx, principal.tenant_id, idem, &request)
+            .await
+        {
+            Ok(value) => value,
+            Err(response) => return response,
+        };
     let row = match sqlx::query(
         "SELECT level_number, name, days_overdue_min, is_active,
                 created_by, created_at::text AS created_at
@@ -593,8 +593,9 @@ async fn deactivate_dunning_level(
 }
 
 async fn list_dunning_actions(State(state): State<AppState>, headers: HeaderMap) -> Response {
-    let Some(pool) = state.database else {
-        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+    let pool = match domain::require_database(&state) {
+        Ok(pool) => pool,
+        Err(response) => return response,
     };
     let principal = match domain::authorize(&headers, &pool, "finance.collections.read").await {
         Ok(value) => value,
@@ -651,16 +652,17 @@ async fn create_dunning_action(
     headers: HeaderMap,
     Json(input): Json<CreateDunningAction>,
 ) -> Response {
-    let Some(pool) = state.database else {
-        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+    let pool = match domain::require_database(&state) {
+        Ok(pool) => pool,
+        Err(response) => return response,
     };
     let principal = match domain::authorize(&headers, &pool, "finance.collections.record").await {
         Ok(value) => value,
         Err(status) => return domain::error_response(status, "authorization failed"),
     };
-    let idem = match domain::idempotency_key(&headers) {
+    let idem = match domain::require_idempotency_key(&headers, "Idempotency-Key required") {
         Ok(value) => value,
-        Err(status) => return domain::error_response(status, "Idempotency-Key required"),
+        Err(response) => return response,
     };
     let action_type = input.action_type.trim().to_ascii_uppercase();
     let occurred_on = input.occurred_on.trim();
@@ -687,15 +689,13 @@ async fn create_dunning_action(
         "occurred_on": occurred_on,
         "note": note
     });
-    let claim = match domain::claim_idempotency(&mut tx, principal.tenant_id, idem, &request).await
-    {
-        Ok(value) => value,
-        Err(status) => return domain::error_response(status, "idempotency conflict"),
-    };
-    let iid = match claim.into_new_id() {
-        Ok(value) => value,
-        Err(response) => return response,
-    };
+    let iid =
+        match domain::claim_idempotency_or_replay(&mut tx, principal.tenant_id, idem, &request)
+            .await
+        {
+            Ok(value) => value,
+            Err(response) => return response,
+        };
     let invoice = match sqlx::query(
         "SELECT i.status,
                 ($3::date < i.created_at::date) AS predates_invoice,
@@ -846,8 +846,9 @@ async fn create_dunning_action(
 }
 
 async fn list_customer_promises(State(state): State<AppState>, headers: HeaderMap) -> Response {
-    let Some(pool) = state.database else {
-        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+    let pool = match domain::require_database(&state) {
+        Ok(pool) => pool,
+        Err(response) => return response,
     };
     let principal = match domain::authorize(&headers, &pool, "finance.collections.read").await {
         Ok(value) => value,
@@ -909,17 +910,18 @@ async fn create_customer_promise(
     headers: HeaderMap,
     Json(input): Json<CreateCustomerPromise>,
 ) -> Response {
-    let Some(pool) = state.database else {
-        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+    let pool = match domain::require_database(&state) {
+        Ok(pool) => pool,
+        Err(response) => return response,
     };
     let principal =
         match domain::authorize(&headers, &pool, "finance.collections.promises.create").await {
             Ok(value) => value,
             Err(status) => return domain::error_response(status, "authorization failed"),
         };
-    let idem = match domain::idempotency_key(&headers) {
+    let idem = match domain::require_idempotency_key(&headers, "Idempotency-Key required") {
         Ok(value) => value,
-        Err(status) => return domain::error_response(status, "Idempotency-Key required"),
+        Err(response) => return response,
     };
     let promised_on = input.promised_on.trim();
     let note = input.note.unwrap_or_default().trim().to_owned();
@@ -948,15 +950,13 @@ async fn create_customer_promise(
         "promised_on": promised_on,
         "note": note
     });
-    let claim = match domain::claim_idempotency(&mut tx, principal.tenant_id, idem, &request).await
-    {
-        Ok(value) => value,
-        Err(status) => return domain::error_response(status, "idempotency conflict"),
-    };
-    let iid = match claim.into_new_id() {
-        Ok(value) => value,
-        Err(response) => return response,
-    };
+    let iid =
+        match domain::claim_idempotency_or_replay(&mut tx, principal.tenant_id, idem, &request)
+            .await
+        {
+            Ok(value) => value,
+            Err(response) => return response,
+        };
     let invoice = match sqlx::query(
         "SELECT i.status,
                 ($3::date < CURRENT_DATE) AS date_in_past,
@@ -1091,17 +1091,18 @@ async fn resolve_customer_promise(
     Path(promise_id): Path<Uuid>,
     Json(input): Json<ResolveCustomerPromise>,
 ) -> Response {
-    let Some(pool) = state.database else {
-        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+    let pool = match domain::require_database(&state) {
+        Ok(pool) => pool,
+        Err(response) => return response,
     };
     let principal =
         match domain::authorize(&headers, &pool, "finance.collections.promises.resolve").await {
             Ok(value) => value,
             Err(status) => return domain::error_response(status, "authorization failed"),
         };
-    let idem = match domain::idempotency_key(&headers) {
+    let idem = match domain::require_idempotency_key(&headers, "Idempotency-Key required") {
         Ok(value) => value,
-        Err(status) => return domain::error_response(status, "Idempotency-Key required"),
+        Err(response) => return response,
     };
     let status = input.status.trim().to_ascii_uppercase();
     let resolution_note = input.resolution_note.unwrap_or_default().trim().to_owned();
@@ -1126,15 +1127,13 @@ async fn resolve_customer_promise(
         "status": status,
         "resolution_note": resolution_note
     });
-    let claim = match domain::claim_idempotency(&mut tx, principal.tenant_id, idem, &request).await
-    {
-        Ok(value) => value,
-        Err(status) => return domain::error_response(status, "idempotency conflict"),
-    };
-    let iid = match claim.into_new_id() {
-        Ok(value) => value,
-        Err(response) => return response,
-    };
+    let iid =
+        match domain::claim_idempotency_or_replay(&mut tx, principal.tenant_id, idem, &request)
+            .await
+        {
+            Ok(value) => value,
+            Err(response) => return response,
+        };
     let existing = match sqlx::query(
         "SELECT status FROM customer_promises
           WHERE tenant_id = $1 AND id = $2

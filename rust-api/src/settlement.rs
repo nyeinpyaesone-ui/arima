@@ -76,8 +76,9 @@ async fn post_settlement(
     mut input: SettlementInput,
     receipt: bool,
 ) -> Response {
-    let Some(pool) = state.database else {
-        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+    let pool = match domain::require_database(&state) {
+        Ok(pool) => pool,
+        Err(response) => return response,
     };
     let (
         table,
@@ -118,9 +119,9 @@ async fn post_settlement(
         Ok(p) => p,
         Err(status) => return domain::error_response(status, "authorization failed"),
     };
-    let idem = match domain::idempotency_key(&headers) {
-        Ok(v) => v,
-        Err(status) => return domain::error_response(status, "valid Idempotency-Key required"),
+    let idem = match domain::require_idempotency_key(&headers, "valid Idempotency-Key required") {
+        Ok(value) => value,
+        Err(response) => return response,
     };
     if input.allocations.is_empty()
         || input.allocations.len() > 500
@@ -160,15 +161,13 @@ async fn post_settlement(
         "period_id": input.period_id,
         "allocations": input.allocations.iter().map(|a| json!({"invoice_id":a.invoice_id,"amount":a.amount})).collect::<Vec<_>>()
     });
-    let claim = match domain::claim_idempotency(&mut tx, principal.tenant_id, idem, &request).await
-    {
-        Ok(v) => v,
-        Err(status) => return domain::error_response(status, "idempotency conflict"),
-    };
-    let idempotency_id = match claim.into_new_id() {
-        Ok(value) => value,
-        Err(response) => return response,
-    };
+    let idempotency_id =
+        match domain::claim_idempotency_or_replay(&mut tx, principal.tenant_id, idem, &request)
+            .await
+        {
+            Ok(value) => value,
+            Err(response) => return response,
+        };
 
     let header_sql = settlement_header_sql(table, party_col, date_col, receipt);
     let header = sqlx::query(sqlx::AssertSqlSafe(header_sql.as_str()))

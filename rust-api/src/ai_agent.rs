@@ -312,22 +312,18 @@ async fn create_run(
     headers: HeaderMap,
     Json(input): Json<CreateRun>,
 ) -> Response {
-    let Some(pool) = state.database.clone() else {
-        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+    let pool = match domain::require_database(&state) {
+        Ok(pool) => pool,
+        Err(response) => return response,
     };
     let ai_pool = state.ai_database.clone();
     let principal = match domain::authorize(&headers, &pool, "ai.agent.use").await {
         Ok(value) => value,
         Err(status) => return domain::error_response(status, "authorization failed"),
     };
-    let key = match domain::idempotency_key(&headers) {
+    let key = match domain::require_idempotency_key(&headers, "valid Idempotency-Key required") {
         Ok(value) => value,
-        Err(_) => {
-            return domain::error_response(
-                StatusCode::BAD_REQUEST,
-                "valid Idempotency-Key required",
-            );
-        }
+        Err(response) => return response,
     };
     let prompt = input.prompt.trim();
     if prompt.is_empty() || prompt.len() > MAX_PROMPT_BYTES {
@@ -676,8 +672,9 @@ async fn create_run(
 }
 
 async fn list_runs(State(state): State<AppState>, headers: HeaderMap) -> Response {
-    let Some(pool) = state.database.clone() else {
-        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+    let pool = match domain::require_database(&state) {
+        Ok(pool) => pool,
+        Err(response) => return response,
     };
     let principal = match domain::authorize(&headers, &pool, "ai.agent.read").await {
         Ok(value) => value,
@@ -728,8 +725,9 @@ async fn get_run(
     headers: HeaderMap,
     Path(run_id): Path<Uuid>,
 ) -> Response {
-    let Some(pool) = state.database.clone() else {
-        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+    let pool = match domain::require_database(&state) {
+        Ok(pool) => pool,
+        Err(response) => return response,
     };
     let principal = match domain::authorize(&headers, &pool, "ai.agent.read").await {
         Ok(value) => value,

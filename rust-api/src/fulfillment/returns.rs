@@ -25,8 +25,9 @@ async fn list_return_headers(
     permission: &'static str,
     sql: &'static str,
 ) -> Response {
-    let Some(pool) = s.database else {
-        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+    let pool = match domain::require_database(&s) {
+        Ok(pool) => pool,
+        Err(response) => return response,
     };
     let p = match domain::authorize(&h, &pool, permission).await {
         Ok(v) => v,
@@ -83,16 +84,17 @@ async fn create_return(
     permission: &'static str,
     is_sales: bool,
 ) -> Response {
-    let Some(pool) = s.database else {
-        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+    let pool = match domain::require_database(&s) {
+        Ok(pool) => pool,
+        Err(response) => return response,
     };
     let p = match domain::authorize(&h, &pool, permission).await {
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "authorization failed"),
     };
-    let idem = match domain::idempotency_key(&h) {
-        Ok(v) => v,
-        Err(c) => return domain::error_response(c, "Idempotency-Key required"),
+    let idem = match domain::require_idempotency_key(&h, "Idempotency-Key required") {
+        Ok(value) => value,
+        Err(response) => return response,
     };
     if i.return_number.trim().is_empty()
         || i.return_number.trim().chars().count() > 48
@@ -119,11 +121,7 @@ async fn create_return(
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "authorization failed"),
     };
-    let claim = match domain::claim_idempotency(&mut tx, p.tenant_id, idem, &req).await {
-        Ok(v) => v,
-        Err(c) => return domain::error_response(c, "idempotency conflict"),
-    };
-    let iid = match claim.into_new_id() {
+    let iid = match domain::claim_idempotency_or_replay(&mut tx, p.tenant_id, idem, &req).await {
         Ok(value) => value,
         Err(response) => return response,
     };
@@ -302,16 +300,17 @@ async fn post_return(
     permission: &'static str,
     is_sales: bool,
 ) -> Response {
-    let Some(pool) = s.database else {
-        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+    let pool = match domain::require_database(&s) {
+        Ok(pool) => pool,
+        Err(response) => return response,
     };
     let p = match domain::authorize(&h, &pool, permission).await {
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "authorization failed"),
     };
-    let idem = match domain::idempotency_key(&h) {
-        Ok(v) => v,
-        Err(c) => return domain::error_response(c, "Idempotency-Key required"),
+    let idem = match domain::require_idempotency_key(&h, "Idempotency-Key required") {
+        Ok(value) => value,
+        Err(response) => return response,
     };
     let mut tx = match domain::begin_tenant(&pool, p.tenant_id).await {
         Ok(v) => v,
@@ -322,11 +321,7 @@ async fn post_return(
         Err(c) => return domain::error_response(c, "authorization failed"),
     };
     let req = json!({"action":"post_return","id":id,"kind":table});
-    let claim = match domain::claim_idempotency(&mut tx, p.tenant_id, idem, &req).await {
-        Ok(v) => v,
-        Err(c) => return domain::error_response(c, "idempotency conflict"),
-    };
-    let iid = match claim.into_new_id() {
+    let iid = match domain::claim_idempotency_or_replay(&mut tx, p.tenant_id, idem, &req).await {
         Ok(value) => value,
         Err(response) => return response,
     };

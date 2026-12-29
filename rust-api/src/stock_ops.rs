@@ -62,8 +62,9 @@ pub(crate) fn routes() -> Router<AppState> {
 }
 
 async fn list_transfers(State(state): State<AppState>, headers: HeaderMap) -> Response {
-    let Some(pool) = state.database else {
-        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+    let pool = match domain::require_database(&state) {
+        Ok(pool) => pool,
+        Err(response) => return response,
     };
     let principal = match domain::authorize(&headers, &pool, "inventory.transfers.read").await {
         Ok(v) => v,
@@ -87,16 +88,17 @@ async fn create_transfer(
     headers: HeaderMap,
     Json(input): Json<TransferInput>,
 ) -> Response {
-    let Some(pool) = state.database else {
-        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+    let pool = match domain::require_database(&state) {
+        Ok(pool) => pool,
+        Err(response) => return response,
     };
     let principal = match domain::authorize(&headers, &pool, "inventory.transfers.create").await {
         Ok(v) => v,
         Err(s) => return domain::error_response(s, "authorization failed"),
     };
-    let idem = match domain::idempotency_key(&headers) {
-        Ok(v) => v,
-        Err(s) => return domain::error_response(s, "valid Idempotency-Key required"),
+    let idem = match domain::require_idempotency_key(&headers, "valid Idempotency-Key required") {
+        Ok(value) => value,
+        Err(response) => return response,
     };
     if input.transfer_number.trim().is_empty()
         || input.transfer_number.len() > 48
@@ -122,11 +124,8 @@ async fn create_transfer(
         Ok(v) => v,
         Err(s) => return domain::error_response(s, "authorization failed"),
     };
-    let claim = match domain::claim_idempotency(&mut tx, p.tenant_id, idem, &request).await {
-        Ok(v) => v,
-        Err(s) => return domain::error_response(s, "idempotency conflict"),
-    };
-    let iid = match claim.into_new_id() {
+    let iid = match domain::claim_idempotency_or_replay(&mut tx, p.tenant_id, idem, &request).await
+    {
         Ok(value) => value,
         Err(response) => return response,
     };
@@ -199,16 +198,17 @@ async fn post_transfer(
     headers: HeaderMap,
     Path(id): Path<Uuid>,
 ) -> Response {
-    let Some(pool) = state.database else {
-        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+    let pool = match domain::require_database(&state) {
+        Ok(pool) => pool,
+        Err(response) => return response,
     };
     let principal = match domain::authorize(&headers, &pool, "inventory.transfers.create").await {
         Ok(v) => v,
         Err(s) => return domain::error_response(s, "authorization failed"),
     };
-    let idem = match domain::idempotency_key(&headers) {
-        Ok(v) => v,
-        Err(s) => return domain::error_response(s, "valid Idempotency-Key required"),
+    let idem = match domain::require_idempotency_key(&headers, "valid Idempotency-Key required") {
+        Ok(value) => value,
+        Err(response) => return response,
     };
     let request = json!({"action":"post_stock_transfer","id":id});
     let mut tx = match domain::begin_tenant(&pool, principal.tenant_id).await {
@@ -219,11 +219,8 @@ async fn post_transfer(
         Ok(v) => v,
         Err(s) => return domain::error_response(s, "authorization failed"),
     };
-    let claim = match domain::claim_idempotency(&mut tx, p.tenant_id, idem, &request).await {
-        Ok(v) => v,
-        Err(s) => return domain::error_response(s, "idempotency conflict"),
-    };
-    let iid = match claim.into_new_id() {
+    let iid = match domain::claim_idempotency_or_replay(&mut tx, p.tenant_id, idem, &request).await
+    {
         Ok(value) => value,
         Err(response) => return response,
     };
@@ -304,8 +301,9 @@ async fn post_transfer(
 }
 
 async fn list_adjustments(State(state): State<AppState>, headers: HeaderMap) -> Response {
-    let Some(pool) = state.database else {
-        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+    let pool = match domain::require_database(&state) {
+        Ok(pool) => pool,
+        Err(response) => return response,
     };
     let principal = match domain::authorize(&headers, &pool, "inventory.adjustments.read").await {
         Ok(v) => v,
@@ -329,16 +327,17 @@ async fn create_adjustment(
     headers: HeaderMap,
     Json(input): Json<AdjustmentInput>,
 ) -> Response {
-    let Some(pool) = state.database else {
-        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+    let pool = match domain::require_database(&state) {
+        Ok(pool) => pool,
+        Err(response) => return response,
     };
     let principal = match domain::authorize(&headers, &pool, "inventory.adjustments.create").await {
         Ok(v) => v,
         Err(s) => return domain::error_response(s, "authorization failed"),
     };
-    let idem = match domain::idempotency_key(&headers) {
-        Ok(v) => v,
-        Err(s) => return domain::error_response(s, "valid Idempotency-Key required"),
+    let idem = match domain::require_idempotency_key(&headers, "valid Idempotency-Key required") {
+        Ok(value) => value,
+        Err(response) => return response,
     };
     if input.adjustment_number.trim().is_empty()
         || input.adjustment_number.len() > 48
@@ -368,11 +367,8 @@ async fn create_adjustment(
         Ok(v) => v,
         Err(s) => return domain::error_response(s, "authorization failed"),
     };
-    let claim = match domain::claim_idempotency(&mut tx, p.tenant_id, idem, &request).await {
-        Ok(v) => v,
-        Err(s) => return domain::error_response(s, "idempotency conflict"),
-    };
-    let iid = match claim.into_new_id() {
+    let iid = match domain::claim_idempotency_or_replay(&mut tx, p.tenant_id, idem, &request).await
+    {
         Ok(value) => value,
         Err(response) => return response,
     };
@@ -443,16 +439,17 @@ async fn post_adjustment(
     headers: HeaderMap,
     Path(id): Path<Uuid>,
 ) -> Response {
-    let Some(pool) = state.database else {
-        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+    let pool = match domain::require_database(&state) {
+        Ok(pool) => pool,
+        Err(response) => return response,
     };
     let principal = match domain::authorize(&headers, &pool, "inventory.adjustments.create").await {
         Ok(v) => v,
         Err(s) => return domain::error_response(s, "authorization failed"),
     };
-    let idem = match domain::idempotency_key(&headers) {
-        Ok(v) => v,
-        Err(s) => return domain::error_response(s, "valid Idempotency-Key required"),
+    let idem = match domain::require_idempotency_key(&headers, "valid Idempotency-Key required") {
+        Ok(value) => value,
+        Err(response) => return response,
     };
     let request = json!({"action":"post_stock_adjustment","id":id});
     let mut tx = match domain::begin_tenant(&pool, principal.tenant_id).await {
@@ -463,11 +460,8 @@ async fn post_adjustment(
         Ok(v) => v,
         Err(s) => return domain::error_response(s, "authorization failed"),
     };
-    let claim = match domain::claim_idempotency(&mut tx, p.tenant_id, idem, &request).await {
-        Ok(v) => v,
-        Err(s) => return domain::error_response(s, "idempotency conflict"),
-    };
-    let iid = match claim.into_new_id() {
+    let iid = match domain::claim_idempotency_or_replay(&mut tx, p.tenant_id, idem, &request).await
+    {
         Ok(value) => value,
         Err(response) => return response,
     };

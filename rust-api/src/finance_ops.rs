@@ -381,16 +381,17 @@ async fn create_sales_invoice(
     h: HeaderMap,
     Json(i): Json<SalesInvoiceInput>,
 ) -> Response {
-    let Some(pool) = s.database else {
-        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+    let pool = match domain::require_database(&s) {
+        Ok(pool) => pool,
+        Err(response) => return response,
     };
     let p = match domain::authorize(&h, &pool, "sales.invoices.create").await {
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "authorization failed"),
     };
-    let idem = match domain::idempotency_key(&h) {
-        Ok(v) => v,
-        Err(c) => return domain::error_response(c, "Idempotency-Key required"),
+    let idem = match domain::require_idempotency_key(&h, "Idempotency-Key required") {
+        Ok(value) => value,
+        Err(response) => return response,
     };
     let curr = match currency_or_default(i.currency.as_deref()) {
         Some(v) => v,
@@ -454,16 +455,17 @@ async fn create_supplier_invoice(
     h: HeaderMap,
     Json(i): Json<SupplierInvoiceInput>,
 ) -> Response {
-    let Some(pool) = s.database else {
-        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+    let pool = match domain::require_database(&s) {
+        Ok(pool) => pool,
+        Err(response) => return response,
     };
     let p = match domain::authorize(&h, &pool, "finance.supplier_invoices.create").await {
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "authorization failed"),
     };
-    let idem = match domain::idempotency_key(&h) {
-        Ok(v) => v,
-        Err(c) => return domain::error_response(c, "Idempotency-Key required"),
+    let idem = match domain::require_idempotency_key(&h, "Idempotency-Key required") {
+        Ok(value) => value,
+        Err(response) => return response,
     };
     let curr = match currency_or_default(i.currency.as_deref()) {
         Some(v) => v,
@@ -594,16 +596,17 @@ async fn create_payment(s: AppState, h: HeaderMap, input: PaymentCreate<'_>) -> 
         date_column: date_col,
         permission,
     } = input;
-    let Some(pool) = s.database else {
-        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+    let pool = match domain::require_database(&s) {
+        Ok(pool) => pool,
+        Err(response) => return response,
     };
     let p = match domain::authorize(&h, &pool, permission).await {
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "authorization failed"),
     };
-    let idem = match domain::idempotency_key(&h) {
-        Ok(v) => v,
-        Err(c) => return domain::error_response(c, "Idempotency-Key required"),
+    let idem = match domain::require_idempotency_key(&h, "Idempotency-Key required") {
+        Ok(value) => value,
+        Err(response) => return response,
     };
     let curr = match currency_or_default(curr) {
         Some(v) => v,
@@ -624,11 +627,7 @@ async fn create_payment(s: AppState, h: HeaderMap, input: PaymentCreate<'_>) -> 
         Err(c) => return domain::error_response(c, "authorization failed"),
     };
     let req = json!({"party":party,"number":number,"currency":curr,"amount":amount,"date":date,"table":table});
-    let claim = match domain::claim_idempotency(&mut tx, p.tenant_id, idem, &req).await {
-        Ok(v) => v,
-        Err(c) => return domain::error_response(c, "idempotency conflict"),
-    };
-    let iid = match claim.into_new_id() {
+    let iid = match domain::claim_idempotency_or_replay(&mut tx, p.tenant_id, idem, &req).await {
         Ok(value) => value,
         Err(response) => return response,
     };
@@ -688,8 +687,9 @@ async fn list_table(
     permission: &'static str,
     sql: &'static str,
 ) -> Response {
-    let Some(pool) = s.database else {
-        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+    let pool = match domain::require_database(&s) {
+        Ok(pool) => pool,
+        Err(response) => return response,
     };
     let p = match domain::authorize(&h, &pool, permission).await {
         Ok(v) => v,

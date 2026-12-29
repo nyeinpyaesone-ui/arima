@@ -57,9 +57,9 @@ pub(crate) fn routes() -> Router<AppState> {
 }
 
 async fn list_budgets(State(s): State<AppState>, h: HeaderMap) -> impl IntoResponse {
-    let Some(pool) = s.database else {
-        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable")
-            .into_response();
+    let pool = match domain::require_database(&s) {
+        Ok(pool) => pool,
+        Err(response) => return response,
     };
     let p = match domain::authorize(&h, &pool, "finance.budget.read").await {
         Ok(v) => v,
@@ -108,9 +108,9 @@ async fn get_budget(
     State(s): State<AppState>,
     h: HeaderMap,
 ) -> impl IntoResponse {
-    let Some(pool) = s.database else {
-        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable")
-            .into_response();
+    let pool = match domain::require_database(&s) {
+        Ok(pool) => pool,
+        Err(response) => return response,
     };
     let p = match domain::authorize(&h, &pool, "finance.budget.read").await {
         Ok(v) => v,
@@ -173,17 +173,17 @@ async fn create_budget(
     h: HeaderMap,
     Json(input): Json<BudgetInput>,
 ) -> impl IntoResponse {
-    let Some(pool) = s.database else {
-        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable")
-            .into_response();
+    let pool = match domain::require_database(&s) {
+        Ok(pool) => pool,
+        Err(response) => return response,
     };
     let p = match domain::authorize(&h, &pool, "finance.budget.create").await {
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "authorization failed").into_response(),
     };
-    let idem = match domain::idempotency_key(&h) {
-        Ok(v) => v,
-        Err(c) => return domain::error_response(c, "Idempotency-Key required").into_response(),
+    let idem = match domain::require_idempotency_key(&h, "Idempotency-Key required") {
+        Ok(value) => value,
+        Err(response) => return response,
     };
     if input.budget_number.trim().is_empty() || input.budget_number.len() > 48 {
         return domain::error_response(
@@ -208,11 +208,7 @@ async fn create_budget(
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "authorization failed").into_response(),
     };
-    let claim = match domain::claim_idempotency(&mut tx, p.tenant_id, idem, &body).await {
-        Ok(v) => v,
-        Err(c) => return domain::error_response(c, "idempotency conflict").into_response(),
-    };
-    let iid = match claim.into_new_id() {
+    let iid = match domain::claim_idempotency_or_replay(&mut tx, p.tenant_id, idem, &body).await {
         Ok(value) => value,
         Err(response) => return response,
     };
@@ -264,17 +260,17 @@ async fn add_budget_line(
     h: HeaderMap,
     Json(input): Json<BudgetLineInput>,
 ) -> impl IntoResponse {
-    let Some(pool) = s.database else {
-        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable")
-            .into_response();
+    let pool = match domain::require_database(&s) {
+        Ok(pool) => pool,
+        Err(response) => return response,
     };
     let p = match domain::authorize(&h, &pool, "finance.budget.create").await {
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "authorization failed").into_response(),
     };
-    let idem = match domain::idempotency_key(&h) {
-        Ok(v) => v,
-        Err(c) => return domain::error_response(c, "Idempotency-Key required").into_response(),
+    let idem = match domain::require_idempotency_key(&h, "Idempotency-Key required") {
+        Ok(value) => value,
+        Err(response) => return response,
     };
     if !positive_decimal(&input.amount) {
         return domain::error_response(
@@ -292,11 +288,7 @@ async fn add_budget_line(
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "authorization failed").into_response(),
     };
-    let claim = match domain::claim_idempotency(&mut tx, p.tenant_id, idem, &body).await {
-        Ok(v) => v,
-        Err(c) => return domain::error_response(c, "idempotency conflict").into_response(),
-    };
-    let iid = match claim.into_new_id() {
+    let iid = match domain::claim_idempotency_or_replay(&mut tx, p.tenant_id, idem, &body).await {
         Ok(value) => value,
         Err(response) => return response,
     };
@@ -380,17 +372,17 @@ async fn approve_budget(
     State(s): State<AppState>,
     h: HeaderMap,
 ) -> impl IntoResponse {
-    let Some(pool) = s.database else {
-        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable")
-            .into_response();
+    let pool = match domain::require_database(&s) {
+        Ok(pool) => pool,
+        Err(response) => return response,
     };
     let p = match domain::authorize(&h, &pool, "finance.budget.approve").await {
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "authorization failed").into_response(),
     };
-    let idem = match domain::idempotency_key(&h) {
-        Ok(v) => v,
-        Err(c) => return domain::error_response(c, "Idempotency-Key required").into_response(),
+    let idem = match domain::require_idempotency_key(&h, "Idempotency-Key required") {
+        Ok(value) => value,
+        Err(response) => return response,
     };
     let body = json!({"action":"approve_budget","id":id});
     let mut tx = match domain::begin_tenant(&pool, p.tenant_id).await {
@@ -401,11 +393,7 @@ async fn approve_budget(
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "authorization failed").into_response(),
     };
-    let claim = match domain::claim_idempotency(&mut tx, p.tenant_id, idem, &body).await {
-        Ok(v) => v,
-        Err(c) => return domain::error_response(c, "idempotency conflict").into_response(),
-    };
-    let iid = match claim.into_new_id() {
+    let iid = match domain::claim_idempotency_or_replay(&mut tx, p.tenant_id, idem, &body).await {
         Ok(value) => value,
         Err(response) => return response,
     };
@@ -482,17 +470,17 @@ async fn lock_budget(
     State(s): State<AppState>,
     h: HeaderMap,
 ) -> impl IntoResponse {
-    let Some(pool) = s.database else {
-        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable")
-            .into_response();
+    let pool = match domain::require_database(&s) {
+        Ok(pool) => pool,
+        Err(response) => return response,
     };
     let p = match domain::authorize(&h, &pool, "finance.budget.lock").await {
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "authorization failed").into_response(),
     };
-    let idem = match domain::idempotency_key(&h) {
-        Ok(v) => v,
-        Err(c) => return domain::error_response(c, "Idempotency-Key required").into_response(),
+    let idem = match domain::require_idempotency_key(&h, "Idempotency-Key required") {
+        Ok(value) => value,
+        Err(response) => return response,
     };
     let body = json!({"action":"lock_budget","id":id});
     let mut tx = match domain::begin_tenant(&pool, p.tenant_id).await {
@@ -503,11 +491,7 @@ async fn lock_budget(
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "authorization failed").into_response(),
     };
-    let claim = match domain::claim_idempotency(&mut tx, p.tenant_id, idem, &body).await {
-        Ok(v) => v,
-        Err(c) => return domain::error_response(c, "idempotency conflict").into_response(),
-    };
-    let iid = match claim.into_new_id() {
+    let iid = match domain::claim_idempotency_or_replay(&mut tx, p.tenant_id, idem, &body).await {
         Ok(value) => value,
         Err(response) => return response,
     };
@@ -580,9 +564,9 @@ async fn lock_budget(
 }
 
 async fn list_encumbrances(State(s): State<AppState>, h: HeaderMap) -> impl IntoResponse {
-    let Some(pool) = s.database else {
-        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable")
-            .into_response();
+    let pool = match domain::require_database(&s) {
+        Ok(pool) => pool,
+        Err(response) => return response,
     };
     let p = match domain::authorize(&h, &pool, "finance.encumbrance.read").await {
         Ok(v) => v,
@@ -627,9 +611,9 @@ async fn get_encumbrance(
     State(s): State<AppState>,
     h: HeaderMap,
 ) -> impl IntoResponse {
-    let Some(pool) = s.database else {
-        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable")
-            .into_response();
+    let pool = match domain::require_database(&s) {
+        Ok(pool) => pool,
+        Err(response) => return response,
     };
     let p = match domain::authorize(&h, &pool, "finance.encumbrance.read").await {
         Ok(v) => v,
@@ -688,17 +672,17 @@ async fn create_encumbrance(
     h: HeaderMap,
     Json(input): Json<EncumbranceInput>,
 ) -> impl IntoResponse {
-    let Some(pool) = s.database else {
-        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable")
-            .into_response();
+    let pool = match domain::require_database(&s) {
+        Ok(pool) => pool,
+        Err(response) => return response,
     };
     let p = match domain::authorize(&h, &pool, "finance.encumbrance.create").await {
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "authorization failed").into_response(),
     };
-    let idem = match domain::idempotency_key(&h) {
-        Ok(v) => v,
-        Err(c) => return domain::error_response(c, "Idempotency-Key required").into_response(),
+    let idem = match domain::require_idempotency_key(&h, "Idempotency-Key required") {
+        Ok(value) => value,
+        Err(response) => return response,
     };
     if input.encumbrance_number.trim().is_empty() || input.encumbrance_number.len() > 48 {
         return domain::error_response(
@@ -716,11 +700,7 @@ async fn create_encumbrance(
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "authorization failed").into_response(),
     };
-    let claim = match domain::claim_idempotency(&mut tx, p.tenant_id, idem, &body).await {
-        Ok(v) => v,
-        Err(c) => return domain::error_response(c, "idempotency conflict").into_response(),
-    };
-    let iid = match claim.into_new_id() {
+    let iid = match domain::claim_idempotency_or_replay(&mut tx, p.tenant_id, idem, &body).await {
         Ok(value) => value,
         Err(response) => return response,
     };
@@ -796,17 +776,17 @@ async fn add_encumbrance_line(
     h: HeaderMap,
     Json(input): Json<EncumbranceLineInput>,
 ) -> impl IntoResponse {
-    let Some(pool) = s.database else {
-        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable")
-            .into_response();
+    let pool = match domain::require_database(&s) {
+        Ok(pool) => pool,
+        Err(response) => return response,
     };
     let p = match domain::authorize(&h, &pool, "finance.encumbrance.create").await {
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "authorization failed").into_response(),
     };
-    let idem = match domain::idempotency_key(&h) {
-        Ok(v) => v,
-        Err(c) => return domain::error_response(c, "Idempotency-Key required").into_response(),
+    let idem = match domain::require_idempotency_key(&h, "Idempotency-Key required") {
+        Ok(value) => value,
+        Err(response) => return response,
     };
     if !positive_decimal(&input.amount) {
         return domain::error_response(
@@ -825,11 +805,7 @@ async fn add_encumbrance_line(
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "authorization failed").into_response(),
     };
-    let claim = match domain::claim_idempotency(&mut tx, p.tenant_id, idem, &body).await {
-        Ok(v) => v,
-        Err(c) => return domain::error_response(c, "idempotency conflict").into_response(),
-    };
-    let iid = match claim.into_new_id() {
+    let iid = match domain::claim_idempotency_or_replay(&mut tx, p.tenant_id, idem, &body).await {
         Ok(value) => value,
         Err(response) => return response,
     };

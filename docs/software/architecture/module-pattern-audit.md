@@ -19,7 +19,7 @@ separate repository-trait or service layer, by accepted decision.
 |---|---|
 | Process composition, shared `AppState`, service routes (health/metrics/preview/me), router nesting under `/api/v1`, middleware layer | `main.rs`, `observability.rs`, `logging.rs`, `contract.rs` |
 | OIDC/JWKS authentication, principal/tenant resolution, token tests | `auth.rs` |
-| Shared authorization-in-transaction, transaction-local tenant config, audit, idempotency claim/complete, SHA-256 helper | `domain.rs` |
+| Shared database pool guard, authorization-in-transaction, transaction-local tenant config, audit, idempotency key/claim/complete, SHA-256 helper | `domain.rs` |
 | Shared input validation helpers (exact decimals, currency normalization, bounded text) | `validation.rs` |
 | Finance, ledger, invoice posting, settlement, treasury, reports, integrity | `finance.rs`, `finance_ops.rs`, `finance_reports.rs`, `finance_statement_reports.rs`, `finance_integrity.rs`, `invoice_posting.rs`, `settlement.rs`, `supplier_advances.rs`, `treasury.rs` |
 | Inventory, stock operations, procurement, organization setup | `inventory.rs`, `stock_ops.rs`, `procurement/` (`mod.rs`, `suppliers.rs`, `purchase_orders.rs`, `goods_receipts.rs`), `org_inventory_setup.rs` |
@@ -45,24 +45,29 @@ or worker delivery paths; remaining occurrences are inside `#[cfg(test)]` fixtur
 (e.g. `auth.rs` test OIDC helper, DB-backed test setup) or are non-panicking
 `unwrap_or_else`/`unwrap_or_default` fallbacks for clock/JSON envelope safety.
 
-### 2. Idempotency outcome handling — centralized
+### 2. Handler guards and idempotency outcome handling — centralized
 
-Handlers normalize the header with `domain::idempotency_key` (trimmed, 8..=200 bytes per
-`api/openapi.yaml`) and unwrap the claim through `IdempotencyResult::into_new_id()`:
+Handlers obtain the pool with `domain::require_database(&state)` (returning the contract
+`503 "database unavailable"` response when no pool is configured), validate the header with
+`domain::require_idempotency_key(&headers, detail)` (trimmed, 8..=200 bytes per
+`api/openapi.yaml`, preserving each route's existing error detail), and claim/replay through
+`domain::claim_idempotency_or_replay`:
 
 ```rust
-let iid = match claim.into_new_id() {
-    Ok(id) => id,
+let iid = match domain::claim_idempotency_or_replay(&mut tx, p.tenant_id, idem, &request).await {
+    Ok(value) => value,
     Err(response) => return response,
 };
 ```
 
-`into_new_id()` returns the new claim id or converts the `Replay` status/body directly into a
-`Response`. There are no `unreachable!()` macros on request paths. `domain.rs` exhaustively
-matches both variants in its DB-backed test, `finance_ops.rs` keeps a `Result<_, StatusCode>`
-match for its internal helper signature, and `ai_agent.rs` matches explicitly so it can wrap
-replayed bodies with response provenance; both matches remain compiler-checked if the enum
-gains a variant.
+`require_idempotency_key` wraps `domain::idempotency_key`; `claim_idempotency_or_replay` maps
+`domain::claim_idempotency` failures to `"idempotency conflict"` and unwraps
+`IdempotencyResult::into_new_id()`, which returns the new claim id or converts the `Replay`
+status/body directly into a `Response`. There are no `unreachable!()` macros on request paths.
+`domain.rs` exhaustively matches both variants in its DB-backed test, `finance_ops.rs` keeps a
+`Result<_, StatusCode>` claim helper using `domain::claim_idempotency`, and `ai_agent.rs` matches
+explicitly so it can wrap replayed bodies with response provenance; both matches remain
+compiler-checked if the enum gains a variant.
 
 ### 3. Error transport — consistent after migration
 

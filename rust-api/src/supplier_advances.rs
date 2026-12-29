@@ -59,8 +59,9 @@ pub(crate) fn routes() -> Router<AppState> {
 }
 
 async fn list_advances(State(state): State<AppState>, headers: HeaderMap) -> Response {
-    let Some(pool) = state.database else {
-        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+    let pool = match domain::require_database(&state) {
+        Ok(pool) => pool,
+        Err(response) => return response,
     };
     let principal = match domain::authorize(&headers, &pool, "finance.supplier_advances.read").await
     {
@@ -94,17 +95,18 @@ async fn create_advance(
     headers: HeaderMap,
     Json(input): Json<CreateAdvance>,
 ) -> Response {
-    let Some(pool) = state.database else {
-        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+    let pool = match domain::require_database(&state) {
+        Ok(pool) => pool,
+        Err(response) => return response,
     };
     let principal =
         match domain::authorize(&headers, &pool, "finance.supplier_advances.create").await {
             Ok(p) => p,
             Err(s) => return domain::error_response(s, "authorization failed"),
         };
-    let idem = match domain::idempotency_key(&headers) {
-        Ok(v) => v,
-        Err(s) => return domain::error_response(s, "Idempotency-Key required"),
+    let idem = match domain::require_idempotency_key(&headers, "Idempotency-Key required") {
+        Ok(value) => value,
+        Err(response) => return response,
     };
     let currency = match currency_code(&input.currency) {
         Some(v) => v,
@@ -129,15 +131,13 @@ async fn create_advance(
             Err(s) => return domain::error_response(s, "authorization failed"),
         };
     let request = json!({"operation":"create_supplier_advance","supplier_id":input.supplier_id,"advance_number":input.advance_number.trim(),"currency":currency,"amount":input.amount});
-    let claim = match domain::claim_idempotency(&mut tx, principal.tenant_id, idem, &request).await
-    {
-        Ok(v) => v,
-        Err(s) => return domain::error_response(s, "idempotency conflict"),
-    };
-    let iid = match claim.into_new_id() {
-        Ok(value) => value,
-        Err(response) => return response,
-    };
+    let iid =
+        match domain::claim_idempotency_or_replay(&mut tx, principal.tenant_id, idem, &request)
+            .await
+        {
+            Ok(value) => value,
+            Err(response) => return response,
+        };
     let id = Uuid::new_v4();
     if sqlx::query("INSERT INTO supplier_advances(id,tenant_id,supplier_id,advance_number,currency,amount,status,requested_by) VALUES($1,$2,$3,$4,$5,$6::numeric,'REQUESTED',$7)")
         .bind(id).bind(principal.tenant_id).bind(input.supplier_id).bind(input.advance_number.trim()).bind(&currency).bind(&input.amount).bind(principal.user_id)
@@ -176,17 +176,18 @@ async fn approve_advance(
     headers: HeaderMap,
     Path(advance_id): Path<Uuid>,
 ) -> Response {
-    let Some(pool) = state.database else {
-        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+    let pool = match domain::require_database(&state) {
+        Ok(pool) => pool,
+        Err(response) => return response,
     };
     let principal =
         match domain::authorize(&headers, &pool, "finance.supplier_advances.approve").await {
             Ok(p) => p,
             Err(s) => return domain::error_response(s, "authorization failed"),
         };
-    let idem = match domain::idempotency_key(&headers) {
-        Ok(v) => v,
-        Err(s) => return domain::error_response(s, "Idempotency-Key required"),
+    let idem = match domain::require_idempotency_key(&headers, "Idempotency-Key required") {
+        Ok(value) => value,
+        Err(response) => return response,
     };
     let mut tx = match domain::begin_tenant(&pool, principal.tenant_id).await {
         Ok(t) => t,
@@ -198,14 +199,11 @@ async fn approve_advance(
             Err(s) => return domain::error_response(s, "authorization failed"),
         };
     let req = json!({"operation":"approve_supplier_advance","advance_id":advance_id});
-    let claim = match domain::claim_idempotency(&mut tx, principal.tenant_id, idem, &req).await {
-        Ok(v) => v,
-        Err(s) => return domain::error_response(s, "idempotency conflict"),
-    };
-    let iid = match claim.into_new_id() {
-        Ok(value) => value,
-        Err(response) => return response,
-    };
+    let iid =
+        match domain::claim_idempotency_or_replay(&mut tx, principal.tenant_id, idem, &req).await {
+            Ok(value) => value,
+            Err(response) => return response,
+        };
     let row = match sqlx::query("SELECT status,requested_by,advance_number FROM supplier_advances WHERE tenant_id=$1 AND id=$2 FOR UPDATE")
         .bind(principal.tenant_id).bind(advance_id).fetch_optional(&mut *tx).await {
         Ok(Some(r))=>r, Ok(None)=>return domain::error_response(StatusCode::NOT_FOUND,"supplier advance not found"), Err(_)=>return domain::error_response(StatusCode::SERVICE_UNAVAILABLE,"database unavailable")
@@ -255,17 +253,18 @@ async fn pay_advance(
     Path(advance_id): Path<Uuid>,
     Json(input): Json<PayAdvance>,
 ) -> Response {
-    let Some(pool) = state.database else {
-        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+    let pool = match domain::require_database(&state) {
+        Ok(pool) => pool,
+        Err(response) => return response,
     };
     let principal = match domain::authorize(&headers, &pool, "finance.supplier_advances.pay").await
     {
         Ok(p) => p,
         Err(s) => return domain::error_response(s, "authorization failed"),
     };
-    let idem = match domain::idempotency_key(&headers) {
-        Ok(v) => v,
-        Err(s) => return domain::error_response(s, "Idempotency-Key required"),
+    let idem = match domain::require_idempotency_key(&headers, "Idempotency-Key required") {
+        Ok(value) => value,
+        Err(response) => return response,
     };
     let mut tx = match domain::begin_tenant(&pool, principal.tenant_id).await {
         Ok(t) => t,
@@ -276,14 +275,11 @@ async fn pay_advance(
         Err(s) => return domain::error_response(s, "authorization failed"),
     };
     let req = json!({"operation":"pay_supplier_advance","advance_id":advance_id,"bank_account_id":input.bank_account_id,"advance_account_id":input.advance_account_id,"period_id":input.period_id,"paid_on":input.paid_on});
-    let claim = match domain::claim_idempotency(&mut tx, principal.tenant_id, idem, &req).await {
-        Ok(v) => v,
-        Err(s) => return domain::error_response(s, "idempotency conflict"),
-    };
-    let iid = match claim.into_new_id() {
-        Ok(value) => value,
-        Err(response) => return response,
-    };
+    let iid =
+        match domain::claim_idempotency_or_replay(&mut tx, principal.tenant_id, idem, &req).await {
+            Ok(value) => value,
+            Err(response) => return response,
+        };
     let advance=match sqlx::query("SELECT supplier_id,advance_number,currency,amount::text,status FROM supplier_advances WHERE tenant_id=$1 AND id=$2 FOR UPDATE").bind(principal.tenant_id).bind(advance_id).fetch_optional(&mut *tx).await{
         Ok(Some(r))=>r,Ok(None)=>return domain::error_response(StatusCode::NOT_FOUND,"supplier advance not found"),Err(_)=>return domain::error_response(StatusCode::SERVICE_UNAVAILABLE,"database unavailable")
     };
@@ -392,17 +388,18 @@ async fn apply_advance(
     Path(advance_id): Path<Uuid>,
     Json(input): Json<ApplyAdvance>,
 ) -> Response {
-    let Some(pool) = state.database else {
-        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+    let pool = match domain::require_database(&state) {
+        Ok(pool) => pool,
+        Err(response) => return response,
     };
     let principal =
         match domain::authorize(&headers, &pool, "finance.supplier_advances.apply").await {
             Ok(p) => p,
             Err(s) => return domain::error_response(s, "authorization failed"),
         };
-    let idem = match domain::idempotency_key(&headers) {
-        Ok(v) => v,
-        Err(s) => return domain::error_response(s, "Idempotency-Key required"),
+    let idem = match domain::require_idempotency_key(&headers, "Idempotency-Key required") {
+        Ok(value) => value,
+        Err(response) => return response,
     };
     if !positive_decimal(&input.amount) {
         return domain::error_response(
@@ -420,14 +417,11 @@ async fn apply_advance(
         Err(s) => return domain::error_response(s, "authorization failed"),
     };
     let req = json!({"operation":"apply_supplier_advance","advance_id":advance_id,"invoice_id":input.invoice_id,"amount":input.amount,"period_id":input.period_id,"applied_on":input.applied_on});
-    let claim = match domain::claim_idempotency(&mut tx, principal.tenant_id, idem, &req).await {
-        Ok(v) => v,
-        Err(s) => return domain::error_response(s, "idempotency conflict"),
-    };
-    let iid = match claim.into_new_id() {
-        Ok(value) => value,
-        Err(response) => return response,
-    };
+    let iid =
+        match domain::claim_idempotency_or_replay(&mut tx, principal.tenant_id, idem, &req).await {
+            Ok(value) => value,
+            Err(response) => return response,
+        };
     let advance=match sqlx::query("SELECT supplier_id,currency,amount::text,status,advance_account_id FROM supplier_advances WHERE tenant_id=$1 AND id=$2 FOR UPDATE").bind(principal.tenant_id).bind(advance_id).fetch_optional(&mut *tx).await{
         Ok(Some(r))=>r,Ok(None)=>return domain::error_response(StatusCode::NOT_FOUND,"supplier advance not found"),Err(_)=>return domain::error_response(StatusCode::SERVICE_UNAVAILABLE,"database unavailable")
     };

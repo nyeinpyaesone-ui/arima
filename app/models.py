@@ -523,3 +523,36 @@ class IdempotencyKey(Base):
         UniqueConstraint("tenant_id", "key", name="uq_idempotency_tenant_key"),
         Index("ix_idempotency_created", "created_at"),
     )
+
+
+class Employee(Base):
+    __tablename__ = "employees"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("tenants.id", ondelete="RESTRICT"), nullable=False
+    )
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    first_name: Mapped[str] = mapped_column(String(100), nullable=False)
+    last_name: Mapped[str] = mapped_column(String(100), nullable=False)
+    email: Mapped[str | None] = mapped_column(String(160), nullable=True)
+    phone: Mapped[str] = mapped_column(String(30), nullable=True)
+    hire_date: Mapped[date] = mapped_column(Date, nullable=True)
+    job_title: Mapped[str] = mapped_column(String(100), nullable=True)
+    department: Mapped[str] = mapped_column(String(80), nullable=True)
+    status: Mapped[str] = mapped_column(String(20), nullable=True, default="active")
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        onupdate=func.now(),
+    )
+
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "email", name="uq_employees_tenant_email"),
+        Index("ix_employees_tenant_status", "tenant_id", "status"),
+    )

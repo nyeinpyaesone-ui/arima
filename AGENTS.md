@@ -91,6 +91,18 @@ Qualification CI runs on GitHub-hosted `ubuntu-24.04` with digest-pinned Postgre
 - Idempotency pruning is operator-only via `public.arima_prune_idempotency_keys` (no scheduler; runtime role has no `DELETE` on `idempotency_keys`). Dead-letter replay is `scripts/operations/requeue-outbox-dead-letter.sh`.
 - Do not treat skipped DB/outbox tests, route-to-OpenAPI path coverage, or template workflows as evidence of schema conformance, integration behavior, or qualification.
 
+## Free tier & migration lineage
+
+- **Free tier**: All integrated service "free tier" configurations are already in place (Redis: 64mb maxmemory, allkeys-lru, 96m mem_limit, no persistence, loopback-only; bounded disposable resources with graceful fallbacks). No paid consumer tiers by design — this is an internal B2B ERP.
+- **Migration lineage**: When adding a new Alembic revision, ensure it integrates into the linear chain (single parent, tested downgrade). The `0035_employee_directory` migration was initially a sibling branch off `0034`, creating two heads and failing the lineage test. Fix: renumbered as `0036_employee_directory` with `down_revision = "0035_ap_payment_controls"` to maintain a single head at `0038_ap_hold_segregation`. Always verify `scripts/qualification/check-openapi-coverage.sh` passes after adding routes.
+
+## Known traps
+
+- Error envelope `trace_id` is the normalized `x-request-id`; there is no W3C `traceparent` or OpenTelemetry export. Structured JSON logging defaults on (`ARIMA_LOG_FORMAT=text` opts out).
+- `/metrics` excludes outbox metrics (the worker logs them); the API runtime role has no `EXECUTE` on `arima_outbox_metrics()`.
+- Idempotency pruning is operator-only via `public.arima_prune_idempotency_keys` (no scheduler; runtime role has no `DELETE` on `idempotency_keys`). Dead-letter replay is `scripts/operations/requeue-outbox-dead-letter.sh`.
+- Do not treat skipped DB/outbox tests, route-to-OpenAPI path coverage, or template workflows as evidence of schema conformance, integration behavior, or qualification.
+
 ## Non-negotiable constraints
 
 Exact `NUMERIC` for money/rates/stock/payroll; zero-padded SHA-256 hex digests (`{:02x}` per byte, 64 lowercase chars); tenant scope + transaction-local tenant context; at-least-once outbox delivery; audit on sensitive mutations/privileged reads; fail-closed authorization; no floating-point for money.

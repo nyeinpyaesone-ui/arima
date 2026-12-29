@@ -34,6 +34,7 @@ mod supplier_advances;
 #[cfg(test)]
 mod test_support;
 mod treasury;
+mod hcm_employee;
 mod validation;
 
 use std::{env, net::SocketAddr, sync::Arc, time::Duration};
@@ -286,6 +287,7 @@ fn app(state: AppState) -> Router {
                 .merge(finance_statement_reports::routes())
                 .merge(finance_integrity::routes())
                 .merge(credit::routes())
+ .merge(hcm_employee::routes())
                 .merge(ap_payment_controls::routes())
                 .merge(collections::routes())
                 .merge(org_inventory_setup::routes())

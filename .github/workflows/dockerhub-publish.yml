@@ -46,6 +46,7 @@ jobs:
           REF_NAME: ${{ github.ref_name }}
           INPUT_TAG: ${{ github.event.inputs.tag || '' }}
           DOCKER_USER: ${{ secrets.DOCKER_USER }}
+          DOCKER_PASSWORD: ${{ secrets.DOCKER_PASSWORD }}
           GITHUB_SHA: ${{ github.sha }}
         shell: bash
         run: |
@@ -53,6 +54,11 @@ jobs:
 
           if [[ -z "$DOCKER_USER" ]]; then
             echo "::error::secrets.DOCKER_USER is not configured"
+            exit 1
+          fi
+
+          if [[ -z "$DOCKER_PASSWORD" ]]; then
+            echo "::error::secrets.DOCKER_PASSWORD is not configured (Docker Hub password or access token)"
             exit 1
           fi
 

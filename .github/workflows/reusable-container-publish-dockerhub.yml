@@ -74,12 +74,17 @@ jobs:
           WORKER_TAGS: ${{ inputs.worker-tags }}
           RELEASE_VERSION: ${{ inputs.version }}
           DOCKER_USER: ${{ inputs.docker-user || secrets.DOCKER_USER }}
+          DOCKER_PASSWORD: ${{ secrets.DOCKER_PASSWORD }}
           REPOSITORY: ${{ github.repository }}
         shell: bash
         run: |
           set -Eeuo pipefail
           if [[ -z "$DOCKER_USER" ]]; then
             echo "::error::DOCKER_USER is not set (provide inputs.docker-user or secrets.DOCKER_USER)"
+            exit 1
+          fi
+          if [[ -z "$DOCKER_PASSWORD" ]]; then
+            echo "::error::DOCKER_PASSWORD is not set (repository secret: Docker Hub password or access token; accounts with 2FA require a PAT)"
             exit 1
           fi
           if [[ -n "$RELEASE_VERSION" && ! "$RELEASE_VERSION" =~ ^[A-Za-z0-9][A-Za-z0-9._+-]*$ ]]; then
@@ -125,6 +130,16 @@ jobs:
             printf '%s\n' "$WORKER_TAGS"
             echo "EOF"
           } >> "$GITHUB_ENV"
+
+      # Log in before any build/scan work: missing or mismatched Docker Hub
+      # credentials then fail in seconds instead of after two candidate image
+      # builds and a Trivy scan.
+      - name: Log in to Docker Hub
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: docker.io
+          username: ${{ secrets.DOCKER_USER }}
+          password: ${{ secrets.DOCKER_PASSWORD }}
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
@@ -194,13 +209,6 @@ jobs:
           bash scripts/ci/scan-container-images.sh \
             "${API_CANDIDATE_IMAGE}" \
             "${WORKER_CANDIDATE_IMAGE}"
-
-      - name: Log in to Docker Hub
-        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
-        with:
-          registry: docker.io
-          username: ${{ secrets.DOCKER_USER }}
-          password: ${{ secrets.DOCKER_PASSWORD }}
 
       - name: Build and push Rust API image
         id: api

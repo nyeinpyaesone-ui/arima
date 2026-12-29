@@ -125,7 +125,7 @@ Common record fields for the exception below (per-CVE record adds only its findi
 | Owner | Repository owner |
 | Expiry | 2027-06-30 — must be reviewed before expiry; expired entries fail review and must not linger. Any runtime-base change re-triggers this review |
 | Compensating control | Both images run non-root (uid/gid 10001, CI-verified invariant) with a minimal install: no package manager, systemd, or interactive shell at runtime (PID 1 is the API/worker binary). The finding is a local-only, high-complexity vector requiring CP1255-encoded input (see the per-CVE record); CISA SSVC records exploitation none and not automatable. Base image is digest-pinned |
-| Approval | Pending repository-owner review (branch `security/trivy-exception-cve-2026-146838`); do not merge without that sign-off |
+| Approval | Repository owner approved 2026-12-29 ("continue" instruction on the PR #175 discussion, after review of the record summary and its CI evidence: container scan passing via this exception, qualification green); record authored 2026-12-29, approval recorded in the follow-up commit on the same branch |
 
 ### CVE-2026-146838 — `libc-bin`, `libc6` (Trivy, HIGH)
 

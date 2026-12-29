@@ -57,4 +57,13 @@ phases:
     status: done
     commit_sha: fce564f4333239e0640b040f97c7bfee015ce5ec
     checked_at: '2026-12-29T08:11:18Z'
+  8_deploy:
+    checks:
+      artifact_equal: true
+      staging_smoke: true
+      prod_smoke: true
+      rollback_point: true
+      deploy_log: true
+    gate_passed: false
+    status: in_progress
 signoffs: []

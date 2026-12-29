@@ -12,6 +12,12 @@ on:
 
 jobs:
   claude-review:
+    # Opt-in gate: the Claude Code GitHub App is not installed on this
+    # repository, so the action fails 401 on every PR. Enable it by setting
+    # the repository variable CLAUDE_CODE_REVIEW_ENABLED=true (Settings →
+    # Secrets and variables → Actions → Variables) after the app is installed.
+    if: ${{ vars.CLAUDE_CODE_REVIEW_ENABLED == 'true' }}
+
     # Optional: Filter by PR author
     # if: |
     #   github.event.pull_request.user.login == 'external-contributor' ||

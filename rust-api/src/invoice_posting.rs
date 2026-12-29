@@ -153,8 +153,9 @@ async fn post_invoice(
     input: InvoicePostingInput,
     sales: bool,
 ) -> Response {
-    let Some(pool) = state.database else {
-        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+    let pool = match domain::require_database(&state) {
+        Ok(pool) => pool,
+        Err(response) => return response,
     };
     let table = if sales {
         "sales_invoices"
@@ -182,9 +183,9 @@ async fn post_invoice(
         Ok(p) => p,
         Err(status) => return domain::error_response(status, "authorization failed"),
     };
-    let idem = match domain::idempotency_key(&headers) {
-        Ok(v) => v,
-        Err(status) => return domain::error_response(status, "valid Idempotency-Key required"),
+    let idem = match domain::require_idempotency_key(&headers, "valid Idempotency-Key required") {
+        Ok(value) => value,
+        Err(response) => return response,
     };
     if input.effective_date.len() != 10 {
         return domain::error_response(
@@ -211,15 +212,13 @@ async fn post_invoice(
         "credit_account_id": input.credit_account_id,
         "tax_account_id": input.tax_account_id
     });
-    let claim = match domain::claim_idempotency(&mut tx, principal.tenant_id, idem, &request).await
-    {
-        Ok(v) => v,
-        Err(status) => return domain::error_response(status, "idempotency conflict"),
-    };
-    let idempotency_id = match claim.into_new_id() {
-        Ok(value) => value,
-        Err(response) => return response,
-    };
+    let idempotency_id =
+        match domain::claim_idempotency_or_replay(&mut tx, principal.tenant_id, idem, &request)
+            .await
+        {
+            Ok(value) => value,
+            Err(response) => return response,
+        };
 
     let invoice_sql = format!(
         "SELECT currency,subtotal::text,tax_amount::text,total_amount::text,status,posted_journal_id FROM {table} WHERE tenant_id=$1 AND id=$2 FOR UPDATE"

@@ -126,17 +126,18 @@ async fn create_approval_rule(
     h: HeaderMap,
     Json(input): Json<ApprovalRuleInput>,
 ) -> Response {
-    let Some(pool) = s.database else {
-        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+    let pool = match domain::require_database(&s) {
+        Ok(pool) => pool,
+        Err(response) => return response,
     };
     let p = match domain::require_principal(&h, &pool, "finance.ap.approval_rules.configure").await
     {
         Ok(p) => p,
         Err(e) => return e.into_response(),
     };
-    let idem = match domain::idempotency_key(&h) {
-        Ok(v) => v,
-        Err(c) => return domain::error_response(c, "Idempotency-Key required").into_response(),
+    let idem = match domain::require_idempotency_key(&h, "Idempotency-Key required") {
+        Ok(value) => value,
+        Err(response) => return response,
     };
     if !approval_rule_min_amount(&input.min_amount) || !positive_decimal(&input.max_amount) {
         return domain::error_response(
@@ -162,11 +163,7 @@ async fn create_approval_rule(
     let dual = input.requires_dual_approval.unwrap_or(false);
     let auto = input.auto_approve.unwrap_or(false);
     let req = json!({"min_amount":min,"max_amount":max,"requires_dual_approval":dual,"auto_approve":auto});
-    let claim = match domain::claim_idempotency(&mut tx, p.tenant_id, idem, &req).await {
-        Ok(v) => v,
-        Err(c) => return domain::error_response(c, "idempotency conflict").into_response(),
-    };
-    let iid = match claim.into_new_id() {
+    let iid = match domain::claim_idempotency_or_replay(&mut tx, p.tenant_id, idem, &req).await {
         Ok(value) => value,
         Err(response) => return response,
     };
@@ -220,8 +217,9 @@ async fn create_approval_rule(
 }
 
 async fn list_approval_rules(State(s): State<AppState>, h: HeaderMap) -> Response {
-    let Some(pool) = s.database else {
-        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+    let pool = match domain::require_database(&s) {
+        Ok(pool) => pool,
+        Err(response) => return response,
     };
     let p = match domain::require_principal(&h, &pool, "finance.ap.approval_rules.configure").await
     {
@@ -316,17 +314,18 @@ async fn vote_on_payment(
     permission: &str,
     audit_action: &str,
 ) -> Response {
-    let Some(pool) = s.database else {
-        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+    let pool = match domain::require_database(&s) {
+        Ok(pool) => pool,
+        Err(response) => return response,
     };
     // Authenticate first so p.tenant_id is available to set RLS before the in-transaction check.
     let p = match domain::require_principal(&h, &pool, permission).await {
         Ok(p) => p,
         Err(e) => return e.into_response(),
     };
-    let idem = match domain::idempotency_key(&h) {
-        Ok(v) => v,
-        Err(c) => return domain::error_response(c, "Idempotency-Key required").into_response(),
+    let idem = match domain::require_idempotency_key(&h, "Idempotency-Key required") {
+        Ok(value) => value,
+        Err(response) => return response,
     };
     let comment = comment.unwrap_or_default().trim().to_owned();
     if comment.len() > 1000 {
@@ -345,11 +344,7 @@ async fn vote_on_payment(
         }
     };
     let req = json!({"payment_id":payment_id,"decision":decision,"comment":comment});
-    let claim = match domain::claim_idempotency(&mut tx, p.tenant_id, idem, &req).await {
-        Ok(v) => v,
-        Err(c) => return domain::error_response(c, "idempotency conflict").into_response(),
-    };
-    let iid = match claim.into_new_id() {
+    let iid = match domain::claim_idempotency_or_replay(&mut tx, p.tenant_id, idem, &req).await {
         Ok(value) => value,
         Err(response) => return response,
     };
@@ -583,16 +578,17 @@ async fn hold_payment(
     h: HeaderMap,
     Json(input): Json<HoldInput>,
 ) -> Response {
-    let Some(pool) = s.database else {
-        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+    let pool = match domain::require_database(&s) {
+        Ok(pool) => pool,
+        Err(response) => return response,
     };
     let p = match domain::require_principal(&h, &pool, "finance.supplier_payments.hold").await {
         Ok(p) => p,
         Err(e) => return e.into_response(),
     };
-    let idem = match domain::idempotency_key(&h) {
-        Ok(v) => v,
-        Err(c) => return domain::error_response(c, "Idempotency-Key required").into_response(),
+    let idem = match domain::require_idempotency_key(&h, "Idempotency-Key required") {
+        Ok(value) => value,
+        Err(response) => return response,
     };
     let reason = input.reason.unwrap_or_default().trim().to_owned();
     if reason.is_empty() || reason.len() > 1000 {
@@ -614,11 +610,7 @@ async fn hold_payment(
         }
     };
     let req = json!({"payment_id":payment_id,"operation":"hold","reason":reason});
-    let claim = match domain::claim_idempotency(&mut tx, p.tenant_id, idem, &req).await {
-        Ok(v) => v,
-        Err(c) => return domain::error_response(c, "idempotency conflict").into_response(),
-    };
-    let iid = match claim.into_new_id() {
+    let iid = match domain::claim_idempotency_or_replay(&mut tx, p.tenant_id, idem, &req).await {
         Ok(value) => value,
         Err(response) => return response,
     };
@@ -707,8 +699,9 @@ async fn release_hold(
     h: HeaderMap,
     Json(_input): Json<HoldInput>,
 ) -> Response {
-    let Some(pool) = s.database else {
-        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+    let pool = match domain::require_database(&s) {
+        Ok(pool) => pool,
+        Err(response) => return response,
     };
     let p = match domain::require_principal(&h, &pool, "finance.supplier_payments.release_hold")
         .await
@@ -716,9 +709,9 @@ async fn release_hold(
         Ok(p) => p,
         Err(e) => return e.into_response(),
     };
-    let idem = match domain::idempotency_key(&h) {
-        Ok(v) => v,
-        Err(c) => return domain::error_response(c, "Idempotency-Key required").into_response(),
+    let idem = match domain::require_idempotency_key(&h, "Idempotency-Key required") {
+        Ok(value) => value,
+        Err(response) => return response,
     };
     let mut tx = match domain::begin_tenant(&pool, p.tenant_id).await {
         Ok(t) => t,
@@ -733,11 +726,7 @@ async fn release_hold(
         }
     };
     let req = json!({"payment_id":payment_id,"operation":"release_hold"});
-    let claim = match domain::claim_idempotency(&mut tx, p.tenant_id, idem, &req).await {
-        Ok(v) => v,
-        Err(c) => return domain::error_response(c, "idempotency conflict").into_response(),
-    };
-    let iid = match claim.into_new_id() {
+    let iid = match domain::claim_idempotency_or_replay(&mut tx, p.tenant_id, idem, &req).await {
         Ok(value) => value,
         Err(response) => return response,
     };
@@ -825,8 +814,9 @@ async fn release_hold(
 }
 
 async fn list_vendor_bank_detail_changes(State(s): State<AppState>, h: HeaderMap) -> Response {
-    let Some(pool) = s.database else {
-        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+    let pool = match domain::require_database(&s) {
+        Ok(pool) => pool,
+        Err(response) => return response,
     };
     let p = match domain::require_principal(&h, &pool, "finance.ap.bank_details.verify").await {
         Ok(p) => p,
@@ -889,16 +879,17 @@ async fn verify_vendor_bank_detail_change(
     h: HeaderMap,
     Json(input): Json<VerifyBankDetailInput>,
 ) -> Response {
-    let Some(pool) = s.database else {
-        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+    let pool = match domain::require_database(&s) {
+        Ok(pool) => pool,
+        Err(response) => return response,
     };
     let p = match domain::require_principal(&h, &pool, "finance.ap.bank_details.verify").await {
         Ok(p) => p,
         Err(e) => return e.into_response(),
     };
-    let idem = match domain::idempotency_key(&h) {
-        Ok(v) => v,
-        Err(c) => return domain::error_response(c, "Idempotency-Key required").into_response(),
+    let idem = match domain::require_idempotency_key(&h, "Idempotency-Key required") {
+        Ok(value) => value,
+        Err(response) => return response,
     };
     let decision = input.decision.trim().to_uppercase();
     if decision != "VERIFIED" && decision != "REJECTED" {
@@ -924,11 +915,7 @@ async fn verify_vendor_bank_detail_change(
         }
     };
     let req = json!({"change_id":change_id,"decision":decision,"comment":comment});
-    let claim = match domain::claim_idempotency(&mut tx, p.tenant_id, idem, &req).await {
-        Ok(v) => v,
-        Err(c) => return domain::error_response(c, "idempotency conflict").into_response(),
-    };
-    let iid = match claim.into_new_id() {
+    let iid = match domain::claim_idempotency_or_replay(&mut tx, p.tenant_id, idem, &req).await {
         Ok(value) => value,
         Err(response) => return response,
     };

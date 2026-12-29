@@ -207,8 +207,9 @@ async fn credit_exposure(
     headers: HeaderMap,
     Path(customer_id): Path<Uuid>,
 ) -> Response {
-    let Some(pool) = state.database else {
-        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+    let pool = match domain::require_database(&state) {
+        Ok(pool) => pool,
+        Err(response) => return response,
     };
     let principal = match domain::authorize(&headers, &pool, "finance.receivables.read").await {
         Ok(value) => value,

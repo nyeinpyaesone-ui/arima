@@ -22,11 +22,12 @@ current handler implementations rather than a proposed target architecture.
    the principal's tenant/user where relevant). That check is CPU-only, so a pooled connection is
    never held across network I/O and no token re-verification occurs inside an open transaction.
 4. **Idempotency is claimed and completed in the write transaction.** Mutating handlers require
-   an `Idempotency-Key`, call `domain::claim_idempotency` (key trimmed, 8–200 bytes, request
-   hash stored, conflicting reuse rejected), perform the mutation, call
-   `domain::complete_idempotency`, then commit. A replay returns the stored status/body without
-   repeating side effects. If any write, audit or completion fails, the whole transaction rolls
-   back and no partial response is stored.
+   an `Idempotency-Key` (validated by `domain::require_idempotency_key`), claim it with
+   `domain::claim_idempotency_or_replay` (wrapping `domain::claim_idempotency`: key trimmed,
+   8–200 bytes, request hash stored, conflicting reuse rejected, replay returned as a stored
+   response), perform the mutation, call `domain::complete_idempotency`, then commit. A replay
+   returns the stored status/body without repeating side effects. If any write, audit or
+   completion fails, the whole transaction rolls back and no partial response is stored.
 5. **Audit is mandatory and transactional.** `domain::audit` inserts into `audit_events` using
    the same transaction; a failed audit write fails the business operation. Audit events,
    posted journals, stock movements and outbox rows have immutable or append-only runtime ACLs
@@ -60,7 +61,7 @@ A typical mutating handler follows this shape (see `finance.rs::create_journal`,
 authorize(headers, pool, permission)                  -- verify token/JWKS + load principal before tx
 tx = pool.begin(); set_tenant(tx, tenant_id)           -- transaction-local tenant
 authorize_principal(&principal, permission)            -- pure RBAC re-check inside tx
-claim_idempotency(tx, tenant, key, request_hash)       -- insert claim or lock replay row
+claim_idempotency_or_replay(tx, tenant, key, request)  -- insert claim or lock replay row
 [replay] return stored response; rollback/end tx
 lock affected rows with SELECT ... FOR UPDATE
 validate domain invariants and decimal equations

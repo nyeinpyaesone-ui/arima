@@ -59,8 +59,9 @@ async fn aging_report(
     query: AsOfQuery,
     receivables: bool,
 ) -> Response {
-    let Some(pool) = state.database else {
-        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+    let pool = match domain::require_database(&state) {
+        Ok(pool) => pool,
+        Err(response) => return response,
     };
     let permission = if receivables {
         "sales.invoices.read"
@@ -252,8 +253,9 @@ async fn trial_balance(
     headers: HeaderMap,
     Query(query): Query<AsOfQuery>,
 ) -> Response {
-    let Some(pool) = state.database else {
-        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+    let pool = match domain::require_database(&state) {
+        Ok(pool) => pool,
+        Err(response) => return response,
     };
     let permission = "accounting.journals.read";
     let principal = match domain::authorize(&headers, &pool, permission).await {

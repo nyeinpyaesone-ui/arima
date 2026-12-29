@@ -69,16 +69,17 @@ async fn map_ledger_account(
     Path(bank_account_id): Path<Uuid>,
     Json(input): Json<LedgerMappingInput>,
 ) -> Response {
-    let Some(pool) = s.database else {
-        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+    let pool = match domain::require_database(&s) {
+        Ok(pool) => pool,
+        Err(response) => return response,
     };
     let p = match domain::authorize(&h, &pool, "treasury.bank_accounts.map_ledger").await {
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "authorization failed"),
     };
-    let idem = match domain::idempotency_key(&h) {
-        Ok(v) => v,
-        Err(c) => return domain::error_response(c, "valid Idempotency-Key required"),
+    let idem = match domain::require_idempotency_key(&h, "valid Idempotency-Key required") {
+        Ok(value) => value,
+        Err(response) => return response,
     };
     let mut tx = match domain::begin_tenant(&pool, p.tenant_id).await {
         Ok(v) => v,
@@ -90,11 +91,8 @@ async fn map_ledger_account(
     };
     let request =
         json!({"bank_account_id":bank_account_id,"ledger_account_id":input.ledger_account_id});
-    let claim = match domain::claim_idempotency(&mut tx, p.tenant_id, idem, &request).await {
-        Ok(v) => v,
-        Err(c) => return domain::error_response(c, "idempotency conflict"),
-    };
-    let iid = match claim.into_new_id() {
+    let iid = match domain::claim_idempotency_or_replay(&mut tx, p.tenant_id, idem, &request).await
+    {
         Ok(value) => value,
         Err(response) => return response,
     };
@@ -146,8 +144,9 @@ async fn map_ledger_account(
 }
 
 async fn list_accounts(State(s): State<AppState>, h: HeaderMap) -> Response {
-    let Some(pool) = s.database else {
-        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+    let pool = match domain::require_database(&s) {
+        Ok(pool) => pool,
+        Err(response) => return response,
     };
     let p = match domain::authorize(&h, &pool, "treasury.bank_accounts.read").await {
         Ok(v) => v,
@@ -169,16 +168,17 @@ async fn create_account(
     h: HeaderMap,
     Json(input): Json<BankAccountInput>,
 ) -> Response {
-    let Some(pool) = s.database else {
-        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+    let pool = match domain::require_database(&s) {
+        Ok(pool) => pool,
+        Err(response) => return response,
     };
     let p = match domain::authorize(&h, &pool, "treasury.bank_accounts.create").await {
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "authorization failed"),
     };
-    let idem = match domain::idempotency_key(&h) {
-        Ok(v) => v,
-        Err(c) => return domain::error_response(c, "valid Idempotency-Key required"),
+    let idem = match domain::require_idempotency_key(&h, "valid Idempotency-Key required") {
+        Ok(value) => value,
+        Err(response) => return response,
     };
     let currency = match currency_or_default(input.currency.as_deref()) {
         Some(currency) => currency,
@@ -211,11 +211,8 @@ async fn create_account(
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "authorization failed"),
     };
-    let claim = match domain::claim_idempotency(&mut tx, p.tenant_id, idem, &request).await {
-        Ok(v) => v,
-        Err(c) => return domain::error_response(c, "idempotency conflict"),
-    };
-    let iid = match claim.into_new_id() {
+    let iid = match domain::claim_idempotency_or_replay(&mut tx, p.tenant_id, idem, &request).await
+    {
         Ok(value) => value,
         Err(response) => return response,
     };
@@ -250,8 +247,9 @@ async fn create_account(
     (StatusCode::CREATED, Json(body)).into_response()
 }
 async fn list_statement_lines(State(s): State<AppState>, h: HeaderMap) -> Response {
-    let Some(pool) = s.database else {
-        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+    let pool = match domain::require_database(&s) {
+        Ok(pool) => pool,
+        Err(response) => return response,
     };
     let p = match domain::authorize(&h, &pool, "treasury.bank_statements.read").await {
         Ok(v) => v,
@@ -273,16 +271,17 @@ async fn import_statement_lines(
     h: HeaderMap,
     Json(input): Json<StatementImportInput>,
 ) -> Response {
-    let Some(pool) = s.database else {
-        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+    let pool = match domain::require_database(&s) {
+        Ok(pool) => pool,
+        Err(response) => return response,
     };
     let p = match domain::authorize(&h, &pool, "treasury.bank_statements.create").await {
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "authorization failed"),
     };
-    let idem = match domain::idempotency_key(&h) {
-        Ok(v) => v,
-        Err(c) => return domain::error_response(c, "valid Idempotency-Key required"),
+    let idem = match domain::require_idempotency_key(&h, "valid Idempotency-Key required") {
+        Ok(value) => value,
+        Err(response) => return response,
     };
     if input.lines.is_empty()
         || input.lines.len() > 1000
@@ -324,11 +323,8 @@ async fn import_statement_lines(
             "active bank account not found in this tenant",
         );
     }
-    let claim = match domain::claim_idempotency(&mut tx, p.tenant_id, idem, &request).await {
-        Ok(v) => v,
-        Err(c) => return domain::error_response(c, "idempotency conflict"),
-    };
-    let iid = match claim.into_new_id() {
+    let iid = match domain::claim_idempotency_or_replay(&mut tx, p.tenant_id, idem, &request).await
+    {
         Ok(value) => value,
         Err(response) => return response,
     };
@@ -424,18 +420,20 @@ async fn create_reconciliation(
     headers: HeaderMap,
     Json(mut input): Json<ReconciliationInput>,
 ) -> Response {
-    let Some(pool) = state.database else {
-        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+    let pool = match domain::require_database(&state) {
+        Ok(pool) => pool,
+        Err(response) => return response,
     };
     let principal =
         match domain::authorize(&headers, &pool, "treasury.bank_reconciliations.create").await {
             Ok(value) => value,
             Err(status) => return domain::error_response(status, "authorization failed"),
         };
-    let idempotency_key = match domain::idempotency_key(&headers) {
-        Ok(value) => value,
-        Err(status) => return domain::error_response(status, "valid Idempotency-Key required"),
-    };
+    let idempotency_key =
+        match domain::require_idempotency_key(&headers, "valid Idempotency-Key required") {
+            Ok(value) => value,
+            Err(response) => return response,
+        };
 
     if input.statement_start.trim().is_empty()
         || input.statement_end.trim().is_empty()
@@ -488,14 +486,14 @@ async fn create_reconciliation(
             Ok(value) => value,
             Err(status) => return domain::error_response(status, "authorization failed"),
         };
-    let claim =
-        match domain::claim_idempotency(&mut tx, principal.tenant_id, idempotency_key, &request)
-            .await
-        {
-            Ok(value) => value,
-            Err(status) => return domain::error_response(status, "idempotency conflict"),
-        };
-    let idempotency_id = match claim.into_new_id() {
+    let idempotency_id = match domain::claim_idempotency_or_replay(
+        &mut tx,
+        principal.tenant_id,
+        idempotency_key,
+        &request,
+    )
+    .await
+    {
         Ok(value) => value,
         Err(response) => return response,
     };

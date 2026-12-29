@@ -66,8 +66,9 @@ pub(crate) fn routes() -> Router<AppState> {
         )
 }
 async fn list_registers(State(s): State<AppState>, h: HeaderMap) -> Response {
-    let Some(pool) = s.database else {
-        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+    let pool = match domain::require_database(&s) {
+        Ok(pool) => pool,
+        Err(response) => return response,
     };
     let p = match domain::authorize(&h, &pool, "pos.registers.read").await {
         Ok(v) => v,
@@ -89,16 +90,17 @@ async fn create_register(
     h: HeaderMap,
     Json(i): Json<RegisterInput>,
 ) -> Response {
-    let Some(pool) = s.database else {
-        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+    let pool = match domain::require_database(&s) {
+        Ok(pool) => pool,
+        Err(response) => return response,
     };
     let p = match domain::authorize(&h, &pool, "pos.registers.create").await {
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "authorization failed"),
     };
-    let idem = match domain::idempotency_key(&h) {
-        Ok(v) => v,
-        Err(c) => return domain::error_response(c, "Idempotency-Key required"),
+    let idem = match domain::require_idempotency_key(&h, "Idempotency-Key required") {
+        Ok(value) => value,
+        Err(response) => return response,
     };
     if i.code.trim().is_empty() || i.name.trim().is_empty() {
         return domain::error_response(
@@ -118,11 +120,7 @@ async fn create_register(
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "authorization failed"),
     };
-    let claim = match domain::claim_idempotency(&mut tx, p.tenant_id, idem, &req).await {
-        Ok(v) => v,
-        Err(c) => return domain::error_response(c, "idempotency conflict"),
-    };
-    let iid = match claim.into_new_id() {
+    let iid = match domain::claim_idempotency_or_replay(&mut tx, p.tenant_id, idem, &req).await {
         Ok(value) => value,
         Err(response) => return response,
     };
@@ -162,8 +160,9 @@ async fn create_register(
     (StatusCode::CREATED, Json(b)).into_response()
 }
 async fn list_sessions(State(s): State<AppState>, h: HeaderMap) -> Response {
-    let Some(pool) = s.database else {
-        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+    let pool = match domain::require_database(&s) {
+        Ok(pool) => pool,
+        Err(response) => return response,
     };
     let p = match domain::authorize(&h, &pool, "pos.sessions.read").await {
         Ok(v) => v,
@@ -185,16 +184,17 @@ async fn open_session(
     h: HeaderMap,
     Json(i): Json<OpenSessionInput>,
 ) -> Response {
-    let Some(pool) = s.database else {
-        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+    let pool = match domain::require_database(&s) {
+        Ok(pool) => pool,
+        Err(response) => return response,
     };
     let p = match domain::authorize(&h, &pool, "pos.sessions.create").await {
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "authorization failed"),
     };
-    let idem = match domain::idempotency_key(&h) {
-        Ok(v) => v,
-        Err(c) => return domain::error_response(c, "Idempotency-Key required"),
+    let idem = match domain::require_idempotency_key(&h, "Idempotency-Key required") {
+        Ok(value) => value,
+        Err(response) => return response,
     };
     if !decimal(&i.opening_float, false) {
         return domain::error_response(
@@ -214,11 +214,7 @@ async fn open_session(
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "authorization failed"),
     };
-    let claim = match domain::claim_idempotency(&mut tx, p.tenant_id, idem, &req).await {
-        Ok(v) => v,
-        Err(c) => return domain::error_response(c, "idempotency conflict"),
-    };
-    let iid = match claim.into_new_id() {
+    let iid = match domain::claim_idempotency_or_replay(&mut tx, p.tenant_id, idem, &req).await {
         Ok(value) => value,
         Err(response) => return response,
     };
@@ -261,8 +257,9 @@ async fn open_session(
     (StatusCode::CREATED, Json(b)).into_response()
 }
 async fn list_sales(State(s): State<AppState>, h: HeaderMap) -> Response {
-    let Some(pool) = s.database else {
-        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+    let pool = match domain::require_database(&s) {
+        Ok(pool) => pool,
+        Err(response) => return response,
     };
     let p = match domain::authorize(&h, &pool, "pos.sales.read").await {
         Ok(v) => v,
@@ -284,16 +281,17 @@ async fn create_sale(
     h: HeaderMap,
     Json(i): Json<SaleInput>,
 ) -> Response {
-    let Some(pool) = s.database else {
-        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+    let pool = match domain::require_database(&s) {
+        Ok(pool) => pool,
+        Err(response) => return response,
     };
     let p = match domain::authorize(&h, &pool, "pos.sales.create").await {
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "authorization failed"),
     };
-    let idem = match domain::idempotency_key(&h) {
-        Ok(v) => v,
-        Err(c) => return domain::error_response(c, "Idempotency-Key required"),
+    let idem = match domain::require_idempotency_key(&h, "Idempotency-Key required") {
+        Ok(value) => value,
+        Err(response) => return response,
     };
     let Some(curr) = currency_or_default(i.currency.as_deref()) else {
         return domain::error_response(StatusCode::BAD_REQUEST, "invalid sale header or lines");
@@ -323,11 +321,7 @@ async fn create_sale(
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "authorization failed"),
     };
-    let claim = match domain::claim_idempotency(&mut tx, p.tenant_id, idem, &req).await {
-        Ok(v) => v,
-        Err(c) => return domain::error_response(c, "idempotency conflict"),
-    };
-    let iid = match claim.into_new_id() {
+    let iid = match domain::claim_idempotency_or_replay(&mut tx, p.tenant_id, idem, &req).await {
         Ok(value) => value,
         Err(response) => return response,
     };
@@ -418,16 +412,17 @@ async fn add_tender(
     Path(sale_id): Path<Uuid>,
     Json(i): Json<TenderInput>,
 ) -> Response {
-    let Some(pool) = s.database else {
-        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+    let pool = match domain::require_database(&s) {
+        Ok(pool) => pool,
+        Err(response) => return response,
     };
     let p = match domain::authorize(&h, &pool, "pos.tenders.create").await {
         Ok(v) => v,
         Err(c) => return domain::error_response(c, "authorization failed"),
     };
-    let idem = match domain::idempotency_key(&h) {
-        Ok(v) => v,
-        Err(c) => return domain::error_response(c, "Idempotency-Key required"),
+    let idem = match domain::require_idempotency_key(&h, "Idempotency-Key required") {
+        Ok(value) => value,
+        Err(response) => return response,
     };
     let allowed = ["CASH", "CARD", "BANK_TRANSFER", "MOBILE_PAYMENT", "OTHER"];
     if !allowed.contains(&i.tender_type.as_str()) || !decimal(&i.amount, true) {
@@ -451,11 +446,7 @@ async fn add_tender(
         Err(c) => return domain::error_response(c, "authorization failed"),
     };
     let req = json!({"sale_id":sale_id,"tender_type":i.tender_type,"amount":i.amount,"reference":i.reference});
-    let claim = match domain::claim_idempotency(&mut tx, p.tenant_id, idem, &req).await {
-        Ok(v) => v,
-        Err(c) => return domain::error_response(c, "idempotency conflict"),
-    };
-    let iid = match claim.into_new_id() {
+    let iid = match domain::claim_idempotency_or_replay(&mut tx, p.tenant_id, idem, &req).await {
         Ok(value) => value,
         Err(response) => return response,
     };

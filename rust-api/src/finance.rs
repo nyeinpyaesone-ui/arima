@@ -62,9 +62,9 @@ pub(crate) fn routes() -> Router<AppState> {
 }
 
 async fn list_accounts(State(s): State<AppState>, h: HeaderMap) -> impl IntoResponse {
-    let Some(pool) = s.database else {
-        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable")
-            .into_response();
+    let pool = match domain::require_database(&s) {
+        Ok(pool) => pool,
+        Err(response) => return response,
     };
     let p = match domain::require_principal(&h, &pool, "accounting.accounts.read").await {
         Ok(p) => p,
@@ -95,17 +95,17 @@ async fn create_account(
     h: HeaderMap,
     Json(input): Json<AccountInput>,
 ) -> impl IntoResponse {
-    let Some(pool) = s.database else {
-        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable")
-            .into_response();
+    let pool = match domain::require_database(&s) {
+        Ok(pool) => pool,
+        Err(response) => return response,
     };
     let p = match domain::require_principal(&h, &pool, "accounting.accounts.create").await {
         Ok(p) => p,
         Err(e) => return e.into_response(),
     };
-    let idem = match domain::idempotency_key(&h) {
-        Ok(v) => v,
-        Err(c) => return domain::error_response(c, "Idempotency-Key required").into_response(),
+    let idem = match domain::require_idempotency_key(&h, "Idempotency-Key required") {
+        Ok(value) => value,
+        Err(response) => return response,
     };
     if input.code.trim().is_empty() || input.name.trim().is_empty() {
         return domain::error_response(StatusCode::BAD_REQUEST, "code and name are required")
@@ -125,11 +125,8 @@ async fn create_account(
         }
     };
     let request = json!({"code":&input.code,"name":&input.name,"account_type":&input.account_type,"normal_balance":&input.normal_balance});
-    let claim = match domain::claim_idempotency(&mut tx, p.tenant_id, idem, &request).await {
-        Ok(v) => v,
-        Err(c) => return domain::error_response(c, "idempotency conflict").into_response(),
-    };
-    let iid = match claim.into_new_id() {
+    let iid = match domain::claim_idempotency_or_replay(&mut tx, p.tenant_id, idem, &request).await
+    {
         Ok(value) => value,
         Err(response) => return response,
     };
@@ -172,9 +169,9 @@ async fn create_account(
 }
 
 async fn list_periods(State(s): State<AppState>, h: HeaderMap) -> impl IntoResponse {
-    let Some(pool) = s.database else {
-        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable")
-            .into_response();
+    let pool = match domain::require_database(&s) {
+        Ok(pool) => pool,
+        Err(response) => return response,
     };
     let p = match domain::require_principal(&h, &pool, "accounting.periods.read").await {
         Ok(p) => p,
@@ -202,17 +199,17 @@ async fn create_period(
     h: HeaderMap,
     Json(input): Json<PeriodInput>,
 ) -> impl IntoResponse {
-    let Some(pool) = s.database else {
-        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable")
-            .into_response();
+    let pool = match domain::require_database(&s) {
+        Ok(pool) => pool,
+        Err(response) => return response,
     };
     let p = match domain::require_principal(&h, &pool, "accounting.periods.create").await {
         Ok(p) => p,
         Err(e) => return e.into_response(),
     };
-    let idem = match domain::idempotency_key(&h) {
-        Ok(v) => v,
-        Err(c) => return domain::error_response(c, "Idempotency-Key required").into_response(),
+    let idem = match domain::require_idempotency_key(&h, "Idempotency-Key required") {
+        Ok(value) => value,
+        Err(response) => return response,
     };
     let id = Uuid::new_v4();
     let mut tx = match domain::begin_tenant(&pool, p.tenant_id).await {
@@ -228,11 +225,8 @@ async fn create_period(
         }
     };
     let request = json!({"name":&input.name,"starts_on":&input.starts_on,"ends_on":&input.ends_on});
-    let claim = match domain::claim_idempotency(&mut tx, p.tenant_id, idem, &request).await {
-        Ok(v) => v,
-        Err(c) => return domain::error_response(c, "idempotency conflict").into_response(),
-    };
-    let iid = match claim.into_new_id() {
+    let iid = match domain::claim_idempotency_or_replay(&mut tx, p.tenant_id, idem, &request).await
+    {
         Ok(value) => value,
         Err(response) => return response,
     };
@@ -276,17 +270,17 @@ async fn close_period(
     State(s): State<AppState>,
     h: HeaderMap,
 ) -> impl IntoResponse {
-    let Some(pool) = s.database else {
-        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable")
-            .into_response();
+    let pool = match domain::require_database(&s) {
+        Ok(pool) => pool,
+        Err(response) => return response,
     };
     let p = match domain::require_principal(&h, &pool, "accounting.periods.close").await {
         Ok(p) => p,
         Err(e) => return e.into_response(),
     };
-    let idem = match domain::idempotency_key(&h) {
-        Ok(v) => v,
-        Err(c) => return domain::error_response(c, "Idempotency-Key required").into_response(),
+    let idem = match domain::require_idempotency_key(&h, "Idempotency-Key required") {
+        Ok(value) => value,
+        Err(response) => return response,
     };
     let mut tx = match domain::begin_tenant(&pool, p.tenant_id).await {
         Ok(t) => t,
@@ -301,11 +295,8 @@ async fn close_period(
         }
     };
     let request = json!({"period_id":period_id,"operation":"close_period"});
-    let claim = match domain::claim_idempotency(&mut tx, p.tenant_id, idem, &request).await {
-        Ok(v) => v,
-        Err(c) => return domain::error_response(c, "idempotency conflict").into_response(),
-    };
-    let iid = match claim.into_new_id() {
+    let iid = match domain::claim_idempotency_or_replay(&mut tx, p.tenant_id, idem, &request).await
+    {
         Ok(value) => value,
         Err(response) => return response,
     };
@@ -385,9 +376,9 @@ async fn close_period(
 }
 
 async fn list_journals(State(s): State<AppState>, h: HeaderMap) -> impl IntoResponse {
-    let Some(pool) = s.database else {
-        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable")
-            .into_response();
+    let pool = match domain::require_database(&s) {
+        Ok(pool) => pool,
+        Err(response) => return response,
     };
     let p = match domain::require_principal(&h, &pool, "accounting.journals.read").await {
         Ok(p) => p,
@@ -415,17 +406,17 @@ async fn create_journal(
     h: HeaderMap,
     Json(input): Json<JournalInput>,
 ) -> impl IntoResponse {
-    let Some(pool) = s.database else {
-        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable")
-            .into_response();
+    let pool = match domain::require_database(&s) {
+        Ok(pool) => pool,
+        Err(response) => return response,
     };
     let p = match domain::require_principal(&h, &pool, "accounting.journals.create").await {
         Ok(p) => p,
         Err(e) => return e.into_response(),
     };
-    let idem = match domain::idempotency_key(&h) {
-        Ok(v) => v,
-        Err(c) => return domain::error_response(c, "Idempotency-Key required").into_response(),
+    let idem = match domain::require_idempotency_key(&h, "Idempotency-Key required") {
+        Ok(value) => value,
+        Err(response) => return response,
     };
     if input.lines.len() < 2 || input.lines.len() > 500 {
         return domain::error_response(StatusCode::BAD_REQUEST, "journal requires 2 to 500 lines")
@@ -450,11 +441,8 @@ async fn create_journal(
         }
     };
     let request = json!({"period_id":input.period_id,"journal_number":&input.journal_number,"effective_date":&input.effective_date,"description":&input.description,"currency":&currency,"lines":input.lines.iter().map(|l|json!({"account_id":l.account_id,"description":&l.description,"debit":&l.debit,"credit":&l.credit})).collect::<Vec<_>>()});
-    let claim = match domain::claim_idempotency(&mut tx, p.tenant_id, idem, &request).await {
-        Ok(v) => v,
-        Err(c) => return domain::error_response(c, "idempotency conflict").into_response(),
-    };
-    let iid = match claim.into_new_id() {
+    let iid = match domain::claim_idempotency_or_replay(&mut tx, p.tenant_id, idem, &request).await
+    {
         Ok(value) => value,
         Err(response) => return response,
     };
@@ -550,9 +538,9 @@ async fn get_journal(
     State(s): State<AppState>,
     h: HeaderMap,
 ) -> impl IntoResponse {
-    let Some(pool) = s.database else {
-        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable")
-            .into_response();
+    let pool = match domain::require_database(&s) {
+        Ok(pool) => pool,
+        Err(response) => return response,
     };
     let p = match domain::require_principal(&h, &pool, "accounting.journals.read").await {
         Ok(p) => p,
@@ -591,17 +579,17 @@ async fn post_journal(
     State(s): State<AppState>,
     h: HeaderMap,
 ) -> impl IntoResponse {
-    let Some(pool) = s.database else {
-        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable")
-            .into_response();
+    let pool = match domain::require_database(&s) {
+        Ok(pool) => pool,
+        Err(response) => return response,
     };
     let p = match domain::require_principal(&h, &pool, "accounting.journals.post").await {
         Ok(p) => p,
         Err(e) => return e.into_response(),
     };
-    let idem = match domain::idempotency_key(&h) {
-        Ok(v) => v,
-        Err(c) => return domain::error_response(c, "Idempotency-Key required").into_response(),
+    let idem = match domain::require_idempotency_key(&h, "Idempotency-Key required") {
+        Ok(value) => value,
+        Err(response) => return response,
     };
     let mut tx = match domain::begin_tenant(&pool, p.tenant_id).await {
         Ok(t) => t,
@@ -616,11 +604,8 @@ async fn post_journal(
         }
     };
     let request = json!({"journal_id":journal_id,"operation":"post"});
-    let claim = match domain::claim_idempotency(&mut tx, p.tenant_id, idem, &request).await {
-        Ok(v) => v,
-        Err(c) => return domain::error_response(c, "idempotency conflict").into_response(),
-    };
-    let iid = match claim.into_new_id() {
+    let iid = match domain::claim_idempotency_or_replay(&mut tx, p.tenant_id, idem, &request).await
+    {
         Ok(value) => value,
         Err(response) => return response,
     };

@@ -19,8 +19,9 @@ async fn list_documents(
     kind: &'static str,
     permission: &'static str,
 ) -> Response {
-    let Some(pool) = state.database else {
-        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+    let pool = match domain::require_database(&state) {
+        Ok(pool) => pool,
+        Err(response) => return response,
     };
     let principal = match domain::authorize(&headers, &pool, permission).await {
         Ok(p) => p,
@@ -67,16 +68,17 @@ async fn create_document(
     kind: &'static str,
     permission: &'static str,
 ) -> Response {
-    let Some(pool) = state.database else {
-        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+    let pool = match domain::require_database(&state) {
+        Ok(pool) => pool,
+        Err(response) => return response,
     };
     let principal = match domain::authorize(&headers, &pool, permission).await {
         Ok(p) => p,
         Err(status) => return domain::error_response(status, "authorization failed"),
     };
-    let key = match domain::idempotency_key(&headers) {
-        Ok(key) => key,
-        Err(status) => return domain::error_response(status, "valid Idempotency-Key required"),
+    let key = match domain::require_idempotency_key(&headers, "valid Idempotency-Key required") {
+        Ok(value) => value,
+        Err(response) => return response,
     };
     let Some(number) = input
         .get("document_number")
@@ -137,11 +139,14 @@ async fn create_document(
         Err(status) => return domain::error_response(status, "authorization failed"),
     };
     let request = json!({"type":kind,"document_number":number,"party_id":party_id,"source_warehouse_id":source_id,"target_warehouse_id":target_id,"amount":amount,"currency":currency,"payload":payload});
-    let claim = match domain::claim_idempotency(&mut tx, principal.tenant_id, key, &request).await {
-        Ok(v) => v,
-        Err(status) => return domain::error_response(status, "idempotency conflict"),
-    };
-    let idem_id = match claim.into_new_id() {
+    let idem_id = match domain::claim_idempotency_or_replay(
+        &mut tx,
+        principal.tenant_id,
+        key,
+        &request,
+    )
+    .await
+    {
         Ok(value) => value,
         Err(response) => return response,
     };

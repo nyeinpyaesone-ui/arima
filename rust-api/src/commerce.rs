@@ -57,8 +57,9 @@ pub(crate) fn routes() -> Router<AppState> {
 }
 
 async fn list_customers(State(state): State<AppState>, headers: HeaderMap) -> Response {
-    let Some(pool) = state.database else {
-        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+    let pool = match domain::require_database(&state) {
+        Ok(pool) => pool,
+        Err(response) => return response,
     };
     let principal = match domain::authorize(&headers, &pool, "crm.customers.read").await {
         Ok(v) => v,
@@ -91,16 +92,17 @@ async fn create_customer(
     headers: HeaderMap,
     Json(input): Json<CustomerInput>,
 ) -> Response {
-    let Some(pool) = state.database else {
-        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+    let pool = match domain::require_database(&state) {
+        Ok(pool) => pool,
+        Err(response) => return response,
     };
     let principal = match domain::authorize(&headers, &pool, "crm.customers.create").await {
         Ok(v) => v,
         Err(s) => return domain::error_response(s, "authorization failed"),
     };
-    let idem = match domain::idempotency_key(&headers) {
-        Ok(v) => v,
-        Err(s) => return domain::error_response(s, "valid Idempotency-Key required"),
+    let idem = match domain::require_idempotency_key(&headers, "valid Idempotency-Key required") {
+        Ok(value) => value,
+        Err(response) => return response,
     };
     if input.code.trim().is_empty()
         || input.code.len() > 40
@@ -130,14 +132,11 @@ async fn create_customer(
         Ok(v) => v,
         Err(s) => return domain::error_response(s, "authorization failed"),
     };
-    let claim = match domain::claim_idempotency(&mut tx, p.tenant_id, idem, &request).await {
-        Ok(v) => v,
-        Err(s) => return domain::error_response(s, "idempotency conflict"),
-    };
-    let idem_id = match claim.into_new_id() {
-        Ok(value) => value,
-        Err(response) => return response,
-    };
+    let idem_id =
+        match domain::claim_idempotency_or_replay(&mut tx, p.tenant_id, idem, &request).await {
+            Ok(value) => value,
+            Err(response) => return response,
+        };
     let id = Uuid::new_v4();
     let inserted = sqlx::query("INSERT INTO customers(id,tenant_id,code,name,email,phone,tax_identifier,credit_limit,currency) VALUES($1,$2,$3,$4,$5,$6,$7,$8::numeric,$9)")
         .bind(id).bind(p.tenant_id).bind(input.code.trim()).bind(input.name.trim())
@@ -177,8 +176,9 @@ async fn create_customer(
 }
 
 async fn list_sales_orders(State(state): State<AppState>, headers: HeaderMap) -> Response {
-    let Some(pool) = state.database else {
-        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+    let pool = match domain::require_database(&state) {
+        Ok(pool) => pool,
+        Err(response) => return response,
     };
     let principal = match domain::authorize(&headers, &pool, "sales.orders.read").await {
         Ok(v) => v,
@@ -211,16 +211,17 @@ async fn create_sales_order(
     headers: HeaderMap,
     Json(input): Json<SalesOrderInput>,
 ) -> Response {
-    let Some(pool) = state.database else {
-        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+    let pool = match domain::require_database(&state) {
+        Ok(pool) => pool,
+        Err(response) => return response,
     };
     let principal = match domain::authorize(&headers, &pool, "sales.orders.create").await {
         Ok(v) => v,
         Err(s) => return domain::error_response(s, "authorization failed"),
     };
-    let idem = match domain::idempotency_key(&headers) {
-        Ok(v) => v,
-        Err(s) => return domain::error_response(s, "valid Idempotency-Key required"),
+    let idem = match domain::require_idempotency_key(&headers, "valid Idempotency-Key required") {
+        Ok(value) => value,
+        Err(response) => return response,
     };
     if input.order_number.trim().is_empty()
         || input.order_number.len() > 48
@@ -261,14 +262,11 @@ async fn create_sales_order(
         Ok(v) => v,
         Err(s) => return domain::error_response(s, "authorization failed"),
     };
-    let claim = match domain::claim_idempotency(&mut tx, p.tenant_id, idem, &request).await {
-        Ok(v) => v,
-        Err(s) => return domain::error_response(s, "idempotency conflict"),
-    };
-    let idem_id = match claim.into_new_id() {
-        Ok(value) => value,
-        Err(response) => return response,
-    };
+    let idem_id =
+        match domain::claim_idempotency_or_replay(&mut tx, p.tenant_id, idem, &request).await {
+            Ok(value) => value,
+            Err(response) => return response,
+        };
     let customer = sqlx::query_scalar::<_, bool>(
         "SELECT is_active FROM customers WHERE tenant_id=$1 AND id=$2 FOR UPDATE",
     )
@@ -349,16 +347,17 @@ async fn confirm_sales_order(
     headers: HeaderMap,
     Path(id): Path<Uuid>,
 ) -> Response {
-    let Some(pool) = state.database else {
-        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+    let pool = match domain::require_database(&state) {
+        Ok(pool) => pool,
+        Err(response) => return response,
     };
     let principal = match domain::authorize(&headers, &pool, "sales.orders.confirm").await {
         Ok(v) => v,
         Err(s) => return domain::error_response(s, "authorization failed"),
     };
-    let idem = match domain::idempotency_key(&headers) {
-        Ok(v) => v,
-        Err(s) => return domain::error_response(s, "valid Idempotency-Key required"),
+    let idem = match domain::require_idempotency_key(&headers, "valid Idempotency-Key required") {
+        Ok(value) => value,
+        Err(response) => return response,
     };
     let request = json!({"action":"confirm_sales_order","id":id});
     let mut tx = match domain::begin_tenant(&pool, principal.tenant_id).await {
@@ -369,11 +368,8 @@ async fn confirm_sales_order(
         Ok(v) => v,
         Err(s) => return domain::error_response(s, "authorization failed"),
     };
-    let claim = match domain::claim_idempotency(&mut tx, p.tenant_id, idem, &request).await {
-        Ok(v) => v,
-        Err(s) => return domain::error_response(s, "idempotency conflict"),
-    };
-    let iid = match claim.into_new_id() {
+    let iid = match domain::claim_idempotency_or_replay(&mut tx, p.tenant_id, idem, &request).await
+    {
         Ok(value) => value,
         Err(response) => return response,
     };

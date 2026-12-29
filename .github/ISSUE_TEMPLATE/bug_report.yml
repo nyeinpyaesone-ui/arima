@@ -1,0 +1,35 @@
+name: Bug report
+description: Report a reproducible defect
+labels: ["bug"]
+body:
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: A clear description of the defect, including error messages or trace IDs if available.
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to reproduce
+      description: Minimal steps, API calls or commands that reproduce the behavior.
+      placeholder: |
+        1. Start the stack with `bash scripts/arima-rust.sh up`
+        2. Call `POST /api/v1/...` with ...
+        3. Observe ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Environment
+      description: Commit/branch, runtime (Dev Container, sandbox), PostgreSQL version if relevant.
+    validations:
+      required: false

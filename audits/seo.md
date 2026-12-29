@@ -1,5 +1,7 @@
 # SEO audit — ARIMA Operations Platform (2026-12-24)
 
+> Historical audit snapshot — retained for traceability only. Per AGENTS.md, it does not override current source documents and does not qualify any commit newer than the HEAD cited inside.
+
 ## Summary: 0 critical · 3 major · 5 minor (+3 summarized minors)
 
 **Project type note:** ARIMA is an internal B2B ERP / operations platform, not a public content or marketing site. The `web/` preview is a single-page vanilla HTML/CSS/JS app embedded via `include_str!` and served at `/app/`. There is no live server to crawl; this audit is a static file review only. Traditional SEO (search ranking, organic traffic) is lower priority here than API discoverability (OpenAPI), internal navigation, and preventing accidental public indexing of internal business UI.

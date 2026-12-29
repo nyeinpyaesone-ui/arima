@@ -1,5 +1,7 @@
 # Verified findings — arima (verified at HEAD 02ce193; disposition at HEAD 23c7ce4, local main ahead of origin/main)
 
+> Historical audit snapshot — retained for traceability only. Per AGENTS.md, it does not override current source documents and does not qualify any commit newer than the HEAD cited inside.
+
 Verification method: static re-reading of the cited source files only. I cannot execute
 `cargo test`/`clippy`/build, run pytest against a live database, or run kubectl/compose in this
 sandbox (no Docker/Podman/PostgreSQL/cluster available), per AGENTS.md. Every finding below was

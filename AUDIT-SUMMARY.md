@@ -4,6 +4,8 @@
 **Scope**: Rust + Python source code gap analysis for unimplemented gaps, stubs, or missing pieces
 **Repository**: `/home/devuser/workspace/arima` (main, clean tree at `fdc1744`)
 
+**Note:** Historical snapshot audit — retained for traceability only. Per AGENTS.md, it does not override current source documents and does not qualify any commit newer than the one cited above.
+
 ---
 
 ## ✅ Audit Conclusions

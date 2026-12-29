@@ -1,4 +1,6 @@
 # DevOps audit — ARIMA
+
+> Historical audit snapshot — retained for traceability only. Per AGENTS.md, it does not override current source documents and does not qualify any commit newer than the HEAD cited inside.
 ## Summary: 1 critical · 3 major · 5 minor
 
 Static review at HEAD `02ce193e` (main == origin/main). No containers, tests, clusters, network calls, or live databases were executed in this sandbox; every finding is anchored to repo files and a reproducible condition. Unchanged/verified controls are not restated.

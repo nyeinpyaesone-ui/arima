@@ -1,5 +1,7 @@
 # Security audit — arima
 
+> Historical audit snapshot — retained for traceability only. Per AGENTS.md, it does not override current source documents and does not qualify any commit newer than the HEAD cited inside.
+
 ## Summary: 0 critical · 2 major · 1 minor
 
 Static review at HEAD `02ce193e0a901942e1cb6ef62ddaf19d5a3215e9` (main == origin/main). Scope: the changed files in the QA context pack — `rust-api/src/auth.rs`, `ai_agent.rs`, `ai_tools.rs`, `ap_payment_controls.rs`, `migrations/versions/0036_ai_least_privilege.py`, `scripts/db/verify-runtime-security.sql`, `scripts/db/grant-runtime-privileges.sql`, `.devcontainer/compose.yaml`, `k8s/staging/api.yaml`, plus authN/authZ paths under `rust-api/src/`. Reviewed read-only only; no tests, builds, Compose, database, or cluster were run; no source file was modified; no secret value was read back or printed.

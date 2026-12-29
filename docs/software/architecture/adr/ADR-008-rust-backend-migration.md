@@ -2,7 +2,7 @@
 
 - Status: Accepted; migration in progress
 - Date: 2026-12-01
-- Supersedes: ADR-001 (Python/FastAPI async backend) as the target-language decision
+- Supersedes: ADR-001 (Python/FastAPI async backend) as the target-language decision — ADR-001 was never committed here; the committed ADR series starts at ADR-008, and the superseded decision is summarized inline
 - Scope: ARIMA backend runtime and server-side application code; frontend language is unchanged
 
 ## Context

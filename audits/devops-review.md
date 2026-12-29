@@ -1,4 +1,6 @@
 # DevOps audit — ARIMA
+
+> Historical audit snapshot — retained for traceability only. Per AGENTS.md, it does not override current source documents and does not qualify any commit newer than the HEAD cited inside.
 ## Summary: 1 critical · 2 major · 2 minor
 
 Static review at HEAD `f564f07` (origin/main). No containers, tests, cluster, network calls, or live databases were executed; every finding is anchored to repo files and a reproducible condition. Unchanged/verified controls are not restated. This is a **pre-provision review**: the live host/cluster is not reachable, so infrastructure-level checks (ssh_key_only, firewall, services, timers, backup_restore_test, staging_reachable) cannot be executed and are reported as open gaps rather than re-verified.

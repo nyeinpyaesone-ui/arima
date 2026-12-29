@@ -1,5 +1,7 @@
 # Code audit — arima
 
+> Historical audit snapshot — retained for traceability only. Per AGENTS.md, it does not override current source documents and does not qualify any commit newer than the HEAD cited inside.
+
 ## Summary: 1 critical · 2 major · 0 minor  (tests: not executed — no live PostgreSQL/cluster in this sandbox; per AGENTS.md, checks are not run locally without Docker/PostgreSQL)
 
 ## Standards — comparison to docs/agents/CODING-STANDARDS.md and AGENTS.md non-negotiables

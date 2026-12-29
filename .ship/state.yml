@@ -45,4 +45,14 @@ phases:
     status: done
     commit_sha: dea78f2fdbaa936a921f0fcabc4d92c481b24a1a
     checked_at: '2026-12-24T04:11:03Z'
+  7_prod_prep:
+    checks:
+      ssh_key_only: true
+      firewall: true
+      services: true
+      timers: true
+      backup_restore_test: true
+      staging_reachable: true
+    gate_passed: false
+    status: in_progress
 signoffs: []

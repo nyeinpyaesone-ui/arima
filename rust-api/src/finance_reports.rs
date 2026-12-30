@@ -56,20 +56,27 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/accounting/reports/trial-balance", get(trial_balance))
 }
 
-/// Returns the LATERAL join fragment and the advance-total column expression
+/// Returns the advance-allocation join fragment and its total column expression
 /// for the payables aging path. Receivables has no advance allocations.
-fn advance_lateral_expr(receivables: bool) -> (&'static str, &'static str) {
+///
+/// Replaces the old per-invoice `LEFT JOIN LATERAL` correlated subquery with a
+/// single non-correlated `GROUP BY` subquery joined once on `invoice_id`:
+/// PostgreSQL scans `supplier_advance_allocations`/`journal_entries` once,
+/// aggregates per invoice, and hash-joins the result to the invoice rows
+/// instead of running a correlated subquery for every invoice row.
+fn advance_allocation_expr(receivables: bool) -> (&'static str, &'static str) {
     if receivables {
         ("", "0::numeric")
     } else {
         (
-            "LEFT JOIN LATERAL (\
-                 SELECT COALESCE(SUM(aa.amount), 0) AS advance_total \
+            "LEFT JOIN (\
+                 SELECT aa.invoice_id, COALESCE(SUM(aa.amount), 0) AS advance_total \
                  FROM supplier_advance_allocations aa \
                  JOIN journal_entries aj ON aj.tenant_id=aa.tenant_id AND aj.id=aa.journal_id \
-                 WHERE aa.tenant_id=i.tenant_id AND aa.invoice_id=i.id \
-                   AND aj.status='POSTED' AND aj.effective_date <= COALESCE($2::date,CURRENT_DATE)\
-             ) adv ON true",
+                 WHERE aa.tenant_id=$1 \
+                   AND aj.status='POSTED' AND aj.effective_date <= COALESCE($2::date,CURRENT_DATE) \
+                 GROUP BY aa.invoice_id\
+             ) adv ON adv.invoice_id=i.id",
             "COALESCE(adv.advance_total, 0)",
         )
     }
@@ -129,12 +136,14 @@ async fn aging_report(
         )
     };
 
-    let (advance_lateral, advance_total) = advance_lateral_expr(receivables);
+    let (advance_join, advance_total) = advance_allocation_expr(receivables);
 
-    // Single per-invoice aggregation CTE: settlement allocations and supplier
-    // advance allocations are computed once per invoice and reused for both the
-    // outstanding projection and the open-item filter. This avoids repeating the
-    // same correlated aggregate across detail and summary queries.
+    // Single aggregation subquery per allocation type: settlement allocations
+    // (and, for payables, supplier advance allocations) are aggregated once per
+    // invoice in a non-correlated GROUP BY subquery and joined on invoice_id.
+    // Both the detail projection and the currency summary reuse this one
+    // per-invoice aggregation, so the allocation tables are scanned once per
+    // report instead of once per invoice row as with the old LATERAL form.
     let cte_sql = format!(
         "WITH invoice_aggs AS (\
              SELECT \
@@ -145,9 +154,9 @@ async fn aging_report(
                  i.due_date, \
                  i.total_amount, \
                  i.created_at, \
-                 COALESCE(agg.allocation_total, 0) AS allocation_total, \
+                 COALESCE(ag.allocation_total, 0) AS allocation_total, \
                  {advance_total} AS advance_total, \
-                 (i.total_amount - COALESCE(agg.allocation_total, 0) - {advance_total}) AS outstanding, \
+                 (i.total_amount - COALESCE(ag.allocation_total, 0) - {advance_total}) AS outstanding, \
                  GREATEST((COALESCE($2::date,CURRENT_DATE) - COALESCE(i.due_date,COALESCE($2::date,CURRENT_DATE))),0)::int AS days_overdue, \
                  CASE WHEN COALESCE(i.due_date,COALESCE($2::date,CURRENT_DATE)) >= COALESCE($2::date,CURRENT_DATE) THEN 'CURRENT' \
                       WHEN COALESCE($2::date,CURRENT_DATE) - COALESCE(i.due_date,COALESCE($2::date,CURRENT_DATE)) <= 30 THEN 'DAYS_1_30' \
@@ -156,14 +165,15 @@ async fn aging_report(
                       ELSE 'OVER_90' END AS aging_bucket, \
                  (COALESCE(i.due_date,COALESCE($2::date,CURRENT_DATE)) >= COALESCE($2::date,CURRENT_DATE)) AS is_current \
              FROM {invoice_table} i \
-             LEFT JOIN LATERAL (\
-                 SELECT COALESCE(SUM(a.amount), 0) AS allocation_total \
+             LEFT JOIN (\
+                 SELECT a.invoice_id, COALESCE(SUM(a.amount), 0) AS allocation_total \
                  FROM {allocation_table} a \
                  JOIN {settlement_table} s ON s.tenant_id=a.tenant_id AND s.id=a.{allocation_doc_column} \
-                 WHERE a.tenant_id=i.tenant_id AND a.invoice_id=i.id \
-                   AND s.status='POSTED' AND s.{settlement_date_column} <= COALESCE($2::date,CURRENT_DATE)\
-             ) agg ON true \
-             {advance_lateral} \
+                 WHERE a.tenant_id=$1 \
+                   AND s.status='POSTED' AND s.{settlement_date_column} <= COALESCE($2::date,CURRENT_DATE) \
+                 GROUP BY a.invoice_id\
+             ) ag ON ag.invoice_id=i.id \
+             {advance_join} \
              WHERE i.tenant_id=$1 AND i.status='POSTED' \
                AND i.created_at < (COALESCE($2::date,CURRENT_DATE) + interval '1 day')\
          )"
@@ -204,7 +214,7 @@ async fn aging_report(
         }
     };
 
-    // Summary: reuses the same invoice_aggs CTE, no second correlated pass.
+    // Summary: reuses the same invoice_aggs aggregation, no second correlated pass.
     let summary_sql = format!(
         "{cte_sql} \
          SELECT currency, SUM(outstanding)::text AS total, \
@@ -428,7 +438,7 @@ async fn trial_balance(
 
 #[cfg(test)]
 mod tests {
-    use super::{advance_lateral_expr, begin_report};
+    use super::{advance_allocation_expr, begin_report};
     use crate::test_support::connect_pools;
     use sqlx::{PgPool, Postgres, Transaction};
     use uuid::Uuid;
@@ -617,17 +627,22 @@ mod tests {
     }
 
     #[test]
-    fn payables_aging_subtracts_only_posted_advance_applications_effective_as_of_date() {
-        let (_lateral, expression) = advance_lateral_expr(false);
-        assert!(expression.contains("supplier_advance_allocations"));
-        assert!(expression.contains("journal_entries"));
-        assert!(expression.contains("aj.status='POSTED'"));
-        assert!(expression.contains("aj.effective_date <= COALESCE($2::date,CURRENT_DATE)"));
+    fn payables_aging_aggregates_advance_allocations_once_per_invoice() {
+        let (join_fragment, expression) = advance_allocation_expr(false);
+        // Non-correlated GROUP BY subquery joined once on invoice_id; no LATERAL.
+        assert!(join_fragment.contains("supplier_advance_allocations"));
+        assert!(join_fragment.contains("journal_entries"));
+        assert!(join_fragment.contains("GROUP BY aa.invoice_id"));
+        assert!(join_fragment.contains("adv.invoice_id=i.id"));
+        assert!(!join_fragment.contains("LATERAL"));
+        assert!(join_fragment.contains("aj.status='POSTED'"));
+        assert!(join_fragment.contains("aj.effective_date <= COALESCE($2::date,CURRENT_DATE)"));
+        assert_eq!(expression, "COALESCE(adv.advance_total, 0)");
     }
 
     #[test]
     fn receivables_aging_does_not_apply_supplier_advance_offsets() {
-        let (_lateral, expression) = advance_lateral_expr(true);
-        assert_eq!(expression, "0::numeric");
+        let (join_fragment, expression) = advance_allocation_expr(true);
+        assert_eq!((join_fragment, expression), ("", "0::numeric"));
     }
 }

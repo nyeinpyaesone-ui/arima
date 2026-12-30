@@ -26,6 +26,32 @@ Every mutation requires an `Idempotency-Key` (8–200 characters). After authent
 - **Partial updates:** current mutation endpoints are full create/state-transition operations and do not implement `PATCH`/`PUT` partial-update semantics. A future partial update must use explicit field-presence rules, optimistic concurrency or version checks, idempotency, and audit evidence; until then clients must send the complete documented request object. This is a dated deferral for v0.1.0, not an implicit merge-patch contract.
 - **Idempotency retention:** idempotency records are durable for at least the replay window defined by the retention policy. Pruning is an operator-only bounded batch function after the retention window (minimum 30 days, default policy target 30 days pending finance/operations sign-off) and never inside active replay guarantees; AI-run-linked idempotency records are retained with immutable run history. Clients should not reuse keys across retention boundaries and must only retry the same logical request.
 
+## Request correlation and operator flow
+
+Every HTTP response includes `X-Request-Id`. A client may send a bounded safe
+`X-Request-Id` (1–128 ASCII alphanumeric characters plus `-`, `_`, `.`, `:`);
+invalid or missing values are replaced with a server-generated UUID. The same
+value is recorded as `trace_id` in JSON error bodies and in structured request
+logs, so an operator can correlate a client-reported failure with the exact log
+record:
+
+1. Client includes `X-Request-Id` on the request (or lets the service generate one).
+2. The request-id middleware normalizes the value and echoes `X-Request-Id` on every response.
+3. On error, the error envelope binds `trace_id` to the same request id (`X-Request-Id` is declared as a formal response header parameter on the `ErrorResponse` component in `api/openapi.yaml`).
+4. Structured request logs emit `request_id`, `method`, `endpoint`, `status` and `duration_ms` for every request.
+5. Operator support looks up the log record by `trace_id`/`request_id` to reproduce the failure path without inspecting request or response bodies.
+
+Correlation identifiers are the only request-derived data in logs. Tenant and
+subject identifiers are intentionally excluded from request logs (AC3): the
+request-id middleware runs before authentication, so no tenant context or
+authenticated subject exists when the request log record is emitted, and
+logging them on every request would expose business/PII identifiers. Tenant and
+subject correlation instead flows through the audit trail and the
+transaction-scoped tenant context. The request-log field set is limited to
+`request_id`, `method`, `endpoint`, `status` and `duration_ms`; authorization
+headers, request/response bodies, credentials and tenant business payloads are
+not logged (see the "Logging" bullet above).
+
 ## PHP integration client
 
 A thin Composer client is available at [`integrations/php-client`](../../../integrations/php-client/README.md).

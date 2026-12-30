@@ -13,7 +13,7 @@ Compact, high-signal instructions for OpenCode sessions in this repo. `README.md
 
 - `rust-api/` — bin-only Axum crate `arima-api` (`publish = false`, edition 2024). Canonical backend. `rust-api/src/bin/outbox-worker.rs` is a separate binary built by root `Dockerfile.outbox-worker`.
 - `app/` — Python/FastAPI parity runtime, cutover roadmap-gated. Production on Railway runs the Python compatibility runtime from the root `Dockerfile`; Rust images are `rust-api/Dockerfile` and `Dockerfile.outbox-worker`. Do not switch production or the root `Dockerfile` to Rust before the roadmap cutover gates.
-- `web/` — vanilla HTML/CSS/JS embedded with `include_str!`, served at `/app/`. Rebuild/retest Rust after editing `web/` (a unit test asserts linkage).
+- `web/` — vanilla HTML/CSS/JS embedded with `include_str!`, served at `/app/`.
 - PostgreSQL is authoritative; Alembic `migrations/` is the single schema lineage. SQLx is the Rust data-access layer — not a second migration system. Do not add SQLx migrations.
 - **API contract:** `api/openapi.yaml`. Business routes omit `/api/v1` in `.route(...)` and are nested under `/api/v1` by `rust-api/src/main.rs`; `/api/v1/me` and service routes (`/`, `/health/*`, `/app/*`, `/metrics`, `/robots.txt`) are top-level. Rules: `docs/software/integration/API-CONTRACT.md`, `docs/agents/ENGINEERING-PLAYBOOK.md`.
 - **AI boundary is app-layer only:** allowlisted read-only tool calls (fixed arg schema, permission-checked, tenant-scoped); no MCP endpoint wired. The only allowlisted tool is `procurement.search_suppliers` (`procurement.suppliers.read`); `rust-api/src/ai_tools.rs` MCP scaffolding is not wired. Tool reads use the separate `arima_ai` pool when `ARIMA_DB_AI_URL` is set (`rust-api/src/main.rs`), otherwise the main application pool; tenant context stays transaction-local on either connection. Keep `#[allow(dead_code)]` markers and tests on not-yet-wired scaffolding until an endpoint calls them.
@@ -54,7 +54,7 @@ cargo build --manifest-path rust-api/Cargo.toml --locked --release --bin outbox-
 - `cargo test` is DB-backed; skips are not integration coverage.
 - `.venv/bin/ruff check app migrations tests` and `.venv/bin/pytest` (`testpaths = ["tests"]`, `pythonpath = ["."]`, ruff line-length 100).
 - `scripts/qualification/check-openapi-coverage.sh` matches every `.route("...")` literal under `rust-api/src` (including tests) against `api/openapi.yaml` — never add fake routes in test modules; use `.fallback()`. It checks method+path coverage only, not schemas.
-- Run a single Rust test with `cargo test --manifest-path rust-api/Cargo.toml --locked --all-targets --all-features -- <name-substring>`; run a single Python test with `.venv/bin/pytest <node-id>` (e.g. `tests/test_health.py::test_liveness_endpoint`). The outbox worker is a separate binary — build it with `--release --bin outbox-worker`.
+- Run a single Rust test with `cargo test --manifest-path rust-api/Cargo.toml --locked --all-targets --all-features -- <name-substring>`; run a single Python test with `.venv/bin/pytest <node-id>` (e.g. `tests/test_health.py::test_liveness_endpoint`).
 - `cargo clippy -D warnings` fails on unused `pub` items because the crate is bin-only — not-yet-wired public scaffolding needs targeted `#[allow(dead_code)]` plus tests.
 
 **Change-type gotchas:**
@@ -67,12 +67,6 @@ cargo build --manifest-path rust-api/Cargo.toml --locked --release --bin outbox-
 ## Remote-only execution (SSH)
 
 When instructed not to run locally, or when local Docker/PostgreSQL is unavailable, run builds, tests, and qualification in a remote checkout over SSH. In this workspace `railway sandbox ssh --id <sandbox-id> -- '<command>'` is available; prefer it over `railway sandbox exec` for long commands because exec streams can drop. Verify the remote checkout's branch and commit (`git log -1`) before trusting results, keep remote credentials in a private remote env file rather than command arguments, and do not set up local PostgreSQL/Docker. Observing a skipped DB test or an unobserved remote output is not a passing result.
-
-## Key API endpoints
-
-- **Outbox dead-letter replay:** `POST /api/v1/integrations/outbox/dead-letters/{event_id}/replay` — requeue a dead-lettered event; supports `dry_run=true` query param and optional `reason` body field; requires `Idempotency-Key` header for actual replays.
-- **Finance aging reports:** `GET /api/v1/finance/reports/receivables-aging` and `GET /api/v1/finance/reports/payables-aging` — optimized with single aggregation CTE using non-correlated `GROUP BY` subqueries instead of `LEFT JOIN LATERAL` for better query performance.
-- **Trial balance:** `GET /api/v1/accounting/reports/trial-balance` — supports `limit` and `offset` pagination params.
 
 ## Data fetching & network boundaries
 
@@ -100,7 +94,6 @@ Qualification CI runs on GitHub-hosted `ubuntu-24.04` with digest-pinned Postgre
 - Error envelope `trace_id` is the normalized `x-request-id`; there is no W3C `traceparent` or OpenTelemetry export. Structured JSON logging defaults on (`ARIMA_LOG_FORMAT=text` opts out).
 - `/metrics` excludes outbox metrics (the worker logs them); the API runtime role has no `EXECUTE` on `arima_outbox_metrics()`.
 - Idempotency pruning is operator-only via `public.arima_prune_idempotency_keys` (no scheduler; runtime role has no `DELETE` on `idempotency_keys`). Dead-letter replay is `scripts/operations/requeue-outbox-dead-letter.sh`.
-- Do not treat skipped DB/outbox tests, route-to-OpenAPI path coverage, or template workflows as evidence of schema conformance, integration behavior, or qualification.
 
 ## Non-negotiable constraints
 

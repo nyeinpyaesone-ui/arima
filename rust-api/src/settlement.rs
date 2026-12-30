@@ -723,7 +723,7 @@ mod route_tests {
         )
         .await;
 
-        assert_eq!(status, StatusCode::OK);
+        assert_eq!(status, StatusCode::OK, "response: {response}");
         assert_eq!(response["status"], "POSTED");
         assert_eq!(response["allocated_amount"], "1000.0000");
         assert_eq!(response["allocation_count"], 1);
@@ -857,7 +857,7 @@ mod route_tests {
         )
         .await;
 
-        assert_eq!(status, StatusCode::OK);
+        assert_eq!(status, StatusCode::OK, "response: {response}");
         assert_eq!(response["status"], "POSTED");
         assert_eq!(response["allocated_amount"], "1500.0000");
         assert_eq!(response["allocation_count"], 2);
@@ -1098,12 +1098,6 @@ mod route_tests {
         let token = identity.token.clone();
         let f = seed_settlement_fixture(&admin, tenant, user).await;
 
-        sqlx::query("UPDATE accounting_periods SET status='CLOSED' WHERE id=$1 AND tenant_id=$2")
-            .bind(f.period)
-            .bind(tenant)
-            .execute(&admin)
-            .await
-            .expect("close accounting period");
         let receipt = seed_customer_receipt(
             &admin,
             tenant,
@@ -1126,6 +1120,12 @@ mod route_tests {
             "1000.0000",
         )
         .await;
+        sqlx::query("UPDATE accounting_periods SET status='CLOSED' WHERE id=$1 AND tenant_id=$2")
+            .bind(f.period)
+            .bind(tenant)
+            .execute(&admin)
+            .await
+            .expect("close accounting period");
 
         let body = json!({
             "bank_account_id": f.bank_account,
@@ -1290,7 +1290,7 @@ mod route_tests {
             Some(body.clone()),
         )
         .await;
-        assert_eq!(first_status, StatusCode::OK);
+        assert_eq!(first_status, StatusCode::OK, "response: {first_response}");
         assert_eq!(first_response["status"], "POSTED");
         let first_journal_id = first_response["journal_id"].clone();
 
@@ -1303,7 +1303,7 @@ mod route_tests {
             Some(body),
         )
         .await;
-        assert_eq!(replay_status, StatusCode::OK);
+        assert_eq!(replay_status, StatusCode::OK, "response: {replay_response}");
         assert_eq!(replay_response["status"], "POSTED");
         assert_eq!(replay_response["journal_id"], first_journal_id);
 
@@ -1454,7 +1454,7 @@ mod route_tests {
         )
         .await;
 
-        assert_eq!(status, StatusCode::OK);
+        assert_eq!(status, StatusCode::OK, "response: {response}");
         assert_eq!(response["status"], "POSTED");
         assert_eq!(response["allocated_amount"], "700.0000");
         assert_eq!(response["allocation_count"], 1);
@@ -1780,7 +1780,7 @@ mod route_tests {
         )
         .await;
 
-        assert_eq!(status, StatusCode::OK);
+        assert_eq!(status, StatusCode::OK, "response: {response}");
         assert_eq!(response["status"], "POSTED");
 
         identity.finish().await;

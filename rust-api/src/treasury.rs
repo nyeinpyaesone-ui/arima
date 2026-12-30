@@ -1254,7 +1254,7 @@ mod route_tests {
     async fn seed_foreign_tenant(admin: &PgPool) -> Uuid {
         let tenant = Uuid::new_v4();
         sqlx::query(
-            "INSERT INTO tenants(id,name,slug) VALUES($1,'Foreign tenant','foreign-tenant')",
+            "INSERT INTO tenants(id,name,slug) VALUES($1,'Foreign tenant','foreign-' || $1::text)",
         )
         .bind(tenant)
         .execute(admin)

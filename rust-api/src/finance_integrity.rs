@@ -696,6 +696,7 @@ mod tests {
         let identity =
             seed_identity(&admin, "integrity-caller", &["accounting.journals.read"]).await;
         let other = seed_identity(&admin, "integrity-other", &[]).await;
+        crate::auth::test_select_issuer(&identity.issuer).await;
         let tenant = identity.tenant;
         let other_tenant = other.tenant;
         let user = identity.user;

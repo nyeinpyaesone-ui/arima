@@ -1,6 +1,6 @@
 # ARIMA ERP Operations Platform
 
-ARIMA is an enterprise resource planning platform being developed to connect procurement, inventory, sales, fulfillment, point of sale (POS) and financial operations. The current delivery objective is MVP **v0.1.0**.
+ARIMA is an enterprise resource planning platform being developed to connect procurement, inventory, sales, fulfillment, point of sale (POS) and financial operations. The current delivery objective is MVP **v0.2.0**.
 
 This page is the short orientation and entry point. Detailed user instructions, engineering rules, operational procedures and delivery status each have a separate source of truth.
 
@@ -17,7 +17,7 @@ This page is the short orientation and entry point. Detailed user instructions, 
 
 ## Product scope
 
-The v0.1.0 target brings together these business capabilities:
+The v0.2.0 target brings together these business capabilities:
 
 - **Procurement:** suppliers, purchase orders, approvals, goods receipts, returns and invoice matching.
 - **Inventory:** stock movements, reservations, transfers, adjustments and reconciliation.

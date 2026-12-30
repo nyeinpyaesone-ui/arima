@@ -23,7 +23,7 @@ Compact, high-signal instructions for agents working in this repo. `README.md` i
 
 ## Local development
 
-All commands run from the repo root. The Dev Container stacks app-1/app-2/nginx behind PostgreSQL 17; `.devcontainer/.env` is gitignored and created by `scripts/dev-env-setup.sh --generate-env-only` on the host before the container starts (`--generate-env-only` refuses to run inside the container). The Dev Container sets `ARIMA_REQUIRE_DB_TESTS=1` and runs `scripts/dev-env-setup.sh --in-container` at post-create.
+Toolchain: Rust `1.100.1` (`rust-toolchain.toml`, components `rustfmt` + `clippy`), Python `3.12.16` (`.python-version`). All commands run from the repo root. The Dev Container stacks app-1/app-2/nginx behind PostgreSQL 17; `.devcontainer/.env` is gitignored and created by `scripts/dev-env-setup.sh --generate-env-only` on the host before the container starts (`--generate-env-only` refuses to run inside the container). The Dev Container sets `ARIMA_REQUIRE_DB_TESTS=1` and runs `scripts/dev-env-setup.sh --in-container` at post-create.
 
 ```
 bash scripts/arima-rust.sh up     # setup + build + start both API instances (8080/app, 8000/app-1, readiness 8080/health/ready)

@@ -1,4 +1,4 @@
-# ARIMA user guide — v0.1.0 preview
+# ARIMA user guide — v0.2.0 preview
 
 This guide is for people evaluating or using the current ARIMA browser preview. It describes the preview that exists in this repository; it is not a promise that every ERP module is ready for general or production use.
 

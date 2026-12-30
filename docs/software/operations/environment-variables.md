@@ -45,6 +45,7 @@ Run ./scripts/dev-env-setup.sh. It creates the ignored `.devcontainer/.env` with
 | ARIMA_LLM_TIMEOUT_SECS | Rust AI agent | Provider request timeout; default 30 seconds, bounded to 1–60. |
 | PORT | Rust API / Railway | HTTP listen port. Local Dev Container sets 8000; Railway injects its service port — do not hardcode it. |
 | RUST_LOG | Rust API | Tracing filter; local default info. |
+| ARIMA_IDEMPOTENCY_RETENTION_DAYS | Operator pruning jobs | Minimum retention window (days) passed to `public.arima_prune_idempotency_keys`. Default `30`; changing below 30 days requires finance/operations sign-off and a new forward migration. Never prune inside the active replay window. |
 
 The Rust API and legacy Python parity runtime verify OIDC access tokens using asymmetric signing keys from the configured JWKS endpoint. Both require exact issuer and audience validation, reject unsupported signing algorithms, and resolve the configured tenant claim before performing the existing issuer/subject identity lookup, active-user/tenant checks, permission resolution, and transaction-scoped tenant context.
 

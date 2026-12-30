@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: ARIMA API
-  version: 0.1.0
+  version: 0.2.0
   description: |-
     Versioned API contract. Paths under /api/v1 are additive within a major version; breaking changes require a new major version.
     Every response echoes X-Request-Id. Error responses use the Error envelope with stable code, preserved legacy detail and matching trace_id.
@@ -2495,7 +2495,7 @@ paths:
     post:
       operationId: createPosSaleTender
       summary: Create a cash tender for a draft POS sale
-      description: Non-cash tenders are disabled in v0.1.0 until verified provider settlement and reversal flows are implemented.
+      description: Non-cash tenders are disabled in v0.2.0 until verified provider settlement and reversal flows are implemented.
       x-arima-status: implemented
       parameters:
         - name: sale_id
@@ -2516,7 +2516,7 @@ paths:
               properties:
                 tender_type:
                   type: string
-                  description: Supported tender types; only CASH is accepted in v0.1.0. Other valid types return 409 until provider settlement and reversal flows are implemented.
+                  description: Supported tender types; only CASH is accepted in v0.2.0. Other valid types return 409 until provider settlement and reversal flows are implemented.
                   enum: [CASH, CARD, BANK_TRANSFER, MOBILE_PAYMENT, OTHER]
                 amount:
                   $ref: '#/components/schemas/DecimalString'
@@ -3451,6 +3451,18 @@ components:
         type: string
         minLength: 8
         maxLength: 200
+    RequestId:
+      name: X-Request-Id
+      in: header
+      required: false
+      description: |
+        Bounded, validated client request identifier (1-128 ASCII chars: alphanumeric, `-_.:`).
+        Invalid or missing values are replaced with a server-generated UUID. Echoed on every response;
+        error bodies carry the matching `trace_id` for operator correlation.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 128
   responses:
     Unauthorized:
       description: Missing or invalid access token.
@@ -3466,6 +3478,10 @@ components:
             $ref: '#/components/schemas/Error'
     ErrorResponse:
       description: Request rejected.
+      headers:
+        X-Request-Id:
+          $ref: '#/components/parameters/RequestId'
+          description: Echoed request identifier; matches `trace_id` in the error body.
       content:
         application/json:
           schema:

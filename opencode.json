@@ -37,6 +37,10 @@
       "description": "Run arima's standard Rust and Python checks",
       "template": "From the repo root, run the standard checks as one fail-fast chain: cargo fmt --manifest-path rust-api/Cargo.toml --all -- --check && cargo clippy --manifest-path rust-api/Cargo.toml --locked --all-targets --all-features -- -D warnings && cargo test --manifest-path rust-api/Cargo.toml --locked --all-targets --all-features && cargo build --manifest-path rust-api/Cargo.toml --locked --release --bin arima-api && cargo build --manifest-path rust-api/Cargo.toml --locked --release --bin outbox-worker && .venv/bin/ruff check app migrations tests && .venv/bin/pytest. Stop at the first failure, report the exact failing command and its error, and distinguish skipped DB tests from passes."
     },
+    "arima-hooks": {
+      "description": "Install or run arima's pre-commit hooks",
+      "template": "From the repo root, run pre-commit validate-config .pre-commit-config.yaml, install the hook with pre-commit install if .git/hooks/pre-commit is missing, then run pre-commit run --all-files. Report every hook result and any exact failing command; always fix findings instead of using --no-verify."
+    },
     "arima-qualify": {
       "description": "Run DB-backed qualification scripts and report coverage gaps",
       "template": "From the repo root, run these qualification entrypoints as a fail-fast chain: bash scripts/qualification/check-openapi-coverage.sh && bash scripts/qualification/run-rust-qualification.sh && bash scripts/qualification/test-outbox-worker.sh. Check the required DB env vars first; stop at the first failure and report the exact command and error. Explain every skip, and never treat a skipped outbox or Python DB test as full coverage."

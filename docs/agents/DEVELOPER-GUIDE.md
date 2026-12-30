@@ -26,6 +26,26 @@ The bootstrap provisions separate local admin, runtime, migration, outbox-worker
 
 The only Compose file is `.devcontainer/compose.yaml`. `arima-rust.sh build|check|run` run via `compose exec app-1` (bring the stack up first); `setup|start|up` bring it up themselves.
 
+## Local git hooks
+
+`.pre-commit-config.yaml` defines fast, fail-closed hooks that catch invariant violations before a commit leaves the machine. Install them once per clone or worktree:
+
+```bash
+pipx install pre-commit   # or: python3 -m pip install --user pre-commit
+pre-commit install
+pre-commit run --all-files
+```
+
+The pre-commit hook runs gitleaks on the staged diff plus local checks selected by changed paths:
+
+- `rustfmt-check` — `cargo fmt --check` for `rust-api/` Rust changes.
+- `openapi-coverage` — every registered Rust route has a documented OpenAPI operation.
+- `release-metadata` — `rust-api/Cargo.toml` and `api/openapi.yaml` versions agree.
+- `alembic-single-head` — `migrations/versions/` resolves to exactly one Alembic head.
+- `container-promotion-gate` — regression test for the API/worker publish barrier.
+
+These hooks are client-side convenience only; CI (qualification, secret scan, manifest validation) remains the enforcement point. Never bypass hooks with `--no-verify`; fix the failure instead. If a required tool is missing from a host, install the pinned toolchain or run the check inside the Dev Container.
+
 ## Rust validation
 
 The repo-root command list (including the Rust fmt/clippy/test/build commands) is in [Commands](#commands).

@@ -15,11 +15,11 @@ protected_context:
 owner_signoffs: []
 phase_inputs:
 - path: audits/verified.md
-  sha256: f7bf1ccbdfe914e12f5be27daa8ddc598c93a271609bedb5ff9b15aefbac4265
+  sha256: b01e44584ee6cbdcd8deb862a39b06880bafd6c82404c600c362e8b4648cb893
 state:
   current_phase: 7
-  commit_sha: 73c03fac3c2519b4005620f4b59c72b9ef923cbc
-  worktree_status: clean
+  commit_sha: 7dbf1e8dbc9716919503ebdf5964966327e23fdb
+  worktree_status: dirty
   is_git: true
 prior_handoff:
   phase: 6
@@ -32,17 +32,17 @@ changed_files:
 - .github/fixtures/supabase-platform-rls-auto-enable.sql
 - .github/fixtures/verify-supabase-rls-auto-enable.sql
 - app/auth.py
-- docs/examples/migrations/0037_example_customer_segment.py
+- docs/software/architecture/architecture-current.mmd
+- docs/software/architecture/arima-ci-cd-current.mmd
+- docs/software/examples/migrations/0037_example_customer_segment.py
 - migrations/versions/0036_ai_least_privilege.py
-- migrations/versions/0037_ap_hold_segregation.py
-- rust-api/src/ai_agent.rs
-- (+124 more)
+- (+171 more)
 file_hashes:
-  app/auth.py: e5eafb184eae176ba02c7188769d01f6ea680305d84ab2b3f931e74aa5a32e0b
-  docs/examples/migrations/0037_example_customer_segment.py: a5c26b218ef0d2c8ad6b41948960cb4175864836b7663fb3803b36c13dc4f208
-  migrations/versions/0036_ai_least_privilege.py: 431b6c85ab3dcf94a1100777a0eefd6cd6ba13afde5d4f7835da66f2737e917a
-  migrations/versions/0037_ap_hold_segregation.py: 74fab653dbecc55f69295a6c63bc0e0ed81f4d5ad60f3347b89250e9e5be9511
-  rust-api/src/ai_agent.rs: 872686fa15e5b7c23c48900c258ad7056344967e408b2f4ea62026bb7fcdc8ed
+  app/auth.py: 85918b92d9c56f941930329d5f26375cacb90ccc75c351c2bba4df429262118d
+  docs/software/architecture/architecture-current.mmd: 60c9f87d5e7c53984b10289dfc89b44be9c8f93cfa3b186d769f1b842195195c
+  docs/software/architecture/arima-ci-cd-current.mmd: 1a020db09ad1ddfe02b91a6cefd6973fcbfe4309fc13c3a3dc5b1c9351c1384a
+  docs/software/examples/migrations/0037_example_customer_segment.py: a5c26b218ef0d2c8ad6b41948960cb4175864836b7663fb3803b36c13dc4f208
+  migrations/versions/0036_ai_least_privilege.py: 1f255018dcca7fed4bc7e1fc6947a56e1c58ec52c0f4ca7acf5920625e465124
 repo_map:
 - file: .github/fixtures/bootstrap-arima-migration-roles.sql
   symbols: []
@@ -53,7 +53,7 @@ repo_map:
 - file: .github/fixtures/supabase-platform-foreign-table.sql
   symbols: []
   related_files: []
-- file: (+131 more changed files — omitted for budget)
+- file: (+178 more changed files — omitted for budget)
   symbols: []
   related_files: []
 acceptance: []
@@ -63,7 +63,7 @@ required_checks:
 - grade ACCEPTANCE.md
 - 'browser: primary journey (UI)'
 context_policy:
-  estimated_tokens: 836
+  estimated_tokens: 859
   maximum_tokens: 2500
   token_method: chars/3.5 heuristic (no tokenizer dependency; conservative — over-counts vs real BPE)
   excluded_paths:

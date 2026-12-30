@@ -7,6 +7,7 @@ resources:
   - outbox-worker.yaml
   - worker-config.yaml
   - backup-cronjob.yaml
+  - backup-pvc.yaml
 images:
   - name: ghcr.io/nyeinpyaesone-ui/arima/arima-rust-api
     digest: sha256:0000000000000000000000000000000000000000000000000000000000000000

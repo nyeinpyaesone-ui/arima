@@ -61,4 +61,5 @@ spec:
                   mountPath: /backup
           volumes:
             - name: backup-volume
-              emptyDir: {}
+              persistentVolumeClaim:
+                claimName: arima-backup-pvc

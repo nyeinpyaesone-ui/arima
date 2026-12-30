@@ -133,6 +133,24 @@ SELECT 1 / CASE WHEN
     )
 THEN 1 ELSE 0 END;
 
+-- The deferred journal-posting trigger is SECURITY INVOKER and invokes
+-- arima_validate_posted_journal as the runtime role; PUBLIC execute stays revoked.
+SELECT 1 / CASE WHEN
+    has_function_privilege(:'runtime_user','public.arima_validate_posted_journal(uuid,uuid)','EXECUTE')
+    AND NOT has_function_privilege('arima_outbox_worker','public.arima_validate_posted_journal(uuid,uuid)','EXECUTE')
+    AND NOT has_function_privilege(:'ai_user','public.arima_validate_posted_journal(uuid,uuid)','EXECUTE')
+    AND NOT EXISTS (
+        SELECT 1
+        FROM pg_proc AS p
+        CROSS JOIN LATERAL aclexplode(
+            COALESCE(p.proacl, acldefault('f', p.proowner))
+        ) AS acl
+        WHERE p.oid = 'public.arima_validate_posted_journal(uuid, uuid)'::regprocedure
+          AND acl.grantee = 0
+          AND acl.privilege_type = 'EXECUTE'
+    )
+THEN 1 ELSE 0 END;
+
 
 -- Budget/cycle-count state transitions are mediated by narrowly granted
 -- SECURITY DEFINER functions (migration 0034_budget_cycle_mediators).

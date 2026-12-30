@@ -50,5 +50,8 @@ REVOKE ALL ON ALL TABLES IN SCHEMA public FROM :"ai_user";
 REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM :"ai_user";
 REVOKE ALL ON ALL FUNCTIONS IN SCHEMA public FROM :"ai_user";
 REVOKE EXECUTE ON ALL FUNCTIONS IN SCHEMA public FROM PUBLIC;
+-- The deferred journal validation trigger is SECURITY INVOKER and calls this
+-- helper as the runtime role; PUBLIC execute stays revoked.
+GRANT EXECUTE ON FUNCTION public.arima_validate_posted_journal(uuid, uuid) TO :"runtime_user";
 GRANT USAGE ON SCHEMA public TO :"ai_user";
 GRANT SELECT (id, code, name, is_active) ON TABLE public.suppliers TO :"ai_user";

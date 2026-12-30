@@ -12,3 +12,35 @@ repos:
     rev: v8.30.1
     hooks:
       - id: gitleaks
+  - repo: local
+    hooks:
+      - id: rustfmt-check
+        name: rustfmt check (rust-api)
+        entry: cargo fmt --manifest-path rust-api/Cargo.toml --all -- --check
+        language: system
+        files: '^rust-api/.*\.rs$'
+        pass_filenames: false
+      - id: openapi-coverage
+        name: OpenAPI route coverage
+        entry: bash scripts/qualification/check-openapi-coverage.sh
+        language: system
+        files: '^(rust-api/src/.*\.rs|api/openapi\.yaml)$'
+        pass_filenames: false
+      - id: release-metadata
+        name: Release metadata consistency
+        entry: bash scripts/ci/verify-release-metadata.sh
+        language: system
+        files: '^(rust-api/Cargo\.toml|api/openapi\.yaml)$'
+        pass_filenames: false
+      - id: alembic-single-head
+        name: Single Alembic head
+        entry: python3 scripts/ci/resolve-alembic-head.py
+        language: system
+        files: '^migrations/versions/.*\.py$'
+        pass_filenames: false
+      - id: container-promotion-gate
+        name: Container promotion gate regression
+        entry: bash scripts/ci/test-container-promotion-gate.sh
+        language: system
+        files: '^(\.github/workflows/reusable-container-publish.*\.yml|scripts/ci/test-container-promotion-gate\.sh)$'
+        pass_filenames: false

@@ -37,7 +37,8 @@ data:
               summary: "ARIMA staging API returned server errors in the last 5 minutes"
           - alert: ArimaDatabasePoolSaturated
             expr: >-
-              arima_database_pool_connections{state="size"} >=
+              (arima_database_pool_connections{state="size"} -
+              arima_database_pool_connections{state="idle"}) >=
               arima_database_pool_connections{state="max"} and
               arima_database_pool_connections{state="max"} > 0
             for: 10m

@@ -232,6 +232,25 @@
     delete form.dataset.requestSignature;
     delete form.dataset.requestKey;
   };
+  const optionalFormText = (form, name) => String(form.get(name) || "").trim() || null;
+  const bindMutationForm = (selector, message, endpoint, buildBody, refresh, successText) => {
+    $(selector).addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const formElement = event.currentTarget;
+      const submit = formElement.querySelector('[type="submit"]');
+      const form = new FormData(formElement);
+      const body = buildBody(form);
+      submit.disabled = true;
+      try {
+        const result = await procurementRequest(endpoint, { method: "POST", mutate: true, body, idempotencyKey: requestKeyFor(formElement, body) });
+        clearRequestKey(formElement);
+        formElement.reset();
+        message(successText(result), "success");
+        await refresh();
+      } catch (error) { message(error.message, "error"); }
+      finally { submit.disabled = false; }
+    });
+  };
   const clearAiSession = (message = "Session disconnected. AI records are cleared from this page.") => {
     $("#ai-auth-state").textContent = "Not connected";
     $("#ai-auth-state").className = "auth-state";
@@ -679,23 +698,63 @@
   async function refreshCustomers() {
     if (!accessToken) return;
     const generation = sessionGeneration;
-    customersMessage("Loading tenant-scoped customers…");
-    try {
-      const response = await procurementRequest("/crm/customers");
-      if (generation !== sessionGeneration || !accessToken) return;
-      const customers = Array.isArray(response) ? response : [];
-      $("#customers-list").innerHTML = customers.length ? customers.map((row) =>
-        '<tr><td><b>' + escapeHtml(row.code) + '</b></td><td>' + escapeHtml(row.name) + '</td><td>' + escapeHtml(row.email || "—") +
-        '</td><td>' + escapeHtml(row.phone || "—") + '</td><td class="amount">' + escapeHtml(row.credit_limit) +
-        '</td><td>' + escapeHtml(row.currency) + '</td><td><span class="status ' + (row.is_active ? "paid" : "pending") + '">' +
-        (row.is_active ? "Active" : "Inactive") + '</span></td></tr>'
-      ).join("") : '<tr><td colspan="7" class="empty-cell">No customers found.</td></tr>';
-      customersMessage("Connected. Loaded " + customers.length + " customer(s).", "success");
-    } catch (error) {
-      if (generation !== sessionGeneration || !accessToken) return;
-      $("#customers-list").innerHTML = '<tr><td colspan="7" class="empty-cell">Customer directory unavailable for this session.</td></tr>';
-      customersMessage(error.message, "error");
-    }
+    customersMessage("Loading tenant-scoped customers and CRM pipeline…");
+    const tasks = [
+      ["customers", "/crm/customers"],
+      ["leads", "/crm/leads"],
+      ["contacts", "/crm/contacts"],
+      ["opportunities", "/crm/opportunities"],
+      ["campaigns", "/crm/campaigns"]
+    ];
+    const results = await Promise.all(tasks.map(async ([key, path]) => {
+      try { return [key, await procurementRequest(path), null]; }
+      catch (error) { return [key, null, error]; }
+    }));
+    if (generation !== sessionGeneration || !accessToken) return;
+    const data = Object.fromEntries(results.map(([key, value]) => [key, value]));
+    const errors = results.filter(([, , error]) => error).map(([key, , error]) => key + ": " + error.message);
+    const hasError = (key) => errors.some((entry) => entry.startsWith(key + ":"));
+    const customers = Array.isArray(data.customers) ? data.customers : [];
+    const leads = Array.isArray(data.leads) ? data.leads : [];
+    const contacts = Array.isArray(data.contacts) ? data.contacts : [];
+    const opportunities = Array.isArray(data.opportunities) ? data.opportunities : [];
+    const campaigns = Array.isArray(data.campaigns) ? data.campaigns : [];
+
+    $("#customers-list").innerHTML = customers.length ? customers.map((row) =>
+      '<tr><td><b>' + escapeHtml(row.code) + '</b></td><td>' + escapeHtml(row.name) + '</td><td>' + escapeHtml(row.email || "—") +
+      '</td><td>' + escapeHtml(row.phone || "—") + '</td><td class="amount">' + escapeHtml(row.credit_limit) +
+      '</td><td>' + escapeHtml(row.currency) + '</td><td><span class="status ' + (row.is_active ? "paid" : "pending") + '">' +
+      (row.is_active ? "Active" : "Inactive") + '</span></td></tr>'
+    ).join("") : '<tr><td colspan="7" class="empty-cell">' + (hasError("customers") ? "Customer directory unavailable for this session." : "No customers found.") + '</td></tr>';
+
+    $("#crm-leads").innerHTML = leads.length ? leads.map((row) =>
+      '<tr><td><b>' + escapeHtml(((row.first_name || "") + " " + (row.last_name || "")).trim()) + '</b></td><td>' +
+      escapeHtml(row.email || "—") + '</td><td>' + escapeHtml(row.company || "—") +
+      '</td><td>' + escapeHtml(row.source || "—") + '</td><td><span class="status ' +
+      (row.status === "QUALIFIED" || row.status === "CONVERTED" ? "paid" : "pending") + '">' + escapeHtml(row.status) + '</span></td></tr>'
+    ).join("") : '<tr><td colspan="5" class="empty-cell">' + (hasError("leads") ? "Lead access unavailable." : "No leads found.") + '</td></tr>';
+
+    $("#crm-contacts").innerHTML = contacts.length ? contacts.map((row) =>
+      '<tr><td><b>' + escapeHtml(((row.first_name || "") + " " + (row.last_name || "")).trim()) + '</b></td><td>' +
+      escapeHtml(row.email || "—") + '</td><td>' + escapeHtml(row.company || "—") + '</td><td>' +
+      escapeHtml(row.job_title || "—") + '</td><td>' + escapeHtml(row.phone || "—") + '</td></tr>'
+    ).join("") : '<tr><td colspan="5" class="empty-cell">' + (hasError("contacts") ? "Contact access unavailable." : "No contacts found.") + '</td></tr>';
+
+    $("#crm-opportunities").innerHTML = opportunities.length ? opportunities.map((row) =>
+      '<tr><td><b>' + escapeHtml(row.name) + '</b></td><td class="amount">' + escapeHtml(row.estimated_value) +
+      '</td><td>' + escapeHtml(String(row.probability)) + '%</td><td>' + escapeHtml(row.expected_close_date) +
+      '</td><td><span class="status ' + (row.stage === "CLOSED_WON" ? "paid" : row.stage === "CLOSED_LOST" ? "pending" : "review") +
+      '">' + escapeHtml(row.stage) + '</span></td></tr>'
+    ).join("") : '<tr><td colspan="5" class="empty-cell">' + (hasError("opportunities") ? "Opportunity access unavailable." : "No opportunities found.") + '</td></tr>';
+
+    $("#crm-campaigns").innerHTML = campaigns.length ? campaigns.map((row) =>
+      '<tr><td><b>' + escapeHtml(row.name) + '</b></td><td>' + escapeHtml(row.start_date) + '</td><td>' +
+      escapeHtml(row.end_date) + '</td><td class="amount">' + escapeHtml(row.budget) + '</td><td><span class="status ' +
+      (row.status === "ACTIVE" ? "paid" : "pending") + '">' + escapeHtml(row.status) + '</span></td></tr>'
+    ).join("") : '<tr><td colspan="5" class="empty-cell">' + (hasError("campaigns") ? "Campaign access unavailable." : "No campaigns found.") + '</td></tr>';
+
+    if (errors.length) customersMessage("CRM data loaded with permission or endpoint limitations: " + errors.join(" · "), "error");
+    else customersMessage("Connected. Loaded " + customers.length + " customer(s), " + leads.length + " lead(s), " + contacts.length + " contact(s), " + opportunities.length + " opportunity(ies) and " + campaigns.length + " campaign(s).", "success");
   }
   async function refreshIntegrations() {
     if (!accessToken) return;
@@ -1009,10 +1068,11 @@
   async function refreshPeople() {
     if (!accessToken) return;
     const generation = sessionGeneration;
-    peopleMessage("Loading employees and attendance records…");
+    peopleMessage("Loading employees, attendance and departments…");
     const tasks = [
       ["employees", "/people/employees"],
-      ["attendance", "/people/attendance"]
+      ["attendance", "/people/attendance"],
+      ["departments", "/people/departments"]
     ];
     const results = await Promise.all(tasks.map(async ([key, path]) => {
       try { return [key, await procurementRequest(path), null]; }
@@ -1024,7 +1084,9 @@
     const hasError = (key) => errors.some((entry) => entry.startsWith(key + ":"));
     const employees = data.employees || [];
     const attendance = data.attendance || [];
+    const departments = data.departments || [];
     const employeeNames = new Map(employees.map((row) => [row.id, (row.employee_number || "") + " · " + (row.first_name || "") + " " + (row.last_name || "")]));
+    const departmentNames = new Map(departments.map((row) => [row.id, row.name]));
 
     $("#people-employees").innerHTML = employees.length ? employees.map((row) =>
       '<tr><td><b>' + escapeHtml(row.employee_number) + '</b></td><td>' +
@@ -1041,13 +1103,20 @@
       escapeHtml(row.note || "—") + '</td></tr>'
     ).join("") : '<tr><td colspan="5" class="empty-cell">' + (hasError("attendance") ? "Attendance access unavailable." : "No attendance entries found.") + '</td></tr>';
 
+    $("#people-departments").innerHTML = departments.length ? departments.map((row) =>
+      '<tr><td><b>' + escapeHtml(row.name) + '</b></td><td>' + escapeHtml(row.description || "—") +
+      '</td><td>' + escapeHtml(departmentNames.get(row.parent_department_id) || "—") +
+      '</td><td>' + escapeHtml(row.created_at || "—") + '</td></tr>'
+    ).join("") : '<tr><td colspan="4" class="empty-cell">' + (hasError("departments") ? "Department access unavailable." : "No departments found.") + '</td></tr>';
+
     setOptions("#people-attendance-employee", employees.filter((row) => row.employment_status === "ACTIVE").map((row) => ({
       id: row.id,
       label: row.employee_number + " · " + ((row.first_name + " " + (row.last_name || "")).trim()) + (row.department ? " · " + row.department : "")
     })), "Select active employee");
+    setOptions("#people-department-parent", departments.map((row) => ({ id: row.id, label: row.name })), "No parent");
 
     if (errors.length) peopleMessage("People data loaded with permission or endpoint limitations: " + errors.join(" · "), "error");
-    else peopleMessage("Connected. Loaded " + employees.length + " employee(s) and " + attendance.length + " attendance record(s).", "success");
+    else peopleMessage("Connected. Loaded " + employees.length + " employee(s), " + attendance.length + " attendance record(s) and " + departments.length + " department(s).", "success");
   }
   function syncTreasuryReconRows() {
     const rows = Array.from(document.querySelectorAll("#treasury-recon-matches [data-recon-match]"));
@@ -1127,11 +1196,13 @@
   async function refreshManufacturing() {
     if (!accessToken) return;
     const generation = sessionGeneration;
-    manufacturingMessage("Loading bills of material and work orders…");
+    manufacturingMessage("Loading bills of material, work orders, production runs and machine status…");
     const tasks = [
       ["boms", "/manufacturing/boms"],
       ["workOrders", "/manufacturing/work-orders"],
-      ["items", "/inventory/items"]
+      ["items", "/inventory/items"],
+      ["productionRuns", "/manufacturing/production-runs"],
+      ["machineStatus", "/manufacturing/machine-status"]
     ];
     const results = await Promise.all(tasks.map(async ([key, path]) => {
       try { return [key, await procurementRequest(path), null]; }
@@ -1144,8 +1215,11 @@
     const boms = data.boms || [];
     const workOrders = data.workOrders || [];
     const items = data.items || [];
+    const productionRuns = data.productionRuns || [];
+    const machineStatus = data.machineStatus || [];
     const itemNames = new Map(items.map((row) => [row.id, row.sku + " · " + row.name]));
     const bomNames = new Map(boms.map((row) => [row.id, row.code + " · " + row.name]));
+    const workOrderNames = new Map(workOrders.map((row) => [row.id, row.order_number]));
     const itemLabel = (id) => itemNames.get(id) || id;
 
     $("#manufacturing-boms").innerHTML = boms.length ? boms.map((row) => {
@@ -1179,8 +1253,27 @@
     ).join("");
     if (boms.some((row) => row.id === selectedBom && row.status === "ACTIVE")) bomSelect.value = selectedBom;
 
+    setOptions("#manufacturing-run-work-order", workOrders
+      .filter((row) => row.status === "RELEASED" || row.status === "IN_PROGRESS")
+      .map((row) => ({ id: row.id, label: row.order_number + " · " + row.status + " · " + (bomNames.get(row.bom_id) || row.bom_id) })),
+      "Select released work order");
+
+    $("#manufacturing-production-runs").innerHTML = productionRuns.length ? productionRuns.map((row) =>
+      '<tr><td><b>' + escapeHtml(String(row.id || "").slice(0, 8)) + '</b></td><td>' +
+      escapeHtml(workOrderNames.get(row.work_order_id) || row.work_order_id) + '</td><td>' +
+      escapeHtml(row.start_time || "—") + '</td><td>' + escapeHtml(row.end_time || "—") +
+      '</td><td class="amount">' + escapeHtml(row.actual_quantity) + '</td><td class="amount">' +
+      escapeHtml(row.scrap_quantity) + '</td><td>' + escapeHtml(row.notes || "—") + '</td></tr>'
+    ).join("") : '<tr><td colspan="7" class="empty-cell">' + (hasError("productionRuns") ? "Production run access unavailable." : "No production runs found.") + '</td></tr>';
+
+    $("#manufacturing-machine-status").innerHTML = machineStatus.length ? machineStatus.map((row) =>
+      '<tr><td>' + escapeHtml(row.recorded_at || "—") + '</td><td><b>' + escapeHtml(row.machine_id) +
+      '</b></td><td><span class="status ' + (row.status === "RUNNING" ? "paid" : row.status === "FAULT" ? "pending" : "review") +
+      '">' + escapeHtml(row.status) + '</span></td><td>' + escapeHtml(row.note || "—") + '</td></tr>'
+    ).join("") : '<tr><td colspan="4" class="empty-cell">' + (hasError("machineStatus") ? "Machine status access unavailable." : "No machine status events found.") + '</td></tr>';
+
     if (errors.length) manufacturingMessage("Manufacturing data loaded with permission or endpoint limitations: " + errors.join(" · "), "error");
-    else manufacturingMessage("Connected. Loaded " + boms.length + " BOM(s) and " + workOrders.length + " work order(s).", "success");
+    else manufacturingMessage("Connected. Loaded " + boms.length + " BOM(s), " + workOrders.length + " work order(s), " + productionRuns.length + " production run(s) and " + machineStatus.length + " machine status event(s).", "success");
   }
   async function refreshPos() {
     if (!accessToken) return;
@@ -1800,12 +1893,16 @@
     syncAuthState("Not connected");
     $("#people-employees").innerHTML = '<tr><td colspan="7" class="empty-cell">Connect to load employees.</td></tr>';
     $("#people-attendance").innerHTML = '<tr><td colspan="5" class="empty-cell">Connect to load attendance entries.</td></tr>';
+    $("#people-departments").innerHTML = '<tr><td colspan="4" class="empty-cell">Connect to load departments.</td></tr>';
     $("#people-attendance-employee").innerHTML = '<option value="">Connect to load active employees</option>';
-    ["#people-employee-form", "#people-attendance-form"].forEach((selector) => { const form = $(selector); form.reset(); clearRequestKey(form); });
+    $("#people-department-parent").innerHTML = '<option value="">No parent</option>';
+    ["#people-employee-form", "#people-attendance-form", "#people-department-form"].forEach((selector) => { const form = $(selector); form.reset(); clearRequestKey(form); });
     $("#manufacturing-boms").innerHTML = '<tr><td colspan="7" class="empty-cell">Connect to load bills of material.</td></tr>';
     $("#manufacturing-work-orders").innerHTML = '<tr><td colspan="8" class="empty-cell">Connect to load work orders.</td></tr>';
-    ["#manufacturing-bom-output", "#manufacturing-bom-component", "#manufacturing-wo-bom"].forEach((selector) => { $(selector).innerHTML = '<option value="">Connect to load options</option>'; });
-    ["#manufacturing-bom-form", "#manufacturing-work-order-form"].forEach((selector) => { const form = $(selector); form.reset(); clearRequestKey(form); });
+    $("#manufacturing-production-runs").innerHTML = '<tr><td colspan="7" class="empty-cell">Connect to load production runs.</td></tr>';
+    $("#manufacturing-machine-status").innerHTML = '<tr><td colspan="4" class="empty-cell">Connect to load machine status events.</td></tr>';
+    ["#manufacturing-bom-output", "#manufacturing-bom-component", "#manufacturing-wo-bom", "#manufacturing-run-work-order"].forEach((selector) => { $(selector).innerHTML = '<option value="">Connect to load options</option>'; });
+    ["#manufacturing-bom-form", "#manufacturing-work-order-form", "#manufacturing-production-run-form", "#manufacturing-machine-status-form"].forEach((selector) => { const form = $(selector); form.reset(); clearRequestKey(form); });
     $("#pos-registers").innerHTML = '<tr><td colspan="5" class="empty-cell">Connect to load registers.</td></tr>';
     $("#pos-sessions").innerHTML = '<tr><td colspan="7" class="empty-cell">Connect to load sessions.</td></tr>';
     $("#pos-sales").innerHTML = '<tr><td colspan="6" class="empty-cell">Connect to load POS sales.</td></tr>';
@@ -1820,8 +1917,11 @@
     ["#settings-assign-branch", "#settings-assign-warehouse", "#settings-conversion-item", "#settings-conversion-from", "#settings-conversion-to"].forEach((selector) => { $(selector).innerHTML = '<option value="">Connect to load options</option>'; });
     ["#settings-branch-form", "#settings-uom-form", "#settings-branch-assign-form", "#settings-conversion-form"].forEach((selector) => { const form = $(selector); form.reset(); clearRequestKey(form); });
     $("#customers-list").innerHTML = '<tr><td colspan="7" class="empty-cell">Connect to load customers.</td></tr>';
-    $("#customers-create-form").reset();
-    clearRequestKey($("#customers-create-form"));
+    $("#crm-leads").innerHTML = '<tr><td colspan="5" class="empty-cell">Connect to load leads.</td></tr>';
+    $("#crm-contacts").innerHTML = '<tr><td colspan="5" class="empty-cell">Connect to load contacts.</td></tr>';
+    $("#crm-opportunities").innerHTML = '<tr><td colspan="5" class="empty-cell">Connect to load opportunities.</td></tr>';
+    $("#crm-campaigns").innerHTML = '<tr><td colspan="5" class="empty-cell">Connect to load campaigns.</td></tr>';
+    ["#customers-create-form", "#crm-lead-form", "#crm-contact-form", "#crm-opportunity-form", "#crm-campaign-form"].forEach((selector) => { const form = $(selector); form.reset(); clearRequestKey(form); });
     $("#report-trial-balance").innerHTML = '<tr><td colspan="9" class="empty-cell">Connect to load the trial balance.</td></tr>';
     $("#report-income-statement").innerHTML = '<tr><td colspan="5" class="empty-cell">Connect to load the income statement.</td></tr>';
     $("#report-balance-sheet").innerHTML = '<tr><td colspan="5" class="empty-cell">Connect to load the balance sheet.</td></tr>';
@@ -2335,6 +2435,55 @@
     } catch (error) { peopleMessage(error.message, "error"); }
     finally { submit.disabled = false; }
   });
+  bindMutationForm("#people-department-form", peopleMessage, "/people/departments", (form) => ({
+    name: String(form.get("name") || "").trim(),
+    description: optionalFormText(form, "description"),
+    parent_department_id: String(form.get("parent_department_id") || "") || null
+  }), refreshPeople, (result) => "Department " + result.name + " created.");
+  bindMutationForm("#manufacturing-production-run-form", manufacturingMessage, "/manufacturing/production-runs", (form) => ({
+    work_order_id: String(form.get("work_order_id") || ""),
+    start_time: peopleTimestamp(String(form.get("start_time") || "")),
+    end_time: peopleTimestamp(String(form.get("end_time") || "")),
+    actual_quantity: String(form.get("actual_quantity") || "0").trim() || "0",
+    scrap_quantity: String(form.get("scrap_quantity") || "0").trim() || "0",
+    notes: optionalFormText(form, "notes")
+  }), refreshManufacturing, (result) => "Production run " + String(result.id || "").slice(0, 8) + " recorded for " + String(result.work_order_id || "").slice(0, 8) + ".");
+  bindMutationForm("#manufacturing-machine-status-form", manufacturingMessage, "/manufacturing/machine-status", (form) => ({
+    machine_id: String(form.get("machine_id") || "").trim(),
+    status: String(form.get("status") || "RUNNING"),
+    note: optionalFormText(form, "note")
+  }), refreshManufacturing, (result) => "Machine " + result.machine_id + " status recorded as " + result.status + ".");
+  bindMutationForm("#crm-lead-form", customersMessage, "/crm/leads", (form) => ({
+    first_name: String(form.get("first_name") || "").trim(),
+    last_name: String(form.get("last_name") || "").trim(),
+    email: String(form.get("email") || "").trim(),
+    phone: optionalFormText(form, "phone"),
+    company: optionalFormText(form, "company"),
+    source: optionalFormText(form, "source")
+  }), refreshCustomers, (result) => "Lead " + result.email + " created with status " + result.status + ".");
+  bindMutationForm("#crm-contact-form", customersMessage, "/crm/contacts", (form) => ({
+    first_name: String(form.get("first_name") || "").trim(),
+    last_name: String(form.get("last_name") || "").trim(),
+    email: String(form.get("email") || "").trim(),
+    phone: optionalFormText(form, "phone"),
+    company: optionalFormText(form, "company"),
+    job_title: optionalFormText(form, "job_title")
+  }), refreshCustomers, (result) => "Contact " + result.email + " created.");
+  bindMutationForm("#crm-opportunity-form", customersMessage, "/crm/opportunities", (form) => ({
+    name: String(form.get("name") || "").trim(),
+    description: optionalFormText(form, "description"),
+    estimated_value: String(form.get("estimated_value") || "").trim(),
+    probability: Number.parseInt(String(form.get("probability") || "0"), 10),
+    expected_close_date: String(form.get("expected_close_date") || ""),
+    stage: String(form.get("stage") || "PROSPECTING")
+  }), refreshCustomers, (result) => "Opportunity " + result.name + " created in stage " + result.stage + ".");
+  bindMutationForm("#crm-campaign-form", customersMessage, "/crm/campaigns", (form) => ({
+    name: String(form.get("name") || "").trim(),
+    description: optionalFormText(form, "description"),
+    start_date: String(form.get("start_date") || ""),
+    end_date: String(form.get("end_date") || ""),
+    budget: String(form.get("budget") || "0").trim() || "0"
+  }), refreshCustomers, (result) => "Campaign " + result.name + " created with budget " + result.budget + ".");
   $("#sales-order-form").addEventListener("submit", async (event) => {
     event.preventDefault();
     const formElement = event.currentTarget, submit = formElement.querySelector('[type="submit"]'), form = new FormData(formElement);

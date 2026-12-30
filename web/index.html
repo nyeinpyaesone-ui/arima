@@ -245,7 +245,22 @@
             <div class="panel-head"><div><h2>Attendance entries</h2><p>Latest 500 attendance records for this tenant.</p></div></div>
             <div class="table-wrap"><table><thead><tr><th>WORK DATE</th><th>EMPLOYEE</th><th>CLOCK IN</th><th>CLOCK OUT</th><th>NOTE</th></tr></thead><tbody id="people-attendance"><tr><td colspan="5" class="empty-cell">Connect to load attendance entries.</td></tr></tbody></table></div>
           </article>
-          <p class="procurement-footnote">Employee and attendance writes are permission-checked, audited and enqueue integration outbox events in the same PostgreSQL transaction.</p>
+          <div class="procurement-grid">
+            <article class="panel">
+              <div class="panel-head"><div><h2>Create department</h2><p>Add a department to the tenant org structure; the parent is optional.</p></div></div>
+              <form id="people-department-form" class="form-grid">
+                <label class="field">Department name<input name="name" maxlength="100" required></label>
+                <label class="field">Parent department<select name="parent_department_id" id="people-department-parent"><option value="">No parent</option></select></label>
+                <label class="field field-wide">Description<input name="description" maxlength="500"></label>
+                <button class="button primary form-submit" type="submit">Create department</button>
+              </form>
+            </article>
+          </div>
+          <article class="panel procurement-table-panel">
+            <div class="panel-head"><div><h2>Departments</h2><p>Tenant org units ordered by name.</p></div></div>
+            <div class="table-wrap"><table><thead><tr><th>NAME</th><th>DESCRIPTION</th><th>PARENT</th><th>CREATED</th></tr></thead><tbody id="people-departments"><tr><td colspan="4" class="empty-cell">Connect to load departments.</td></tr></tbody></table></div>
+          </article>
+          <p class="procurement-footnote">Employee, attendance and department writes are permission-checked, audited and enqueue integration outbox events in the same PostgreSQL transaction.</p>
         </section>
         <section id="manufacturing-view" class="procurement-view" hidden>
           <div class="procurement-heading">
@@ -296,7 +311,40 @@
             <div class="panel-head"><div><h2>Work orders</h2><p>Planned and released production orders with output quantities.</p></div></div>
             <div class="table-wrap"><table><thead><tr><th>ORDER</th><th>BOM</th><th>OUTPUT ITEM</th><th>PLANNED</th><th>COMPLETED</th><th>STATUS</th><th>PLANNED DATES</th><th>ACTION</th></tr></thead><tbody id="manufacturing-work-orders"><tr><td colspan="8" class="empty-cell">Connect to load work orders.</td></tr></tbody></table></div>
           </article>
-          <p class="procurement-footnote">BOM activation rejects cycles or inactive component items. Work orders require an active matching BOM and can be released only from the PLANNED state; writes are audited and enqueue integration outbox events in the same transaction.</p>
+          <div class="procurement-grid">
+            <article class="panel">
+              <div class="panel-head"><div><h2>Record production run</h2><p>Record actual and scrap quantities for a released or in-progress work order.</p></div></div>
+              <form id="manufacturing-production-run-form" class="form-grid">
+                <label class="field field-wide">Released work order<select name="work_order_id" id="manufacturing-run-work-order" required><option value="">Connect to load released work orders</option></select></label>
+                <label class="field">Start time (UTC)<input name="start_time" type="datetime-local" step="1" required></label>
+                <label class="field">End time (UTC)<input name="end_time" type="datetime-local" step="1"></label>
+                <label class="field">Actual quantity<input name="actual_quantity" inputmode="decimal" pattern="[0-9]+(\.[0-9]{1,4})?" value="0" required></label>
+                <label class="field">Scrap quantity<input name="scrap_quantity" inputmode="decimal" pattern="[0-9]+(\.[0-9]{1,4})?" value="0" required></label>
+                <label class="field field-wide">Notes<input name="notes" maxlength="1000"></label>
+                <button class="button primary form-submit" type="submit">Record production run</button>
+              </form>
+            </article>
+            <article class="panel">
+              <div class="panel-head"><div><h2>Record machine status</h2><p>Append a machine status event to the tenant history.</p></div></div>
+              <form id="manufacturing-machine-status-form" class="form-grid">
+                <label class="field">Machine ID<input name="machine_id" maxlength="64" required placeholder="e.g. PRESS-01"></label>
+                <label class="field">Status<select name="status"><option value="RUNNING">RUNNING</option><option value="IDLE">IDLE</option><option value="MAINTENANCE">MAINTENANCE</option><option value="OFFLINE">OFFLINE</option><option value="FAULT">FAULT</option></select></label>
+                <label class="field field-wide">Note<input name="note" maxlength="500"></label>
+                <button class="button primary form-submit" type="submit">Record machine status</button>
+              </form>
+            </article>
+          </div>
+          <div class="procurement-grid">
+            <article class="panel procurement-table-panel">
+              <div class="panel-head"><div><h2>Production runs</h2><p>Latest 500 production execution records.</p></div></div>
+              <div class="table-wrap"><table><thead><tr><th>RUN</th><th>WORK ORDER</th><th>START</th><th>END</th><th>ACTUAL</th><th>SCRAP</th><th>NOTES</th></tr></thead><tbody id="manufacturing-production-runs"><tr><td colspan="7" class="empty-cell">Connect to load production runs.</td></tr></tbody></table></div>
+            </article>
+            <article class="panel procurement-table-panel">
+              <div class="panel-head"><div><h2>Machine status history</h2><p>Latest 500 append-only machine status events.</p></div></div>
+              <div class="table-wrap"><table><thead><tr><th>RECORDED</th><th>MACHINE</th><th>STATUS</th><th>NOTE</th></tr></thead><tbody id="manufacturing-machine-status"><tr><td colspan="4" class="empty-cell">Connect to load machine status events.</td></tr></tbody></table></div>
+            </article>
+          </div>
+          <p class="procurement-footnote">BOM activation rejects cycles or inactive component items. Work orders require an active matching BOM and can be released only from the PLANNED state. Production runs require a RELEASED or IN_PROGRESS work order and machine status events are append-only; all writes are audited and enqueue integration outbox events in the same transaction.</p>
         </section>
         <section id="inventory-view" class="procurement-view" hidden>
           <div class="procurement-heading">
@@ -874,6 +922,81 @@
             <div class="panel-head"><div><h2>Customer directory</h2><p>Latest 500 tenant-scoped customers ordered by code.</p></div></div>
             <div class="table-wrap"><table><thead><tr><th>CODE</th><th>CUSTOMER</th><th>EMAIL</th><th>PHONE</th><th>CREDIT LIMIT</th><th>CURRENCY</th><th>STATUS</th></tr></thead><tbody id="customers-list"><tr><td colspan="7" class="empty-cell">Connect to load customers.</td></tr></tbody></table></div>
           </article>
+          <div class="procurement-heading">
+            <div><div class="eyebrow">CRM PIPELINE</div><h2>Leads, contacts, opportunities &amp; campaigns</h2><p>Tenant-scoped pipeline records with idempotent mutations, audit and outbox events.</p></div>
+          </div>
+          <div class="procurement-grid">
+            <article class="panel">
+              <div class="panel-head"><div><h2>Create lead</h2><p>Capture an inbound lead for qualification.</p></div></div>
+              <form id="crm-lead-form" class="form-grid">
+                <label class="field">First name<input name="first_name" maxlength="100" required></label>
+                <label class="field">Last name<input name="last_name" maxlength="100"></label>
+                <label class="field">Email<input name="email" type="email" maxlength="320" required></label>
+                <label class="field">Phone<input name="phone" maxlength="40"></label>
+                <label class="field">Company<input name="company" maxlength="180"></label>
+                <label class="field">Source<input name="source" maxlength="60"></label>
+                <button class="button primary form-submit" type="submit">Create lead</button>
+              </form>
+            </article>
+            <article class="panel">
+              <div class="panel-head"><div><h2>Create contact</h2><p>Add a contact to the CRM directory.</p></div></div>
+              <form id="crm-contact-form" class="form-grid">
+                <label class="field">First name<input name="first_name" maxlength="100" required></label>
+                <label class="field">Last name<input name="last_name" maxlength="100"></label>
+                <label class="field">Email<input name="email" type="email" maxlength="320" required></label>
+                <label class="field">Phone<input name="phone" maxlength="40"></label>
+                <label class="field">Company<input name="company" maxlength="180"></label>
+                <label class="field">Job title<input name="job_title" maxlength="120"></label>
+                <button class="button primary form-submit" type="submit">Create contact</button>
+              </form>
+            </article>
+          </div>
+          <div class="procurement-grid">
+            <article class="panel">
+              <div class="panel-head"><div><h2>Create opportunity</h2><p>Track a deal with exact decimal value and close date.</p></div></div>
+              <form id="crm-opportunity-form" class="form-grid">
+                <label class="field">Opportunity name<input name="name" maxlength="180" required></label>
+                <label class="field">Estimated value<input name="estimated_value" inputmode="decimal" pattern="[0-9]+(\.[0-9]{1,4})?" required></label>
+                <label class="field">Probability (%)<input name="probability" type="number" min="0" max="100" value="25" required></label>
+                <label class="field">Expected close date<input name="expected_close_date" type="date" required></label>
+                <label class="field">Stage<select name="stage"><option value="PROSPECTING">PROSPECTING</option><option value="QUALIFICATION">QUALIFICATION</option><option value="PROPOSAL">PROPOSAL</option><option value="NEGOTIATION">NEGOTIATION</option><option value="CLOSED_WON">CLOSED_WON</option><option value="CLOSED_LOST">CLOSED_LOST</option></select></label>
+                <label class="field field-wide">Description<input name="description" maxlength="1000"></label>
+                <button class="button primary form-submit" type="submit">Create opportunity</button>
+              </form>
+            </article>
+            <article class="panel">
+              <div class="panel-head"><div><h2>Create campaign</h2><p>Plan a marketing campaign with a bounded budget.</p></div></div>
+              <form id="crm-campaign-form" class="form-grid">
+                <label class="field">Campaign name<input name="name" maxlength="180" required></label>
+                <label class="field">Budget<input name="budget" inputmode="decimal" pattern="[0-9]+(\.[0-9]{1,4})?" value="0" required></label>
+                <label class="field">Start date<input name="start_date" type="date" required></label>
+                <label class="field">End date<input name="end_date" type="date" required></label>
+                <label class="field field-wide">Description<input name="description" maxlength="1000"></label>
+                <button class="button primary form-submit" type="submit">Create campaign</button>
+              </form>
+            </article>
+          </div>
+          <div class="procurement-grid">
+            <article class="panel procurement-table-panel">
+              <div class="panel-head"><div><h2>Leads</h2><p>Latest 500 CRM leads.</p></div></div>
+              <div class="table-wrap"><table><thead><tr><th>NAME</th><th>EMAIL</th><th>COMPANY</th><th>SOURCE</th><th>STATUS</th></tr></thead><tbody id="crm-leads"><tr><td colspan="5" class="empty-cell">Connect to load leads.</td></tr></tbody></table></div>
+            </article>
+            <article class="panel procurement-table-panel">
+              <div class="panel-head"><div><h2>Contacts</h2><p>Latest 500 CRM contacts.</p></div></div>
+              <div class="table-wrap"><table><thead><tr><th>NAME</th><th>EMAIL</th><th>COMPANY</th><th>JOB TITLE</th><th>PHONE</th></tr></thead><tbody id="crm-contacts"><tr><td colspan="5" class="empty-cell">Connect to load contacts.</td></tr></tbody></table></div>
+            </article>
+          </div>
+          <div class="procurement-grid">
+            <article class="panel procurement-table-panel">
+              <div class="panel-head"><div><h2>Opportunities</h2><p>Latest 500 pipeline opportunities.</p></div></div>
+              <div class="table-wrap"><table><thead><tr><th>NAME</th><th>VALUE</th><th>PROBABILITY</th><th>EXPECTED CLOSE</th><th>STAGE</th></tr></thead><tbody id="crm-opportunities"><tr><td colspan="5" class="empty-cell">Connect to load opportunities.</td></tr></tbody></table></div>
+            </article>
+            <article class="panel procurement-table-panel">
+              <div class="panel-head"><div><h2>Campaigns</h2><p>Latest 500 marketing campaigns.</p></div></div>
+              <div class="table-wrap"><table><thead><tr><th>NAME</th><th>START</th><th>END</th><th>BUDGET</th><th>STATUS</th></tr></thead><tbody id="crm-campaigns"><tr><td colspan="5" class="empty-cell">Connect to load campaigns.</td></tr></tbody></table></div>
+            </article>
+          </div>
+          <p class="procurement-footnote">CRM pipeline writes are tenant-scoped, permission-checked, idempotent, audited and enqueue integration outbox events in the same PostgreSQL transaction.</p>
         </section>
         <section id="integrations-view" class="procurement-view" hidden>
           <div class="procurement-heading">

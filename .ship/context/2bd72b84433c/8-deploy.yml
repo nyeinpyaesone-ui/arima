@@ -16,8 +16,8 @@ owner_signoffs: []
 phase_inputs: []
 state:
   current_phase: 8
-  commit_sha: 00a94090a2d77c7bd5f5cb2ac8f9bb31b27c07fc
-  worktree_status: clean
+  commit_sha: a1f38dbe95023d643f4b038fdfecf91a778e29ac
+  worktree_status: dirty
   is_git: true
 prior_handoff:
   phase: 7
@@ -34,7 +34,7 @@ changed_files:
 - rust-api/src/ap_payment_controls.rs
 - rust-api/src/budget.rs
 - rust-api/src/collections.rs
-- (+124 more)
+- (+129 more)
 file_hashes:
   app/auth.py: 85918b92d9c56f941930329d5f26375cacb90ccc75c351c2bba4df429262118d
   docs/software/architecture/architecture-current.mmd: 60c9f87d5e7c53984b10289dfc89b44be9c8f93cfa3b186d769f1b842195195c
@@ -56,7 +56,7 @@ repo_map:
 - file: docs/software/architecture/arima-ci-cd-current.mmd
   symbols: []
   related_files: []
-- file: (+131 more changed files — omitted for budget)
+- file: (+136 more changed files — omitted for budget)
   symbols: []
   related_files: []
 acceptance: []

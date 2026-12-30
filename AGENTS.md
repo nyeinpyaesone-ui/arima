@@ -2,8 +2,6 @@
 
 Compact, high-signal instructions for OpenCode sessions in this repo. `README.md` is orientation; `docs/agents/` owns engineering policy; `docs/software/user/` is end-user guidance. Historical audits, `.ship/` snapshots and release-evidence records do not override current source documents or qualify a newer commit.
 
-Every line should answer: "Would an agent likely miss this without help?" If not, leave it out.
-
 ## Source-of-truth order
 
 - `docs/software/integration/ERP-DOMAIN-REQUIREMENTS.md` owns enterprise domain scope and requirements; `docs/software/operations/ERP-IMPLEMENTATION-ROADMAP.md` owns MVP scope, implementation order, status, blockers and acceptance evidence.
@@ -36,7 +34,7 @@ bash scripts/arima-rust.sh logs   # follow app-1/app-2/nginx logs
 
 `check` runs inside `app-1` via Compose and needs `RUST_DATABASE_URL`. `build`, `check`, `run`, and `logs` execute via `compose exec` and need the stack already up; `setup`, `start`, and `up` bring it up themselves. DB-backed `cargo test` fails closed when required DB env is missing: `RUST_DATABASE_URL` for readiness/handler tests, `ARIMA_DB_ADMIN_URL` for direct-DB fixtures, `ARIMA_OUTBOX_DATABASE_URL` for outbox tests. Pytest DB tests skip without `DATABASE_URL` / `RUST_DATABASE_URL`; `ARIMA_REQUIRE_DB_TESTS=1` (requires both) / `ARIMA_REQUIRE_OUTBOX_TEST=1` turns skips into failures. Qualification: `scripts/qualification/run-rust-qualification.sh` (needs `RUST_DATABASE_URL` as `arima_runtime`) and `scripts/qualification/test-outbox-worker.sh` (needs `ARIMA_DB_ADMIN_URL` + `ARIMA_OUTBOX_DATABASE_URL`).
 
-`arima-rust.sh` auto-detects Docker Compose v2, then Podman; force with `ARIMA_CONTAINER_RUNTIME=docker|podman`. Never publish PostgreSQL on a public interface; never put admin/migrator credentials in the API container; never commit `.devcontainer/.env` (unique local credentials, regenerate with `--generate-env-only`); do not remove the `arima-postgres-data` volume (destroys local DB state). If the persisted volume exists but `.devcontainer/.env` is missing, setup fails closed — restore the matching credential file instead of generating new credentials. `.devcontainer/.env` is created on the host by `scripts/dev-env-setup.sh --generate-env-only` (refuses to run inside the container); the Dev Container sets `ARIMA_REQUIRE_DB_TESTS=1` and runs `scripts/dev-env-setup.sh --in-container` at post-create.
+`arima-rust.sh` auto-detects Docker Compose v2, then Podman; force with `ARIMA_CONTAINER_RUNTIME=docker|podman` (outside the Dev Container). Redis is an opt-in loopback profile: `scripts/arima-rust.sh redis-up|redis-check|redis-down`. Never publish PostgreSQL on a public interface; never put admin/migrator credentials in the API container; never commit `.devcontainer/.env` (unique local credentials, generated on the host by `scripts/dev-env-setup.sh --generate-env-only`, which refuses to run inside the container); do not remove the `arima-postgres-data` volume (destroys local DB state). If the persisted volume exists but `.devcontainer/.env` is missing, setup fails closed — restore the matching credential file instead of generating new credentials. `.devcontainer/devcontainer.json` invokes `--generate-env-only` as `initializeCommand` and `--in-container` as `postCreateCommand`, and sets `ARIMA_REQUIRE_DB_TESTS=1` and `ARIMA_CONTAINER_RUNTIME=docker`.
 
 **Rebasing local dev environment:** use `scripts/dev-env-rebase.sh` after pulling upstream changes to detect new required env vars, toolchain version changes, new migrations, or compose service changes. Run with `--dry-run` to preview.
 
@@ -64,6 +62,7 @@ cargo build --manifest-path rust-api/Cargo.toml --locked --release --bin outbox-
 - `web/` assets are embedded with `include_str!`; rebuild/retest Rust after editing `web/` (a unit test asserts linkage).
 - Schema change: add a new Alembic revision (single parent, tested downgrade); never edit applied migrations. Export `ARIMA_DB_RUNTIME_USER` when migrating — migrations `0020`, `0027`, and `0029` fail closed without it.
 - Grants/roles/SECURITY DEFINER changes: update `scripts/db/grant-runtime-privileges.sql` and keep `scripts/db/verify-runtime-security.sql` green (`tests/test_tenant_rls.py`).
+- Version bumps must update `rust-api/Cargo.toml` and `api/openapi.yaml` `info.version` together — `scripts/ci/verify-release-metadata.sh` runs as a pre-commit hook and CI gate.
 
 ## Remote-only execution (SSH)
 
@@ -83,7 +82,7 @@ When instructed not to run locally, or when local Docker/PostgreSQL is unavailab
 
 ## OpenCode commands & permissions
 
-`opencode.json` defines `/arima-check`, `/arima-qualify`, `/arima-hooks`, `/arima-review` and loads `docs/agents/CODING-STANDARDS.md` as instructions. Permissions: `git push *` = ask (agent cannot push without user), `cargo publish *` = deny. `gh workflow run *`, `gh pr merge *`, `docker compose down *`, `rm -rf *` = ask.
+`opencode.json` loads `docs/agents/CODING-STANDARDS.md` as instructions, defines `/arima-check`, `/arima-qualify`, `/arima-review`, and sets permissions: `cargo publish *` = deny; `git push *`, `gh workflow run *`, `gh pr merge *`, `docker compose down *`, `rm -rf *` = ask (per-action approval, not blanket).
 
 ## CI
 
@@ -93,7 +92,6 @@ Qualification CI runs on GitHub-hosted `ubuntu-24.04` with digest-pinned Postgre
 
 - Multiple sessions may share this repo via worktrees: run `git worktree list` and `git status` before committing, and do your work in your own worktree (`git worktree add`) — do not switch the shared checkout's branch or commit into a tree dirtied by another session.
 - The commit hook runs a gitleaks scan of the staged diff (`.pre-commit-config.yaml`); never bypass it with `--no-verify` — the CI secret-scan job (`secret-scan.yml`, full history) is the enforced backstop.
-- `git push *` and `gh pr merge *` prompt for approval (`opencode.json` permissions); approval is per action, not blanket.
 - Merge only an exact head with green required CI: first update the PR branch with the latest target branch, resolve conflicts, re-verify, and push — green checks on a superseded head do not qualify the merge.
 - Workspace tasks/check commands do not verify HEAD matches origin; push first or confirm `git rev-list --count origin/main..<branch>` before treating a run as qualification evidence.
 

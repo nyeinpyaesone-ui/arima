@@ -749,8 +749,10 @@ mod tests {
         assert_eq!(issue["document_id"], json!(caller_invoice));
         assert_eq!(issue["issue"], "MISSING_JOURNAL");
 
+        // `other` only seeds a second tenant; its token is never verified, so its
+        // one-shot JWKS server must not be awaited.
+        other.server.abort();
         identity.finish().await;
-        other.finish().await;
         admin.close().await;
         runtime.close().await;
     }

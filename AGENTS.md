@@ -1,30 +1,31 @@
 # AGENTS.md — ARIMA Operations Platform
 
-Compact, high-signal instructions for agents working in this repo. `README.md` is orientation; `docs/agents/` owns engineering policy; `docs/software/user/` is end-user guidance. Keep this file stable: volatile facts (toolchain versions, migration head) are referenced, not duplicated, so routine changes don't churn it.
+Compact, high-signal instructions for OpenCode sessions in this repo. `README.md` is orientation; `docs/agents/` owns engineering policy; `docs/software/user/` is end-user guidance. Historical audits, `.ship/` snapshots and release-evidence records do not override current source documents or qualify a newer commit.
+
+Every line should answer: "Would an agent likely miss this without help?" If not, leave it out.
 
 ## Source-of-truth order
 
 - `docs/software/integration/ERP-DOMAIN-REQUIREMENTS.md` owns enterprise domain scope and requirements; `docs/software/operations/ERP-IMPLEMENTATION-ROADMAP.md` owns MVP scope, implementation order, status, blockers and acceptance evidence.
 - `docs/software/architecture/` and its ADRs own technical boundaries and approved decisions.
-- This file indexes repository rules; `docs/agents/ENGINEERING-PLAYBOOK.md` and `docs/agents/CODING-STANDARDS.md` own engineering execution and review policy.
-- `README.md` is orientation only. Historical audits, `.ship/` snapshots and release-evidence records do not override current source documents or qualify a newer commit.
+- `docs/agents/ENGINEERING-PLAYBOOK.md` and `docs/agents/CODING-STANDARDS.md` own engineering execution and review policy.
+- `README.md` is orientation only.
 
 ## Canonical stack (modular monolith)
 
-- `rust-api/` — bin-only Axum crate `arima-api` (`publish = false`). Canonical backend. `rust-api/src/bin/outbox-worker.rs` is a separate binary built by root `Dockerfile.outbox-worker`.
-- `app/` — Python/FastAPI parity runtime, cutover roadmap-gated.
-- Production on Railway runs the Python compatibility runtime from the root `Dockerfile`; Rust images are `rust-api/Dockerfile` and `Dockerfile.outbox-worker`. Do not switch production or the root `Dockerfile` to Rust before the roadmap cutover gates.
-- `web/` — vanilla HTML/CSS/JS embedded with `include_str!`, served at `/app/`.
+- `rust-api/` — bin-only Axum crate `arima-api` (`publish = false`, edition 2024). Canonical backend. `rust-api/src/bin/outbox-worker.rs` is a separate binary built by root `Dockerfile.outbox-worker`.
+- `app/` — Python/FastAPI parity runtime, cutover roadmap-gated. Production on Railway runs the Python compatibility runtime from the root `Dockerfile`; Rust images are `rust-api/Dockerfile` and `Dockerfile.outbox-worker`. Do not switch production or the root `Dockerfile` to Rust before the roadmap cutover gates.
+- `web/` — vanilla HTML/CSS/JS embedded with `include_str!`, served at `/app/`. Rebuild/retest Rust after editing `web/` (a unit test asserts linkage).
 - PostgreSQL is authoritative; Alembic `migrations/` is the single schema lineage. SQLx is the Rust data-access layer — not a second migration system. Do not add SQLx migrations.
 - **API contract:** `api/openapi.yaml`. Business routes omit `/api/v1` in `.route(...)` and are nested under `/api/v1` by `rust-api/src/main.rs`; `/api/v1/me` and service routes (`/`, `/health/*`, `/app/*`, `/metrics`, `/robots.txt`) are top-level. Rules: `docs/software/integration/API-CONTRACT.md`, `docs/agents/ENGINEERING-PLAYBOOK.md`.
-- **AI boundary is app-layer only:** allowlisted read-only tool calls (fixed arg schema, permission-checked, tenant-scoped); no MCP endpoint wired. The only allowlisted tool is `procurement.search_supplpliers` (`procurement.suppliers.read`); `rust-api/src/ai_tools.rs` MCP scaffolding is not wired. Tool reads use the separate `arima_ai` pool when `ARIMA_DB_AI_URL` is set (`rust-api/src/main.rs`), otherwise the main application pool; tenant context stays transaction-local on either connection. Keep `#[allow(dead_code)]` markers and tests on not-yet-wired scaffolding until an endpoint calls them.
+- **AI boundary is app-layer only:** allowlisted read-only tool calls (fixed arg schema, permission-checked, tenant-scoped); no MCP endpoint wired. The only allowlisted tool is `procurement.search_suppliers` (`procurement.suppliers.read`); `rust-api/src/ai_tools.rs` MCP scaffolding is not wired. Tool reads use the separate `arima_ai` pool when `ARIMA_DB_AI_URL` is set (`rust-api/src/main.rs`), otherwise the main application pool; tenant context stays transaction-local on either connection. Keep `#[allow(dead_code)]` markers and tests on not-yet-wired scaffolding until an endpoint calls them.
 - **Handler database guard:** start handlers with `domain::require_database(&state)` (cloned pool or contract `503 "database unavailable"`) instead of matching `state.database` locally.
 - **Idempotency claims:** validate the header with `domain::require_idempotency_key(&headers, detail)` (wraps `domain::idempotency_key`; trimmed 8..=200 bytes per `api/openapi.yaml`; keep the route's existing `"Idempotency-Key required"`/`"valid Idempotency-Key required"` detail), then claim with `domain::claim_idempotency_or_replay(&mut tx, tenant_id, key, &request)` — it maps claim failures to `"idempotency conflict"` and returns the new id or the replay `Response`. Never use `let-else` with `unreachable!()` for an idempotency outcome; handlers use explicit `match` branches, `finance_ops.rs` internal helpers use `domain::claim_idempotency`, and `ai_agent.rs` matches `IdempotencyResult::{New, Replay}` directly.
 - **Route registration is once-only:** register each method+path in exactly one module `routes()` merged in `rust-api/src/main.rs` — duplicates across merged routers clash at startup instead of shadowing. `grep -rn '"<path>"' rust-api/src` before adding a route.
 
 ## Local development
 
-Toolchain: Rust `1.100.1` (`rust-toolchain.toml`, components `rustfmt` + `clippy`), Python `3.12.16` (`.python-version`). All commands run from the repo root. The Dev Container stacks app-1/app-2/nginx behind PostgreSQL 17; `.devcontainer/.env` is gitignored and created by `scripts/dev-env-setup.sh --generate-env-only` on the host before the container starts (`--generate-env-only` refuses to run inside the container). The Dev Container sets `ARIMA_REQUIRE_DB_TESTS=1` and runs `scripts/dev-env-setup.sh --in-container` at post-create.
+Toolchain: Rust `1.100.1` (`rust-toolchain.toml`, components `rustfmt` + `clippy`), Python `3.12.16` (`.python-version`). All commands run from the repo root. `rust-api/Cargo.lock` is committed; all Cargo build/test/qualification paths use `--locked`.
 
 ```
 bash scripts/arima-rust.sh up     # setup + build + start both API instances (8080/app, 8000/app-1, readiness 8080/health/ready)
@@ -35,9 +36,7 @@ bash scripts/arima-rust.sh logs   # follow app-1/app-2/nginx logs
 
 `check` runs inside `app-1` via Compose and needs `RUST_DATABASE_URL`. `build`, `check`, `run`, and `logs` execute via `compose exec` and need the stack already up; `setup`, `start`, and `up` bring it up themselves. DB-backed `cargo test` fails closed when required DB env is missing: `RUST_DATABASE_URL` for readiness/handler tests, `ARIMA_DB_ADMIN_URL` for direct-DB fixtures, `ARIMA_OUTBOX_DATABASE_URL` for outbox tests. Pytest DB tests skip without `DATABASE_URL` / `RUST_DATABASE_URL`; `ARIMA_REQUIRE_DB_TESTS=1` (requires both) / `ARIMA_REQUIRE_OUTBOX_TEST=1` turns skips into failures. Qualification: `scripts/qualification/run-rust-qualification.sh` (needs `RUST_DATABASE_URL` as `arima_runtime`) and `scripts/qualification/test-outbox-worker.sh` (needs `ARIMA_DB_ADMIN_URL` + `ARIMA_OUTBOX_DATABASE_URL`).
 
-`arima-rust.sh` auto-detects Docker Compose v2, then Podman; force with `ARIMA_CONTAINER_RUNTIME=docker|podman`. Never publish PostgreSQL on a public interface; never put admin/migrator credentials in the API container; never commit `.devcontainer/.env` (unique local credentials, regenerate with `--generate-env-only`); do not remove the `arima-postgres-data` volume (destroys local DB state). If the persisted volume exists but `.devcontainer/.env` is missing, setup fails closed — restore the matching credential file instead of generating new credentials.
-
-**Remote-only execution (SSH):** when instructed not to run locally, or when local Docker/PostgreSQL is unavailable, run builds, tests, and qualification in a remote checkout over SSH. In this workspace `railway sandbox ssh --id <sandbox-id> -- '<command>'` is available; prefer it over `railway sandbox exec` for long commands because exec streams can drop. Verify the remote checkout's branch and commit (`git log -1`) before trusting results, keep remote credentials in a private remote env file rather than command arguments, and do not set up local PostgreSQL/Docker. Observing a skipped DB test or an unobserved remote output is not a passing result.
+`arima-rust.sh` auto-detects Docker Compose v2, then Podman; force with `ARIMA_CONTAINER_RUNTIME=docker|podman`. Never publish PostgreSQL on a public interface; never put admin/migrator credentials in the API container; never commit `.devcontainer/.env` (unique local credentials, regenerate with `--generate-env-only`); do not remove the `arima-postgres-data` volume (destroys local DB state). If the persisted volume exists but `.devcontainer/.env` is missing, setup fails closed — restore the matching credential file instead of generating new credentials. `.devcontainer/.env` is created on the host by `scripts/dev-env-setup.sh --generate-env-only` (refuses to run inside the container); the Dev Container sets `ARIMA_REQUIRE_DB_TESTS=1` and runs `scripts/dev-env-setup.sh --in-container` at post-create.
 
 **Rebasing local dev environment:** use `scripts/dev-env-rebase.sh` after pulling upstream changes to detect new required env vars, toolchain version changes, new migrations, or compose service changes. Run with `--dry-run` to preview.
 
@@ -54,17 +53,21 @@ cargo build --manifest-path rust-api/Cargo.toml --locked --release --bin outbox-
 .venv/bin/ruff check app migrations tests && .venv/bin/pytest
 ```
 
-- `cargo test` is DB-backed (see prerequisites above); skips are not integration coverage.
+- `cargo test` is DB-backed; skips are not integration coverage.
 - `.venv/bin/ruff check app migrations tests` and `.venv/bin/pytest` (`testpaths = ["tests"]`, `pythonpath = ["."]`, ruff line-length 100).
 - `scripts/qualification/check-openapi-coverage.sh` matches every `.route("...")` literal under `rust-api/src` (including tests) against `api/openapi.yaml` — never add fake routes in test modules; use `.fallback()`. It checks method+path coverage only, not schemas.
-
-`cargo test` / `cargo clippy` require `--locked`. The crate is bin-only: not-yet-wired public scaffolding needs `#[allow(dead_code)]` plus tests. Run a single Rust test with `cargo test --manifest-path rust-api/Cargo.toml --locked --all-targets --all-features -- <name-substring>`; run a single Python test with `.venv/bin/pytest <node-id>` (e.g. `tests/test_health.py::test_liveness_endpoint`). The outbox worker is a separate binary — build it with `--release --bin outbox-worker`.
+- Run a single Rust test with `cargo test --manifest-path rust-api/Cargo.toml --locked --all-targets --all-features -- <name-substring>`; run a single Python test with `.venv/bin/pytest <node-id>` (e.g. `tests/test_health.py::test_liveness_endpoint`). The outbox worker is a separate binary — build it with `--release --bin outbox-worker`.
+- `cargo clippy -D warnings` fails on unused `pub` items because the crate is bin-only — not-yet-wired public scaffolding needs targeted `#[allow(dead_code)]` plus tests.
 
 **Change-type gotchas:**
 
 - `web/` assets are embedded with `include_str!`; rebuild/retest Rust after editing `web/` (a unit test asserts linkage).
 - Schema change: add a new Alembic revision (single parent, tested downgrade); never edit applied migrations. Export `ARIMA_DB_RUNTIME_USER` when migrating — migrations `0020`, `0027`, and `0029` fail closed without it.
 - Grants/roles/SECURITY DEFINER changes: update `scripts/db/grant-runtime-privileges.sql` and keep `scripts/db/verify-runtime-security.sql` green (`tests/test_tenant_rls.py`).
+
+## Remote-only execution (SSH)
+
+When instructed not to run locally, or when local Docker/PostgreSQL is unavailable, run builds, tests, and qualification in a remote checkout over SSH. In this workspace `railway sandbox ssh --id <sandbox-id> -- '<command>'` is available; prefer it over `railway sandbox exec` for long commands because exec streams can drop. Verify the remote checkout's branch and commit (`git log -1`) before trusting results, keep remote credentials in a private remote env file rather than command arguments, and do not set up local PostgreSQL/Docker. Observing a skipped DB test or an unobserved remote output is not a passing result.
 
 ## Key API endpoints
 
@@ -107,4 +110,4 @@ Exact `NUMERIC` for money/rates/stock/payroll; zero-padded SHA-256 hex digests (
 
 ## Key references
 
-`docs/agents/CODING-STANDARDS.md`, `docs/agents/DEVELOPER-GUIDE.md`, `docs/agents/local-runtime.md`, `docs/agents/ENGINEERING-PLAYBOOK.md`, `docs/software/operations/environment-variables.md`, `docs/software/operations/github-actions.md`, `docs/software/integration/API-CONTRACT.md`, `docs/software/operations/outbox-worker.md`, `docs/software/operations/KUBERNETES-STAGING-PLAN.md`, `STAGING-DEPLOYMENT-CHECKLIST.md`.
+`docs/agents/CODING-STANDARDS.md`, `docs/agents/DEVELOPER-GUIDE.md`, `docs/agents/local-runtime.md`, `docs/agents/ENGINEERING-PLAYBOOK.md`, `docs/software/operations/environment-variables.md`, `docs/software/operations/github-actions.md`, `docs/software/integration/API-CONTRACT.md`, `docs/software/operations/outbox-worker.md`, `docs/software/operations/KUBERNETES-STAGING-PLAN.md`.

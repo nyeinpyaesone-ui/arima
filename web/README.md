@@ -1,4 +1,4 @@
-# ARIMA v0.1.0 browser preview
+# ARIMA v0.2.0 browser preview
 
 The dependency-free HTML/CSS/JavaScript preview is embedded and served by the Rust/Axum API at `/app/`. This keeps the readiness probe same-origin and avoids opening permissive CORS access.
 

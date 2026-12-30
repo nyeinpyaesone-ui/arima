@@ -1,12 +1,12 @@
 # Tech Stack Mapping — ARIMA Operations Platform
 
-- **Status:** mapping of the requested tech stack onto the current `arima` repository (evidence gathered on `main` @ `5ebd506`)
+- **Status:** mapping of the requested tech stack onto the current `arima` repository (evidence measured on `main` @ `5ebd506`; same code/docs tree as `origin/main` @ `6ffaade`, differing only in `.ship/` files)
 - **Scope:** each requested stack element → the `arima` component that satisfies it; plus the typical development flow (5 steps).
 - **This is a mapping, not a decision record.** Architecture decisions and ADRs remain owned by `docs/software/architecture/` (source-of-truth order in root `AGENTS.md`).
 
 ## How to read
 
-Evidence was measured on the `main` branch (commit `5ebd506`). Counts quoted below were measured with `grep`/`find`/`ls` and a YAML path/operation scan of `api/openapi.yaml`.
+Evidence was measured on the `main` tree (commit `5ebd506`; code/docs identical to `origin/main` @ `6ffaade`). Counts quoted below were measured with `grep`/`find`/`ls` and a YAML path/operation scan of `api/openapi.yaml`.
 
 ## 1. Front-end (HTML, CSS, JavaScript; suitable for a Rust framework)
 
@@ -21,8 +21,8 @@ Evidence was measured on the `main` branch (commit `5ebd506`). Counts quoted bel
 
 Front-end ↔ back-end behavior (`web/app.js`):
 
-- `procurementRequest()` (line ~501) sends `Accept: application/json`, `Authorization: Bearer <OIDC access token>`, `Content-Type: application/json` for JSON bodies, adds `Idempotency-Key` automatically on mutations, and prefixes the API base with `/api/v1`.
-- OIDC discovery and token acquisition happen in page memory (preview limitation: no production-grade login and session lifecycle).
+- `procurementRequest()` sends `Accept: application/json`, `Authorization: Bearer <OIDC access token>`, `Content-Type: application/json` for JSON bodies, adds `Idempotency-Key` automatically on mutations, and prefixes the API base with `/api/v1`.
+- Browser sign-in uses OIDC Authorization Code + PKCE in a popup when `/app/config.json` provides `issuer` and `client_id`; the access token, PKCE verifier, and state live only in page memory, with a paste-token field as fallback. There is no production-grade login/session lifecycle (preview limitation).
 
 ## 2. Back-end (business logic, authentication, permissions, integrations; RUST)
 
@@ -37,7 +37,7 @@ Front-end ↔ back-end behavior (`web/app.js`):
 | Audit | `rust-api/src/domain.rs` (`audit`) | Audit on sensitive mutations/privileged reads |
 | Outbox (durable integration) | `rust-api/src/erp_extensions.rs` (`enqueue_outbox`), `rust-api/src/bin/outbox-worker.rs` | 6 unversioned event types; at-least-once delivery; claim/ack/fail run through SECURITY DEFINER functions (`0020_outbox_worker.py`) |
 | Inbound webhooks | none in v0.1.0 (contract only) | The contract is defined in `docs/software/integration/webhook-receiver-contract.md`; there is no production inbound receiver service (ADR-015 scope) |
-| OIDC provider integration | `rust-api/src/auth.rs` + env config | JWKS URL derived from configured issuer/audience |
+| OIDC provider integration | `rust-api/src/auth.rs` + env config | `ARIMA_OIDC_ISSUER` / `ARIMA_OIDC_AUDIENCE`; JWKS fetched from `ARIMA_OIDC_JWKS_URL` when set, otherwise from issuer `/.well-known/openid-configuration`; JWKS URL origin must match the issuer |
 | Bounded outbound HTTP | reqwest clients in `rust-api/src/` (auth, AI provider, outbox delivery) | Explicit timeout + `redirect(Policy::none())` per repo rules |
 | PHP client integration | `integrations/php-client/`, `.github/workflows/php-integration.yml` | PHP client package + CI workflow |
 | Python parity runtime (cutover roadmap-gated) | `app/` | `main.py`, `auth.py`, `database.py`, `dependencies.py`, `finance.py`, `inventory.py`, `models.py`, `tenant_context.py`, `transaction_support.py` |
@@ -71,7 +71,7 @@ Front-end ↔ back-end behavior (`web/app.js`):
 | Edge routing | `nginx/default.conf` (+ digest-pinned `nginx:1.30.8-alpine` in compose) | Load balancer config |
 | Kubernetes staging | `k8s/staging/` (api.yaml, outbox-worker.yaml, namespace.yaml, kustomization.yaml, backup-cronjob.yaml, network-policy.yaml, worker-config.yaml) | 7 manifests |
 | CI pipelines | `.github/workflows/` (14 files: arima-core-qualification, claude-code-review, claude, dependency-security, dockerhub-publish, kubernetes-staging-manifest-validation, php-integration, redis-qualification, release, reusable-container-publish, reusable-container-publish-dockerhub, rust-clippy, secret-scan, security-scans) | Workflow inventory in `docs/software/operations/github-actions.md` |
-| Caching | Redis (optional; compose profile) | `docs/software/operations/redis-best-practices.md` |
+| Caching | Redis (optional; compose `redis` profile) | Cache/coordination only, non-authoritative, not wired into Rust dependencies; `docs/software/operations/redis-best-practices.md` |
 | Env secrets | env-var config (e.g. `ARIMA_*`, `RUST_DATABASE_URL`, `DATABASE_URL`), `.devcontainer/.env` gitignored, `docs/software/operations/environment-variables.md`; gitleaks pre-commit hook + `secret-scan.yml` | Secret-handling rules |
 | Access controls | RBAC (permission checks), tenant isolation (RLS, tenant keys, transaction-local tenant), idempotency claims, audit, SECURITY DEFINER for outbox claim/ack/fail | `rust-api/src/domain.rs`, `migrations/`, `scripts/db/` |
 | Observability | `rust-api/src/observability.rs` (structured request logging, bounded Prometheus-safe metrics), `rust-api/src/logging.rs`, `/metrics` route | `docs/software/operations/monitoring-template.md` |
@@ -104,3 +104,4 @@ Front-end ↔ back-end behavior (`web/app.js`):
 - No Rust front-end framework; the front-end is static HTML/CSS/JS embedded in the Rust binary.
 - `rust-api/src/db.rs` pool helpers are scaffolding (not wired into `main.rs`).
 - No browser E2E/cross-browser test suite; the front-end preview is covered by Rust unit tests and CI qualification, not browser automation.
+- Browser auth is preview-only (in-memory OIDC PKCE or paste-token); no production login/session lifecycle.

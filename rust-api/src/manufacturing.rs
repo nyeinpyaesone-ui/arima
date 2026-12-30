@@ -135,13 +135,16 @@ async fn list_production_runs(State(state): State<AppState>, headers: HeaderMap)
         Ok(pool) => pool,
         Err(response) => return response,
     };
-    let principal =
-        match domain::require_principal(&headers, &pool, "manufacturing.production_runs.read")
-            .await
-        {
-            Ok(value) => value,
-            Err(response) => return response,
-        };
+    let principal = match domain::require_principal(
+        &headers,
+        &pool,
+        "manufacturing.production_runs.read",
+    )
+    .await
+    {
+        Ok(value) => value,
+        Err(response) => return response,
+    };
     let mut tx = match domain::begin_tenant(&pool, principal.tenant_id).await {
         Ok(value) => value,
         Err(status) => return domain::error_response(status, "database unavailable"),
@@ -188,13 +191,16 @@ async fn get_production_run(
         Ok(pool) => pool,
         Err(response) => return response,
     };
-    let principal =
-        match domain::require_principal(&headers, &pool, "manufacturing.production_runs.read")
-            .await
-        {
-            Ok(value) => value,
-            Err(response) => return response,
-        };
+    let principal = match domain::require_principal(
+        &headers,
+        &pool,
+        "manufacturing.production_runs.read",
+    )
+    .await
+    {
+        Ok(value) => value,
+        Err(response) => return response,
+    };
     let mut tx = match domain::begin_tenant(&pool, principal.tenant_id).await {
         Ok(value) => value,
         Err(status) => return domain::error_response(status, "database unavailable"),
@@ -218,7 +224,9 @@ async fn get_production_run(
     .await
     {
         Ok(Some(row)) => row,
-        Ok(None) => return domain::error_response(StatusCode::NOT_FOUND, "production run not found"),
+        Ok(None) => {
+            return domain::error_response(StatusCode::NOT_FOUND, "production run not found");
+        }
         Err(_) => {
             return domain::error_response(
                 StatusCode::SERVICE_UNAVAILABLE,
@@ -241,24 +249,29 @@ async fn create_production_run(
         Ok(pool) => pool,
         Err(response) => return response,
     };
-    let principal = match domain::require_principal(
-        &headers,
-        &pool,
-        "manufacturing.production_runs.create",
-    )
-    .await
-    {
-        Ok(value) => value,
-        Err(response) => return response,
-    };
+    let principal =
+        match domain::require_principal(&headers, &pool, "manufacturing.production_runs.create")
+            .await
+        {
+            Ok(value) => value,
+            Err(response) => return response,
+        };
     let idem = match domain::require_idempotency_key(&headers, "Idempotency-Key required") {
         Ok(value) => value,
         Err(response) => return response,
     };
     let start_time = input.start_time.trim();
     let end_time = input.end_time.as_deref().map(str::trim);
-    let actual_quantity = input.actual_quantity.as_deref().map(str::trim).unwrap_or("0");
-    let scrap_quantity = input.scrap_quantity.as_deref().map(str::trim).unwrap_or("0");
+    let actual_quantity = input
+        .actual_quantity
+        .as_deref()
+        .map(str::trim)
+        .unwrap_or("0");
+    let scrap_quantity = input
+        .scrap_quantity
+        .as_deref()
+        .map(str::trim)
+        .unwrap_or("0");
     let notes = input.notes.as_deref().map(str::trim).unwrap_or("");
     if timestamp_invalid(start_time)
         || end_time.is_some_and(timestamp_invalid)
@@ -432,11 +445,11 @@ async fn list_machine_status(State(state): State<AppState>, headers: HeaderMap) 
         Ok(value) => value,
         Err(status) => return domain::error_response(status, "database unavailable"),
     };
-    let principal = match domain::authorize_principal(&principal, "manufacturing.machine_status.read")
-    {
-        Ok(value) => value,
-        Err(status) => return domain::error_response(status, "authorization failed"),
-    };
+    let principal =
+        match domain::authorize_principal(&principal, "manufacturing.machine_status.read") {
+            Ok(value) => value,
+            Err(status) => return domain::error_response(status, "authorization failed"),
+        };
     let rows = match sqlx::query(
         "SELECT id, machine_id, status, note, recorded_by,
                 recorded_at::text AS recorded_at
@@ -472,13 +485,16 @@ async fn record_machine_status(
         Ok(pool) => pool,
         Err(response) => return response,
     };
-    let principal =
-        match domain::require_principal(&headers, &pool, "manufacturing.machine_status.write")
-            .await
-        {
-            Ok(value) => value,
-            Err(response) => return response,
-        };
+    let principal = match domain::require_principal(
+        &headers,
+        &pool,
+        "manufacturing.machine_status.write",
+    )
+    .await
+    {
+        Ok(value) => value,
+        Err(response) => return response,
+    };
     let idem = match domain::require_idempotency_key(&headers, "Idempotency-Key required") {
         Ok(value) => value,
         Err(response) => return response,
@@ -486,10 +502,7 @@ async fn record_machine_status(
     let machine_id = input.machine_id.trim();
     let status = input.status.trim().to_ascii_uppercase();
     let note = input.note.as_deref().map(str::trim).unwrap_or("");
-    if !valid_text(machine_id, 64)
-        || !valid_machine_status(&status)
-        || note.chars().count() > 500
-    {
+    if !valid_text(machine_id, 64) || !valid_machine_status(&status) || note.chars().count() > 500 {
         return domain::error_response(
             StatusCode::BAD_REQUEST,
             "machine status fields are invalid",
@@ -738,7 +751,10 @@ mod tests {
         )
         .await;
         assert_eq!(bad_time_status, StatusCode::BAD_REQUEST);
-        assert_eq!(bad_time_body["detail"], "end_time must not precede start_time");
+        assert_eq!(
+            bad_time_body["detail"],
+            "end_time must not precede start_time"
+        );
 
         let (status, created_machine) = send_json(
             &app,

@@ -219,7 +219,9 @@ async fn list_leads(State(state): State<AppState>, headers: HeaderMap) -> Respon
     .await
     {
         Ok(rows) => rows,
-        Err(_) => return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "lead query failed"),
+        Err(_) => {
+            return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "lead query failed");
+        }
     };
     if tx.rollback().await.is_err() {
         return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
@@ -261,7 +263,9 @@ async fn get_lead(
     {
         Ok(Some(row)) => row,
         Ok(None) => return domain::error_response(StatusCode::NOT_FOUND, "lead not found"),
-        Err(_) => return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "lead query failed"),
+        Err(_) => {
+            return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "lead query failed");
+        }
     };
     if tx.rollback().await.is_err() {
         return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
@@ -584,11 +588,11 @@ async fn list_opportunities(State(state): State<AppState>, headers: HeaderMap) -
         Ok(pool) => pool,
         Err(response) => return response,
     };
-    let principal =
-        match domain::require_principal(&headers, &pool, "crm.opportunities.read").await {
-            Ok(value) => value,
-            Err(response) => return response,
-        };
+    let principal = match domain::require_principal(&headers, &pool, "crm.opportunities.read").await
+    {
+        Ok(value) => value,
+        Err(response) => return response,
+    };
     let mut tx = match domain::begin_tenant(&pool, principal.tenant_id).await {
         Ok(value) => value,
         Err(status) => return domain::error_response(status, "database unavailable"),
@@ -633,11 +637,11 @@ async fn get_opportunity(
         Ok(pool) => pool,
         Err(response) => return response,
     };
-    let principal =
-        match domain::require_principal(&headers, &pool, "crm.opportunities.read").await {
-            Ok(value) => value,
-            Err(response) => return response,
-        };
+    let principal = match domain::require_principal(&headers, &pool, "crm.opportunities.read").await
+    {
+        Ok(value) => value,
+        Err(response) => return response,
+    };
     let mut tx = match domain::begin_tenant(&pool, principal.tenant_id).await {
         Ok(value) => value,
         Err(status) => return domain::error_response(status, "database unavailable"),
@@ -684,16 +688,11 @@ async fn create_opportunity(
         Ok(pool) => pool,
         Err(response) => return response,
     };
-    let principal = match domain::require_principal(
-        &headers,
-        &pool,
-        "crm.opportunities.create",
-    )
-    .await
-    {
-        Ok(value) => value,
-        Err(response) => return response,
-    };
+    let principal =
+        match domain::require_principal(&headers, &pool, "crm.opportunities.create").await {
+            Ok(value) => value,
+            Err(response) => return response,
+        };
     let idem = match domain::require_idempotency_key(&headers, "Idempotency-Key required") {
         Ok(value) => value,
         Err(response) => return response,
@@ -830,7 +829,10 @@ async fn list_campaigns(State(state): State<AppState>, headers: HeaderMap) -> Re
     {
         Ok(rows) => rows,
         Err(_) => {
-            return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "campaign query failed");
+            return domain::error_response(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "campaign query failed",
+            );
         }
     };
     if tx.rollback().await.is_err() {
@@ -875,7 +877,10 @@ async fn get_campaign(
         Ok(Some(row)) => row,
         Ok(None) => return domain::error_response(StatusCode::NOT_FOUND, "campaign not found"),
         Err(_) => {
-            return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "campaign query failed");
+            return domain::error_response(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "campaign query failed",
+            );
         }
     };
     if tx.rollback().await.is_err() {
@@ -956,7 +961,10 @@ async fn create_campaign(
     let row = match inserted {
         Ok(row) => row,
         Err(error) => {
-            return domain::error_response(db_error_status(&error), "campaign could not be created");
+            return domain::error_response(
+                db_error_status(&error),
+                "campaign could not be created",
+            );
         }
     };
     let body = campaign_json(&row);
@@ -1078,15 +1086,8 @@ mod tests {
         assert_eq!(replay_status, StatusCode::CREATED);
         assert_eq!(replay_body, created_lead);
 
-        let (list_status, listed) = send_json(
-            &app,
-            Method::GET,
-            "/crm/leads",
-            &identity.token,
-            None,
-            None,
-        )
-        .await;
+        let (list_status, listed) =
+            send_json(&app, Method::GET, "/crm/leads", &identity.token, None, None).await;
         assert_eq!(list_status, StatusCode::OK);
         assert_eq!(listed.as_array().map(Vec::len), Some(1));
 

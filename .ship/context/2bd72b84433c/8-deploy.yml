@@ -1,0 +1,90 @@
+# ship context pack — minimal sufficient context for ONE phase (generated; do not hand-edit).
+# schema: spec/context-schema.md · rebuild: /ship:pack build <phase> · verify: /ship:pack check <file>
+schema_version: 1
+run_id: 2bd72b84433c
+phase: 8
+phase_name: deploy
+workflow: full
+mode: standard
+objective: Promote the immutable artifact; smoke test staging then prod.
+phase_skill: /home/devuser/.config/opencode/ship-plugin/skills/ship-deploy/SKILL.md
+protected_context:
+  owner_permissions: []
+  critical_rules: []
+  source_files: []
+owner_signoffs: []
+phase_inputs: []
+state:
+  current_phase: 8
+  commit_sha: 00a94090a2d77c7bd5f5cb2ac8f9bb31b27c07fc
+  worktree_status: clean
+  is_git: true
+prior_handoff:
+  phase: 7
+  path: .ship/handoffs/7-provision.yml
+  sha256: 51b29e6a7b40b3557ee749a1b7f5a67c8c8382fe8415b73b8044e396a95126fc
+changed_files:
+- app/auth.py
+- docs/software/architecture/architecture-current.mmd
+- docs/software/architecture/arima-ci-cd-current.mmd
+- docs/software/examples/migrations/0037_example_customer_segment.py
+- migrations/versions/0036_ai_least_privilege.py
+- rust-api/src/ai_agent.rs
+- rust-api/src/ai_tools.rs
+- rust-api/src/ap_payment_controls.rs
+- rust-api/src/budget.rs
+- rust-api/src/collections.rs
+- (+124 more)
+file_hashes:
+  app/auth.py: 85918b92d9c56f941930329d5f26375cacb90ccc75c351c2bba4df429262118d
+  docs/software/architecture/architecture-current.mmd: 60c9f87d5e7c53984b10289dfc89b44be9c8f93cfa3b186d769f1b842195195c
+  docs/software/architecture/arima-ci-cd-current.mmd: 1a020db09ad1ddfe02b91a6cefd6973fcbfe4309fc13c3a3dc5b1c9351c1384a
+  docs/software/examples/migrations/0037_example_customer_segment.py: a5c26b218ef0d2c8ad6b41948960cb4175864836b7663fb3803b36c13dc4f208
+  migrations/versions/0036_ai_least_privilege.py: 1f255018dcca7fed4bc7e1fc6947a56e1c58ec52c0f4ca7acf5920625e465124
+  rust-api/src/ai_agent.rs: 64b43902cbadac28e431b9a8d82dadc2b3a0e33cd474fce45a28424278cc5a4e
+  rust-api/src/ai_tools.rs: 50ae50abf2fe4e03b11998d1cc94b547d0a4535ee01366519322b9e23fc73381
+  rust-api/src/ap_payment_controls.rs: c9618851342d608609a176c2c53a520c1512bd40ec19dc685d512775e87e2b32
+  rust-api/src/budget.rs: 1836b2b93df6008565dc62d2372b9d0f7ddf486c24e17052ef3340e7d4384105
+  rust-api/src/collections.rs: 6cb1a956f41d1948c634aa1abde64f0a5f4f5a3bcb869c354f3475485b09a6ce
+repo_map:
+- file: app/auth.py
+  symbols: []
+  related_files: []
+- file: docs/software/architecture/architecture-current.mmd
+  symbols: []
+  related_files: []
+- file: docs/software/architecture/arima-ci-cd-current.mmd
+  symbols: []
+  related_files: []
+- file: (+131 more changed files — omitted for budget)
+  symbols: []
+  related_files: []
+acceptance: []
+required_checks:
+- artifact equal across envs
+- staging smoke
+- prod smoke
+- rollback point
+context_policy:
+  estimated_tokens: 914
+  maximum_tokens: 2500
+  token_method: chars/3.5 heuristic (no tokenizer dependency; conservative — over-counts vs real BPE)
+  excluded_paths:
+  - .cache
+  - .turbo
+  - storybook-static
+  - node_modules
+  - dist
+  - .astro
+  - coverage
+  - .next
+  - build
+  - vendor
+  - target
+  - .git
+  - .ship
+  - research/raw
+  - __pycache__
+metadata:
+  generated_by: context_builder.py
+  schema: spec/context-schema.md

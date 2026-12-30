@@ -1745,6 +1745,19 @@ mod route_tests {
             "1200.0000",
         );
         let app = reconciliation_app(runtime.clone());
+        // Warm the process-global JWKS cache: a valid request without an
+        // idempotency key authenticates (populating the cache) and is rejected
+        // with 400 before any database write.
+        let (warm_status, _) = send_json(
+            &app,
+            Method::POST,
+            "/treasury/bank-reconciliations",
+            &token,
+            None,
+            Some(body.clone()),
+        )
+        .await;
+        assert_eq!(warm_status, StatusCode::BAD_REQUEST);
         let (first, second) = tokio::join!(
             send_json(
                 &app,

@@ -901,8 +901,9 @@ mod route_tests {
         let token = identity.token.clone();
         let f = seed_settlement_fixture(&admin, tenant, user).await;
 
+        let eur_ledger = seed_ledger_account(&admin, tenant, "1101", "ASSET").await;
         let _eur_bank =
-            seed_bank_account(&admin, tenant, "BANK-EUR", "EUR", Some(f.ledger_account)).await;
+            seed_bank_account(&admin, tenant, "BANK-EUR", "EUR", Some(eur_ledger)).await;
         let receipt = seed_customer_receipt(
             &admin,
             tenant,

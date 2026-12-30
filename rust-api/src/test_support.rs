@@ -528,7 +528,7 @@ pub(crate) async fn seed_sales_invoice(
     let id = Uuid::new_v4();
     sqlx::query(
         "INSERT INTO sales_invoices(id,tenant_id,customer_id,invoice_number,currency,subtotal,tax_amount,total_amount,status,created_by)
-         VALUES($1,$2,$3,$4,$5,$5::numeric,0::numeric,$6::numeric,'DRAFT',$7)",
+         VALUES($1,$2,$3,$4,$5,$6::numeric,0::numeric,$6::numeric,'DRAFT',$7)",
     )
     .bind(id)
     .bind(tenant)
@@ -557,7 +557,7 @@ pub(crate) async fn seed_supplier_invoice(
     let id = Uuid::new_v4();
     sqlx::query(
         "INSERT INTO supplier_invoices(id,tenant_id,supplier_id,invoice_number,currency,subtotal,tax_amount,total_amount,status,created_by)
-         VALUES($1,$2,$3,$4,$5,$5::numeric,0::numeric,$6::numeric,'DRAFT',$7)",
+         VALUES($1,$2,$3,$4,$5,$6::numeric,0::numeric,$6::numeric,'DRAFT',$7)",
     )
     .bind(id)
     .bind(tenant)

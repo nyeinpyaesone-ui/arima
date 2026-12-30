@@ -1899,7 +1899,7 @@ mod goods_receipt_lifecycle_tests {
                 inactive_item_fixture.line,
                 inactive_item_fixture.warehouse,
                 "1",
-                &format!("GR-INACTIVE-ITEM-{}", Uuid::new_v4().simple()),
+                &format!("GR-ITEM-INACT-{}", Uuid::new_v4().simple()),
             )),
         )
         .await;

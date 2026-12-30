@@ -2552,6 +2552,19 @@ mod reservation_route_tests {
             "quantity": "3",
         });
 
+        // Warm the process-global JWKS cache before racing: two concurrent first
+        // requests would otherwise race the single-shot test OIDC server (401).
+        let (warm_status, _) = send_json(
+            &app,
+            Method::GET,
+            "/inventory/stock/balances",
+            &token,
+            None,
+            None,
+        )
+        .await;
+        assert_eq!(warm_status, StatusCode::OK);
+
         let (first, second) = tokio::join!(
             send_json(
                 &app,
@@ -2661,6 +2674,18 @@ mod reservation_route_tests {
 
         let release_uri = format!("/inventory/stock/reservations/{reservation_id}/release");
         let consume_uri = format!("/inventory/stock/reservations/{reservation_id}/consume");
+
+        // Warm the JWKS cache so the two concurrent first requests do not race it.
+        let (warm_status, _) = send_json(
+            &app,
+            Method::GET,
+            "/inventory/stock/balances",
+            &token,
+            None,
+            None,
+        )
+        .await;
+        assert_eq!(warm_status, StatusCode::OK);
 
         let (release_result, consume_result) = tokio::join!(
             send_json(
@@ -2899,7 +2924,11 @@ mod reservation_route_tests {
         let identity = seed_identity(
             &admin,
             "inventory-reserve-rollback",
-            &["inventory.stock.reserve", "inventory.stock.read"],
+            &[
+                "inventory.stock.reserve",
+                "inventory.stock.read",
+                "inventory.stock.release",
+            ],
         )
         .await;
         let tenant = identity.tenant;

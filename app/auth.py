@@ -77,7 +77,7 @@ async def load_jwks(issuer: str, force_refresh: bool = False) -> list[dict[str, 
 
     discovery_url = f"{issuer.rstrip('/')}/.well-known/openid-configuration"
     try:
-        async with httpx.AsyncClient(timeout=5.0, follow_redirects=False) as client:
+        async with httpx.AsyncClient(timeout=30.0, follow_redirects=False) as client:
             discovery_response = await client.get(discovery_url)
             discovery_response.raise_for_status()
             discovery = discovery_response.json()

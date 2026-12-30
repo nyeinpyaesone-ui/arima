@@ -95,7 +95,7 @@
     state.innerHTML = "<i></i> Checking API…";
     const base = (new URLSearchParams(location.search).get("api") || location.origin).replace(/\/$/, "");
     try {
-      const response = await fetch(base + "/health/ready", { headers: { Accept: "application/json" }, signal: AbortSignal.timeout(3500) });
+      const response = await fetch(base + "/health/ready", { headers: { Accept: "application/json" }, signal: AbortSignal.timeout(30000) });
       if (!response.ok) throw new Error("HTTP " + response.status);
       const body = await response.json();
       if (body.status !== "ready") throw new Error("API not ready");
@@ -285,7 +285,7 @@
   };
   async function loadOidcConfig() {
     try {
-      const response = await fetch(apiBase() + "/app/config.json", { headers: { Accept: "application/json" }, signal: AbortSignal.timeout(5000) });
+      const response = await fetch(apiBase() + "/app/config.json", { headers: { Accept: "application/json" }, signal: AbortSignal.timeout(30000) });
       if (!response.ok) return;
       const config = await response.json();
       if (typeof config.issuer === "string" && config.issuer.trim() && typeof config.client_id === "string" && config.client_id.trim()) {
@@ -300,7 +300,7 @@
   async function fetchOidcDiscovery() {
     if (oidcDiscovery) return oidcDiscovery;
     const issuer = oidcConfig.issuer.replace(/\/+$/, "");
-    const response = await fetch(issuer + "/.well-known/openid-configuration", { headers: { Accept: "application/json" }, signal: AbortSignal.timeout(8000) });
+    const response = await fetch(issuer + "/.well-known/openid-configuration", { headers: { Accept: "application/json" }, signal: AbortSignal.timeout(30000) });
     if (!response.ok) throw new Error("discovery unavailable");
     const doc = await response.json();
     if (!isSafeOidcEndpoint(doc.authorization_endpoint) || !isSafeOidcEndpoint(doc.token_endpoint)) {
@@ -364,7 +364,7 @@
         method: "POST",
         headers: { Accept: "application/json", "Content-Type": "application/x-www-form-urlencoded" },
         body: body.toString(),
-        signal: AbortSignal.timeout(12000)
+        signal: AbortSignal.timeout(30000)
       });
       const tokenResponse = await response.json().catch(() => ({}));
       if (!response.ok || typeof tokenResponse.access_token !== "string" || !tokenResponse.access_token.trim()) {
@@ -421,7 +421,7 @@
       if (!params.has("code") && !params.has("error")) return;
       void completeOidcCallback(pending, { code: params.get("code"), state: params.get("state"), error: params.get("error") });
     }, 500);
-    pending.timeoutTimer = window.setTimeout(() => failPendingOidcLogin(pending), 5 * 60 * 1000);
+    pending.timeoutTimer = window.setTimeout(() => failPendingOidcLogin(pending), 30 * 1000);
   }
   async function startOidcLogin() {
     if (pendingOidcLogin || !oidcConfig) return;
@@ -501,7 +501,7 @@
   async function procurementRequest(path, options = {}) {
     if (!accessToken) throw new Error("Connect with an authorized OIDC access token first.");
     const headers = { Accept: "application/json", Authorization: "Bearer " + accessToken, ...(options.body ? { "Content-Type": "application/json" } : {}), ...(options.mutate ? { "Idempotency-Key": options.idempotencyKey || idempotencyKey() } : {}), ...(options.headers || {}) };
-    const response = await fetch(apiBase() + "/api/v1" + path, { method: options.method || "GET", headers, body: options.body ? JSON.stringify(options.body) : undefined, signal: AbortSignal.timeout(12000) });
+    const response = await fetch(apiBase() + "/api/v1" + path, { method: options.method || "GET", headers, body: options.body ? JSON.stringify(options.body) : undefined, signal: AbortSignal.timeout(30000) });
     const body = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(body.detail || ("Request failed (HTTP " + response.status + ")"));
     return body;

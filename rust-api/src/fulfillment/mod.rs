@@ -11,6 +11,8 @@ use crate::validation::positive_decimal;
 #[cfg(test)]
 use axum::http::StatusCode;
 
+#[cfg(test)]
+mod lifecycle_tests;
 mod returns;
 mod shipment;
 

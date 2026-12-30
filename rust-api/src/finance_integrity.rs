@@ -114,3 +114,643 @@ async fn posting_integrity(State(state): State<AppState>, headers: HeaderMap) ->
         "issues": issues
     })).into_response()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test_support::{
+        connect_pools, force_post_financial_document, post_financial_document,
+        seed_accounting_period, seed_customer, seed_customer_receipt,
+        seed_customer_receipt_allocation, seed_identity, seed_journal_entry, seed_ledger_account,
+        seed_sales_invoice, seed_supplier, seed_supplier_invoice, seed_supplier_payment,
+        seed_supplier_payment_allocation, send_json,
+    };
+    use axum::http::StatusCode;
+    use axum::{Router, http::Method};
+    use serde_json::json;
+    use sqlx::PgPool;
+    use uuid::Uuid;
+
+    fn integrity_app(runtime: PgPool) -> Router {
+        Router::new().merge(routes()).with_state(AppState {
+            database: Some(runtime),
+            ..AppState::default()
+        })
+    }
+
+    #[tokio::test]
+    async fn posting_integrity_healthy_when_all_documents_match() {
+        let _guard = crate::auth::TEST_AUTH_ENV_LOCK.lock().await;
+        let (admin, runtime) = connect_pools().await;
+        let identity =
+            seed_identity(&admin, "integrity-healthy", &["accounting.journals.read"]).await;
+        let tenant = identity.tenant;
+        let user = identity.user;
+        let token = identity.token.clone();
+        let ledger = seed_ledger_account(&admin, tenant, "1100", "ASSET").await;
+        let equity = seed_ledger_account(&admin, tenant, "3000", "EQUITY").await;
+        let period = seed_accounting_period(
+            &admin,
+            tenant,
+            "December 2026",
+            "2026-12-01",
+            "2026-12-31",
+            "OPEN",
+        )
+        .await;
+        let customer = seed_customer(&admin, tenant, "CUST-001", "Customer One").await;
+        let supplier = seed_supplier(&admin, tenant, "SUPP-001", "Supplier One").await;
+
+        let journal = seed_journal_entry(
+            &admin,
+            tenant,
+            user,
+            period,
+            "JNL-001",
+            "2026-12-15",
+            "USD",
+            "POSTED",
+            &[
+                (ledger, Uuid::new_v4(), "1000.0000", "0.0000"),
+                (equity, Uuid::new_v4(), "0.0000", "1000.0000"),
+            ],
+        )
+        .await;
+        let invoice = seed_sales_invoice(
+            &admin,
+            tenant,
+            user,
+            customer,
+            "INV-001",
+            "USD",
+            "1000.0000",
+        )
+        .await;
+        post_financial_document(&admin, tenant, "sales_invoices", invoice, journal).await;
+
+        let supplier_invoice = seed_supplier_invoice(
+            &admin,
+            tenant,
+            user,
+            supplier,
+            "INV-P-001",
+            "USD",
+            "1000.0000",
+        )
+        .await;
+        let journal_p = seed_journal_entry(
+            &admin,
+            tenant,
+            user,
+            period,
+            "JNL-002",
+            "2026-12-15",
+            "USD",
+            "POSTED",
+            &[
+                (ledger, Uuid::new_v4(), "0.0000", "1000.0000"),
+                (equity, Uuid::new_v4(), "1000.0000", "0.0000"),
+            ],
+        )
+        .await;
+        post_financial_document(
+            &admin,
+            tenant,
+            "supplier_invoices",
+            supplier_invoice,
+            journal_p,
+        )
+        .await;
+
+        let receipt = seed_customer_receipt(
+            &admin,
+            tenant,
+            user,
+            customer,
+            "RCPT-001",
+            "USD",
+            "1000.0000",
+            "2026-12-15",
+        )
+        .await;
+        seed_customer_receipt_allocation(&admin, tenant, receipt, invoice, "1000.0000").await;
+        let journal_r = seed_journal_entry(
+            &admin,
+            tenant,
+            user,
+            period,
+            "JNL-003",
+            "2026-12-15",
+            "USD",
+            "POSTED",
+            &[
+                (ledger, Uuid::new_v4(), "1000.0000", "0.0000"),
+                (equity, Uuid::new_v4(), "0.0000", "1000.0000"),
+            ],
+        )
+        .await;
+        post_financial_document(&admin, tenant, "customer_receipts", receipt, journal_r).await;
+
+        let payment = seed_supplier_payment(
+            &admin,
+            tenant,
+            user,
+            supplier,
+            "PAY-001",
+            "USD",
+            "1000.0000",
+            "2026-12-15",
+            "APPROVED",
+        )
+        .await;
+        seed_supplier_payment_allocation(&admin, tenant, payment, supplier_invoice, "1000.0000")
+            .await;
+        let journal_s = seed_journal_entry(
+            &admin,
+            tenant,
+            user,
+            period,
+            "JNL-004",
+            "2026-12-15",
+            "USD",
+            "POSTED",
+            &[
+                (ledger, Uuid::new_v4(), "0.0000", "1000.0000"),
+                (equity, Uuid::new_v4(), "1000.0000", "0.0000"),
+            ],
+        )
+        .await;
+        post_financial_document(&admin, tenant, "supplier_payments", payment, journal_s).await;
+
+        let (status, response) = send_json(
+            &integrity_app(runtime.clone()),
+            Method::GET,
+            "/finance/reports/posting-integrity",
+            &token,
+            None,
+            None,
+        )
+        .await;
+
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(response["healthy"], json!(true));
+        assert_eq!(response["issue_count"], 0);
+        assert!(
+            response["issues"]
+                .as_array()
+                .expect("issues must be an array")
+                .is_empty()
+        );
+
+        identity.finish().await;
+        admin.close().await;
+        runtime.close().await;
+    }
+
+    #[tokio::test]
+    async fn posting_integrity_detects_missing_journal() {
+        let _guard = crate::auth::TEST_AUTH_ENV_LOCK.lock().await;
+        let (admin, runtime) = connect_pools().await;
+        let identity = seed_identity(
+            &admin,
+            "integrity-missing-journal",
+            &["accounting.journals.read"],
+        )
+        .await;
+        let tenant = identity.tenant;
+        let user = identity.user;
+        let token = identity.token.clone();
+        let customer = seed_customer(&admin, tenant, "CUST-001", "Customer One").await;
+        let invoice = seed_sales_invoice(
+            &admin,
+            tenant,
+            user,
+            customer,
+            "INV-001",
+            "USD",
+            "1000.0000",
+        )
+        .await;
+        // deliberately left without a posted_journal_id
+        force_post_financial_document(&admin, tenant, "sales_invoices", invoice, None).await;
+
+        let (_, response) = send_json(
+            &integrity_app(runtime.clone()),
+            Method::GET,
+            "/finance/reports/posting-integrity",
+            &token,
+            None,
+            None,
+        )
+        .await;
+
+        assert_eq!(response["issue_count"], 1);
+        assert_eq!(response["healthy"], json!(false));
+        let issue = &response["issues"][0];
+        assert_eq!(issue["document_type"], "sales_invoice");
+        assert_eq!(issue["document_id"], json!(invoice));
+        assert_eq!(issue["issue"], "MISSING_JOURNAL");
+
+        identity.finish().await;
+        admin.close().await;
+        runtime.close().await;
+    }
+
+    #[tokio::test]
+    async fn posting_integrity_detects_journal_not_posted() {
+        let _guard = crate::auth::TEST_AUTH_ENV_LOCK.lock().await;
+        let (admin, runtime) = connect_pools().await;
+        let identity = seed_identity(
+            &admin,
+            "integrity-journal-not-posted",
+            &["accounting.journals.read"],
+        )
+        .await;
+        let tenant = identity.tenant;
+        let user = identity.user;
+        let token = identity.token.clone();
+        let ledger = seed_ledger_account(&admin, tenant, "1100", "ASSET").await;
+        let equity = seed_ledger_account(&admin, tenant, "3000", "EQUITY").await;
+        let period = seed_accounting_period(
+            &admin,
+            tenant,
+            "December 2026",
+            "2026-12-01",
+            "2026-12-31",
+            "OPEN",
+        )
+        .await;
+        let customer = seed_customer(&admin, tenant, "CUST-001", "Customer One").await;
+        let journal = seed_journal_entry(
+            &admin,
+            tenant,
+            user,
+            period,
+            "JNL-001",
+            "2026-12-15",
+            "USD",
+            "DRAFT",
+            &[
+                (ledger, Uuid::new_v4(), "1000.0000", "0.0000"),
+                (equity, Uuid::new_v4(), "0.0000", "1000.0000"),
+            ],
+        )
+        .await;
+        let invoice = seed_sales_invoice(
+            &admin,
+            tenant,
+            user,
+            customer,
+            "INV-001",
+            "USD",
+            "1000.0000",
+        )
+        .await;
+        force_post_financial_document(&admin, tenant, "sales_invoices", invoice, Some(journal))
+            .await;
+
+        let (_, response) = send_json(
+            &integrity_app(runtime.clone()),
+            Method::GET,
+            "/finance/reports/posting-integrity",
+            &token,
+            None,
+            None,
+        )
+        .await;
+
+        assert_eq!(response["issue_count"], 1);
+        assert_eq!(response["healthy"], json!(false));
+        let issue = &response["issues"][0];
+        assert_eq!(issue["document_type"], "sales_invoice");
+        assert_eq!(issue["document_id"], json!(invoice));
+        assert_eq!(issue["issue"], "JOURNAL_NOT_POSTED");
+
+        identity.finish().await;
+        admin.close().await;
+        runtime.close().await;
+    }
+
+    #[tokio::test]
+    async fn posting_integrity_detects_currency_mismatch() {
+        let _guard = crate::auth::TEST_AUTH_ENV_LOCK.lock().await;
+        let (admin, runtime) = connect_pools().await;
+        let identity = seed_identity(
+            &admin,
+            "integrity-currency-mismatch",
+            &["accounting.journals.read"],
+        )
+        .await;
+        let tenant = identity.tenant;
+        let user = identity.user;
+        let token = identity.token.clone();
+        let ledger = seed_ledger_account(&admin, tenant, "1100", "ASSET").await;
+        let equity = seed_ledger_account(&admin, tenant, "3000", "EQUITY").await;
+        let period = seed_accounting_period(
+            &admin,
+            tenant,
+            "December 2026",
+            "2026-12-01",
+            "2026-12-31",
+            "OPEN",
+        )
+        .await;
+        let customer = seed_customer(&admin, tenant, "CUST-001", "Customer One").await;
+        let journal = seed_journal_entry(
+            &admin,
+            tenant,
+            user,
+            period,
+            "JNL-001",
+            "2026-12-15",
+            "EUR",
+            "POSTED",
+            &[
+                (ledger, Uuid::new_v4(), "1000.0000", "0.0000"),
+                (equity, Uuid::new_v4(), "0.0000", "1000.0000"),
+            ],
+        )
+        .await;
+        let invoice = seed_sales_invoice(
+            &admin,
+            tenant,
+            user,
+            customer,
+            "INV-001",
+            "USD",
+            "1000.0000",
+        )
+        .await;
+        force_post_financial_document(&admin, tenant, "sales_invoices", invoice, Some(journal))
+            .await;
+
+        let (_, response) = send_json(
+            &integrity_app(runtime.clone()),
+            Method::GET,
+            "/finance/reports/posting-integrity",
+            &token,
+            None,
+            None,
+        )
+        .await;
+
+        assert_eq!(response["issue_count"], 1);
+        assert_eq!(response["healthy"], json!(false));
+        let issue = &response["issues"][0];
+        assert_eq!(issue["document_type"], "sales_invoice");
+        assert_eq!(issue["document_id"], json!(invoice));
+        assert_eq!(issue["issue"], "CURRENCY_MISMATCH");
+
+        identity.finish().await;
+        admin.close().await;
+        runtime.close().await;
+    }
+
+    #[tokio::test]
+    async fn posting_integrity_detects_journal_amount_mismatch() {
+        let _guard = crate::auth::TEST_AUTH_ENV_LOCK.lock().await;
+        let (admin, runtime) = connect_pools().await;
+        let identity = seed_identity(
+            &admin,
+            "integrity-amount-mismatch",
+            &["accounting.journals.read"],
+        )
+        .await;
+        let tenant = identity.tenant;
+        let user = identity.user;
+        let token = identity.token.clone();
+        let ledger = seed_ledger_account(&admin, tenant, "1100", "ASSET").await;
+        let equity = seed_ledger_account(&admin, tenant, "3000", "EQUITY").await;
+        let period = seed_accounting_period(
+            &admin,
+            tenant,
+            "December 2026",
+            "2026-12-01",
+            "2026-12-31",
+            "OPEN",
+        )
+        .await;
+        let customer = seed_customer(&admin, tenant, "CUST-001", "Customer One").await;
+        let journal = seed_journal_entry(
+            &admin,
+            tenant,
+            user,
+            period,
+            "JNL-001",
+            "2026-12-15",
+            "USD",
+            "POSTED",
+            &[
+                (ledger, Uuid::new_v4(), "500.0000", "0.0000"),
+                (equity, Uuid::new_v4(), "0.0000", "500.0000"),
+            ],
+        )
+        .await;
+        let invoice = seed_sales_invoice(
+            &admin,
+            tenant,
+            user,
+            customer,
+            "INV-001",
+            "USD",
+            "1000.0000",
+        )
+        .await;
+        post_financial_document(&admin, tenant, "sales_invoices", invoice, journal).await;
+
+        let (_, response) = send_json(
+            &integrity_app(runtime.clone()),
+            Method::GET,
+            "/finance/reports/posting-integrity",
+            &token,
+            None,
+            None,
+        )
+        .await;
+
+        assert_eq!(response["issue_count"], 1);
+        assert_eq!(response["healthy"], json!(false));
+        let issue = &response["issues"][0];
+        assert_eq!(issue["document_type"], "sales_invoice");
+        assert_eq!(issue["document_id"], json!(invoice));
+        assert_eq!(issue["issue"], "JOURNAL_AMOUNT_MISMATCH");
+
+        identity.finish().await;
+        admin.close().await;
+        runtime.close().await;
+    }
+
+    #[tokio::test]
+    async fn posting_integrity_detects_allocation_amount_mismatch() {
+        let _guard = crate::auth::TEST_AUTH_ENV_LOCK.lock().await;
+        let (admin, runtime) = connect_pools().await;
+        let identity = seed_identity(
+            &admin,
+            "integrity-allocation-mismatch",
+            &["accounting.journals.read"],
+        )
+        .await;
+        let tenant = identity.tenant;
+        let user = identity.user;
+        let token = identity.token.clone();
+        let ledger = seed_ledger_account(&admin, tenant, "1100", "ASSET").await;
+        let equity = seed_ledger_account(&admin, tenant, "3000", "EQUITY").await;
+        let period = seed_accounting_period(
+            &admin,
+            tenant,
+            "December 2026",
+            "2026-12-01",
+            "2026-12-31",
+            "OPEN",
+        )
+        .await;
+        let customer = seed_customer(&admin, tenant, "CUST-001", "Customer One").await;
+        let journal = seed_journal_entry(
+            &admin,
+            tenant,
+            user,
+            period,
+            "JNL-001",
+            "2026-12-15",
+            "USD",
+            "POSTED",
+            &[
+                (ledger, Uuid::new_v4(), "1000.0000", "0.0000"),
+                (equity, Uuid::new_v4(), "0.0000", "1000.0000"),
+            ],
+        )
+        .await;
+        let invoice = seed_sales_invoice(
+            &admin,
+            tenant,
+            user,
+            customer,
+            "INV-001",
+            "USD",
+            "1000.0000",
+        )
+        .await;
+        post_financial_document(&admin, tenant, "sales_invoices", invoice, journal).await;
+        let receipt = seed_customer_receipt(
+            &admin,
+            tenant,
+            user,
+            customer,
+            "RCPT-001",
+            "USD",
+            "1000.0000",
+            "2026-12-15",
+        )
+        .await;
+        seed_customer_receipt_allocation(&admin, tenant, receipt, invoice, "600.0000").await;
+        let receipt_journal = seed_journal_entry(
+            &admin,
+            tenant,
+            user,
+            period,
+            "JNL-002",
+            "2026-12-15",
+            "USD",
+            "POSTED",
+            &[
+                (ledger, Uuid::new_v4(), "1000.0000", "0.0000"),
+                (equity, Uuid::new_v4(), "0.0000", "1000.0000"),
+            ],
+        )
+        .await;
+        post_financial_document(
+            &admin,
+            tenant,
+            "customer_receipts",
+            receipt,
+            receipt_journal,
+        )
+        .await;
+
+        let (_, response) = send_json(
+            &integrity_app(runtime.clone()),
+            Method::GET,
+            "/finance/reports/posting-integrity",
+            &token,
+            None,
+            None,
+        )
+        .await;
+
+        assert_eq!(response["issue_count"], 1);
+        assert_eq!(response["healthy"], json!(false));
+        let issue = &response["issues"][0];
+        assert_eq!(issue["document_type"], "customer_receipt");
+        assert_eq!(issue["document_id"], json!(receipt));
+        assert_eq!(issue["issue"], "ALLOCATION_AMOUNT_MISMATCH");
+
+        identity.finish().await;
+        admin.close().await;
+        runtime.close().await;
+    }
+
+    #[tokio::test]
+    async fn posting_integrity_checks_only_calling_tenant() {
+        let _guard = crate::auth::TEST_AUTH_ENV_LOCK.lock().await;
+        let (admin, runtime) = connect_pools().await;
+        let identity =
+            seed_identity(&admin, "integrity-caller", &["accounting.journals.read"]).await;
+        let other = seed_identity(&admin, "integrity-other", &[]).await;
+        let tenant = identity.tenant;
+        let other_tenant = other.tenant;
+        let user = identity.user;
+        let other_user = other.user;
+        let token = identity.token.clone();
+
+        let customer = seed_customer(&admin, tenant, "CUST-001", "Customer One").await;
+        let caller_invoice = seed_sales_invoice(
+            &admin,
+            tenant,
+            user,
+            customer,
+            "INV-001",
+            "USD",
+            "1000.0000",
+        )
+        .await;
+        // deliberately left without a posted_journal_id
+        force_post_financial_document(&admin, tenant, "sales_invoices", caller_invoice, None).await;
+
+        let other_customer = seed_customer(&admin, other_tenant, "CUST-002", "Customer Two").await;
+        let _other_invoice = seed_sales_invoice(
+            &admin,
+            other_tenant,
+            other_user,
+            other_customer,
+            "INV-002",
+            "USD",
+            "1000.0000",
+        )
+        .await;
+        // other tenant's document with the same defect must not appear in the caller's report
+        force_post_financial_document(&admin, other_tenant, "sales_invoices", _other_invoice, None)
+            .await;
+
+        let (_, response) = send_json(
+            &integrity_app(runtime.clone()),
+            Method::GET,
+            "/finance/reports/posting-integrity",
+            &token,
+            None,
+            None,
+        )
+        .await;
+
+        assert_eq!(response["issue_count"], 1);
+        assert_eq!(response["healthy"], json!(false));
+        let issue = &response["issues"][0];
+        assert_eq!(issue["document_type"], "sales_invoice");
+        assert_eq!(issue["document_id"], json!(caller_invoice));
+        assert_eq!(issue["issue"], "MISSING_JOURNAL");
+
+        identity.finish().await;
+        other.finish().await;
+        admin.close().await;
+        runtime.close().await;
+    }
+}

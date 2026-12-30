@@ -521,3 +521,1269 @@ mod tests {
         assert!(!positive_decimal("12345678901234567"));
     }
 }
+
+#[cfg(test)]
+mod route_tests {
+    use super::*;
+    use crate::test_support::{
+        connect_pools, post_financial_document, seed_accounting_period,
+        seed_ap_payment_approval_rule, seed_bank_account, seed_customer, seed_customer_receipt,
+        seed_customer_receipt_allocation, seed_identity, seed_journal_entry, seed_ledger_account,
+        seed_sales_invoice, seed_supplier, seed_supplier_invoice, seed_supplier_payment, send_json,
+    };
+    use axum::http::StatusCode;
+    use axum::{Router, http::Method};
+    use serde_json::json;
+    use sqlx::PgPool;
+    use std::collections::HashMap;
+    use std::str::FromStr;
+    use uuid::Uuid;
+
+    fn settlement_app(runtime: PgPool) -> Router {
+        Router::new().merge(routes()).with_state(AppState {
+            database: Some(runtime),
+            ..AppState::default()
+        })
+    }
+
+    struct SettlementFixture {
+        bank_account: Uuid,
+        ledger_account: Uuid,
+        receipt_control: Uuid,
+        payment_control: Uuid,
+        period: Uuid,
+        customer: Uuid,
+        supplier: Uuid,
+    }
+
+    async fn seed_settlement_fixture(
+        admin: &PgPool,
+        tenant: Uuid,
+        _user: Uuid,
+    ) -> SettlementFixture {
+        let ledger_account = seed_ledger_account(admin, tenant, "1100", "ASSET").await;
+        let receipt_control = seed_ledger_account(admin, tenant, "1150", "ASSET").await;
+        let payment_control = seed_ledger_account(admin, tenant, "2100", "LIABILITY").await;
+        let bank_account =
+            seed_bank_account(admin, tenant, "BANK-001", "USD", Some(ledger_account)).await;
+        let period = seed_accounting_period(
+            admin,
+            tenant,
+            "December 2026",
+            "2026-12-01",
+            "2026-12-31",
+            "OPEN",
+        )
+        .await;
+        let customer = seed_customer(admin, tenant, "CUST-001", "Customer One").await;
+        let supplier = seed_supplier(admin, tenant, "SUPP-001", "Supplier One").await;
+        SettlementFixture {
+            bank_account,
+            ledger_account,
+            receipt_control,
+            payment_control,
+            period,
+            customer,
+            supplier,
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn posted_sales_invoice(
+        admin: &PgPool,
+        tenant: Uuid,
+        user: Uuid,
+        f: &SettlementFixture,
+        customer: Uuid,
+        invoice_number: &str,
+        currency: &str,
+        total_amount: &str,
+    ) -> Uuid {
+        let invoice = seed_sales_invoice(
+            admin,
+            tenant,
+            user,
+            customer,
+            invoice_number,
+            currency,
+            total_amount,
+        )
+        .await;
+        let journal = seed_journal_entry(
+            admin,
+            tenant,
+            user,
+            f.period,
+            &format!("JNL-{invoice_number}"),
+            "2026-12-15",
+            currency,
+            "POSTED",
+            &[
+                (f.ledger_account, Uuid::new_v4(), total_amount, "0.0000"),
+                (f.receipt_control, Uuid::new_v4(), "0.0000", total_amount),
+            ],
+        )
+        .await;
+        post_financial_document(admin, tenant, "sales_invoices", invoice, journal).await;
+        invoice
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn posted_supplier_invoice(
+        admin: &PgPool,
+        tenant: Uuid,
+        user: Uuid,
+        f: &SettlementFixture,
+        supplier: Uuid,
+        invoice_number: &str,
+        currency: &str,
+        total_amount: &str,
+    ) -> Uuid {
+        let invoice = seed_supplier_invoice(
+            admin,
+            tenant,
+            user,
+            supplier,
+            invoice_number,
+            currency,
+            total_amount,
+        )
+        .await;
+        let journal = seed_journal_entry(
+            admin,
+            tenant,
+            user,
+            f.period,
+            &format!("JNL-{invoice_number}"),
+            "2026-12-15",
+            currency,
+            "POSTED",
+            &[
+                (f.payment_control, Uuid::new_v4(), total_amount, "0.0000"),
+                (f.ledger_account, Uuid::new_v4(), "0.0000", total_amount),
+            ],
+        )
+        .await;
+        post_financial_document(admin, tenant, "supplier_invoices", invoice, journal).await;
+        invoice
+    }
+
+    #[tokio::test]
+    async fn post_customer_receipt_success_200_balanced_journal_and_allocation() {
+        let _guard = crate::auth::TEST_AUTH_ENV_LOCK.lock().await;
+        let (admin, runtime) = connect_pools().await;
+        let identity = seed_identity(
+            &admin,
+            "settlement-receipt-success",
+            &["finance.customer_receipts.post"],
+        )
+        .await;
+        let tenant = identity.tenant;
+        let user = identity.user;
+        let token = identity.token.clone();
+        let f = seed_settlement_fixture(&admin, tenant, user).await;
+
+        let receipt = seed_customer_receipt(
+            &admin,
+            tenant,
+            user,
+            f.customer,
+            "RCPT-001",
+            "USD",
+            "1000.0000",
+            "2026-12-15",
+        )
+        .await;
+        let invoice = posted_sales_invoice(
+            &admin,
+            tenant,
+            user,
+            &f,
+            f.customer,
+            "INV-001",
+            "USD",
+            "1000.0000",
+        )
+        .await;
+
+        let body = json!({
+            "bank_account_id": f.bank_account,
+            "control_account_id": f.receipt_control,
+            "period_id": f.period,
+            "allocations": [{"invoice_id": invoice, "amount": "1000.0000"}],
+        });
+
+        let (status, response) = send_json(
+            &settlement_app(runtime.clone()),
+            Method::POST,
+            &format!("/finance/customer-receipts/{receipt}/post"),
+            &token,
+            Some("settlement-receipt-success-001"),
+            Some(body),
+        )
+        .await;
+
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(response["status"], "POSTED");
+        assert_eq!(response["allocated_amount"], "1000.0000");
+        assert_eq!(response["allocation_count"], 1);
+        let journal_id = Uuid::from_str(
+            response["journal_id"]
+                .as_str()
+                .expect("journal id must be a string"),
+        )
+        .expect("journal id must be a valid uuid");
+
+        let journal_status: String =
+            sqlx::query_scalar("SELECT status FROM journal_entries WHERE id=$1 AND tenant_id=$2")
+                .bind(journal_id)
+                .bind(tenant)
+                .fetch_one(&admin)
+                .await
+                .expect("read settlement journal");
+        assert_eq!(journal_status, "POSTED");
+
+        let lines = sqlx::query(
+            "SELECT account_id, debit::text AS debit, credit::text AS credit FROM journal_lines WHERE tenant_id=$1 AND journal_id=$2 ORDER BY line_number",
+        )
+        .bind(tenant)
+        .bind(journal_id)
+        .fetch_all(&admin)
+        .await
+        .expect("read journal lines");
+        assert_eq!(lines.len(), 2);
+        let mut by_account = HashMap::new();
+        for row in &lines {
+            let account: Uuid = row.get("account_id");
+            let debit: String = row.get("debit");
+            let credit: String = row.get("credit");
+            by_account.insert(account, (debit, credit));
+        }
+        assert_eq!(
+            by_account.get(&f.ledger_account),
+            Some(&("1000.0000".to_owned(), "0.0000".to_owned()))
+        );
+        assert_eq!(
+            by_account.get(&f.receipt_control),
+            Some(&("0.0000".to_owned(), "1000.0000".to_owned()))
+        );
+
+        let allocation_count: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM customer_receipt_allocations WHERE tenant_id=$1 AND receipt_id=$2 AND invoice_id=$3",
+        )
+        .bind(tenant)
+        .bind(receipt)
+        .bind(invoice)
+        .fetch_one(&admin)
+        .await
+        .expect("count allocations");
+        assert_eq!(allocation_count, 1);
+
+        let receipt_status: String =
+            sqlx::query_scalar("SELECT status FROM customer_receipts WHERE id=$1 AND tenant_id=$2")
+                .bind(receipt)
+                .bind(tenant)
+                .fetch_one(&admin)
+                .await
+                .expect("read receipt");
+        assert_eq!(receipt_status, "POSTED");
+        let posted_journal: Option<Uuid> = sqlx::query_scalar(
+            "SELECT posted_journal_id FROM customer_receipts WHERE id=$1 AND tenant_id=$2",
+        )
+        .bind(receipt)
+        .bind(tenant)
+        .fetch_one(&admin)
+        .await
+        .expect("read posted journal link");
+        assert_eq!(posted_journal, Some(journal_id));
+
+        identity.finish().await;
+        admin.close().await;
+        runtime.close().await;
+    }
+
+    #[tokio::test]
+    async fn post_customer_receipt_partial_allocations_across_multiple_invoices() {
+        let _guard = crate::auth::TEST_AUTH_ENV_LOCK.lock().await;
+        let (admin, runtime) = connect_pools().await;
+        let identity = seed_identity(
+            &admin,
+            "settlement-receipt-multi",
+            &["finance.customer_receipts.post"],
+        )
+        .await;
+        let tenant = identity.tenant;
+        let user = identity.user;
+        let token = identity.token.clone();
+        let f = seed_settlement_fixture(&admin, tenant, user).await;
+
+        let receipt = seed_customer_receipt(
+            &admin,
+            tenant,
+            user,
+            f.customer,
+            "RCPT-002",
+            "USD",
+            "1500.0000",
+            "2026-12-15",
+        )
+        .await;
+        let invoice_one = posted_sales_invoice(
+            &admin, tenant, user, &f, f.customer, "INV-002", "USD", "800.0000",
+        )
+        .await;
+        let invoice_two = posted_sales_invoice(
+            &admin, tenant, user, &f, f.customer, "INV-003", "USD", "700.0000",
+        )
+        .await;
+
+        let body = json!({
+            "bank_account_id": f.bank_account,
+            "control_account_id": f.receipt_control,
+            "period_id": f.period,
+            "allocations": [
+                {"invoice_id": invoice_one, "amount": "800.0000"},
+                {"invoice_id": invoice_two, "amount": "700.0000"},
+            ],
+        });
+
+        let (status, response) = send_json(
+            &settlement_app(runtime.clone()),
+            Method::POST,
+            &format!("/finance/customer-receipts/{receipt}/post"),
+            &token,
+            Some("settlement-receipt-multi-001"),
+            Some(body),
+        )
+        .await;
+
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(response["status"], "POSTED");
+        assert_eq!(response["allocated_amount"], "1500.0000");
+        assert_eq!(response["allocation_count"], 2);
+
+        let allocation_count: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM customer_receipt_allocations WHERE tenant_id=$1 AND receipt_id=$2",
+        )
+        .bind(tenant)
+        .bind(receipt)
+        .fetch_one(&admin)
+        .await
+        .expect("count allocations");
+        assert_eq!(allocation_count, 2);
+
+        let receipt_status: String =
+            sqlx::query_scalar("SELECT status FROM customer_receipts WHERE id=$1 AND tenant_id=$2")
+                .bind(receipt)
+                .bind(tenant)
+                .fetch_one(&admin)
+                .await
+                .expect("read receipt");
+        assert_eq!(receipt_status, "POSTED");
+
+        identity.finish().await;
+        admin.close().await;
+        runtime.close().await;
+    }
+
+    #[tokio::test]
+    async fn post_customer_receipt_bank_currency_mismatch_returns_422() {
+        let _guard = crate::auth::TEST_AUTH_ENV_LOCK.lock().await;
+        let (admin, runtime) = connect_pools().await;
+        let identity = seed_identity(
+            &admin,
+            "settlement-receipt-currency",
+            &["finance.customer_receipts.post"],
+        )
+        .await;
+        let tenant = identity.tenant;
+        let user = identity.user;
+        let token = identity.token.clone();
+        let f = seed_settlement_fixture(&admin, tenant, user).await;
+
+        let _eur_bank =
+            seed_bank_account(&admin, tenant, "BANK-EUR", "EUR", Some(f.ledger_account)).await;
+        let receipt = seed_customer_receipt(
+            &admin,
+            tenant,
+            user,
+            f.customer,
+            "RCPT-003",
+            "USD",
+            "1000.0000",
+            "2026-12-15",
+        )
+        .await;
+        let invoice = posted_sales_invoice(
+            &admin,
+            tenant,
+            user,
+            &f,
+            f.customer,
+            "INV-004",
+            "USD",
+            "1000.0000",
+        )
+        .await;
+
+        let body = json!({
+            "bank_account_id": _eur_bank,
+            "control_account_id": f.receipt_control,
+            "period_id": f.period,
+            "allocations": [{"invoice_id": invoice, "amount": "1000.0000"}],
+        });
+
+        let (status, response) = send_json(
+            &settlement_app(runtime.clone()),
+            Method::POST,
+            &format!("/finance/customer-receipts/{receipt}/post"),
+            &token,
+            Some("settlement-receipt-currency-001"),
+            Some(body),
+        )
+        .await;
+
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(
+            response["detail"],
+            "bank account currency or ledger account type is incompatible"
+        );
+
+        identity.finish().await;
+        admin.close().await;
+        runtime.close().await;
+    }
+
+    #[tokio::test]
+    async fn post_customer_receipt_over_allocation_respects_prior_posted_allocations() {
+        let _guard = crate::auth::TEST_AUTH_ENV_LOCK.lock().await;
+        let (admin, runtime) = connect_pools().await;
+        let identity = seed_identity(
+            &admin,
+            "settlement-receipt-over",
+            &["finance.customer_receipts.post"],
+        )
+        .await;
+        let tenant = identity.tenant;
+        let user = identity.user;
+        let token = identity.token.clone();
+        let f = seed_settlement_fixture(&admin, tenant, user).await;
+
+        let invoice = posted_sales_invoice(
+            &admin,
+            tenant,
+            user,
+            &f,
+            f.customer,
+            "INV-005",
+            "USD",
+            "1000.0000",
+        )
+        .await;
+        let prior_receipt = seed_customer_receipt(
+            &admin,
+            tenant,
+            user,
+            f.customer,
+            "RCPT-PRIOR",
+            "USD",
+            "600.0000",
+            "2026-12-10",
+        )
+        .await;
+        seed_customer_receipt_allocation(&admin, tenant, prior_receipt, invoice, "600.0000").await;
+        let prior_journal = seed_journal_entry(
+            &admin,
+            tenant,
+            user,
+            f.period,
+            "JNL-RCPT-PRIOR",
+            "2026-12-10",
+            "USD",
+            "POSTED",
+            &[
+                (f.ledger_account, Uuid::new_v4(), "600.0000", "0.0000"),
+                (f.receipt_control, Uuid::new_v4(), "0.0000", "600.0000"),
+            ],
+        )
+        .await;
+        post_financial_document(
+            &admin,
+            tenant,
+            "customer_receipts",
+            prior_receipt,
+            prior_journal,
+        )
+        .await;
+        let receipt = seed_customer_receipt(
+            &admin,
+            tenant,
+            user,
+            f.customer,
+            "RCPT-005",
+            "USD",
+            "500.0000",
+            "2026-12-15",
+        )
+        .await;
+
+        let body = json!({
+            "bank_account_id": f.bank_account,
+            "control_account_id": f.receipt_control,
+            "period_id": f.period,
+            "allocations": [{"invoice_id": invoice, "amount": "500.0000"}],
+        });
+
+        let (status, response) = send_json(
+            &settlement_app(runtime.clone()),
+            Method::POST,
+            &format!("/finance/customer-receipts/{receipt}/post"),
+            &token,
+            Some("settlement-receipt-over-001"),
+            Some(body),
+        )
+        .await;
+
+        assert_eq!(status, StatusCode::CONFLICT);
+        assert_eq!(
+            response["detail"],
+            "allocation exceeds the invoice's remaining outstanding balance"
+        );
+
+        let receipt_status: String =
+            sqlx::query_scalar("SELECT status FROM customer_receipts WHERE id=$1 AND tenant_id=$2")
+                .bind(receipt)
+                .bind(tenant)
+                .fetch_one(&admin)
+                .await
+                .expect("read receipt");
+        assert_eq!(receipt_status, "DRAFT");
+        let posted_journal: Option<Uuid> = sqlx::query_scalar(
+            "SELECT posted_journal_id FROM customer_receipts WHERE id=$1 AND tenant_id=$2",
+        )
+        .bind(receipt)
+        .bind(tenant)
+        .fetch_one(&admin)
+        .await
+        .expect("read posted journal link");
+        assert_eq!(posted_journal, None);
+        let allocation_count: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM customer_receipt_allocations WHERE tenant_id=$1 AND receipt_id=$2",
+        )
+        .bind(tenant)
+        .bind(receipt)
+        .fetch_one(&admin)
+        .await
+        .expect("count allocations");
+        assert_eq!(allocation_count, 0);
+
+        identity.finish().await;
+        admin.close().await;
+        runtime.close().await;
+    }
+
+    #[tokio::test]
+    async fn post_customer_receipt_closed_period_returns_422() {
+        let _guard = crate::auth::TEST_AUTH_ENV_LOCK.lock().await;
+        let (admin, runtime) = connect_pools().await;
+        let identity = seed_identity(
+            &admin,
+            "settlement-receipt-closed",
+            &["finance.customer_receipts.post"],
+        )
+        .await;
+        let tenant = identity.tenant;
+        let user = identity.user;
+        let token = identity.token.clone();
+        let f = seed_settlement_fixture(&admin, tenant, user).await;
+
+        sqlx::query("UPDATE accounting_periods SET status='CLOSED' WHERE id=$1 AND tenant_id=$2")
+            .bind(f.period)
+            .bind(tenant)
+            .execute(&admin)
+            .await
+            .expect("close accounting period");
+        let receipt = seed_customer_receipt(
+            &admin,
+            tenant,
+            user,
+            f.customer,
+            "RCPT-006",
+            "USD",
+            "1000.0000",
+            "2026-12-15",
+        )
+        .await;
+        let invoice = posted_sales_invoice(
+            &admin,
+            tenant,
+            user,
+            &f,
+            f.customer,
+            "INV-006",
+            "USD",
+            "1000.0000",
+        )
+        .await;
+
+        let body = json!({
+            "bank_account_id": f.bank_account,
+            "control_account_id": f.receipt_control,
+            "period_id": f.period,
+            "allocations": [{"invoice_id": invoice, "amount": "1000.0000"}],
+        });
+
+        let (status, response) = send_json(
+            &settlement_app(runtime.clone()),
+            Method::POST,
+            &format!("/finance/customer-receipts/{receipt}/post"),
+            &token,
+            Some("settlement-receipt-closed-001"),
+            Some(body),
+        )
+        .await;
+
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(
+            response["detail"],
+            "accounting period is closed or does not contain the settlement date"
+        );
+
+        identity.finish().await;
+        admin.close().await;
+        runtime.close().await;
+    }
+
+    #[tokio::test]
+    async fn post_customer_receipt_unknown_invoice_rolls_back_nothing_posted() {
+        let _guard = crate::auth::TEST_AUTH_ENV_LOCK.lock().await;
+        let (admin, runtime) = connect_pools().await;
+        let identity = seed_identity(
+            &admin,
+            "settlement-receipt-rollback",
+            &["finance.customer_receipts.post"],
+        )
+        .await;
+        let tenant = identity.tenant;
+        let user = identity.user;
+        let token = identity.token.clone();
+        let f = seed_settlement_fixture(&admin, tenant, user).await;
+
+        let receipt = seed_customer_receipt(
+            &admin,
+            tenant,
+            user,
+            f.customer,
+            "RCPT-007",
+            "USD",
+            "1000.0000",
+            "2026-12-15",
+        )
+        .await;
+
+        let body = json!({
+            "bank_account_id": f.bank_account,
+            "control_account_id": f.receipt_control,
+            "period_id": f.period,
+            "allocations": [{"invoice_id": Uuid::new_v4(), "amount": "1000.0000"}],
+        });
+
+        let (status, response) = send_json(
+            &settlement_app(runtime.clone()),
+            Method::POST,
+            &format!("/finance/customer-receipts/{receipt}/post"),
+            &token,
+            Some("settlement-receipt-rollback-001"),
+            Some(body),
+        )
+        .await;
+
+        assert_eq!(status, StatusCode::CONFLICT);
+        assert_eq!(
+            response["detail"],
+            "allocated invoice not found in this tenant"
+        );
+
+        let receipt_status: String =
+            sqlx::query_scalar("SELECT status FROM customer_receipts WHERE id=$1 AND tenant_id=$2")
+                .bind(receipt)
+                .bind(tenant)
+                .fetch_one(&admin)
+                .await
+                .expect("read receipt");
+        assert_eq!(receipt_status, "DRAFT");
+        let posted_journal: Option<Uuid> = sqlx::query_scalar(
+            "SELECT posted_journal_id FROM customer_receipts WHERE id=$1 AND tenant_id=$2",
+        )
+        .bind(receipt)
+        .bind(tenant)
+        .fetch_one(&admin)
+        .await
+        .expect("read posted journal link");
+        assert_eq!(posted_journal, None);
+        let allocation_count: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM customer_receipt_allocations WHERE tenant_id=$1 AND receipt_id=$2",
+        )
+        .bind(tenant)
+        .bind(receipt)
+        .fetch_one(&admin)
+        .await
+        .expect("count allocations");
+        assert_eq!(allocation_count, 0);
+
+        identity.finish().await;
+        admin.close().await;
+        runtime.close().await;
+    }
+
+    #[tokio::test]
+    async fn post_customer_receipt_idempotency_replay_and_conflicting_payload() {
+        let _guard = crate::auth::TEST_AUTH_ENV_LOCK.lock().await;
+        let (admin, runtime) = connect_pools().await;
+        let identity = seed_identity(
+            &admin,
+            "settlement-receipt-idem",
+            &["finance.customer_receipts.post"],
+        )
+        .await;
+        let tenant = identity.tenant;
+        let user = identity.user;
+        let token = identity.token.clone();
+        let f = seed_settlement_fixture(&admin, tenant, user).await;
+
+        let receipt = seed_customer_receipt(
+            &admin,
+            tenant,
+            user,
+            f.customer,
+            "RCPT-008",
+            "USD",
+            "1000.0000",
+            "2026-12-15",
+        )
+        .await;
+        let invoice = posted_sales_invoice(
+            &admin,
+            tenant,
+            user,
+            &f,
+            f.customer,
+            "INV-008",
+            "USD",
+            "1000.0000",
+        )
+        .await;
+        let body = json!({
+            "bank_account_id": f.bank_account,
+            "control_account_id": f.receipt_control,
+            "period_id": f.period,
+            "allocations": [{"invoice_id": invoice, "amount": "1000.0000"}],
+        });
+
+        let (first_status, first_response) = send_json(
+            &settlement_app(runtime.clone()),
+            Method::POST,
+            &format!("/finance/customer-receipts/{receipt}/post"),
+            &token,
+            Some("settlement-receipt-idem-001"),
+            Some(body.clone()),
+        )
+        .await;
+        assert_eq!(first_status, StatusCode::OK);
+        assert_eq!(first_response["status"], "POSTED");
+        let first_journal_id = first_response["journal_id"].clone();
+
+        let (replay_status, replay_response) = send_json(
+            &settlement_app(runtime.clone()),
+            Method::POST,
+            &format!("/finance/customer-receipts/{receipt}/post"),
+            &token,
+            Some("settlement-receipt-idem-001"),
+            Some(body),
+        )
+        .await;
+        assert_eq!(replay_status, StatusCode::OK);
+        assert_eq!(replay_response["status"], "POSTED");
+        assert_eq!(replay_response["journal_id"], first_journal_id);
+
+        let conflicting_body = json!({
+            "bank_account_id": f.bank_account,
+            "control_account_id": f.receipt_control,
+            "period_id": f.period,
+            "allocations": [{"invoice_id": invoice, "amount": "500.0000"}],
+        });
+        let (conflict_status, _) = send_json(
+            &settlement_app(runtime.clone()),
+            Method::POST,
+            &format!("/finance/customer-receipts/{receipt}/post"),
+            &token,
+            Some("settlement-receipt-idem-001"),
+            Some(conflicting_body),
+        )
+        .await;
+        assert_eq!(conflict_status, StatusCode::CONFLICT);
+
+        identity.finish().await;
+        admin.close().await;
+        runtime.close().await;
+    }
+
+    #[tokio::test]
+    async fn post_customer_receipt_duplicate_invoice_allocations_returns_400() {
+        let _guard = crate::auth::TEST_AUTH_ENV_LOCK.lock().await;
+        let (admin, runtime) = connect_pools().await;
+        let identity = seed_identity(
+            &admin,
+            "settlement-receipt-dup",
+            &["finance.customer_receipts.post"],
+        )
+        .await;
+        let tenant = identity.tenant;
+        let user = identity.user;
+        let token = identity.token.clone();
+        let f = seed_settlement_fixture(&admin, tenant, user).await;
+
+        let receipt = seed_customer_receipt(
+            &admin,
+            tenant,
+            user,
+            f.customer,
+            "RCPT-009",
+            "USD",
+            "1000.0000",
+            "2026-12-15",
+        )
+        .await;
+        let invoice = posted_sales_invoice(
+            &admin,
+            tenant,
+            user,
+            &f,
+            f.customer,
+            "INV-009",
+            "USD",
+            "1000.0000",
+        )
+        .await;
+
+        let body = json!({
+            "bank_account_id": f.bank_account,
+            "control_account_id": f.receipt_control,
+            "period_id": f.period,
+            "allocations": [
+                {"invoice_id": invoice, "amount": "500.0000"},
+                {"invoice_id": invoice, "amount": "500.0000"},
+            ],
+        });
+
+        let (status, response) = send_json(
+            &settlement_app(runtime.clone()),
+            Method::POST,
+            &format!("/finance/customer-receipts/{receipt}/post"),
+            &token,
+            Some("settlement-receipt-dup-001"),
+            Some(body),
+        )
+        .await;
+
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert_eq!(
+            response["detail"],
+            "duplicate invoice allocations are not allowed"
+        );
+
+        identity.finish().await;
+        admin.close().await;
+        runtime.close().await;
+    }
+
+    #[tokio::test]
+    async fn post_supplier_payment_approved_200_balanced_journal() {
+        let _guard = crate::auth::TEST_AUTH_ENV_LOCK.lock().await;
+        let (admin, runtime) = connect_pools().await;
+        let identity = seed_identity(
+            &admin,
+            "settlement-payment-approved",
+            &["finance.supplier_payments.post"],
+        )
+        .await;
+        let tenant = identity.tenant;
+        let user = identity.user;
+        let token = identity.token.clone();
+        let f = seed_settlement_fixture(&admin, tenant, user).await;
+
+        let payment = seed_supplier_payment(
+            &admin,
+            tenant,
+            user,
+            f.supplier,
+            "PAY-001",
+            "USD",
+            "700.0000",
+            "2026-12-15",
+            "APPROVED",
+        )
+        .await;
+        let invoice = posted_supplier_invoice(
+            &admin,
+            tenant,
+            user,
+            &f,
+            f.supplier,
+            "INV-P-001",
+            "USD",
+            "700.0000",
+        )
+        .await;
+
+        let body = json!({
+            "bank_account_id": f.bank_account,
+            "control_account_id": f.payment_control,
+            "period_id": f.period,
+            "allocations": [{"invoice_id": invoice, "amount": "700.0000"}],
+        });
+
+        let (status, response) = send_json(
+            &settlement_app(runtime.clone()),
+            Method::POST,
+            &format!("/finance/supplier-payments/{payment}/post"),
+            &token,
+            Some("settlement-payment-approved-001"),
+            Some(body),
+        )
+        .await;
+
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(response["status"], "POSTED");
+        assert_eq!(response["allocated_amount"], "700.0000");
+        assert_eq!(response["allocation_count"], 1);
+        let journal_id = Uuid::from_str(
+            response["journal_id"]
+                .as_str()
+                .expect("journal id must be a string"),
+        )
+        .expect("journal id must be a valid uuid");
+
+        let journal_status: String =
+            sqlx::query_scalar("SELECT status FROM journal_entries WHERE id=$1 AND tenant_id=$2")
+                .bind(journal_id)
+                .bind(tenant)
+                .fetch_one(&admin)
+                .await
+                .expect("read settlement journal");
+        assert_eq!(journal_status, "POSTED");
+
+        let lines = sqlx::query(
+            "SELECT account_id, debit::text AS debit, credit::text AS credit FROM journal_lines WHERE tenant_id=$1 AND journal_id=$2 ORDER BY line_number",
+        )
+        .bind(tenant)
+        .bind(journal_id)
+        .fetch_all(&admin)
+        .await
+        .expect("read journal lines");
+        assert_eq!(lines.len(), 2);
+        let mut by_account = HashMap::new();
+        for row in &lines {
+            let account: Uuid = row.get("account_id");
+            let debit: String = row.get("debit");
+            let credit: String = row.get("credit");
+            by_account.insert(account, (debit, credit));
+        }
+        assert_eq!(
+            by_account.get(&f.payment_control),
+            Some(&("700.0000".to_owned(), "0.0000".to_owned()))
+        );
+        assert_eq!(
+            by_account.get(&f.ledger_account),
+            Some(&("0.0000".to_owned(), "700.0000".to_owned()))
+        );
+
+        let payment_status: String =
+            sqlx::query_scalar("SELECT status FROM supplier_payments WHERE id=$1 AND tenant_id=$2")
+                .bind(payment)
+                .bind(tenant)
+                .fetch_one(&admin)
+                .await
+                .expect("read payment");
+        assert_eq!(payment_status, "POSTED");
+        let posted_journal: Option<Uuid> = sqlx::query_scalar(
+            "SELECT posted_journal_id FROM supplier_payments WHERE id=$1 AND tenant_id=$2",
+        )
+        .bind(payment)
+        .bind(tenant)
+        .fetch_one(&admin)
+        .await
+        .expect("read posted journal link");
+        assert_eq!(posted_journal, Some(journal_id));
+
+        identity.finish().await;
+        admin.close().await;
+        runtime.close().await;
+    }
+
+    #[tokio::test]
+    async fn post_supplier_payment_held_returns_409() {
+        let _guard = crate::auth::TEST_AUTH_ENV_LOCK.lock().await;
+        let (admin, runtime) = connect_pools().await;
+        let identity = seed_identity(
+            &admin,
+            "settlement-payment-held",
+            &["finance.supplier_payments.post"],
+        )
+        .await;
+        let tenant = identity.tenant;
+        let user = identity.user;
+        let token = identity.token.clone();
+        let f = seed_settlement_fixture(&admin, tenant, user).await;
+
+        let payment = seed_supplier_payment(
+            &admin,
+            tenant,
+            user,
+            f.supplier,
+            "PAY-002",
+            "USD",
+            "700.0000",
+            "2026-12-15",
+            "HELD",
+        )
+        .await;
+        let invoice = posted_supplier_invoice(
+            &admin,
+            tenant,
+            user,
+            &f,
+            f.supplier,
+            "INV-P-002",
+            "USD",
+            "700.0000",
+        )
+        .await;
+
+        let body = json!({
+            "bank_account_id": f.bank_account,
+            "control_account_id": f.payment_control,
+            "period_id": f.period,
+            "allocations": [{"invoice_id": invoice, "amount": "700.0000"}],
+        });
+
+        let (status, response) = send_json(
+            &settlement_app(runtime.clone()),
+            Method::POST,
+            &format!("/finance/supplier-payments/{payment}/post"),
+            &token,
+            Some("settlement-payment-held-001"),
+            Some(body),
+        )
+        .await;
+
+        assert_eq!(status, StatusCode::CONFLICT);
+        assert_eq!(
+            response["detail"],
+            "payment is on hold and cannot be posted"
+        );
+
+        identity.finish().await;
+        admin.close().await;
+        runtime.close().await;
+    }
+
+    #[tokio::test]
+    async fn post_supplier_payment_rejected_returns_409() {
+        let _guard = crate::auth::TEST_AUTH_ENV_LOCK.lock().await;
+        let (admin, runtime) = connect_pools().await;
+        let identity = seed_identity(
+            &admin,
+            "settlement-payment-rejected",
+            &["finance.supplier_payments.post"],
+        )
+        .await;
+        let tenant = identity.tenant;
+        let user = identity.user;
+        let token = identity.token.clone();
+        let f = seed_settlement_fixture(&admin, tenant, user).await;
+
+        let payment = seed_supplier_payment(
+            &admin,
+            tenant,
+            user,
+            f.supplier,
+            "PAY-003",
+            "USD",
+            "700.0000",
+            "2026-12-15",
+            "REJECTED",
+        )
+        .await;
+        let invoice = posted_supplier_invoice(
+            &admin,
+            tenant,
+            user,
+            &f,
+            f.supplier,
+            "INV-P-003",
+            "USD",
+            "700.0000",
+        )
+        .await;
+
+        let body = json!({
+            "bank_account_id": f.bank_account,
+            "control_account_id": f.payment_control,
+            "period_id": f.period,
+            "allocations": [{"invoice_id": invoice, "amount": "700.0000"}],
+        });
+
+        let (status, response) = send_json(
+            &settlement_app(runtime.clone()),
+            Method::POST,
+            &format!("/finance/supplier-payments/{payment}/post"),
+            &token,
+            Some("settlement-payment-rejected-001"),
+            Some(body),
+        )
+        .await;
+
+        assert_eq!(status, StatusCode::CONFLICT);
+        assert_eq!(
+            response["detail"],
+            "payment was rejected and cannot be posted"
+        );
+
+        identity.finish().await;
+        admin.close().await;
+        runtime.close().await;
+    }
+
+    #[tokio::test]
+    async fn post_supplier_payment_pending_requires_approval_403() {
+        let _guard = crate::auth::TEST_AUTH_ENV_LOCK.lock().await;
+        let (admin, runtime) = connect_pools().await;
+        let identity = seed_identity(
+            &admin,
+            "settlement-payment-pending-rule",
+            &["finance.supplier_payments.post"],
+        )
+        .await;
+        let tenant = identity.tenant;
+        let user = identity.user;
+        let token = identity.token.clone();
+        let f = seed_settlement_fixture(&admin, tenant, user).await;
+
+        seed_ap_payment_approval_rule(&admin, tenant, user, "1.0000", "10000.0000", false).await;
+        let payment = seed_supplier_payment(
+            &admin,
+            tenant,
+            user,
+            f.supplier,
+            "PAY-004",
+            "USD",
+            "700.0000",
+            "2026-12-15",
+            "PENDING",
+        )
+        .await;
+        let invoice = posted_supplier_invoice(
+            &admin,
+            tenant,
+            user,
+            &f,
+            f.supplier,
+            "INV-P-004",
+            "USD",
+            "700.0000",
+        )
+        .await;
+
+        let body = json!({
+            "bank_account_id": f.bank_account,
+            "control_account_id": f.payment_control,
+            "period_id": f.period,
+            "allocations": [{"invoice_id": invoice, "amount": "700.0000"}],
+        });
+
+        let (status, response) = send_json(
+            &settlement_app(runtime.clone()),
+            Method::POST,
+            &format!("/finance/supplier-payments/{payment}/post"),
+            &token,
+            Some("settlement-payment-pending-rule-001"),
+            Some(body),
+        )
+        .await;
+
+        assert_eq!(status, StatusCode::FORBIDDEN);
+        assert_eq!(
+            response["detail"],
+            "payment requires approval before posting"
+        );
+
+        identity.finish().await;
+        admin.close().await;
+        runtime.close().await;
+    }
+
+    #[tokio::test]
+    async fn post_supplier_payment_pending_auto_approves_without_rules() {
+        let _guard = crate::auth::TEST_AUTH_ENV_LOCK.lock().await;
+        let (admin, runtime) = connect_pools().await;
+        let identity = seed_identity(
+            &admin,
+            "settlement-payment-pending-auto",
+            &["finance.supplier_payments.post"],
+        )
+        .await;
+        let tenant = identity.tenant;
+        let user = identity.user;
+        let token = identity.token.clone();
+        let f = seed_settlement_fixture(&admin, tenant, user).await;
+
+        let payment = seed_supplier_payment(
+            &admin,
+            tenant,
+            user,
+            f.supplier,
+            "PAY-005",
+            "USD",
+            "700.0000",
+            "2026-12-15",
+            "PENDING",
+        )
+        .await;
+        let invoice = posted_supplier_invoice(
+            &admin,
+            tenant,
+            user,
+            &f,
+            f.supplier,
+            "INV-P-005",
+            "USD",
+            "700.0000",
+        )
+        .await;
+
+        let body = json!({
+            "bank_account_id": f.bank_account,
+            "control_account_id": f.payment_control,
+            "period_id": f.period,
+            "allocations": [{"invoice_id": invoice, "amount": "700.0000"}],
+        });
+
+        let (status, response) = send_json(
+            &settlement_app(runtime.clone()),
+            Method::POST,
+            &format!("/finance/supplier-payments/{payment}/post"),
+            &token,
+            Some("settlement-payment-pending-auto-001"),
+            Some(body),
+        )
+        .await;
+
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(response["status"], "POSTED");
+
+        identity.finish().await;
+        admin.close().await;
+        runtime.close().await;
+    }
+}

@@ -2223,3 +2223,803 @@ mod reconciliation_repair_tests {
         identity.finish().await;
     }
 }
+
+#[cfg(test)]
+mod reservation_route_tests {
+    use super::routes;
+    use crate::{
+        AppState,
+        test_support::{
+            connect_pools, seed_identity, seed_stock_balance, seed_stock_reservation, send_json,
+        },
+    };
+    use axum::{
+        Router,
+        http::{Method, StatusCode},
+    };
+    use serde_json::{Value, json};
+    use sqlx::PgPool;
+    use uuid::Uuid;
+
+    async fn fetch_balances(app: &Router, token: &str) -> Value {
+        let (status, body) = send_json(
+            app,
+            Method::GET,
+            "/inventory/stock/balances",
+            token,
+            None,
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        body
+    }
+
+    fn balance_row(balances: &Value, warehouse: Uuid, item: Uuid) -> &Value {
+        balances
+            .as_array()
+            .expect("stock balances response is a JSON array")
+            .iter()
+            .find(|row| row["warehouse_id"] == json!(warehouse) && row["item_id"] == json!(item))
+            .expect("stock balance row for the seeded warehouse and item")
+    }
+
+    async fn reservation_status(admin: &PgPool, id: Uuid) -> String {
+        sqlx::query_scalar::<_, String>("SELECT status FROM stock_reservations WHERE id=$1")
+            .bind(id)
+            .fetch_one(admin)
+            .await
+            .expect("read stock reservation status")
+    }
+
+    async fn count_action_audits(
+        admin: &PgPool,
+        tenant: Uuid,
+        action: &str,
+        entity_id: Uuid,
+    ) -> i64 {
+        sqlx::query_scalar::<_, i64>(
+            "SELECT count(*) FROM audit_events WHERE tenant_id=$1 AND action=$2 AND entity_id=$3",
+        )
+        .bind(tenant)
+        .bind(action)
+        .bind(entity_id.to_string())
+        .fetch_one(admin)
+        .await
+        .expect("count audit events for the reservation action")
+    }
+
+    fn reserve_payload(warehouse: Uuid, item: Uuid, reference_id: &str, quantity: &str) -> Value {
+        json!({
+            "warehouse_id": warehouse,
+            "item_id": item,
+            "reference_type": "SALES_ORDER",
+            "reference_id": reference_id,
+            "quantity": quantity,
+        })
+    }
+
+    async fn seed_active_warehouse_and_item(
+        admin: &PgPool,
+        tenant: Uuid,
+        warehouse: Uuid,
+        item: Uuid,
+    ) {
+        sqlx::query(
+            "INSERT INTO warehouses(id,tenant_id,code,name,is_active) VALUES($1,$2,$3,$4,true)",
+        )
+        .bind(warehouse)
+        .bind(tenant)
+        .bind("WH-RESERVE-TEST")
+        .bind("Reserve test warehouse")
+        .execute(admin)
+        .await
+        .expect("seed active warehouse");
+        sqlx::query("INSERT INTO inventory_items(id,tenant_id,sku,name,base_uom,is_active) VALUES($1,$2,$3,$4,'EA',true)")
+            .bind(item)
+            .bind(tenant)
+            .bind("SKU-RESERVE-TEST")
+            .bind("Reserve test item")
+            .execute(admin)
+            .await
+            .expect("seed active item");
+    }
+
+    #[tokio::test]
+    async fn reserve_release_consume_lifecycle_records_balance_changes_and_audits() {
+        let _guard = crate::auth::TEST_AUTH_ENV_LOCK.lock().await;
+        let (admin, runtime) = connect_pools().await;
+        let identity = seed_identity(
+            &admin,
+            "inventory-reservation-lifecycle",
+            &[
+                "inventory.stock.reserve",
+                "inventory.stock.release",
+                "inventory.stock.consume",
+                "inventory.stock.read",
+            ],
+        )
+        .await;
+        let tenant = identity.tenant;
+        let token = identity.token.clone();
+        let warehouse = Uuid::new_v4();
+        let item = Uuid::new_v4();
+        seed_active_warehouse_and_item(&admin, tenant, warehouse, item).await;
+        seed_stock_balance(&admin, tenant, warehouse, item, "10", "0").await;
+
+        let app = Router::new().merge(routes()).with_state(AppState {
+            database: Some(runtime.clone()),
+            ..AppState::default()
+        });
+
+        // --- first reserve ---
+        let (reserve_status, reserved) = send_json(
+            &app,
+            Method::POST,
+            "/inventory/stock/reservations",
+            &token,
+            Some("reserve-lifecycle-001"),
+            Some(reserve_payload(warehouse, item, "SO-LIFE-1", "4")),
+        )
+        .await;
+        assert_eq!(reserve_status, StatusCode::CREATED);
+        assert_eq!(reserved["status"], "ACTIVE");
+        assert_eq!(reserved["quantity"], "4");
+        let reservation_id =
+            Uuid::parse_str(reserved["id"].as_str().expect("reservation id is a string"))
+                .expect("reservation id is a valid uuid");
+
+        let balances = fetch_balances(&app, &token).await;
+        let balance = balance_row(&balances, warehouse, item);
+        assert_eq!(balance["quantity_on_hand"], json!("10.0000"));
+        assert_eq!(balance["quantity_reserved"], json!("4.0000"));
+        assert_eq!(
+            count_action_audits(&admin, tenant, "stock.reserved", reservation_id).await,
+            1,
+            "reserving stock must write one audit event"
+        );
+
+        // idempotency: identical key and payload replays the same reservation
+        let (reserve_replay_status, reserve_replayed) = send_json(
+            &app,
+            Method::POST,
+            "/inventory/stock/reservations",
+            &token,
+            Some("reserve-lifecycle-001"),
+            Some(reserve_payload(warehouse, item, "SO-LIFE-1", "4")),
+        )
+        .await;
+        assert_eq!(reserve_replay_status, StatusCode::CREATED);
+        assert_eq!(reserve_replayed["id"], json!(reservation_id));
+
+        // identical key with a different payload conflicts
+        let (reserve_conflict_status, _) = send_json(
+            &app,
+            Method::POST,
+            "/inventory/stock/reservations",
+            &token,
+            Some("reserve-lifecycle-001"),
+            Some(reserve_payload(warehouse, item, "SO-LIFE-1", "5")),
+        )
+        .await;
+        assert_eq!(reserve_conflict_status, StatusCode::CONFLICT);
+
+        // --- release ---
+        let release_uri = format!("/inventory/stock/reservations/{reservation_id}/release");
+        let (release_status, released) = send_json(
+            &app,
+            Method::POST,
+            &release_uri,
+            &token,
+            Some("release-lifecycle-001"),
+            None,
+        )
+        .await;
+        assert_eq!(release_status, StatusCode::OK);
+        assert_eq!(released["status"], "RELEASED");
+
+        let (release_replay_status, _) = send_json(
+            &app,
+            Method::POST,
+            &release_uri,
+            &token,
+            Some("release-lifecycle-001"),
+            None,
+        )
+        .await;
+        assert_eq!(release_replay_status, StatusCode::OK);
+
+        let balances = fetch_balances(&app, &token).await;
+        let balance = balance_row(&balances, warehouse, item);
+        assert_eq!(balance["quantity_on_hand"], json!("10.0000"));
+        assert_eq!(balance["quantity_reserved"], json!("0.0000"));
+        assert_eq!(
+            count_action_audits(&admin, tenant, "stock.reservation_released", reservation_id).await,
+            1,
+            "releasing the reservation must write one audit event"
+        );
+
+        // --- second reserve, then consume ---
+        let (reserve2_status, reserved2) = send_json(
+            &app,
+            Method::POST,
+            "/inventory/stock/reservations",
+            &token,
+            Some("reserve-lifecycle-002"),
+            Some(reserve_payload(warehouse, item, "SO-LIFE-2", "3")),
+        )
+        .await;
+        assert_eq!(reserve2_status, StatusCode::CREATED);
+        assert_eq!(reserved2["status"], "ACTIVE");
+        let reservation_id_2 = Uuid::parse_str(
+            reserved2["id"]
+                .as_str()
+                .expect("second reservation id is a string"),
+        )
+        .expect("second reservation id is a valid uuid");
+
+        let balances = fetch_balances(&app, &token).await;
+        let balance = balance_row(&balances, warehouse, item);
+        assert_eq!(balance["quantity_reserved"], json!("3.0000"));
+
+        let consume_uri = format!("/inventory/stock/reservations/{reservation_id_2}/consume");
+        let (consume_status, consumed) = send_json(
+            &app,
+            Method::POST,
+            &consume_uri,
+            &token,
+            Some("consume-lifecycle-001"),
+            None,
+        )
+        .await;
+        assert_eq!(consume_status, StatusCode::OK);
+        assert_eq!(consumed["status"], "CONSUMED");
+
+        let balances = fetch_balances(&app, &token).await;
+        let balance = balance_row(&balances, warehouse, item);
+        assert_eq!(balance["quantity_on_hand"], json!("7.0000"));
+        assert_eq!(balance["quantity_reserved"], json!("0.0000"));
+
+        let consumption_movements: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM stock_movements WHERE tenant_id=$1 AND warehouse_id=$2 AND item_id=$3 AND movement_type='RESERVATION_CONSUMPTION'",
+        )
+        .bind(tenant)
+        .bind(warehouse)
+        .bind(item)
+        .fetch_one(&admin)
+        .await
+        .expect("count reservation consumption movements");
+        assert_eq!(
+            consumption_movements, 1,
+            "consuming the reservation must write a consumption movement"
+        );
+        assert_eq!(
+            count_action_audits(
+                &admin,
+                tenant,
+                "stock.reservation_consumed",
+                reservation_id_2
+            )
+            .await,
+            1,
+            "consuming the reservation must write one audit event"
+        );
+        assert_eq!(
+            reservation_status(&admin, reservation_id).await,
+            "RELEASED",
+            "first reservation must remain released"
+        );
+
+        identity.finish().await;
+        admin.close().await;
+        runtime.close().await;
+    }
+
+    #[tokio::test]
+    async fn concurrent_reserve_stock_against_limited_on_hand_allows_exactly_one() {
+        let _guard = crate::auth::TEST_AUTH_ENV_LOCK.lock().await;
+        let (admin, runtime) = connect_pools().await;
+        let identity = seed_identity(
+            &admin,
+            "inventory-concurrent-reserve",
+            &["inventory.stock.reserve", "inventory.stock.read"],
+        )
+        .await;
+        let tenant = identity.tenant;
+        let token = identity.token.clone();
+        let warehouse = Uuid::new_v4();
+        let item = Uuid::new_v4();
+        seed_active_warehouse_and_item(&admin, tenant, warehouse, item).await;
+        seed_stock_balance(&admin, tenant, warehouse, item, "5", "0").await;
+
+        let app = Router::new().merge(routes()).with_state(AppState {
+            database: Some(runtime.clone()),
+            ..AppState::default()
+        });
+
+        let payload_1 = json!({
+            "warehouse_id": warehouse,
+            "item_id": item,
+            "reference_type": "TRANSFER",
+            "reference_id": format!("CONC-RES-1-{}", Uuid::new_v4().simple()),
+            "quantity": "3",
+        });
+        let payload_2 = json!({
+            "warehouse_id": warehouse,
+            "item_id": item,
+            "reference_type": "TRANSFER",
+            "reference_id": format!("CONC-RES-2-{}", Uuid::new_v4().simple()),
+            "quantity": "3",
+        });
+
+        let (first, second) = tokio::join!(
+            send_json(
+                &app,
+                Method::POST,
+                "/inventory/stock/reservations",
+                &token,
+                Some("conc-reserve-1"),
+                Some(payload_1)
+            ),
+            send_json(
+                &app,
+                Method::POST,
+                "/inventory/stock/reservations",
+                &token,
+                Some("conc-reserve-2"),
+                Some(payload_2)
+            ),
+        );
+
+        let statuses = [first.0, second.0];
+        let created = statuses
+            .iter()
+            .filter(|status| **status == StatusCode::CREATED)
+            .count();
+        let rejected = statuses
+            .iter()
+            .filter(|status| **status == StatusCode::CONFLICT)
+            .count();
+        assert_eq!(
+            created, 1,
+            "exactly one concurrent reserve must succeed, got statuses {statuses:?}"
+        );
+        assert_eq!(rejected, 1, "the other concurrent reserve must be rejected");
+
+        let active: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM stock_reservations WHERE tenant_id=$1 AND warehouse_id=$2 AND item_id=$3 AND status='ACTIVE'",
+        )
+        .bind(tenant)
+        .bind(warehouse)
+        .bind(item)
+        .fetch_one(&admin)
+        .await
+        .expect("count active reservations after the concurrent reserve");
+        assert_eq!(
+            active, 1,
+            "exactly one reservation row must survive the concurrent reserve"
+        );
+
+        let reserved: String = sqlx::query_scalar(
+            "SELECT quantity_reserved::text FROM stock_balances WHERE tenant_id=$1 AND warehouse_id=$2 AND item_id=$3",
+        )
+        .bind(tenant)
+        .bind(warehouse)
+        .bind(item)
+        .fetch_one(&admin)
+        .await
+        .expect("read reserved balance after the concurrent reserve");
+        assert_eq!(
+            reserved, "3.0000",
+            "only the winning reservation quantity must be reserved"
+        );
+
+        identity.finish().await;
+        admin.close().await;
+        runtime.close().await;
+    }
+
+    #[tokio::test]
+    async fn concurrent_release_and_consume_against_same_reservation_allows_exactly_one() {
+        let _guard = crate::auth::TEST_AUTH_ENV_LOCK.lock().await;
+        let (admin, runtime) = connect_pools().await;
+        let identity = seed_identity(
+            &admin,
+            "inventory-concurrent-release-consume",
+            &[
+                "inventory.stock.reserve",
+                "inventory.stock.release",
+                "inventory.stock.consume",
+                "inventory.stock.read",
+            ],
+        )
+        .await;
+        let tenant = identity.tenant;
+        let user = identity.user;
+        let token = identity.token.clone();
+        let warehouse = Uuid::new_v4();
+        let item = Uuid::new_v4();
+        seed_active_warehouse_and_item(&admin, tenant, warehouse, item).await;
+        seed_stock_balance(&admin, tenant, warehouse, item, "10", "0").await;
+        let reservation_id = seed_stock_reservation(
+            &admin,
+            tenant,
+            warehouse,
+            item,
+            "SALES_ORDER",
+            "SO-CONC-1",
+            "4",
+            "ACTIVE",
+            user,
+        )
+        .await;
+
+        let app = Router::new().merge(routes()).with_state(AppState {
+            database: Some(runtime.clone()),
+            ..AppState::default()
+        });
+
+        let release_uri = format!("/inventory/stock/reservations/{reservation_id}/release");
+        let consume_uri = format!("/inventory/stock/reservations/{reservation_id}/consume");
+
+        let (release_result, consume_result) = tokio::join!(
+            send_json(
+                &app,
+                Method::POST,
+                &release_uri,
+                &token,
+                Some("conc-release-1"),
+                None
+            ),
+            send_json(
+                &app,
+                Method::POST,
+                &consume_uri,
+                &token,
+                Some("conc-consume-1"),
+                None
+            ),
+        );
+
+        let statuses = [release_result.0, consume_result.0];
+        let ok = statuses
+            .iter()
+            .filter(|status| **status == StatusCode::OK)
+            .count();
+        let rejected = statuses
+            .iter()
+            .filter(|status| **status == StatusCode::CONFLICT)
+            .count();
+        assert_eq!(
+            ok, 1,
+            "exactly one of concurrent release/consume must succeed, got statuses {statuses:?}"
+        );
+        assert_eq!(
+            rejected, 1,
+            "the loser must see the reservation as no longer active"
+        );
+
+        let rejected_body = if release_result.0 == StatusCode::CONFLICT {
+            release_result.1
+        } else {
+            consume_result.1
+        };
+        assert_eq!(
+            rejected_body["detail"], "active reservation not found",
+            "the rejected transition must report the active reservation as missing"
+        );
+
+        let status = reservation_status(&admin, reservation_id).await;
+        assert!(
+            status == "RELEASED" || status == "CONSUMED",
+            "the winning transition must leave the reservation terminal, got {status}"
+        );
+
+        let reserved: String = sqlx::query_scalar(
+            "SELECT quantity_reserved::text FROM stock_balances WHERE tenant_id=$1 AND warehouse_id=$2 AND item_id=$3",
+        )
+        .bind(tenant)
+        .bind(warehouse)
+        .bind(item)
+        .fetch_one(&admin)
+        .await
+        .expect("read reserved balance after the concurrent release/consume");
+        assert_eq!(
+            reserved, "0.0000",
+            "both terminal transitions clear the reserved quantity"
+        );
+
+        let transition_audits: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM audit_events WHERE tenant_id=$1 AND action IN ($2,$3) AND entity_id=$4",
+        )
+        .bind(tenant)
+        .bind("stock.reservation_released")
+        .bind("stock.reservation_consumed")
+        .bind(reservation_id.to_string())
+        .fetch_one(&admin)
+        .await
+        .expect("count release/consume audit events");
+        assert_eq!(
+            transition_audits, 1,
+            "exactly one terminal audit event must be written"
+        );
+
+        let consumption_movements: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM stock_movements WHERE tenant_id=$1 AND warehouse_id=$2 AND item_id=$3 AND movement_type='RESERVATION_CONSUMPTION'",
+        )
+        .bind(tenant)
+        .bind(warehouse)
+        .bind(item)
+        .fetch_one(&admin)
+        .await
+        .expect("count consumption movements");
+        let on_hand: String = sqlx::query_scalar(
+            "SELECT quantity_on_hand::text FROM stock_balances WHERE tenant_id=$1 AND warehouse_id=$2 AND item_id=$3",
+        )
+        .bind(tenant)
+        .bind(warehouse)
+        .bind(item)
+        .fetch_one(&admin)
+        .await
+        .expect("read on-hand balance after the concurrent release/consume");
+        if status == "CONSUMED" {
+            assert_eq!(
+                consumption_movements, 1,
+                "consumption must write a stock movement"
+            );
+            assert_eq!(on_hand, "6.0000", "consumption must reduce on-hand stock");
+        } else {
+            assert_eq!(
+                consumption_movements, 0,
+                "release must not write a stock movement"
+            );
+            assert_eq!(on_hand, "10.0000", "release must not reduce on-hand stock");
+        }
+
+        identity.finish().await;
+        admin.close().await;
+        runtime.close().await;
+    }
+
+    #[tokio::test]
+    async fn reserve_stock_rejects_inactive_warehouse_or_item_via_routes() {
+        let _guard = crate::auth::TEST_AUTH_ENV_LOCK.lock().await;
+        let (admin, runtime) = connect_pools().await;
+        let identity = seed_identity(
+            &admin,
+            "inventory-reserve-reject",
+            &["inventory.stock.reserve", "inventory.stock.read"],
+        )
+        .await;
+        let tenant = identity.tenant;
+        let token = identity.token.clone();
+        let active_warehouse = Uuid::new_v4();
+        let inactive_warehouse = Uuid::new_v4();
+        let active_item = Uuid::new_v4();
+        let inactive_item = Uuid::new_v4();
+
+        sqlx::query(
+            "INSERT INTO warehouses(id,tenant_id,code,name,is_active) VALUES($1,$2,$3,$4,false)",
+        )
+        .bind(inactive_warehouse)
+        .bind(tenant)
+        .bind("WH-INACTIVE")
+        .bind("Inactive warehouse")
+        .execute(&admin)
+        .await
+        .expect("seed inactive warehouse");
+        sqlx::query(
+            "INSERT INTO warehouses(id,tenant_id,code,name,is_active) VALUES($1,$2,$3,$4,true)",
+        )
+        .bind(active_warehouse)
+        .bind(tenant)
+        .bind("WH-ACTIVE")
+        .bind("Active warehouse")
+        .execute(&admin)
+        .await
+        .expect("seed active warehouse");
+        sqlx::query("INSERT INTO inventory_items(id,tenant_id,sku,name,base_uom,is_active) VALUES($1,$2,$3,$4,'EA',false)")
+            .bind(inactive_item)
+            .bind(tenant)
+            .bind("SKU-INACTIVE")
+            .bind("Inactive item")
+            .execute(&admin)
+            .await
+            .expect("seed inactive item");
+        sqlx::query("INSERT INTO inventory_items(id,tenant_id,sku,name,base_uom,is_active) VALUES($1,$2,$3,$4,'EA',true)")
+            .bind(active_item)
+            .bind(tenant)
+            .bind("SKU-ACTIVE")
+            .bind("Active item")
+            .execute(&admin)
+            .await
+            .expect("seed active item");
+        seed_stock_balance(&admin, tenant, active_warehouse, active_item, "10", "0").await;
+
+        let app = Router::new().merge(routes()).with_state(AppState {
+            database: Some(runtime.clone()),
+            ..AppState::default()
+        });
+
+        let cases = vec![
+            ("inactive warehouse", inactive_warehouse, active_item),
+            ("inactive item", active_warehouse, inactive_item),
+            ("unknown warehouse and item", Uuid::new_v4(), Uuid::new_v4()),
+        ];
+        for (label, warehouse_id, item_id) in cases {
+            let key = format!("reserve-reject-{label}-{}", Uuid::new_v4().simple());
+            let reference_id = format!("REJ-{label}-{}", Uuid::new_v4().simple());
+            let (status, body) = send_json(
+                &app,
+                Method::POST,
+                "/inventory/stock/reservations",
+                &token,
+                Some(&key),
+                Some(reserve_payload(warehouse_id, item_id, &reference_id, "4")),
+            )
+            .await;
+            assert_eq!(
+                status,
+                StatusCode::CONFLICT,
+                "{label} reserve must be rejected"
+            );
+            assert_eq!(
+                body["detail"], "warehouse or item is inactive or unavailable",
+                "{label} detail must explain the rejection"
+            );
+        }
+
+        // an active warehouse and item still reserve normally
+        let (ok_status, created) = send_json(
+            &app,
+            Method::POST,
+            "/inventory/stock/reservations",
+            &token,
+            Some("reserve-active-001"),
+            Some(reserve_payload(
+                active_warehouse,
+                active_item,
+                "REJ-ACTIVE-1",
+                "4",
+            )),
+        )
+        .await;
+        assert_eq!(ok_status, StatusCode::CREATED);
+        assert_eq!(created["status"], "ACTIVE");
+
+        identity.finish().await;
+        admin.close().await;
+        runtime.close().await;
+    }
+
+    #[tokio::test]
+    async fn rejected_reserve_rolls_back_without_orphaned_rows() {
+        let _guard = crate::auth::TEST_AUTH_ENV_LOCK.lock().await;
+        let (admin, runtime) = connect_pools().await;
+        let identity = seed_identity(
+            &admin,
+            "inventory-reserve-rollback",
+            &["inventory.stock.reserve", "inventory.stock.read"],
+        )
+        .await;
+        let tenant = identity.tenant;
+        let token = identity.token.clone();
+        let warehouse = Uuid::new_v4();
+        let item = Uuid::new_v4();
+        seed_active_warehouse_and_item(&admin, tenant, warehouse, item).await;
+        seed_stock_balance(&admin, tenant, warehouse, item, "10", "0").await;
+
+        let app = Router::new().merge(routes()).with_state(AppState {
+            database: Some(runtime.clone()),
+            ..AppState::default()
+        });
+
+        let oversold_reference = "REJ-OVER-1";
+        let (reject_status, _) = send_json(
+            &app,
+            Method::POST,
+            "/inventory/stock/reservations",
+            &token,
+            Some("reserve-rollback-001"),
+            Some(reserve_payload(warehouse, item, oversold_reference, "11")),
+        )
+        .await;
+        assert_eq!(reject_status, StatusCode::CONFLICT);
+
+        let reservation_rows: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM stock_reservations WHERE tenant_id=$1 AND reference_id=$2",
+        )
+        .bind(tenant)
+        .bind(oversold_reference)
+        .fetch_one(&admin)
+        .await
+        .expect("count reservation rows left by the rejected reserve");
+        assert_eq!(
+            reservation_rows, 0,
+            "a rejected reserve must not insert a reservation row"
+        );
+
+        let reserved: String = sqlx::query_scalar(
+            "SELECT quantity_reserved::text FROM stock_balances WHERE tenant_id=$1 AND warehouse_id=$2 AND item_id=$3",
+        )
+        .bind(tenant)
+        .bind(warehouse)
+        .bind(item)
+        .fetch_one(&admin)
+        .await
+        .expect("read reserved balance after the rejected reserve");
+        assert_eq!(
+            reserved, "0.0000",
+            "a rejected reserve must not change the reserved balance"
+        );
+
+        let reserve_audits: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM audit_events WHERE tenant_id=$1 AND action='stock.reserved'",
+        )
+        .bind(tenant)
+        .fetch_one(&admin)
+        .await
+        .expect("count reserve audit events after the rejected reserve");
+        assert_eq!(
+            reserve_audits, 0,
+            "a rejected reserve must not write an audit event"
+        );
+
+        // the rejected attempt leaves no poisoned state: a valid reserve succeeds next
+        let (ok_status, created) = send_json(
+            &app,
+            Method::POST,
+            "/inventory/stock/reservations",
+            &token,
+            Some("reserve-rollback-002"),
+            Some(reserve_payload(warehouse, item, "REJ-OK-1", "4")),
+        )
+        .await;
+        assert_eq!(ok_status, StatusCode::CREATED);
+        assert_eq!(created["status"], "ACTIVE");
+        let _reservation_id =
+            Uuid::parse_str(created["id"].as_str().expect("reservation id is a string"))
+                .expect("reservation id is a valid uuid");
+
+        let active: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM stock_reservations WHERE tenant_id=$1 AND warehouse_id=$2 AND item_id=$3 AND status='ACTIVE'",
+        )
+        .bind(tenant)
+        .bind(warehouse)
+        .bind(item)
+        .fetch_one(&admin)
+        .await
+        .expect("count active reservations after the valid reserve");
+        assert_eq!(active, 1);
+
+        // acting on an unknown reservation is rejected without side effects
+        let unknown = Uuid::new_v4();
+        let (release_status, release_body) = send_json(
+            &app,
+            Method::POST,
+            &format!("/inventory/stock/reservations/{unknown}/release"),
+            &token,
+            Some("release-unknown-001"),
+            None,
+        )
+        .await;
+        assert_eq!(release_status, StatusCode::CONFLICT);
+        assert_eq!(release_body["detail"], "active reservation not found");
+
+        let release_audits: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM audit_events WHERE tenant_id=$1 AND action='stock.reservation_released'",
+        )
+        .bind(tenant)
+        .fetch_one(&admin)
+        .await
+        .expect("count release audit events after the rejected unknown release");
+        assert_eq!(
+            release_audits, 0,
+            "a rejected release must not write an audit event"
+        );
+
+        identity.finish().await;
+        admin.close().await;
+        runtime.close().await;
+    }
+}

@@ -755,3 +755,1295 @@ mod tests {
         runtime.close().await;
     }
 }
+
+#[cfg(test)]
+mod goods_receipt_lifecycle_tests {
+    use super::routes;
+    use crate::auth::TEST_AUTH_ENV_LOCK;
+    use crate::test_support::{connect_pools, seed_identity, send_json};
+    use axum::{
+        Router,
+        http::{Method, StatusCode},
+    };
+    use serde_json::{Value, json};
+    use sqlx::PgPool;
+    use uuid::Uuid;
+
+    struct Fixture {
+        warehouse: Uuid,
+        item: Uuid,
+        order: Uuid,
+        line: Uuid,
+    }
+
+    async fn seed_fixture(
+        admin: &PgPool,
+        tenant: Uuid,
+        user: Uuid,
+        ordered: &str,
+        status: &str,
+        warehouse_active: bool,
+        item_active: bool,
+    ) -> Fixture {
+        let warehouse = Uuid::new_v4();
+        let item = Uuid::new_v4();
+        let supplier = Uuid::new_v4();
+        let order = Uuid::new_v4();
+        let line = Uuid::new_v4();
+
+        sqlx::query(
+            "INSERT INTO warehouses(id,tenant_id,code,name,is_active)
+             VALUES($1,$2,$3,'Procurement warehouse',$4)",
+        )
+        .bind(warehouse)
+        .bind(tenant)
+        .bind(format!("WH-{}", warehouse.simple()))
+        .bind(warehouse_active)
+        .execute(admin)
+        .await
+        .expect("seed warehouse fixture");
+
+        sqlx::query(
+            "INSERT INTO inventory_items(id,tenant_id,sku,name,base_uom,is_active)
+             VALUES($1,$2,$3,'Component','EA',$4)",
+        )
+        .bind(item)
+        .bind(tenant)
+        .bind(format!("SKU-{}", item.simple()))
+        .bind(item_active)
+        .execute(admin)
+        .await
+        .expect("seed inventory item fixture");
+
+        sqlx::query(
+            "INSERT INTO suppliers(id,tenant_id,code,name)
+             VALUES($1,$2,$3,'Fixture supplier')",
+        )
+        .bind(supplier)
+        .bind(tenant)
+        .bind(format!("SUP-{}", supplier.simple()))
+        .execute(admin)
+        .await
+        .expect("seed supplier fixture");
+
+        sqlx::query(
+            "INSERT INTO purchase_orders
+             (id,tenant_id,supplier_id,order_number,currency,status,created_by)
+             VALUES($1,$2,$3,$4,'MMK',$5,$6)",
+        )
+        .bind(order)
+        .bind(tenant)
+        .bind(supplier)
+        .bind(format!("PO-{}", order.simple()))
+        .bind(status)
+        .bind(user)
+        .execute(admin)
+        .await
+        .expect("seed purchase order fixture");
+
+        sqlx::query(
+            "INSERT INTO purchase_order_lines
+             (id,tenant_id,purchase_order_id,line_number,item_id,description,quantity_ordered,unit_price)
+             VALUES($1,$2,$3,1,$4,'Fixture component',$5::numeric,'4.50'::numeric)",
+        )
+        .bind(line)
+        .bind(tenant)
+        .bind(order)
+        .bind(item)
+        .bind(ordered)
+        .execute(admin)
+        .await
+        .expect("seed purchase order line fixture");
+
+        Fixture {
+            warehouse,
+            item,
+            order,
+            line,
+        }
+    }
+
+    async fn seed_foreign_tenant(admin: &PgPool) -> (Uuid, Uuid) {
+        let tenant = Uuid::new_v4();
+        let user = Uuid::new_v4();
+
+        sqlx::query("INSERT INTO tenants(id,name,slug) VALUES($1,'Foreign procurement tenant',$2)")
+            .bind(tenant)
+            .bind(format!("foreign-{tenant}"))
+            .execute(admin)
+            .await
+            .expect("seed foreign tenant");
+
+        sqlx::query(
+            "INSERT INTO users(id,tenant_id,email,password_hash,display_name)
+             VALUES($1,$2,$3,'test-only','Foreign fixture user')",
+        )
+        .bind(user)
+        .bind(tenant)
+        .bind(format!("{user}@example.test"))
+        .execute(admin)
+        .await
+        .expect("seed foreign user");
+
+        (tenant, user)
+    }
+
+    fn receipt_payload(
+        order: Uuid,
+        line: Uuid,
+        warehouse: Uuid,
+        quantity: &str,
+        receipt_number: &str,
+    ) -> Value {
+        json!({
+            "purchase_order_id": order,
+            "receipt_number": receipt_number,
+            "lines": [{
+                "purchase_order_line_id": line,
+                "warehouse_id": warehouse,
+                "quantity": quantity
+            }]
+        })
+    }
+
+    async fn warm_oidc(app: &Router, token: &str) -> Value {
+        let (status, body) = send_json(
+            app,
+            Method::GET,
+            "/procurement/goods-receipts",
+            token,
+            None,
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(body.is_array(), "goods receipt list must be a JSON array");
+        body
+    }
+
+    async fn idempotency_count(admin: &PgPool, tenant: Uuid, key: &str) -> i64 {
+        sqlx::query_scalar::<_, i64>(
+            "SELECT count(*) FROM idempotency_keys WHERE tenant_id=$1 AND key=$2",
+        )
+        .bind(tenant)
+        .bind(key)
+        .fetch_one(admin)
+        .await
+        .expect("count idempotency keys")
+    }
+
+    #[derive(Debug, PartialEq, Eq)]
+    struct Snapshot {
+        receipts: i64,
+        receipt_lines: i64,
+        movements: i64,
+        movement_quantity_sum: String,
+        balance_rows: i64,
+        line_received: String,
+        order_status: String,
+        receipt_audits: i64,
+        idempotency_rows: i64,
+        balance_on_hand: Option<String>,
+        balance_reserved: Option<String>,
+    }
+
+    async fn snapshot(admin: &PgPool, tenant: Uuid, fixture: &Fixture) -> Snapshot {
+        let receipts =
+            sqlx::query_scalar::<_, i64>("SELECT count(*) FROM goods_receipts WHERE tenant_id=$1")
+                .bind(tenant)
+                .fetch_one(admin)
+                .await
+                .expect("count goods receipts");
+
+        let receipt_lines = sqlx::query_scalar::<_, i64>(
+            "SELECT count(*) FROM goods_receipt_lines WHERE tenant_id=$1",
+        )
+        .bind(tenant)
+        .fetch_one(admin)
+        .await
+        .expect("count goods receipt lines");
+
+        let movements =
+            sqlx::query_scalar::<_, i64>("SELECT count(*) FROM stock_movements WHERE tenant_id=$1")
+                .bind(tenant)
+                .fetch_one(admin)
+                .await
+                .expect("count stock movements");
+
+        let movement_quantity_sum = sqlx::query_scalar::<_, String>(
+            "SELECT COALESCE(SUM(quantity),0)::numeric(20,4)::text
+             FROM stock_movements WHERE tenant_id=$1",
+        )
+        .bind(tenant)
+        .fetch_one(admin)
+        .await
+        .expect("sum stock movement quantities");
+
+        let balance_rows =
+            sqlx::query_scalar::<_, i64>("SELECT count(*) FROM stock_balances WHERE tenant_id=$1")
+                .bind(tenant)
+                .fetch_one(admin)
+                .await
+                .expect("count stock balances");
+
+        let line_received = sqlx::query_scalar::<_, String>(
+            "SELECT quantity_received::text
+             FROM purchase_order_lines WHERE tenant_id=$1 AND id=$2",
+        )
+        .bind(tenant)
+        .bind(fixture.line)
+        .fetch_one(admin)
+        .await
+        .expect("read purchase order line received quantity");
+
+        let order_status = sqlx::query_scalar::<_, String>(
+            "SELECT status FROM purchase_orders WHERE tenant_id=$1 AND id=$2",
+        )
+        .bind(tenant)
+        .bind(fixture.order)
+        .fetch_one(admin)
+        .await
+        .expect("read purchase order status");
+
+        let receipt_audits = sqlx::query_scalar::<_, i64>(
+            "SELECT count(*) FROM audit_events
+             WHERE tenant_id=$1 AND action='goods_receipt.posted'",
+        )
+        .bind(tenant)
+        .fetch_one(admin)
+        .await
+        .expect("count goods receipt audits");
+
+        let idempotency_rows = sqlx::query_scalar::<_, i64>(
+            "SELECT count(*) FROM idempotency_keys WHERE tenant_id=$1",
+        )
+        .bind(tenant)
+        .fetch_one(admin)
+        .await
+        .expect("count idempotency rows");
+
+        let balance_on_hand = sqlx::query_scalar::<_, String>(
+            "SELECT quantity_on_hand::text FROM stock_balances
+             WHERE tenant_id=$1 AND warehouse_id=$2 AND item_id=$3",
+        )
+        .bind(tenant)
+        .bind(fixture.warehouse)
+        .bind(fixture.item)
+        .fetch_optional(admin)
+        .await
+        .expect("read stock balance on hand");
+
+        let balance_reserved = sqlx::query_scalar::<_, String>(
+            "SELECT quantity_reserved::text FROM stock_balances
+             WHERE tenant_id=$1 AND warehouse_id=$2 AND item_id=$3",
+        )
+        .bind(tenant)
+        .bind(fixture.warehouse)
+        .bind(fixture.item)
+        .fetch_optional(admin)
+        .await
+        .expect("read stock balance reserved");
+
+        Snapshot {
+            receipts,
+            receipt_lines,
+            movements,
+            movement_quantity_sum,
+            balance_rows,
+            line_received,
+            order_status,
+            receipt_audits,
+            idempotency_rows,
+            balance_on_hand,
+            balance_reserved,
+        }
+    }
+
+    #[tokio::test]
+    async fn goods_receipt_posts_stock_balance_audit_replays_idempotency_and_rejects_cumulative_over_receipt()
+     {
+        let _guard = TEST_AUTH_ENV_LOCK.lock().await;
+        let (admin, runtime) = connect_pools().await;
+        let identity = seed_identity(
+            &admin,
+            "procurement-gr-lifecycle",
+            &[
+                "procurement.goods_receipts.post",
+                "procurement.goods_receipts.read",
+            ],
+        )
+        .await;
+        let tenant = identity.tenant;
+        let user = identity.user;
+        let token = identity.token.clone();
+        let fixture = seed_fixture(&admin, tenant, user, "10", "APPROVED", true, true).await;
+        let app = Router::new().merge(routes()).with_state(crate::AppState {
+            database: Some(runtime.clone()),
+            ..crate::AppState::default()
+        });
+
+        let initial_list = warm_oidc(&app, &token).await;
+        assert_eq!(initial_list, json!([]));
+
+        let receipt_number_1 = format!("GR-1-{}", Uuid::new_v4().simple());
+        let first_payload = receipt_payload(
+            fixture.order,
+            fixture.line,
+            fixture.warehouse,
+            "6",
+            &receipt_number_1,
+        );
+        let (first_status, first_receipt) = send_json(
+            &app,
+            Method::POST,
+            "/procurement/goods-receipts",
+            &token,
+            Some("proc-gr-lifecycle-post-001"),
+            Some(first_payload.clone()),
+        )
+        .await;
+        assert_eq!(first_status, StatusCode::CREATED);
+        assert_eq!(first_receipt.as_object().expect("receipt object").len(), 5);
+        assert_eq!(first_receipt["receipt_number"], json!(receipt_number_1));
+        assert_eq!(
+            first_receipt["purchase_order_id"],
+            json!(fixture.order.to_string())
+        );
+        assert_eq!(first_receipt["status"], "POSTED");
+        assert_eq!(first_receipt["purchase_order_status"], "PARTIALLY_RECEIVED");
+        let receipt_id = first_receipt["id"]
+            .as_str()
+            .expect("goods receipt id")
+            .to_owned();
+        let receipt_uuid = Uuid::parse_str(&receipt_id).expect("receipt id must be uuid");
+
+        let receipt_row: (String, String, Uuid) = sqlx::query_as(
+            "SELECT receipt_number,status,received_by
+             FROM goods_receipts WHERE tenant_id=$1 AND id=$2",
+        )
+        .bind(tenant)
+        .bind(receipt_uuid)
+        .fetch_one(&admin)
+        .await
+        .expect("read posted goods receipt");
+        assert_eq!(
+            receipt_row,
+            (receipt_number_1.clone(), "POSTED".to_owned(), user)
+        );
+
+        let receipt_line: (Uuid, Uuid, String, Uuid) = sqlx::query_as(
+            "SELECT warehouse_id,item_id,quantity::text,stock_movement_id
+             FROM goods_receipt_lines
+             WHERE tenant_id=$1 AND goods_receipt_id=$2",
+        )
+        .bind(tenant)
+        .bind(receipt_uuid)
+        .fetch_one(&admin)
+        .await
+        .expect("read posted goods receipt line");
+        assert_eq!(receipt_line.0, fixture.warehouse);
+        assert_eq!(receipt_line.1, fixture.item);
+        assert_eq!(receipt_line.2, "6.0000");
+        let movement_uuid = receipt_line.3;
+
+        let movement: (String, String, String, String, Uuid, String) = sqlx::query_as(
+            "SELECT movement_type,direction,quantity::text,source_type,created_by,source_id
+             FROM stock_movements WHERE tenant_id=$1 AND id=$2",
+        )
+        .bind(tenant)
+        .bind(movement_uuid)
+        .fetch_one(&admin)
+        .await
+        .expect("read posted stock movement");
+        assert_eq!(movement.0, "RECEIPT");
+        assert_eq!(movement.1, "IN");
+        assert_eq!(movement.2, "6.0000");
+        assert_eq!(movement.3, "PROCUREMENT_RECEIPT");
+        assert_eq!(movement.4, user);
+        assert_eq!(movement.5, receipt_id);
+
+        let balance: (String, String) = sqlx::query_as(
+            "SELECT quantity_on_hand::text,quantity_reserved::text
+             FROM stock_balances
+             WHERE tenant_id=$1 AND warehouse_id=$2 AND item_id=$3",
+        )
+        .bind(tenant)
+        .bind(fixture.warehouse)
+        .bind(fixture.item)
+        .fetch_one(&admin)
+        .await
+        .expect("read stock balance");
+        assert_eq!(balance, ("6.0000".to_owned(), "0.0000".to_owned()));
+
+        let reconciliation: (String, String, String) = sqlx::query_as(
+            "SELECT b.quantity_on_hand::text,
+                    COALESCE((SELECT SUM(CASE WHEN m.direction='IN' THEN m.quantity ELSE -m.quantity END)
+                              FROM stock_movements m
+                              WHERE m.tenant_id=b.tenant_id
+                                AND m.warehouse_id=b.warehouse_id
+                                AND m.item_id=b.item_id),0)::numeric(20,4)::text,
+                    COALESCE((SELECT SUM(r.quantity)
+                              FROM stock_reservations r
+                              WHERE r.tenant_id=b.tenant_id
+                                AND r.warehouse_id=b.warehouse_id
+                                AND r.item_id=b.item_id
+                                AND r.status='ACTIVE'),0)::numeric(20,4)::text
+             FROM stock_balances b
+             WHERE b.tenant_id=$1 AND b.warehouse_id=$2 AND b.item_id=$3",
+        )
+        .bind(tenant)
+        .bind(fixture.warehouse)
+        .bind(fixture.item)
+        .fetch_one(&admin)
+        .await
+        .expect("reconcile stock balance with movement and reservation ledgers");
+        assert_eq!(
+            reconciliation,
+            (
+                "6.0000".to_owned(),
+                "6.0000".to_owned(),
+                "0.0000".to_owned()
+            )
+        );
+
+        let line_received: String = sqlx::query_scalar(
+            "SELECT quantity_received::text
+             FROM purchase_order_lines WHERE tenant_id=$1 AND id=$2",
+        )
+        .bind(tenant)
+        .bind(fixture.line)
+        .fetch_one(&admin)
+        .await
+        .expect("read received quantity");
+        assert_eq!(line_received, "6.0000");
+
+        let order_status: String =
+            sqlx::query_scalar("SELECT status FROM purchase_orders WHERE tenant_id=$1 AND id=$2")
+                .bind(tenant)
+                .bind(fixture.order)
+                .fetch_one(&admin)
+                .await
+                .expect("read purchase order status");
+        assert_eq!(order_status, "PARTIALLY_RECEIVED");
+
+        let audit_row: (String, String, Uuid) = sqlx::query_as(
+            "SELECT action,entity_type,actor_user_id
+             FROM audit_events WHERE tenant_id=$1 AND entity_id=$2",
+        )
+        .bind(tenant)
+        .bind(&receipt_id)
+        .fetch_one(&admin)
+        .await
+        .expect("read goods receipt audit event");
+        assert_eq!(audit_row.0, "goods_receipt.posted");
+        assert_eq!(audit_row.1, "goods_receipt");
+        assert_eq!(audit_row.2, user);
+        let audit_data: Value = sqlx::query_scalar(
+            "SELECT event_data FROM audit_events WHERE tenant_id=$1 AND entity_id=$2",
+        )
+        .bind(tenant)
+        .bind(&receipt_id)
+        .fetch_one(&admin)
+        .await
+        .expect("read goods receipt audit payload");
+        assert_eq!(audit_data, first_receipt);
+
+        let audit_count: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM audit_events
+             WHERE tenant_id=$1 AND action='goods_receipt.posted'",
+        )
+        .bind(tenant)
+        .fetch_one(&admin)
+        .await
+        .expect("count goods receipt audits");
+        assert_eq!(audit_count, 1);
+
+        let idem_row: (String, Option<i32>, Option<Value>) = sqlx::query_as(
+            "SELECT request_hash,response_status,response_body
+             FROM idempotency_keys WHERE tenant_id=$1 AND key=$2",
+        )
+        .bind(tenant)
+        .bind("proc-gr-lifecycle-post-001")
+        .fetch_one(&admin)
+        .await
+        .expect("read completed idempotency row");
+        assert_eq!(idem_row.0.len(), 64);
+        assert!(
+            idem_row
+                .0
+                .chars()
+                .all(|ch| ch.is_ascii_digit() || ('a'..='f').contains(&ch)),
+            "request hash must be lowercase hex"
+        );
+        assert_eq!(idem_row.1, Some(201));
+        assert_eq!(idem_row.2.as_ref(), Some(&first_receipt));
+
+        let (list_status, list_body) = send_json(
+            &app,
+            Method::GET,
+            "/procurement/goods-receipts",
+            &token,
+            None,
+            None,
+        )
+        .await;
+        assert_eq!(list_status, StatusCode::OK);
+        let entries = list_body.as_array().expect("receipt list");
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0]["id"], json!(receipt_id));
+        assert_eq!(entries[0]["receipt_number"], json!(receipt_number_1));
+        assert_eq!(
+            entries[0]["purchase_order_id"],
+            json!(fixture.order.to_string())
+        );
+        assert_eq!(entries[0]["status"], "POSTED");
+        assert!(entries[0]["received_at"].as_str().is_some());
+        let listed_lines = entries[0]["lines"].as_array().expect("listed lines");
+        assert_eq!(listed_lines.len(), 1);
+        assert_eq!(listed_lines[0]["item_id"], json!(fixture.item.to_string()));
+        assert_eq!(listed_lines[0]["quantity"], "6.0000");
+        assert_eq!(
+            listed_lines[0]["warehouse_id"],
+            json!(fixture.warehouse.to_string())
+        );
+
+        let after_first = snapshot(&admin, tenant, &fixture).await;
+        assert_eq!(after_first.receipts, 1);
+        assert_eq!(after_first.receipt_lines, 1);
+        assert_eq!(after_first.movements, 1);
+        assert_eq!(after_first.movement_quantity_sum, "6.0000");
+        assert_eq!(after_first.balance_rows, 1);
+        assert_eq!(after_first.line_received, "6.0000");
+        assert_eq!(after_first.order_status, "PARTIALLY_RECEIVED");
+        assert_eq!(after_first.receipt_audits, 1);
+        assert_eq!(after_first.idempotency_rows, 1);
+        assert_eq!(after_first.balance_on_hand.as_deref(), Some("6.0000"));
+        assert_eq!(after_first.balance_reserved.as_deref(), Some("0.0000"));
+
+        let (replay_status, replay_body) = send_json(
+            &app,
+            Method::POST,
+            "/procurement/goods-receipts",
+            &token,
+            Some("proc-gr-lifecycle-post-001"),
+            Some(first_payload),
+        )
+        .await;
+        assert_eq!(replay_status, StatusCode::CREATED);
+        assert_eq!(replay_body, first_receipt);
+        assert_eq!(snapshot(&admin, tenant, &fixture).await, after_first);
+
+        let conflicting_payload = receipt_payload(
+            fixture.order,
+            fixture.line,
+            fixture.warehouse,
+            "1",
+            &format!("GR-CONFLICT-{}", Uuid::new_v4().simple()),
+        );
+        let (conflict_status, conflict_body) = send_json(
+            &app,
+            Method::POST,
+            "/procurement/goods-receipts",
+            &token,
+            Some("proc-gr-lifecycle-post-001"),
+            Some(conflicting_payload),
+        )
+        .await;
+        assert_eq!(conflict_status, StatusCode::CONFLICT);
+        assert_eq!(conflict_body["detail"], "idempotency conflict");
+        assert_eq!(snapshot(&admin, tenant, &fixture).await, after_first);
+
+        let over_key = "proc-gr-lifecycle-over-001";
+        let over_payload = receipt_payload(
+            fixture.order,
+            fixture.line,
+            fixture.warehouse,
+            "5",
+            &format!("GR-OVER-{}", Uuid::new_v4().simple()),
+        );
+        let (over_status, over_body) = send_json(
+            &app,
+            Method::POST,
+            "/procurement/goods-receipts",
+            &token,
+            Some(over_key),
+            Some(over_payload),
+        )
+        .await;
+        assert_eq!(over_status, StatusCode::CONFLICT);
+        assert_eq!(
+            over_body["detail"],
+            "receipt quantity must be positive and cannot exceed the remaining ordered quantity"
+        );
+        assert_eq!(snapshot(&admin, tenant, &fixture).await, after_first);
+        assert_eq!(idempotency_count(&admin, tenant, over_key).await, 0);
+
+        let final_number = format!("GR-FINAL-{}", Uuid::new_v4().simple());
+        let final_payload = receipt_payload(
+            fixture.order,
+            fixture.line,
+            fixture.warehouse,
+            "4",
+            &final_number,
+        );
+        let (final_status, final_body) = send_json(
+            &app,
+            Method::POST,
+            "/procurement/goods-receipts",
+            &token,
+            Some("proc-gr-lifecycle-post-002"),
+            Some(final_payload),
+        )
+        .await;
+        assert_eq!(final_status, StatusCode::CREATED);
+        assert_eq!(final_body["receipt_number"], json!(final_number));
+        assert_eq!(final_body["status"], "POSTED");
+        assert_eq!(final_body["purchase_order_status"], "RECEIVED");
+
+        let final_snapshot = snapshot(&admin, tenant, &fixture).await;
+        assert_eq!(final_snapshot.receipts, 2);
+        assert_eq!(final_snapshot.receipt_lines, 2);
+        assert_eq!(final_snapshot.movements, 2);
+        assert_eq!(final_snapshot.movement_quantity_sum, "10.0000");
+        assert_eq!(final_snapshot.balance_rows, 1);
+        assert_eq!(final_snapshot.line_received, "10.0000");
+        assert_eq!(final_snapshot.order_status, "RECEIVED");
+        assert_eq!(final_snapshot.receipt_audits, 2);
+        assert_eq!(final_snapshot.idempotency_rows, 2);
+        assert_eq!(final_snapshot.balance_on_hand.as_deref(), Some("10.0000"));
+        assert_eq!(final_snapshot.balance_reserved.as_deref(), Some("0.0000"));
+
+        let received_key = "proc-gr-lifecycle-received-001";
+        let received_payload = receipt_payload(
+            fixture.order,
+            fixture.line,
+            fixture.warehouse,
+            "1",
+            &format!("GR-RECEIVED-{}", Uuid::new_v4().simple()),
+        );
+        let (received_status, received_body) = send_json(
+            &app,
+            Method::POST,
+            "/procurement/goods-receipts",
+            &token,
+            Some(received_key),
+            Some(received_payload),
+        )
+        .await;
+        assert_eq!(received_status, StatusCode::CONFLICT);
+        assert_eq!(
+            received_body["detail"],
+            "only approved purchase orders can receive goods"
+        );
+        assert_eq!(snapshot(&admin, tenant, &fixture).await, final_snapshot);
+        assert_eq!(idempotency_count(&admin, tenant, received_key).await, 0);
+
+        identity.finish().await;
+        admin.close().await;
+        runtime.close().await;
+    }
+
+    #[tokio::test]
+    async fn goods_receipt_concurrent_posts_cannot_over_receive() {
+        let _guard = TEST_AUTH_ENV_LOCK.lock().await;
+        let (admin, runtime) = connect_pools().await;
+        let identity = seed_identity(
+            &admin,
+            "procurement-gr-concurrent",
+            &[
+                "procurement.goods_receipts.post",
+                "procurement.goods_receipts.read",
+            ],
+        )
+        .await;
+        let tenant = identity.tenant;
+        let user = identity.user;
+        let token = identity.token.clone();
+        let fixture = seed_fixture(&admin, tenant, user, "10", "APPROVED", true, true).await;
+        let app = Router::new().merge(routes()).with_state(crate::AppState {
+            database: Some(runtime.clone()),
+            ..crate::AppState::default()
+        });
+
+        let initial_list = warm_oidc(&app, &token).await;
+        assert_eq!(initial_list, json!([]));
+
+        let key_a = "proc-gr-concurrent-001";
+        let key_b = "proc-gr-concurrent-002";
+        let payload_a = receipt_payload(
+            fixture.order,
+            fixture.line,
+            fixture.warehouse,
+            "6",
+            &format!("GR-CA-{}", Uuid::new_v4().simple()),
+        );
+        let payload_b = receipt_payload(
+            fixture.order,
+            fixture.line,
+            fixture.warehouse,
+            "6",
+            &format!("GR-CB-{}", Uuid::new_v4().simple()),
+        );
+
+        let ((status_a, body_a), (status_b, body_b)) = tokio::join!(
+            send_json(
+                &app,
+                Method::POST,
+                "/procurement/goods-receipts",
+                &token,
+                Some(key_a),
+                Some(payload_a),
+            ),
+            send_json(
+                &app,
+                Method::POST,
+                "/procurement/goods-receipts",
+                &token,
+                Some(key_b),
+                Some(payload_b),
+            )
+        );
+
+        assert!(
+            (status_a == StatusCode::CREATED && status_b == StatusCode::CONFLICT)
+                || (status_a == StatusCode::CONFLICT && status_b == StatusCode::CREATED),
+            "exactly one concurrent receipt must succeed: a=({status_a}) {body_a}, b=({status_b}) {body_b}"
+        );
+
+        let (winner_body, winner_key, loser_body, loser_key) = if status_a == StatusCode::CREATED {
+            (&body_a, key_a, &body_b, key_b)
+        } else {
+            (&body_b, key_b, &body_a, key_a)
+        };
+        assert_eq!(winner_body["status"], "POSTED");
+        assert_eq!(winner_body["purchase_order_status"], "PARTIALLY_RECEIVED");
+        assert_eq!(
+            loser_body["detail"],
+            "receipt quantity must be positive and cannot exceed the remaining ordered quantity"
+        );
+        let winner_receipt_id =
+            Uuid::parse_str(winner_body["id"].as_str().expect("winner receipt id"))
+                .expect("winner receipt id must be uuid");
+
+        let after_concurrent = snapshot(&admin, tenant, &fixture).await;
+        assert_eq!(after_concurrent.receipts, 1);
+        assert_eq!(after_concurrent.receipt_lines, 1);
+        assert_eq!(after_concurrent.movements, 1);
+        assert_eq!(after_concurrent.movement_quantity_sum, "6.0000");
+        assert_eq!(after_concurrent.balance_rows, 1);
+        assert_eq!(after_concurrent.line_received, "6.0000");
+        assert_eq!(after_concurrent.order_status, "PARTIALLY_RECEIVED");
+        assert_eq!(after_concurrent.receipt_audits, 1);
+        assert_eq!(after_concurrent.idempotency_rows, 1);
+        assert_eq!(after_concurrent.balance_on_hand.as_deref(), Some("6.0000"));
+        assert_eq!(after_concurrent.balance_reserved.as_deref(), Some("0.0000"));
+
+        let stored_id: Uuid = sqlx::query_scalar(
+            "SELECT id FROM goods_receipts WHERE tenant_id=$1 AND purchase_order_id=$2",
+        )
+        .bind(tenant)
+        .bind(fixture.order)
+        .fetch_one(&admin)
+        .await
+        .expect("read concurrent winner receipt");
+        assert_eq!(stored_id, winner_receipt_id);
+        assert_eq!(idempotency_count(&admin, tenant, winner_key).await, 1);
+        assert_eq!(idempotency_count(&admin, tenant, loser_key).await, 0);
+
+        identity.finish().await;
+        admin.close().await;
+        runtime.close().await;
+    }
+
+    #[tokio::test]
+    async fn goods_receipt_rejections_roll_back_and_isolate_tenants() {
+        let _guard = TEST_AUTH_ENV_LOCK.lock().await;
+        let (admin, runtime) = connect_pools().await;
+        let identity = seed_identity(
+            &admin,
+            "procurement-gr-rejections",
+            &[
+                "procurement.goods_receipts.post",
+                "procurement.goods_receipts.read",
+            ],
+        )
+        .await;
+        let tenant = identity.tenant;
+        let user = identity.user;
+        let token = identity.token.clone();
+
+        let fixture = seed_fixture(&admin, tenant, user, "10", "APPROVED", true, true).await;
+        let second_line = Uuid::new_v4();
+        sqlx::query(
+            "INSERT INTO purchase_order_lines
+             (id,tenant_id,purchase_order_id,line_number,item_id,description,quantity_ordered,unit_price)
+             VALUES($1,$2,$3,2,$4,'Second component','10'::numeric,'4.50'::numeric)",
+        )
+        .bind(second_line)
+        .bind(tenant)
+        .bind(fixture.order)
+        .bind(fixture.item)
+        .execute(&admin)
+        .await
+        .expect("seed second purchase order line");
+
+        let inactive_warehouse_fixture =
+            seed_fixture(&admin, tenant, user, "10", "APPROVED", false, true).await;
+        let inactive_item_fixture =
+            seed_fixture(&admin, tenant, user, "10", "APPROVED", true, false).await;
+        let draft_fixture = seed_fixture(&admin, tenant, user, "10", "DRAFT", true, true).await;
+        let duplicate_fixture =
+            seed_fixture(&admin, tenant, user, "10", "APPROVED", true, true).await;
+        let duplicate_receipt_number = format!("GR-EXISTING-{}", Uuid::new_v4().simple());
+        sqlx::query(
+            "INSERT INTO goods_receipts
+             (id,tenant_id,purchase_order_id,receipt_number,status,received_by)
+             VALUES($1,$2,$3,$4,'POSTED',$5)",
+        )
+        .bind(Uuid::new_v4())
+        .bind(tenant)
+        .bind(duplicate_fixture.order)
+        .bind(&duplicate_receipt_number)
+        .bind(user)
+        .execute(&admin)
+        .await
+        .expect("seed existing goods receipt number");
+
+        let (foreign_tenant_id, foreign_user_id) = seed_foreign_tenant(&admin).await;
+        let foreign_fixture = seed_fixture(
+            &admin,
+            foreign_tenant_id,
+            foreign_user_id,
+            "10",
+            "APPROVED",
+            true,
+            true,
+        )
+        .await;
+
+        let app = Router::new().merge(routes()).with_state(crate::AppState {
+            database: Some(runtime.clone()),
+            ..crate::AppState::default()
+        });
+        let existing_list = warm_oidc(&app, &token).await;
+        assert_eq!(
+            existing_list.as_array().expect("goods receipt list").len(),
+            1
+        );
+
+        let active_before = snapshot(&admin, tenant, &fixture).await;
+        let inactive_warehouse_before = snapshot(&admin, tenant, &inactive_warehouse_fixture).await;
+        let inactive_item_before = snapshot(&admin, tenant, &inactive_item_fixture).await;
+        let draft_before = snapshot(&admin, tenant, &draft_fixture).await;
+        let duplicate_before = snapshot(&admin, tenant, &duplicate_fixture).await;
+        let foreign_before = snapshot(&admin, foreign_tenant_id, &foreign_fixture).await;
+
+        // Missing Idempotency-Key header.
+        let (missing_key_status, missing_key_body) = send_json(
+            &app,
+            Method::POST,
+            "/procurement/goods-receipts",
+            &token,
+            None,
+            Some(receipt_payload(
+                fixture.order,
+                fixture.line,
+                fixture.warehouse,
+                "1",
+                &format!("GR-NOKEY-{}", Uuid::new_v4().simple()),
+            )),
+        )
+        .await;
+        assert_eq!(missing_key_status, StatusCode::BAD_REQUEST);
+        assert_eq!(missing_key_body["detail"], "Idempotency-Key required");
+        assert_eq!(snapshot(&admin, tenant, &fixture).await, active_before);
+
+        // Too-short Idempotency-Key header.
+        let (short_key_status, short_key_body) = send_json(
+            &app,
+            Method::POST,
+            "/procurement/goods-receipts",
+            &token,
+            Some("short"),
+            Some(receipt_payload(
+                fixture.order,
+                fixture.line,
+                fixture.warehouse,
+                "1",
+                &format!("GR-SHORT-{}", Uuid::new_v4().simple()),
+            )),
+        )
+        .await;
+        assert_eq!(short_key_status, StatusCode::BAD_REQUEST);
+        assert_eq!(short_key_body["detail"], "Idempotency-Key required");
+        assert_eq!(snapshot(&admin, tenant, &fixture).await, active_before);
+        assert_eq!(idempotency_count(&admin, tenant, "short").await, 0);
+
+        // Blank receipt number validation.
+        let blank_key = "proc-gr-reject-blank-001";
+        let (blank_status, blank_body) = send_json(
+            &app,
+            Method::POST,
+            "/procurement/goods-receipts",
+            &token,
+            Some(blank_key),
+            Some(json!({
+                "purchase_order_id": fixture.order,
+                "receipt_number": "   ",
+                "lines": [{
+                    "purchase_order_line_id": fixture.line,
+                    "warehouse_id": fixture.warehouse,
+                    "quantity": "1"
+                }]
+            })),
+        )
+        .await;
+        assert_eq!(blank_status, StatusCode::BAD_REQUEST);
+        assert_eq!(
+            blank_body["detail"],
+            "receipt number and 1..=500 lines are required"
+        );
+        assert_eq!(snapshot(&admin, tenant, &fixture).await, active_before);
+        assert_eq!(idempotency_count(&admin, tenant, blank_key).await, 0);
+
+        // Duplicate purchase order line in one receipt.
+        let duplicate_line_key = "proc-gr-reject-duplicate-line-001";
+        let (duplicate_line_status, duplicate_line_body) = send_json(
+            &app,
+            Method::POST,
+            "/procurement/goods-receipts",
+            &token,
+            Some(duplicate_line_key),
+            Some(json!({
+                "purchase_order_id": fixture.order,
+                "receipt_number": format!("GR-DUPLINE-{}", Uuid::new_v4().simple()),
+                "lines": [
+                    {
+                        "purchase_order_line_id": fixture.line,
+                        "warehouse_id": fixture.warehouse,
+                        "quantity": "1"
+                    },
+                    {
+                        "purchase_order_line_id": fixture.line,
+                        "warehouse_id": fixture.warehouse,
+                        "quantity": "2"
+                    }
+                ]
+            })),
+        )
+        .await;
+        assert_eq!(duplicate_line_status, StatusCode::BAD_REQUEST);
+        assert_eq!(
+            duplicate_line_body["detail"],
+            "a purchase order line may appear only once per receipt"
+        );
+        assert_eq!(snapshot(&admin, tenant, &fixture).await, active_before);
+        assert_eq!(
+            idempotency_count(&admin, tenant, duplicate_line_key).await,
+            0
+        );
+
+        // Non-approved purchase order status.
+        let draft_key = "proc-gr-reject-draft-001";
+        let (draft_status, draft_body) = send_json(
+            &app,
+            Method::POST,
+            "/procurement/goods-receipts",
+            &token,
+            Some(draft_key),
+            Some(receipt_payload(
+                draft_fixture.order,
+                draft_fixture.line,
+                draft_fixture.warehouse,
+                "1",
+                &format!("GR-DRAFT-{}", Uuid::new_v4().simple()),
+            )),
+        )
+        .await;
+        assert_eq!(draft_status, StatusCode::CONFLICT);
+        assert_eq!(
+            draft_body["detail"],
+            "only approved purchase orders can receive goods"
+        );
+        assert_eq!(snapshot(&admin, tenant, &draft_fixture).await, draft_before);
+        assert_eq!(idempotency_count(&admin, tenant, draft_key).await, 0);
+
+        // Cross-tenant purchase order reference.
+        let foreign_order_key = "proc-gr-reject-foreign-order-001";
+        let (foreign_order_status, foreign_order_body) = send_json(
+            &app,
+            Method::POST,
+            "/procurement/goods-receipts",
+            &token,
+            Some(foreign_order_key),
+            Some(receipt_payload(
+                foreign_fixture.order,
+                foreign_fixture.line,
+                fixture.warehouse,
+                "1",
+                &format!("GR-FOREIGN-PO-{}", Uuid::new_v4().simple()),
+            )),
+        )
+        .await;
+        assert_eq!(foreign_order_status, StatusCode::NOT_FOUND);
+        assert_eq!(foreign_order_body["detail"], "purchase order not found");
+        assert_eq!(snapshot(&admin, tenant, &fixture).await, active_before);
+        assert_eq!(
+            snapshot(&admin, foreign_tenant_id, &foreign_fixture).await,
+            foreign_before
+        );
+        assert_eq!(
+            idempotency_count(&admin, tenant, foreign_order_key).await,
+            0
+        );
+
+        // Cross-tenant purchase order line reference.
+        let foreign_line_key = "proc-gr-reject-foreign-line-001";
+        let (foreign_line_status, foreign_line_body) = send_json(
+            &app,
+            Method::POST,
+            "/procurement/goods-receipts",
+            &token,
+            Some(foreign_line_key),
+            Some(receipt_payload(
+                fixture.order,
+                foreign_fixture.line,
+                fixture.warehouse,
+                "1",
+                &format!("GR-FOREIGN-LINE-{}", Uuid::new_v4().simple()),
+            )),
+        )
+        .await;
+        assert_eq!(foreign_line_status, StatusCode::NOT_FOUND);
+        assert_eq!(foreign_line_body["detail"], "purchase order line not found");
+        assert_eq!(snapshot(&admin, tenant, &fixture).await, active_before);
+        assert_eq!(
+            snapshot(&admin, foreign_tenant_id, &foreign_fixture).await,
+            foreign_before
+        );
+        assert_eq!(idempotency_count(&admin, tenant, foreign_line_key).await, 0);
+
+        // Cross-tenant warehouse reference.
+        let foreign_warehouse_key = "proc-gr-reject-foreign-warehouse-001";
+        let (foreign_warehouse_status, foreign_warehouse_body) = send_json(
+            &app,
+            Method::POST,
+            "/procurement/goods-receipts",
+            &token,
+            Some(foreign_warehouse_key),
+            Some(receipt_payload(
+                fixture.order,
+                fixture.line,
+                foreign_fixture.warehouse,
+                "1",
+                &format!("GR-FOREIGN-WH-{}", Uuid::new_v4().simple()),
+            )),
+        )
+        .await;
+        assert_eq!(foreign_warehouse_status, StatusCode::CONFLICT);
+        assert_eq!(
+            foreign_warehouse_body["detail"],
+            "goods receipt line rejected"
+        );
+        assert_eq!(snapshot(&admin, tenant, &fixture).await, active_before);
+        assert_eq!(
+            snapshot(&admin, foreign_tenant_id, &foreign_fixture).await,
+            foreign_before
+        );
+        assert_eq!(
+            idempotency_count(&admin, tenant, foreign_warehouse_key).await,
+            0
+        );
+
+        // Inactive warehouse rejection.
+        let inactive_warehouse_key = "proc-gr-reject-inactive-warehouse-001";
+        let (inactive_warehouse_status, inactive_warehouse_body) = send_json(
+            &app,
+            Method::POST,
+            "/procurement/goods-receipts",
+            &token,
+            Some(inactive_warehouse_key),
+            Some(receipt_payload(
+                inactive_warehouse_fixture.order,
+                inactive_warehouse_fixture.line,
+                inactive_warehouse_fixture.warehouse,
+                "1",
+                &format!("GR-INACTIVE-WH-{}", Uuid::new_v4().simple()),
+            )),
+        )
+        .await;
+        assert_eq!(inactive_warehouse_status, StatusCode::CONFLICT);
+        assert_eq!(
+            inactive_warehouse_body["detail"],
+            "goods receipt line rejected"
+        );
+        assert_eq!(
+            snapshot(&admin, tenant, &inactive_warehouse_fixture).await,
+            inactive_warehouse_before
+        );
+        assert_eq!(
+            idempotency_count(&admin, tenant, inactive_warehouse_key).await,
+            0
+        );
+
+        // Inactive item rejection.
+        let inactive_item_key = "proc-gr-reject-inactive-item-001";
+        let (inactive_item_status, inactive_item_body) = send_json(
+            &app,
+            Method::POST,
+            "/procurement/goods-receipts",
+            &token,
+            Some(inactive_item_key),
+            Some(receipt_payload(
+                inactive_item_fixture.order,
+                inactive_item_fixture.line,
+                inactive_item_fixture.warehouse,
+                "1",
+                &format!("GR-INACTIVE-ITEM-{}", Uuid::new_v4().simple()),
+            )),
+        )
+        .await;
+        assert_eq!(inactive_item_status, StatusCode::CONFLICT);
+        assert_eq!(inactive_item_body["detail"], "goods receipt line rejected");
+        assert_eq!(
+            snapshot(&admin, tenant, &inactive_item_fixture).await,
+            inactive_item_before
+        );
+        assert_eq!(
+            idempotency_count(&admin, tenant, inactive_item_key).await,
+            0
+        );
+
+        // Duplicate receipt number.
+        let duplicate_number_key = "proc-gr-reject-duplicate-number-001";
+        let (duplicate_number_status, duplicate_number_body) = send_json(
+            &app,
+            Method::POST,
+            "/procurement/goods-receipts",
+            &token,
+            Some(duplicate_number_key),
+            Some(receipt_payload(
+                duplicate_fixture.order,
+                duplicate_fixture.line,
+                duplicate_fixture.warehouse,
+                "2",
+                &duplicate_receipt_number,
+            )),
+        )
+        .await;
+        assert_eq!(duplicate_number_status, StatusCode::CONFLICT);
+        assert_eq!(
+            duplicate_number_body["detail"],
+            "receipt number already exists or receipt is invalid"
+        );
+        assert_eq!(
+            snapshot(&admin, tenant, &duplicate_fixture).await,
+            duplicate_before
+        );
+        assert_eq!(
+            idempotency_count(&admin, tenant, duplicate_number_key).await,
+            0
+        );
+
+        // Multi-line rollback: first line succeeds inside the transaction, second
+        // line exceeds remaining ordered quantity.
+        let multi_over_key = "proc-gr-reject-multi-over-001";
+        let (multi_over_status, multi_over_body) = send_json(
+            &app,
+            Method::POST,
+            "/procurement/goods-receipts",
+            &token,
+            Some(multi_over_key),
+            Some(json!({
+                "purchase_order_id": fixture.order,
+                "receipt_number": format!("GR-MULTI-OVER-{}", Uuid::new_v4().simple()),
+                "lines": [
+                    {
+                        "purchase_order_line_id": fixture.line,
+                        "warehouse_id": fixture.warehouse,
+                        "quantity": "3"
+                    },
+                    {
+                        "purchase_order_line_id": second_line,
+                        "warehouse_id": fixture.warehouse,
+                        "quantity": "11"
+                    }
+                ]
+            })),
+        )
+        .await;
+        assert_eq!(multi_over_status, StatusCode::CONFLICT);
+        assert_eq!(
+            multi_over_body["detail"],
+            "receipt quantity must be positive and cannot exceed the remaining ordered quantity"
+        );
+        assert_eq!(snapshot(&admin, tenant, &fixture).await, active_before);
+        let second_line_received: String = sqlx::query_scalar(
+            "SELECT quantity_received::text
+             FROM purchase_order_lines WHERE tenant_id=$1 AND id=$2",
+        )
+        .bind(tenant)
+        .bind(second_line)
+        .fetch_one(&admin)
+        .await
+        .expect("read second line received quantity");
+        assert_eq!(second_line_received, "0.0000");
+        assert_eq!(idempotency_count(&admin, tenant, multi_over_key).await, 0);
+
+        // Multi-line rollback: first line commits movement/balance/PO updates
+        // inside the transaction, second line fails on inactive warehouse.
+        let multi_warehouse_key = "proc-gr-reject-multi-warehouse-001";
+        let (multi_warehouse_status, multi_warehouse_body) = send_json(
+            &app,
+            Method::POST,
+            "/procurement/goods-receipts",
+            &token,
+            Some(multi_warehouse_key),
+            Some(json!({
+                "purchase_order_id": fixture.order,
+                "receipt_number": format!("GR-MULTI-WH-{}", Uuid::new_v4().simple()),
+                "lines": [
+                    {
+                        "purchase_order_line_id": fixture.line,
+                        "warehouse_id": fixture.warehouse,
+                        "quantity": "3"
+                    },
+                    {
+                        "purchase_order_line_id": second_line,
+                        "warehouse_id": inactive_warehouse_fixture.warehouse,
+                        "quantity": "2"
+                    }
+                ]
+            })),
+        )
+        .await;
+        assert_eq!(multi_warehouse_status, StatusCode::CONFLICT);
+        assert_eq!(
+            multi_warehouse_body["detail"],
+            "goods receipt line rejected"
+        );
+        assert_eq!(snapshot(&admin, tenant, &fixture).await, active_before);
+        let second_line_received: String = sqlx::query_scalar(
+            "SELECT quantity_received::text
+             FROM purchase_order_lines WHERE tenant_id=$1 AND id=$2",
+        )
+        .bind(tenant)
+        .bind(second_line)
+        .fetch_one(&admin)
+        .await
+        .expect("read second line received quantity after rollback");
+        assert_eq!(second_line_received, "0.0000");
+        assert_eq!(
+            idempotency_count(&admin, tenant, multi_warehouse_key).await,
+            0
+        );
+        assert_eq!(
+            snapshot(&admin, foreign_tenant_id, &foreign_fixture).await,
+            foreign_before
+        );
+
+        identity.finish().await;
+        admin.close().await;
+        runtime.close().await;
+    }
+}

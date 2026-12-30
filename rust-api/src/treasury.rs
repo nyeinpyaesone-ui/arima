@@ -1135,3 +1135,791 @@ mod tests {
         assert!(!valid_signed_decimal("-1", false, false));
     }
 }
+
+#[cfg(test)]
+mod route_tests {
+    use super::*;
+    use crate::test_support::{
+        connect_pools, seed_accounting_period, seed_bank_account, seed_bank_statement_lines,
+        seed_identity, seed_journal_entry, seed_ledger_account, send_json,
+    };
+    use axum::http::StatusCode;
+    use axum::{Router, http::Method};
+    use serde_json::{Value, json};
+    use sqlx::PgPool;
+    use std::str::FromStr;
+    use uuid::Uuid;
+
+    fn reconciliation_app(runtime: PgPool) -> Router {
+        Router::new().merge(routes()).with_state(AppState {
+            database: Some(runtime),
+            ..AppState::default()
+        })
+    }
+
+    struct ReconciliationFixture {
+        bank_account: Uuid,
+        statement_a: Uuid,
+        statement_b: Uuid,
+        journal_line_b: Uuid,
+        journal_line_c: Uuid,
+    }
+
+    async fn seed_reconciliation_fixture(
+        admin: &PgPool,
+        tenant: Uuid,
+        user: Uuid,
+    ) -> ReconciliationFixture {
+        let ledger_account = seed_ledger_account(admin, tenant, "1100", "ASSET").await;
+        let offset_account = seed_ledger_account(admin, tenant, "3000", "EQUITY").await;
+        let bank_account =
+            seed_bank_account(admin, tenant, "BANK-001", "USD", Some(ledger_account)).await;
+        let period = seed_accounting_period(
+            admin,
+            tenant,
+            "November-December 2026",
+            "2026-11-01",
+            "2026-12-31",
+            "OPEN",
+        )
+        .await;
+
+        let journal_line_b = Uuid::new_v4();
+        let journal_line_c = Uuid::new_v4();
+        let _opening_journal = seed_journal_entry(
+            admin,
+            tenant,
+            user,
+            period,
+            "JNL-OPEN-001",
+            "2026-11-30",
+            "USD",
+            "POSTED",
+            &[
+                (ledger_account, Uuid::new_v4(), "1000.0000", "0.0000"),
+                (offset_account, Uuid::new_v4(), "0.0000", "1000.0000"),
+            ],
+        )
+        .await;
+        let _period_journal = seed_journal_entry(
+            admin,
+            tenant,
+            user,
+            period,
+            "JNL-PERIOD-001",
+            "2026-12-15",
+            "USD",
+            "POSTED",
+            &[
+                (ledger_account, journal_line_b, "250.0000", "0.0000"),
+                (offset_account, Uuid::new_v4(), "0.0000", "250.0000"),
+            ],
+        )
+        .await;
+        let _closing_journal = seed_journal_entry(
+            admin,
+            tenant,
+            user,
+            period,
+            "JNL-PERIOD-002",
+            "2026-12-20",
+            "USD",
+            "POSTED",
+            &[
+                (ledger_account, journal_line_c, "0.0000", "50.0000"),
+                (offset_account, Uuid::new_v4(), "50.0000", "0.0000"),
+            ],
+        )
+        .await;
+        let statements = seed_bank_statement_lines(
+            admin,
+            tenant,
+            bank_account,
+            &[
+                ("STMT-001", "2026-12-15", "250.0000", "USD"),
+                ("STMT-002", "2026-12-20", "-50.0000", "USD"),
+            ],
+        )
+        .await;
+
+        ReconciliationFixture {
+            bank_account,
+            statement_a: statements[0],
+            statement_b: statements[1],
+            journal_line_b,
+            journal_line_c,
+        }
+    }
+
+    async fn seed_foreign_tenant(admin: &PgPool) -> Uuid {
+        let tenant = Uuid::new_v4();
+        sqlx::query(
+            "INSERT INTO tenants(id,name,slug) VALUES($1,'Foreign tenant','foreign-tenant')",
+        )
+        .bind(tenant)
+        .execute(admin)
+        .await
+        .expect("seed foreign tenant");
+        tenant
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn reconciliation_request(
+        bank_account: Uuid,
+        statement_a: Uuid,
+        statement_b: Uuid,
+        journal_line_b: Uuid,
+        journal_line_c: Uuid,
+        opening: &str,
+        closing: &str,
+    ) -> Value {
+        json!({
+            "bank_account_id": bank_account,
+            "statement_start": "2026-12-01",
+            "statement_end": "2026-12-31",
+            "opening_balance": opening,
+            "closing_balance": closing,
+            "matches": [
+                {"statement_line_id": statement_a, "journal_line_id": journal_line_b},
+                {"statement_line_id": statement_b, "journal_line_id": journal_line_c},
+            ],
+        })
+    }
+
+    #[tokio::test]
+    async fn create_reconciliation_success_201_completed_and_statement_lines_reconciled() {
+        let _guard = crate::auth::TEST_AUTH_ENV_LOCK.lock().await;
+        let (admin, runtime) = connect_pools().await;
+        let identity = seed_identity(
+            &admin,
+            "treasury-reconcile-success",
+            &["treasury.bank_reconciliations.create"],
+        )
+        .await;
+        let tenant = identity.tenant;
+        let user = identity.user;
+        let token = identity.token.clone();
+
+        let f = seed_reconciliation_fixture(&admin, tenant, user).await;
+        let body = reconciliation_request(
+            f.bank_account,
+            f.statement_a,
+            f.statement_b,
+            f.journal_line_b,
+            f.journal_line_c,
+            "1000.0000",
+            "1200.0000",
+        );
+
+        let (status, response) = send_json(
+            &reconciliation_app(runtime.clone()),
+            Method::POST,
+            "/treasury/bank-reconciliations",
+            &token,
+            Some("treasury-reconcile-success-001"),
+            Some(body),
+        )
+        .await;
+
+        assert_eq!(status, StatusCode::CREATED);
+        assert_eq!(response["status"], "COMPLETED");
+        assert_eq!(response["matched_line_count"], 2);
+        let reconciliation_id = Uuid::from_str(
+            response["id"]
+                .as_str()
+                .expect("reconciliation id must be a string"),
+        )
+        .expect("reconciliation id must be a valid uuid");
+
+        let persisted_status: String =
+            sqlx::query_scalar("SELECT status FROM bank_reconciliations WHERE id=$1")
+                .bind(reconciliation_id)
+                .fetch_one(&admin)
+                .await
+                .expect("read persisted reconciliation");
+        assert_eq!(persisted_status, "COMPLETED");
+        let line_count: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM bank_reconciliation_lines WHERE reconciliation_id=$1",
+        )
+        .bind(reconciliation_id)
+        .fetch_one(&admin)
+        .await
+        .expect("count reconciliation lines");
+        assert_eq!(line_count, 2);
+        for statement_id in [f.statement_a, f.statement_b] {
+            let reconciled: bool = sqlx::query_scalar(
+                "SELECT reconciled FROM bank_statement_lines WHERE id=$1 AND tenant_id=$2",
+            )
+            .bind(statement_id)
+            .bind(tenant)
+            .fetch_one(&admin)
+            .await
+            .expect("read statement line reconciliation flag");
+            assert!(
+                reconciled,
+                "statement line {statement_id} must be marked reconciled"
+            );
+        }
+
+        identity.finish().await;
+        admin.close().await;
+        runtime.close().await;
+    }
+
+    #[tokio::test]
+    async fn create_reconciliation_unknown_bank_account_returns_404() {
+        let _guard = crate::auth::TEST_AUTH_ENV_LOCK.lock().await;
+        let (admin, runtime) = connect_pools().await;
+        let identity = seed_identity(
+            &admin,
+            "treasury-reconcile-404",
+            &["treasury.bank_reconciliations.create"],
+        )
+        .await;
+        let token = identity.token.clone();
+
+        let foreign_tenant = seed_foreign_tenant(&admin).await;
+        let foreign_ledger = seed_ledger_account(&admin, foreign_tenant, "1100", "ASSET").await;
+        let foreign_bank = seed_bank_account(
+            &admin,
+            foreign_tenant,
+            "BANK-FOREIGN",
+            "USD",
+            Some(foreign_ledger),
+        )
+        .await;
+
+        let body = json!({
+            "bank_account_id": foreign_bank,
+            "statement_start": "2026-12-01",
+            "statement_end": "2026-12-31",
+            "opening_balance": "0.0000",
+            "closing_balance": "0.0000",
+            "matches": [
+                {"statement_line_id": Uuid::new_v4(), "journal_line_id": Uuid::new_v4()}
+            ],
+        });
+
+        let (status, response) = send_json(
+            &reconciliation_app(runtime.clone()),
+            Method::POST,
+            "/treasury/bank-reconciliations",
+            &token,
+            Some("treasury-reconcile-404-001"),
+            Some(body),
+        )
+        .await;
+
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        assert_eq!(response["detail"], "bank account not found");
+
+        identity.finish().await;
+        admin.close().await;
+        runtime.close().await;
+    }
+
+    #[tokio::test]
+    async fn create_reconciliation_currency_mismatch_returns_409() {
+        let _guard = crate::auth::TEST_AUTH_ENV_LOCK.lock().await;
+        let (admin, runtime) = connect_pools().await;
+        let identity = seed_identity(
+            &admin,
+            "treasury-reconcile-currency",
+            &["treasury.bank_reconciliations.create"],
+        )
+        .await;
+        let tenant = identity.tenant;
+        let user = identity.user;
+        let token = identity.token.clone();
+
+        let ledger_account = seed_ledger_account(&admin, tenant, "1100", "ASSET").await;
+        let offset_account = seed_ledger_account(&admin, tenant, "3000", "EQUITY").await;
+        let bank_account =
+            seed_bank_account(&admin, tenant, "BANK-001", "USD", Some(ledger_account)).await;
+        let period = seed_accounting_period(
+            &admin,
+            tenant,
+            "December 2026",
+            "2026-12-01",
+            "2026-12-31",
+            "OPEN",
+        )
+        .await;
+        let _journal = seed_journal_entry(
+            &admin,
+            tenant,
+            user,
+            period,
+            "JNL-CUR-001",
+            "2026-12-15",
+            "USD",
+            "POSTED",
+            &[
+                (ledger_account, Uuid::new_v4(), "250.0000", "0.0000"),
+                (offset_account, Uuid::new_v4(), "0.0000", "250.0000"),
+            ],
+        )
+        .await;
+        let statement_euro = seed_bank_statement_lines(
+            &admin,
+            tenant,
+            bank_account,
+            &[("STMT-EUR", "2026-12-15", "250.0000", "EUR")],
+        )
+        .await
+        .into_iter()
+        .next()
+        .expect("seed statement line");
+
+        let body = json!({
+            "bank_account_id": bank_account,
+            "statement_start": "2026-12-01",
+            "statement_end": "2026-12-31",
+            "opening_balance": "0.0000",
+            "closing_balance": "0.0000",
+            "matches": [{"statement_line_id": statement_euro, "journal_line_id": Uuid::new_v4()}],
+        });
+
+        let (status, response) = send_json(
+            &reconciliation_app(runtime.clone()),
+            Method::POST,
+            "/treasury/bank-reconciliations",
+            &token,
+            Some("treasury-reconcile-currency-001"),
+            Some(body),
+        )
+        .await;
+
+        assert_eq!(status, StatusCode::CONFLICT);
+        assert_eq!(
+            response["detail"],
+            "statement line currency differs from the bank account currency"
+        );
+
+        identity.finish().await;
+        admin.close().await;
+        runtime.close().await;
+    }
+
+    #[tokio::test]
+    async fn create_reconciliation_wrong_date_order_returns_400() {
+        let _guard = crate::auth::TEST_AUTH_ENV_LOCK.lock().await;
+        let (admin, runtime) = connect_pools().await;
+        let identity = seed_identity(
+            &admin,
+            "treasury-reconcile-date",
+            &["treasury.bank_reconciliations.create"],
+        )
+        .await;
+        let tenant = identity.tenant;
+        let token = identity.token.clone();
+
+        let ledger_account = seed_ledger_account(&admin, tenant, "1100", "ASSET").await;
+        let _bank_account =
+            seed_bank_account(&admin, tenant, "BANK-001", "USD", Some(ledger_account)).await;
+
+        let body = json!({
+            "bank_account_id": _bank_account,
+            "statement_start": "2026-12-31",
+            "statement_end": "2026-12-01",
+            "opening_balance": "0.0000",
+            "closing_balance": "0.0000",
+            "matches": [{"statement_line_id": Uuid::new_v4(), "journal_line_id": Uuid::new_v4()}],
+        });
+
+        let (status, response) = send_json(
+            &reconciliation_app(runtime.clone()),
+            Method::POST,
+            "/treasury/bank-reconciliations",
+            &token,
+            Some("treasury-reconcile-date-001"),
+            Some(body),
+        )
+        .await;
+
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert_eq!(
+            response["detail"],
+            "statement start must not be after statement end"
+        );
+
+        identity.finish().await;
+        admin.close().await;
+        runtime.close().await;
+    }
+
+    #[tokio::test]
+    async fn create_reconciliation_duplicate_match_ids_returns_400() {
+        let _guard = crate::auth::TEST_AUTH_ENV_LOCK.lock().await;
+        let (admin, runtime) = connect_pools().await;
+        let identity = seed_identity(
+            &admin,
+            "treasury-reconcile-duplicate",
+            &["treasury.bank_reconciliations.create"],
+        )
+        .await;
+        let tenant = identity.tenant;
+        let token = identity.token.clone();
+
+        let ledger_account = seed_ledger_account(&admin, tenant, "1100", "ASSET").await;
+        let _bank_account =
+            seed_bank_account(&admin, tenant, "BANK-001", "USD", Some(ledger_account)).await;
+        let statement_line = Uuid::new_v4();
+
+        let body = json!({
+            "bank_account_id": _bank_account,
+            "statement_start": "2026-12-01",
+            "statement_end": "2026-12-31",
+            "opening_balance": "0.0000",
+            "closing_balance": "0.0000",
+            "matches": [
+                {"statement_line_id": statement_line, "journal_line_id": Uuid::new_v4()},
+                {"statement_line_id": statement_line, "journal_line_id": Uuid::new_v4()},
+            ],
+        });
+
+        let (status, response) = send_json(
+            &reconciliation_app(runtime.clone()),
+            Method::POST,
+            "/treasury/bank-reconciliations",
+            &token,
+            Some("treasury-reconcile-duplicate-001"),
+            Some(body),
+        )
+        .await;
+
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert_eq!(
+            response["detail"],
+            "duplicate statement or journal line matches are not allowed"
+        );
+
+        identity.finish().await;
+        admin.close().await;
+        runtime.close().await;
+    }
+
+    #[tokio::test]
+    async fn create_reconciliation_already_reconciled_statement_line_returns_409() {
+        let _guard = crate::auth::TEST_AUTH_ENV_LOCK.lock().await;
+        let (admin, runtime) = connect_pools().await;
+        let identity = seed_identity(
+            &admin,
+            "treasury-reconcile-reconciled",
+            &["treasury.bank_reconciliations.create"],
+        )
+        .await;
+        let tenant = identity.tenant;
+        let user = identity.user;
+        let token = identity.token.clone();
+
+        let f = seed_reconciliation_fixture(&admin, tenant, user).await;
+        sqlx::query("UPDATE bank_statement_lines SET reconciled=true WHERE id=$1 AND tenant_id=$2")
+            .bind(f.statement_a)
+            .bind(tenant)
+            .execute(&admin)
+            .await
+            .expect("mark statement line reconciled");
+        let body = reconciliation_request(
+            f.bank_account,
+            f.statement_a,
+            f.statement_b,
+            f.journal_line_b,
+            f.journal_line_c,
+            "1000.0000",
+            "1200.0000",
+        );
+
+        let (status, response) = send_json(
+            &reconciliation_app(runtime.clone()),
+            Method::POST,
+            "/treasury/bank-reconciliations",
+            &token,
+            Some("treasury-reconcile-reconciled-001"),
+            Some(body),
+        )
+        .await;
+
+        assert_eq!(status, StatusCode::CONFLICT);
+        assert_eq!(
+            response["detail"],
+            "statement period contains an already reconciled line"
+        );
+
+        identity.finish().await;
+        admin.close().await;
+        runtime.close().await;
+    }
+
+    #[tokio::test]
+    async fn create_reconciliation_already_linked_journal_line_returns_409() {
+        let _guard = crate::auth::TEST_AUTH_ENV_LOCK.lock().await;
+        let (admin, runtime) = connect_pools().await;
+        let identity = seed_identity(
+            &admin,
+            "treasury-reconcile-linked",
+            &["treasury.bank_reconciliations.create"],
+        )
+        .await;
+        let tenant = identity.tenant;
+        let user = identity.user;
+        let token = identity.token.clone();
+
+        let f = seed_reconciliation_fixture(&admin, tenant, user).await;
+        let prior_reconciliation = Uuid::new_v4();
+        let prior_line = Uuid::new_v4();
+        sqlx::query(
+            "INSERT INTO bank_reconciliations(id,tenant_id,bank_account_id,statement_start,statement_end,opening_balance,closing_balance,status,created_by) VALUES($1,$2,$3,'2026-12-01'::date,'2026-12-31'::date,0::numeric,0::numeric,'COMPLETED',$4)",
+        )
+        .bind(prior_reconciliation)
+        .bind(tenant)
+        .bind(f.bank_account)
+        .bind(user)
+        .execute(&admin)
+        .await
+        .expect("seed prior reconciliation");
+        sqlx::query(
+            "INSERT INTO bank_reconciliation_lines(id,tenant_id,reconciliation_id,statement_line_id,journal_line_id,matched_amount) VALUES($1,$2,$3,$4,$5,'250.0000'::numeric)",
+        )
+        .bind(prior_line)
+        .bind(tenant)
+        .bind(prior_reconciliation)
+        .bind(f.statement_a)
+        .bind(f.journal_line_b)
+        .execute(&admin)
+        .await
+        .expect("seed prior reconciliation line");
+        let body = reconciliation_request(
+            f.bank_account,
+            f.statement_a,
+            f.statement_b,
+            f.journal_line_b,
+            f.journal_line_c,
+            "1000.0000",
+            "1200.0000",
+        );
+
+        let (status, response) = send_json(
+            &reconciliation_app(runtime.clone()),
+            Method::POST,
+            "/treasury/bank-reconciliations",
+            &token,
+            Some("treasury-reconcile-linked-001"),
+            Some(body),
+        )
+        .await;
+
+        assert_eq!(status, StatusCode::CONFLICT);
+        assert_eq!(
+            response["detail"],
+            "ledger line has already been reconciled"
+        );
+
+        identity.finish().await;
+        admin.close().await;
+        runtime.close().await;
+    }
+
+    #[tokio::test]
+    async fn create_reconciliation_concurrent_same_statement_lines_one_completes() {
+        let _guard = crate::auth::TEST_AUTH_ENV_LOCK.lock().await;
+        let (admin, runtime) = connect_pools().await;
+        let identity = seed_identity(
+            &admin,
+            "treasury-reconcile-concurrent",
+            &["treasury.bank_reconciliations.create"],
+        )
+        .await;
+        let tenant = identity.tenant;
+        let user = identity.user;
+        let token = identity.token.clone();
+
+        let f = seed_reconciliation_fixture(&admin, tenant, user).await;
+        let body = reconciliation_request(
+            f.bank_account,
+            f.statement_a,
+            f.statement_b,
+            f.journal_line_b,
+            f.journal_line_c,
+            "1000.0000",
+            "1200.0000",
+        );
+        let app = reconciliation_app(runtime.clone());
+        let (first, second) = tokio::join!(
+            send_json(
+                &app,
+                Method::POST,
+                "/treasury/bank-reconciliations",
+                &token,
+                Some("treasury-reconcile-concurrent-a"),
+                Some(body.clone()),
+            ),
+            send_json(
+                &app,
+                Method::POST,
+                "/treasury/bank-reconciliations",
+                &token,
+                Some("treasury-reconcile-concurrent-b"),
+                Some(body),
+            ),
+        );
+        let statuses = [first.0, second.0];
+        let completed = statuses
+            .iter()
+            .filter(|status| **status == StatusCode::CREATED)
+            .count();
+        assert_eq!(
+            completed, 1,
+            "exactly one concurrent reconciliation must complete: {statuses:?}"
+        );
+        assert!(
+            statuses.iter().all(|status| {
+                *status == StatusCode::CREATED
+                    || *status == StatusCode::CONFLICT
+                    || *status == StatusCode::SERVICE_UNAVAILABLE
+            }),
+            "unexpected concurrent outcome: {statuses:?}"
+        );
+        let reconciliation_count: i64 =
+            sqlx::query_scalar("SELECT count(*) FROM bank_reconciliations WHERE tenant_id=$1")
+                .bind(tenant)
+                .fetch_one(&admin)
+                .await
+                .expect("count reconciliations");
+        assert_eq!(reconciliation_count, 1);
+        let line_count: i64 =
+            sqlx::query_scalar("SELECT count(*) FROM bank_reconciliation_lines WHERE tenant_id=$1")
+                .bind(tenant)
+                .fetch_one(&admin)
+                .await
+                .expect("count reconciliation lines");
+        assert_eq!(line_count, 2);
+        for statement_id in [f.statement_a, f.statement_b] {
+            let reconciled: bool = sqlx::query_scalar(
+                "SELECT reconciled FROM bank_statement_lines WHERE id=$1 AND tenant_id=$2",
+            )
+            .bind(statement_id)
+            .bind(tenant)
+            .fetch_one(&admin)
+            .await
+            .expect("read statement line");
+            assert!(
+                reconciled,
+                "statement line {statement_id} must be reconciled exactly once"
+            );
+        }
+
+        identity.finish().await;
+        admin.close().await;
+        runtime.close().await;
+    }
+
+    #[tokio::test]
+    async fn create_reconciliation_balance_mismatch_returns_409() {
+        let _guard = crate::auth::TEST_AUTH_ENV_LOCK.lock().await;
+        let (admin, runtime) = connect_pools().await;
+        let identity = seed_identity(
+            &admin,
+            "treasury-reconcile-balance",
+            &["treasury.bank_reconciliations.create"],
+        )
+        .await;
+        let tenant = identity.tenant;
+        let user = identity.user;
+        let token = identity.token.clone();
+
+        let f = seed_reconciliation_fixture(&admin, tenant, user).await;
+        let body = reconciliation_request(
+            f.bank_account,
+            f.statement_a,
+            f.statement_b,
+            f.journal_line_b,
+            f.journal_line_c,
+            "1000.0000",
+            "1201.0000",
+        );
+
+        let (status, response) = send_json(
+            &reconciliation_app(runtime.clone()),
+            Method::POST,
+            "/treasury/bank-reconciliations",
+            &token,
+            Some("treasury-reconcile-balance-001"),
+            Some(body),
+        )
+        .await;
+
+        assert_eq!(status, StatusCode::CONFLICT);
+        assert_eq!(
+            response["detail"],
+            "statement opening or closing balance does not reconcile to the posted general ledger"
+        );
+
+        identity.finish().await;
+        admin.close().await;
+        runtime.close().await;
+    }
+
+    #[tokio::test]
+    async fn create_reconciliation_idempotency_replay_returns_cached_201() {
+        let _guard = crate::auth::TEST_AUTH_ENV_LOCK.lock().await;
+        let (admin, runtime) = connect_pools().await;
+        let identity = seed_identity(
+            &admin,
+            "treasury-reconcile-replay",
+            &["treasury.bank_reconciliations.create"],
+        )
+        .await;
+        let tenant = identity.tenant;
+        let user = identity.user;
+        let token = identity.token.clone();
+
+        let f = seed_reconciliation_fixture(&admin, tenant, user).await;
+        let body = reconciliation_request(
+            f.bank_account,
+            f.statement_a,
+            f.statement_b,
+            f.journal_line_b,
+            f.journal_line_c,
+            "1000.0000",
+            "1200.0000",
+        );
+
+        let (first_status, first_response) = send_json(
+            &reconciliation_app(runtime.clone()),
+            Method::POST,
+            "/treasury/bank-reconciliations",
+            &token,
+            Some("treasury-reconcile-replay-001"),
+            Some(body.clone()),
+        )
+        .await;
+        assert_eq!(first_status, StatusCode::CREATED);
+        assert_eq!(first_response["status"], "COMPLETED");
+
+        let (second_status, second_response) = send_json(
+            &reconciliation_app(runtime.clone()),
+            Method::POST,
+            "/treasury/bank-reconciliations",
+            &token,
+            Some("treasury-reconcile-replay-001"),
+            Some(body),
+        )
+        .await;
+        assert_eq!(second_status, StatusCode::CREATED);
+        assert_eq!(second_response["status"], "COMPLETED");
+        assert_eq!(first_response["id"], second_response["id"]);
+
+        let count: i64 =
+            sqlx::query_scalar("SELECT count(*) FROM bank_reconciliations WHERE tenant_id=$1")
+                .bind(tenant)
+                .fetch_one(&admin)
+                .await
+                .expect("count reconciliations");
+        assert_eq!(count, 1);
+
+        identity.finish().await;
+        admin.close().await;
+        runtime.close().await;
+    }
+}

@@ -34,7 +34,7 @@ Use this index to find the authoritative Markdown document for each audience and
 - [Module-pattern audit](software/architecture/module-pattern-audit.md) — module consistency and documented exceptions.
 - [Transaction boundaries](software/architecture/transaction-boundaries.md) — transactional invariants and external side-effect boundaries.
 - [RLS audit](software/architecture/rls-audit.md) — tenant isolation and database-role audit evidence.
-- [Tech stack mapping](software/architecture/STACK-MAPPING.md) — how each requested tech-stack element maps onto the current repository.
+- [Tech stack mapping](software/architecture/stack-mapping.md) — how each requested tech-stack element maps onto the current repository.
 
 ### Architecture decision records
 

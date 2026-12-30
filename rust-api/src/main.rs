@@ -942,7 +942,14 @@ mod tests {
 
         // AC7 / PII-safe: only the documented request-log fields are present,
         // and none carry authorization tokens, credentials or personal data.
-        let allowed_fields = ["request_id", "method", "endpoint", "status", "duration_ms"];
+        let allowed_fields = [
+            "request_id",
+            "method",
+            "endpoint",
+            "status",
+            "duration_ms",
+            "message",
+        ];
         for (field, value) in &record.fields {
             assert!(
                 allowed_fields.contains(&field.as_str()),

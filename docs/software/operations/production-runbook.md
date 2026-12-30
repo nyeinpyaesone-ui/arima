@@ -50,10 +50,10 @@ Status legend: **done** = present and verified in repo; **N/A** = not applicable
 |---|---|---|
 | Security headers (X-Frame-Options, X-Content-Type-Options, Referrer-Policy, HSTS) | **gap** | Only the dev nginx sets `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy` (`nginx/default.conf`); no HSTS anywhere, and staging has no proxy layer yet. Must be set at the ingress when selected. |
 | Internal/private services not exposed | done | ClusterIP only, no Ingress/LoadBalancer; `automountServiceAccountToken: false`; API and worker ports are container-internal. |
-| Cloud metadata endpoint blocked (169.254.169.254) | owner | Applies only on a cloud VM/cluster with an IMDS. Default-deny egress manifest is checked in (`k8s/staging/network-policy.yaml`); blocking 169.254.169.254 and owner-approved narrow exceptions remain open in the live NetworkPolicy. |
+| Cloud metadata endpoint blocked (169.254.169.254) | owner | Applies only on a cloud VM/cluster with an IMDS. Default-deny egress manifest plus narrow DNS and monitoring-scrape exceptions are checked in (`k8s/staging/network-policy.yaml`); blocking 169.254.169.254 and owner-approved narrow database/OIDC/webhook exceptions remain open in the live NetworkPolicy. |
 | Webhook endpoints signature-verified | done for outbound / N/A inbound | Outbound worker signs a short-lived HS256 JWT in `X-Arima-Delivery-Token`; receivers dedupe on `Idempotency-Key`/`X-Arima-Event-Id` (`docs/software/operations/outbox-worker.md`). No inbound payment webhook route exists — provider settlement webhook/replay/reversal was deferred for v0.1.0 (2026-12-07 decision). |
 | Pod hardening | done | `restricted`-profile settings in `k8s/staging/api.yaml` and `outbox-worker.yaml`: non-root 10001, RuntimeDefault seccomp, no privilege escalation, read-only root filesystem (API), dropped capabilities, resource requests/limits, PDB. Enforced by `staging-deploy-preflight.py`. |
-| NetworkPolicy (default-deny + narrow exceptions) | **gap / owner** | Default-deny manifest checked in (`k8s/staging/network-policy.yaml`); preflight requires it and rejects empty/wildcard/broad rules. Approved narrow egress/ingress exceptions (CNI, DB destination/port, DNS, webhook egress) and live cluster policy validation remain owner-gated, so staging cannot deploy yet. |
+| NetworkPolicy (default-deny + narrow exceptions) | **gap / owner** | Default-deny manifest plus narrow DNS and monitoring-scrape exceptions checked in (`k8s/staging/network-policy.yaml`); preflight requires them and rejects empty/wildcard/broad rules. Owner-approved narrow database, OIDC and webhook exceptions and live cluster policy validation remain owner-gated, so staging cannot deploy yet. |
 
 ## 5. Backups and operations
 
@@ -86,8 +86,8 @@ Status legend: **done** = present and verified in repo; **N/A** = not applicable
 
 1. No HSTS and no proxy-level security headers for staging; headers exist only in dev nginx.
 2. No external uptime check, alert channel or on-call runbook.
-3. Backup CronJob exists in `k8s/staging/backup-cronjob.yaml` but requires owner-supplied `BACKUP_DESTINATION` and `arima-api-secrets` secret; no live restore drill has been performed yet.
-4. Default-deny NetworkPolicy exists in `k8s/staging/network-policy.yaml` but requires owner-supplied narrow egress/ingress exceptions (CNI, DB destination/port, DNS, webhook egress) before staging can deploy.
+3. Backup CronJob and `arima-db-backup` PVC exist in `k8s/staging/` but require the `arima-api-secrets` secret and a default StorageClass that binds the PVC; no live restore drill has been performed yet.
+4. Default-deny NetworkPolicy plus narrow DNS and monitoring-scrape exceptions exist in `k8s/staging/network-policy.yaml` (monitoring alert rules are in `k8s/staging/monitoring.yaml`); owner-supplied narrow database, OIDC and webhook exceptions are still required before staging can deploy.
 
 ## Phase 7 provisioning progress (in-progress, owner-gated)
 
@@ -98,8 +98,8 @@ Status legend: **done** = present and verified in repo; **N/A** = not applicable
 | Install public key on target host | owner | `ssh-copy-id -i ~/.ssh/id_ed25519_arima_host.pub <DEPLOY_USER>@<STAGING_HOST_IP>` |
 | Disable password auth on host | owner | `sshd_config`: `PasswordAuthentication no`, `PubkeyAuthentication yes` |
 | systemd units for API + worker | owner | `restart: unless-stopped`; `enable --now` |
-| Default-deny NetworkPolicy | done (manifest) / owner (exceptions) | `k8s/staging/network-policy.yaml` creates default-deny-all; owner adds narrow egress/ingress exceptions |
-| Backup CronJob | done (manifest) / owner (destination) | `k8s/staging/backup-cronjob.yaml` runs daily `pg_dump` at 02:00 UTC; owner sets `BACKUP_DESTINATION` and `arima-api-secrets` secret; restore drill not yet performed |
+| Default-deny NetworkPolicy | done (manifest) / owner (remaining exceptions) | `k8s/staging/network-policy.yaml` creates default-deny-all with narrow DNS and monitoring-scrape exceptions; owner adds narrow database/OIDC/webhook exceptions |
+| Backup CronJob | done (manifest) / owner (storage + secret) | `k8s/staging/backup-cronjob.yaml` runs daily `pg_dump` at 02:00 UTC into `BACKUP_DESTINATION=/backup` on the `arima-db-backup` PVC; owner supplies `arima-api-secrets` and a default StorageClass; restore drill not yet performed |
 | Backup timer installed + live restore test | owner | PITR/RPO ≤ 15 min / RTO ≤ 4 h; verify with `systemctl list-timers` and a real restore |
 | Staging slot (prod-like target) | owner | Separate compose/port or small VM for build-once → staging → prod |
 | Reverse proxy (Caddy/nginx) → app port | owner | Exclude `/metrics` from any public ingress |

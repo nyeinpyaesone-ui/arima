@@ -76,8 +76,8 @@ state; update the pointers, not the rules, when ownership moves.
 - Requests outside `main` fail closed. Deployment secrets live behind GitHub
   Environments with reviewers.
 - Manifests: `k8s/staging/` (api, outbox-worker, worker-config,
-  backup-cronjob, network-policy, kustomization). Preflight:
-  `scripts/operations/staging-deploy-preflight.py`.
+  backup-pvc, backup-cronjob, monitoring, network-policy, kustomization).
+  Preflight: `scripts/operations/staging-deploy-preflight.py`.
 - Rules and gates: `KUBERNETES-STAGING-PLAN.md`.
 
 ## 5. Production — gated, not yet wired

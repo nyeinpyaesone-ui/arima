@@ -18,9 +18,11 @@ mod finance_ops;
 mod finance_reports;
 mod finance_statement_reports;
 mod fulfillment;
+mod human_rs;
 mod inventory;
 mod invoice_posting;
 mod logging;
+mod manufacturing;
 mod observability;
 mod operations;
 mod org_inventory_setup;
@@ -28,6 +30,7 @@ mod pos;
 mod pos_close;
 mod procurement;
 mod request_context;
+mod sales_crm;
 mod settlement;
 mod stock_ops;
 mod supplier_advances;
@@ -292,7 +295,10 @@ fn app(state: AppState) -> Router {
                 .merge(pos::routes())
                 .merge(pos_close::routes())
                 .merge(fulfillment::routes())
-                .merge(erp_extensions::routes()),
+                .merge(erp_extensions::routes())
+                .merge(human_rs::routes())
+                .merge(sales_crm::routes())
+                .merge(manufacturing::routes()),
         )
         .with_state(state)
         .layer(middleware::from_fn_with_state(

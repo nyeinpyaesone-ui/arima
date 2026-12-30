@@ -4,7 +4,7 @@ import sqlalchemy as sa
 from alembic import op
 from sqlalchemy.dialects import postgresql
 
-revision = "0038_erp_crm_manufacturing_extensions"
+revision = "0038_erp_crm_mfg_ext"
 down_revision = "0037_ap_hold_segregation"
 branch_labels = None
 depends_on = None

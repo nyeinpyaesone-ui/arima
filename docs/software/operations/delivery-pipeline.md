@@ -29,7 +29,8 @@ state; update the pointers, not the rules, when ownership moves.
   containers, inline single-`alembic heads` vs `alembic_version` comparison
   (`release.yml` resolves the head via `scripts/ci/resolve-alembic-head.py`),
   Trivy scans of locally built images (`scripts/ci/install-trivy.sh`,
-  `scripts/ci/scan-container-images.sh`).
+  `scripts/ci/scan-container-images.sh`) and CycloneDX SBOM artifacts for the
+  three images.
 - Parallel gates: `dependency-security.yml` (dependency changes, weekly,
   manual), `secret-scan.yml` (checksum-pinned gitleaks, full history),
   `security-scans.yml`, `redis-qualification.yml`, `php-integration.yml`.

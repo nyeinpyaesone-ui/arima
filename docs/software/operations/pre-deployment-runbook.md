@@ -18,7 +18,7 @@ root Python `Dockerfile`) still requires explicit owner approval per
 - Merge order matters when two branches touch the same files. Land dependency/CI PRs first,
   then feature PRs, rebasing each one onto the new `main`.
 - Record the Alembic head the merge introduces (`migrations/versions/`, currently
-  `0037_ap_hold_segregation`).
+  `0038_erp_crm_mfg_ext`).
 
 ## 2. Schema rollout (hosted database)
 
@@ -70,15 +70,17 @@ privilege regression.
 | `0035_ap_payment_controls` | Adds `ap_payment_approval_rules`, `ap_payment_approvals`, `ap_vendor_bank_detail_changes` with forced RLS, supplier-payment approval/hold columns and `finance.supplier_payments.*` / `finance.ap.*` permissions | Runtime reads/inserts approvals and bank-detail changes, updates rules and bank-detail rows, never deletes; supplier-payment approval columns are updated through the approved payment path |
 | `0036_ai_least_privilege` | Conditional on the `arima_ai` role existing (created out-of-band by `scripts/db/bootstrap-roles.sql`): revokes all schema/table/sequence/function privileges, then grants schema `USAGE` and column `SELECT` on `suppliers(id, code, name, is_active)` | No-op when the role is absent (environments where bootstrap has not run); when present the AI tool path keeps only its least-privilege `procurement.search_suppliers` read |
 | `0037_ap_hold_segregation` | Adds `supplier_payments.hold_by` (`tenant_id`, `hold_by`) FK to `users`, splits `finance.supplier_payments.hold` (placement) from new `finance.supplier_payments.release_hold` permission so a different user releases a hold | Runtime records hold placer and refuses self-release; existing hold permission holders need the new release permission granted explicitly before release works |
+| `0038_erp_crm_mfg_ext` | Adds forced-RLS `departments`, CRM pipeline tables (`crm_leads`, `crm_contacts`, `crm_opportunities`, `crm_campaigns`) and manufacturing execution records (`production_runs`, `machine_status_events`) plus `people.departments.*`, `crm.*` and `manufacturing.production_runs.*` / `manufacturing.machine_status.*` permissions | Additive tables/permissions; runtime role DML comes from refreshed grants in `scripts/db/grant-runtime-privileges.sql` |
 
-Ten of the eleven revisions are reversible (`alembic downgrade
+Eleven of the twelve revisions are reversible (`alembic downgrade
 0026_supplier_advances_force_rls` restores the prior grants). `0036_ai_least_privilege` is
 forward-only for AI role grants: its upgrade revoked an unknown prior grant set before
 granting only schema `USAGE` and `suppliers` column `SELECT`, so its downgrade is an
 explicit no-op and leaves `arima_ai` with that least-privilege read access (re-grant any
 environment-specific prior privileges out of band). Prefer rolling forward; a downgrade
-drops the collections, budget, cycle-count and AP-payment tables/functions/permissions,
-repair and pruning functions, revocations and the audit chain columns/trigger.
+drops the collections, budget, cycle-count, AP-payment, department, CRM and manufacturing
+execution tables, functions and permissions, repair and pruning functions, revocations and
+the audit chain columns/trigger.
 Downgrades must drop a table's policies with the table (or before it): `DROP POLICY ...
 ON <table>` after `DROP TABLE` fails with `UndefinedTable` because `IF EXISTS` covers the
 policy, not the table — the `0035` downgrade records this trap.

@@ -1,12 +1,16 @@
 # GitHub Actions reference for `arima`
 
 Arima's active CI lives in `.github/workflows/` — primarily
-`arima-core-qualification.yml`, then release, container-publish,
+`arima-core-qualification.yml`, then `ci.yml` (fast repository contract gates:
+OpenAPI structure and route coverage, release metadata, Alembic single-head,
+and container promotion test), release, container-publish,
 PHP-client, `redis-qualification.yml`, plus `dependency-security.yml`
 and `security-scans.yml`. The template SARIF workflow (`rust-clippy.yml`,
 weekly/manual only and upload-only; push/PR Clippy runs as a blocking gate in
 core qualification) is not a qualification gate; `hadolint.yml` was removed; `secret-scan.yml` is the
 checksum-pinned full-history gitleaks scan (server-side secret enforcement).
+The ship-pipeline scaffold requires `.github/workflows/ci.yml` to exist at phase 0;
+it complements, never replaces, qualification and secret scan.
 Workflow-hygiene rules are defined in `docs/agents/ENGINEERING-PLAYBOOK.md` (§13 CI/CD). This page records reusable patterns; it is not a second workflow catalog.
 
 ## Patterns

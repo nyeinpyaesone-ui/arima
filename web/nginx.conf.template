@@ -44,6 +44,9 @@ server {
     }
 
     location /health/ {
+        # ${ARIMA_API_UPSTREAM} must NOT have a trailing slash (/).
+        # Without trailing slash: original request URI is forwarded unchanged.
+        # With trailing slash: nginx strips the matched prefix, breaking paths.
         proxy_pass ${ARIMA_API_UPSTREAM};
         proxy_http_version 1.1;
         proxy_set_header Host $host;

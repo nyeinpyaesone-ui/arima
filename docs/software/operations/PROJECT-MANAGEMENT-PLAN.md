@@ -243,7 +243,7 @@ Per `ERP-IMPLEMENTATION-ROADMAP.md` line 1: **"current readiness is determined o
 
 | Reference | Path | Relevance to plan |
 |---|---|---|
-| Migration head | `migrations/versions/0037_ap_hold_segregation.py` | Current Alembic head; DoD requires tested downgrade or documented forward-recovery for any new migration |
+| Migration head | `migrations/versions/0038_erp_crm_mfg_ext.py` | Current Alembic head; DoD requires tested downgrade or documented forward-recovery for any new migration |
 | Outbox delivery signing | `rust-api/src/bin/outbox-worker.rs` | HS256 `X-Arima-Delivery-Token` signing; part of Epic A delivery qualification |
 | UOM conversion routes | `rust-api/src/org_inventory_setup.rs` | Defines `/organization/branches`, `/inventory/uom`, `/inventory/uom/conversions` — supports Story A3.4 (UOM validation) |
 | Local dev entry point | `scripts/arima-rust.sh` | `up`, `build`, `check`, `start`, `down` commands; local equivalent of CI checks |

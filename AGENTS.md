@@ -11,6 +11,7 @@ Compact, high-signal instructions for OpenCode sessions in this repo. `README.md
 
 ## Canonical stack (modular monolith)
 
+- **Target architecture (ADR-018):** four logical layers (API, Application, Domain, Infrastructure) inside one Rust Core container; fourteen owned business modules (Identity, Organization, Finance, Sales, Procurement, Inventory, Warehouse, POS, Manufacturing, HR, CRM, Reporting, Integrations, Audit); four-container topology (Rust Core, PostgreSQL, outbox worker, frontend). Current file/table/permission/event ownership is in `docs/software/architecture/module-ownership.md`; do not write another module's tables directly (owner-module interface or versioned event) and do not create one container per module.
 - `rust-api/` — bin-only Axum crate `arima-api` (`publish = false`, edition 2024). Canonical backend. `rust-api/src/bin/outbox-worker.rs` is a separate binary built by root `Dockerfile.outbox-worker`.
 - `app/` — Python/FastAPI parity runtime, cutover roadmap-gated. Production on Railway runs the Python compatibility runtime from the root `Dockerfile`; Rust images are `rust-api/Dockerfile` and `Dockerfile.outbox-worker`. Do not switch production or the root `Dockerfile` to Rust before the roadmap cutover gates.
 - `web/` — vanilla HTML/CSS/JS embedded with `include_str!` at `/app/` for local development and packaged as a separate nginx container via `web/Dockerfile` (ADR-017), which reverse-proxies `/api/`, `/health/` and `/app/config.json` to `ARIMA_API_UPSTREAM`.
@@ -105,4 +106,4 @@ Exact `NUMERIC` for money/rates/stock/payroll; zero-padded SHA-256 hex digests (
 
 ## Key references
 
-`docs/agents/DEVELOPER-GUIDE.md`, `docs/agents/local-runtime.md`, `docs/software/operations/environment-variables.md`, `docs/software/operations/outbox-worker.md`, `docs/software/operations/KUBERNETES-STAGING-PLAN.md`.
+`docs/agents/DEVELOPER-GUIDE.md`, `docs/agents/local-runtime.md`, `docs/software/architecture/BUSINESS-LOGIC-ARCHITECTURE.md`, `docs/software/architecture/module-ownership.md`, `docs/software/architecture/adr/ADR-018-fourteen-module-layered-architecture.md`, `docs/software/operations/environment-variables.md`, `docs/software/operations/outbox-worker.md`, `docs/software/operations/KUBERNETES-STAGING-PLAN.md`.

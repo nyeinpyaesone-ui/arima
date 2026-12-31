@@ -31,9 +31,14 @@ state; update the pointers, not the rules, when ownership moves.
   Trivy scans of locally built images (`scripts/ci/install-trivy.sh`,
   `scripts/ci/scan-container-images.sh`) and CycloneDX SBOM artifacts for the
   four images (Python API, Rust API, outbox worker, frontend).
+- Fast contract gates: `ci.yml` runs release-metadata consistency, Alembic
+  single-head, container-promotion-gate regression, OpenAPI structure and
+  route-coverage checks on every push/PR to `main`; it complements, never
+  replaces, full qualification.
 - Parallel gates: `dependency-security.yml` (dependency changes, weekly,
   manual), `secret-scan.yml` (checksum-pinned gitleaks, full history),
-  `security-scans.yml`, `redis-qualification.yml`, `php-integration.yml`.
+  `security-scans.yml` (Rust API, outbox worker and frontend images),
+  `redis-qualification.yml`, `php-integration.yml`.
 - `rust-clippy.yml` is an advisory SARIF template, not a qualification
   gate (`github-actions.md`); `hadolint.yml` was removed.
 - `main` protection requires the checks named in `github-actions.md`

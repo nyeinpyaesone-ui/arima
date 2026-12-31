@@ -4,8 +4,8 @@ Arima's active CI lives in `.github/workflows/` — primarily
 `arima-core-qualification.yml`, then release, container-publish,
 PHP-client, `redis-qualification.yml`, plus `dependency-security.yml`
 and `security-scans.yml`. The template SARIF workflow (`rust-clippy.yml`,
-which runs clippy against `rust-api/Cargo.toml` and is upload-only) is not a
-qualification gate; `hadolint.yml` was removed; `secret-scan.yml` is the
+weekly/manual only and upload-only; push/PR Clippy runs as a blocking gate in
+core qualification) is not a qualification gate; `hadolint.yml` was removed; `secret-scan.yml` is the
 checksum-pinned full-history gitleaks scan (server-side secret enforcement).
 Workflow-hygiene rules are defined in `docs/agents/ENGINEERING-PLAYBOOK.md` (§13 CI/CD). This page records reusable patterns; it is not a second workflow catalog.
 

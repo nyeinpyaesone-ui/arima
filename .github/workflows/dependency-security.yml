@@ -33,43 +33,9 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  cargo-audit:
-    name: Cargo audit (rust-api/Cargo.lock)
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    env:
-      CARGO_AUDIT_VERSION: "0.23.0"
-    steps:
-      - name: Check out source
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Install pinned Rust toolchain
-        shell: bash
-        run: bash scripts/ci/install-rust-toolchain.sh
-
-      - name: Cache cargo-audit binary
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ runner.temp }}/cargo-security-tools
-          key: cargo-audit-${{ runner.os }}-${{ runner.arch }}-${{ env.CARGO_AUDIT_VERSION }}
-
-      - name: Install pinned cargo-audit
-        env:
-          TOOLS_DIR: ${{ runner.temp }}/cargo-security-tools
-        shell: bash
-        run: |
-          set -Eeuo pipefail
-          cargo install cargo-audit --locked --version "$CARGO_AUDIT_VERSION" --root "$TOOLS_DIR"
-          echo "$TOOLS_DIR/bin" >> "$GITHUB_PATH"
-
-      - name: Audit committed lockfile
-        shell: bash
-        run: |
-          set -Eeuo pipefail
-          cargo audit --file rust-api/Cargo.lock
-
+  # Cargo audit runs in security-scans.yml so the documented RUSTSEC-2026-0459
+  # exception lives in one workflow. This workflow owns cargo-deny advisories
+  # and pull-request dependency review.
   cargo-deny:
     name: Cargo deny advisories (rust-api/Cargo.lock)
     runs-on: ubuntu-24.04

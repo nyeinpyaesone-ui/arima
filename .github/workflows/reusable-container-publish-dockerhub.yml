@@ -220,7 +220,6 @@ jobs:
           provenance: true
           sbom: true
           cache-from: type=gha,scope=arima-rust-api
-          cache-to: type=gha,mode=max,scope=arima-rust-api
 
       - name: Build and push outbox worker image
         id: worker
@@ -240,7 +239,6 @@ jobs:
           provenance: true
           sbom: true
           cache-from: type=gha,scope=arima-outbox-worker
-          cache-to: type=gha,mode=max,scope=arima-outbox-worker
 
       - name: Verify registry digests and record summary
         env:

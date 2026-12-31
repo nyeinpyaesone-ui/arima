@@ -749,4 +749,28 @@ mod tests {
             sha256_hex(&serde_json::to_vec(&event.payload).unwrap())
         );
     }
+
+    #[test]
+    fn signed_delivery_token_preserves_legacy_event_type() {
+        let event = Event {
+            id: Uuid::new_v4(),
+            tenant_id: Uuid::new_v4(),
+            event_type: "people.employee.created".to_owned(),
+            aggregate_type: "employee".to_owned(),
+            aggregate_id: Uuid::new_v4(),
+            payload: json!({"employee_number":"E-1001"}),
+            occurred_at: "2026-12-30T00:00:00Z".to_owned(),
+            attempts: 1,
+            lease_token: Uuid::new_v4(),
+        };
+        let secret = "qualification-webhook-secret-with-more-than-32-bytes";
+        let token = delivery_token(&event, secret).expect("token must be signed");
+        let claims = decode::<DeliveryClaims>(
+            &token,
+            &DecodingKey::from_secret(secret.as_bytes()).expect("valid test secret"),
+            &Validation::new(Algorithm::HS256),
+        )
+        .expect("token must decode");
+        assert_eq!(claims.claims.event_type, "people.employee.created");
+    }
 }

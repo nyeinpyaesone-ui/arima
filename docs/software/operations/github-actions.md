@@ -100,7 +100,11 @@ workflow declares it as a required `workflow_call` secret.
 
 Docker Hub publishing (`dockerhub-publish.yml`, workflow name `Docker Hub
 Publish`) needs the `DOCKER_USER` and `DOCKER_PASSWORD` repository secrets;
-never pass `-p` on `docker login` — pipe the password via `--password-stdin`.
+both are validated before any build work and the registry login runs before
+candidate image builds, so missing or mismatched credentials (for example an
+account password on a 2FA account that requires an access token) fail fast
+with an explicit error; never pass `-p` on `docker login` — pipe the password
+via `--password-stdin`.
 It publishes Docker Hub dev tags on `main` pushes (`:<short-sha>`, `:latest`)
 and version tags on dispatch with an existing tag, via
 `reusable-container-publish-dockerhub.yml`; release-tag version publishes are

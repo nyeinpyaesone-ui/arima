@@ -261,7 +261,7 @@ Per `ERP-IMPLEMENTATION-ROADMAP.md` line 1: **"current readiness is determined o
 
 **Blockers (owner-gated):**
 - Staging provisioning: KUBE_CONFIG_STAGING, STAGING_KUBE_CONTEXT, staging PostgreSQL, staging OIDC issuer, NetworkPolicy exceptions
-- Backup destination: `BACKUP_DESTINATION` for `k8s/staging/backup-cronjob.yaml`
+- Backup storage + restore: default StorageClass for the `arima-db-backup` PVC, `arima-api-secrets`, and a live restore drill for `k8s/staging/backup-cronjob.yaml`
 - v0.1.0 tag push: blocked server-side (GH013, GitHub Support ticket only path)
 
 ---

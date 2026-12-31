@@ -168,7 +168,12 @@ jobs:
           grep -q "ghcr.io/${REPOSITORY}/arima-outbox-worker@sha256:" "$rendered"
           grep -q 'minAvailable: 1' "$rendered"
           grep -q 'kind: CronJob' "$rendered"
+          grep -q 'kind: PersistentVolumeClaim' "$rendered"
           grep -q 'name: arima-db-backup' "$rendered"
+          grep -q 'name: arima-monitoring' "$rendered"
+          grep -q 'name: arima-allow-dns-egress' "$rendered"
+          grep -q 'name: arima-allow-monitoring-ingress' "$rendered"
+          grep -q 'BACKUP_DESTINATION' "$rendered"
           grep -q 'containerPort: 10001' "$rendered"
           grep -q 'path: /health/live' "$rendered"
           grep -q 'path: /health/startup' "$rendered"
@@ -446,6 +451,7 @@ jobs:
               "CronJob",
               "Deployment",
               "Namespace",
+              "PersistentVolumeClaim",
               "Service",
               "PodDisruptionBudget",
               "NetworkPolicy",

@@ -104,6 +104,31 @@ SELECT 1 / CASE WHEN
     AND has_table_privilege(:'runtime_user','public.ap_vendor_bank_detail_changes','INSERT')
     AND has_table_privilege(:'runtime_user','public.ap_vendor_bank_detail_changes','UPDATE')
     AND NOT has_table_privilege(:'runtime_user','public.ap_vendor_bank_detail_changes','DELETE')
+    -- ERP extensions: departments/CRM records are never deleted by runtime;
+    -- production runs and machine status events are append-only history.
+    AND has_table_privilege(:'runtime_user','public.departments','SELECT')
+    AND has_table_privilege(:'runtime_user','public.departments','INSERT')
+    AND NOT has_table_privilege(:'runtime_user','public.departments','DELETE')
+    AND has_table_privilege(:'runtime_user','public.crm_leads','SELECT')
+    AND has_table_privilege(:'runtime_user','public.crm_leads','INSERT')
+    AND NOT has_table_privilege(:'runtime_user','public.crm_leads','DELETE')
+    AND has_table_privilege(:'runtime_user','public.crm_contacts','SELECT')
+    AND has_table_privilege(:'runtime_user','public.crm_contacts','INSERT')
+    AND NOT has_table_privilege(:'runtime_user','public.crm_contacts','DELETE')
+    AND has_table_privilege(:'runtime_user','public.crm_opportunities','SELECT')
+    AND has_table_privilege(:'runtime_user','public.crm_opportunities','INSERT')
+    AND NOT has_table_privilege(:'runtime_user','public.crm_opportunities','DELETE')
+    AND has_table_privilege(:'runtime_user','public.crm_campaigns','SELECT')
+    AND has_table_privilege(:'runtime_user','public.crm_campaigns','INSERT')
+    AND NOT has_table_privilege(:'runtime_user','public.crm_campaigns','DELETE')
+    AND has_table_privilege(:'runtime_user','public.production_runs','SELECT')
+    AND has_table_privilege(:'runtime_user','public.production_runs','INSERT')
+    AND NOT has_table_privilege(:'runtime_user','public.production_runs','UPDATE')
+    AND NOT has_table_privilege(:'runtime_user','public.production_runs','DELETE')
+    AND has_table_privilege(:'runtime_user','public.machine_status_events','SELECT')
+    AND has_table_privilege(:'runtime_user','public.machine_status_events','INSERT')
+    AND NOT has_table_privilege(:'runtime_user','public.machine_status_events','UPDATE')
+    AND NOT has_table_privilege(:'runtime_user','public.machine_status_events','DELETE')
 THEN 1 ELSE 0 END;
 
 SELECT 1 / CASE WHEN count(*) = 2 THEN 1 ELSE 0 END

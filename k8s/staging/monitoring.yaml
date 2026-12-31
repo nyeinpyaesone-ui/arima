@@ -1,0 +1,57 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: arima-monitoring
+  namespace: arima-staging
+  labels:
+    app.kubernetes.io/part-of: arima
+    app.kubernetes.io/component: monitoring
+data:
+  alerts.yml: |
+    groups:
+      - name: arima-staging
+        rules:
+          - alert: ArimaApiDown
+            expr: up{job="arima-api"} == 0
+            for: 5m
+            labels:
+              severity: critical
+              service: arima-api
+            annotations:
+              summary: "ARIMA staging API scrape target is unreachable"
+          - alert: ArimaDatabaseNotReady
+            expr: arima_database_ready == 0
+            for: 2m
+            labels:
+              severity: critical
+              service: arima-api
+            annotations:
+              summary: "ARIMA staging API readiness probe cannot reach PostgreSQL"
+          - alert: ArimaServerErrorResponses
+            expr: increase(arima_http_errors_total{class="server"}[5m]) > 0
+            for: 5m
+            labels:
+              severity: warning
+              service: arima-api
+            annotations:
+              summary: "ARIMA staging API returned server errors in the last 5 minutes"
+          - alert: ArimaDatabasePoolSaturated
+            expr: >-
+              (arima_database_pool_connections{state="size"} -
+              arima_database_pool_connections{state="idle"}) >=
+              arima_database_pool_connections{state="max"} and
+              arima_database_pool_connections{state="max"} > 0
+            for: 10m
+            labels:
+              severity: warning
+              service: arima-api
+            annotations:
+              summary: "ARIMA staging API database pool is saturated"
+  scrape.yml: |
+    scrape_configs:
+      - job_name: arima-api
+        metrics_path: /metrics
+        scheme: http
+        static_configs:
+          - targets:
+              - arima-api.arima-staging.svc.cluster.local:80

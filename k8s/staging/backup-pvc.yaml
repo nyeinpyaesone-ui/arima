@@ -1,12 +1,15 @@
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
-  name: arima-backup-pvc
+  name: arima-db-backup
   namespace: arima-staging
+  labels:
+    app.kubernetes.io/part-of: arima
+    app.kubernetes.io/component: backup
 spec:
   accessModes:
     - ReadWriteOnce
+  volumeMode: Filesystem
   resources:
     requests:
-      storage: 10Gi
-  storageClassName: standard
+      storage: 20Gi

@@ -18,9 +18,11 @@ mod finance_ops;
 mod finance_reports;
 mod finance_statement_reports;
 mod fulfillment;
+mod human_rs;
 mod inventory;
 mod invoice_posting;
 mod logging;
+mod manufacturing;
 mod observability;
 mod operations;
 mod org_inventory_setup;
@@ -28,6 +30,7 @@ mod pos;
 mod pos_close;
 mod procurement;
 mod request_context;
+mod sales_crm;
 mod settlement;
 mod stock_ops;
 mod supplier_advances;
@@ -292,7 +295,10 @@ fn app(state: AppState) -> Router {
                 .merge(pos::routes())
                 .merge(pos_close::routes())
                 .merge(fulfillment::routes())
-                .merge(erp_extensions::routes()),
+                .merge(erp_extensions::routes())
+                .merge(human_rs::routes())
+                .merge(sales_crm::routes())
+                .merge(manufacturing::routes()),
         )
         .with_state(state)
         .layer(middleware::from_fn_with_state(
@@ -397,14 +403,23 @@ mod tests {
         assert!(html.contains("id=\"people-connect-form\""));
         assert!(html.contains("id=\"people-employee-form\""));
         assert!(html.contains("id=\"people-attendance-form\""));
+        assert!(html.contains("id=\"people-department-form\""));
+        assert!(html.contains("id=\"people-departments\""));
         assert!(javascript.contains("/people/employees"));
         assert!(javascript.contains("/people/attendance"));
+        assert!(javascript.contains("/people/departments"));
         assert!(html.contains("id=\"manufacturing-view\""));
         assert!(html.contains("id=\"manufacturing-connect-form\""));
         assert!(html.contains("id=\"manufacturing-bom-form\""));
         assert!(html.contains("id=\"manufacturing-work-order-form\""));
+        assert!(html.contains("id=\"manufacturing-production-run-form\""));
+        assert!(html.contains("id=\"manufacturing-machine-status-form\""));
+        assert!(html.contains("id=\"manufacturing-production-runs\""));
+        assert!(html.contains("id=\"manufacturing-machine-status\""));
         assert!(javascript.contains("/manufacturing/boms"));
         assert!(javascript.contains("/manufacturing/work-orders"));
+        assert!(javascript.contains("/manufacturing/production-runs"));
+        assert!(javascript.contains("/manufacturing/machine-status"));
         assert!(html.contains("id=\"inventory-view\""));
         assert!(html.contains("id=\"inventory-connect-form\""));
         assert!(html.contains("id=\"inventory-item-form\""));
@@ -413,6 +428,14 @@ mod tests {
         assert!(html.contains("id=\"inventory-transfer-form\""));
         assert!(html.contains("id=\"customers-view\""));
         assert!(html.contains("id=\"customers-create-form\""));
+        assert!(html.contains("id=\"crm-lead-form\""));
+        assert!(html.contains("id=\"crm-contact-form\""));
+        assert!(html.contains("id=\"crm-opportunity-form\""));
+        assert!(html.contains("id=\"crm-campaign-form\""));
+        assert!(javascript.contains("/crm/leads"));
+        assert!(javascript.contains("/crm/contacts"));
+        assert!(javascript.contains("/crm/opportunities"));
+        assert!(javascript.contains("/crm/campaigns"));
         assert!(html.contains("id=\"reports-view\""));
         assert!(html.contains("id=\"reports-filter-form\""));
         assert!(html.contains("id=\"settings-view\""));

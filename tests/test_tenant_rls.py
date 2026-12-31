@@ -152,6 +152,15 @@ def _prepare_runtime_role(sync_engine) -> None:
         connection.execute(text("REVOKE DELETE ON ap_payment_approval_rules FROM arima_runtime"))
         connection.execute(text("REVOKE UPDATE, DELETE ON ap_payment_approvals FROM arima_runtime"))
         connection.execute(text("REVOKE DELETE ON ap_vendor_bank_detail_changes FROM arima_runtime"))
+        # ERP extensions: departments/CRM records are never deleted by runtime;
+        # production runs and machine status events are append-only history.
+        connection.execute(text("REVOKE DELETE ON departments FROM arima_runtime"))
+        connection.execute(text("REVOKE DELETE ON crm_leads FROM arima_runtime"))
+        connection.execute(text("REVOKE DELETE ON crm_contacts FROM arima_runtime"))
+        connection.execute(text("REVOKE DELETE ON crm_opportunities FROM arima_runtime"))
+        connection.execute(text("REVOKE DELETE ON crm_campaigns FROM arima_runtime"))
+        connection.execute(text("REVOKE UPDATE, DELETE ON production_runs FROM arima_runtime"))
+        connection.execute(text("REVOKE UPDATE, DELETE ON machine_status_events FROM arima_runtime"))
         connection.execute(
             text(
                 "REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON permissions FROM arima_runtime"

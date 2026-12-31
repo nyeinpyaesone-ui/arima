@@ -10,6 +10,11 @@ spec:
   jobTemplate:
     spec:
       template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: arima-db-backup
+            app.kubernetes.io/part-of: arima
+            app.kubernetes.io/component: backup
         spec:
           restartPolicy: OnFailure
           automountServiceAccountToken: false
@@ -30,20 +35,25 @@ spec:
                       name: arima-api-secrets
                       key: RUST_DATABASE_URL
                 - name: BACKUP_DESTINATION
-                  value: ""
+                  value: "/backup"
                 - name: BACKUP_RETENTION_DAYS
                   value: "35"
               command: ["/bin/sh", "-c"]
               args:
                 - |
                   set -euo pipefail
+                  : "${BACKUP_DESTINATION:?BACKUP_DESTINATION must be set to the mounted backup PVC path}"
+                  case "$BACKUP_DESTINATION" in
+                    /*) ;;
+                    *) echo "BACKUP_DESTINATION must be an absolute path" >&2; exit 1 ;;
+                  esac
+                  test -d "$BACKUP_DESTINATION"
+                  test -w "$BACKUP_DESTINATION"
                   TIMESTAMP=$(date -u +%Y%m%d-%H%M%S)
-                  BACKUP_FILE="/backup/arima-${TIMESTAMP}.sql.gz"
+                  BACKUP_FILE="${BACKUP_DESTINATION}/arima-${TIMESTAMP}.sql.gz"
                   pg_dump --dbname="$RUST_DATABASE_URL" --no-owner --no-privileges | gzip > "$BACKUP_FILE"
-                  if [ -n "$BACKUP_DESTINATION" ]; then
-                    cp "$BACKUP_FILE" "$BACKUP_DESTINATION/"
-                  fi
-                  find /backup -name "arima-*.sql.gz" -mtime +${BACKUP_RETENTION_DAYS} -delete
+                  test -s "$BACKUP_FILE"
+                  find "$BACKUP_DESTINATION" -name "arima-*.sql.gz" -mtime +"${BACKUP_RETENTION_DAYS}" -delete
               resources:
                 requests:
                   cpu: 50m
@@ -62,4 +72,4 @@ spec:
           volumes:
             - name: backup-volume
               persistentVolumeClaim:
-                claimName: arima-backup-pvc
+                claimName: arima-db-backup

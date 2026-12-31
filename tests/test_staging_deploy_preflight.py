@@ -127,6 +127,20 @@ def _backup_cronjob(image: str = "postgres@" + VALID_DIGEST) -> dict:
                                 {
                                     "name": "backup",
                                     "image": image,
+                                    "env": [
+                                        {
+                                            "name": "BACKUP_DESTINATION",
+                                            "value": "/backup",
+                                        },
+                                        {
+                                            "name": "BACKUP_RETENTION_DAYS",
+                                            "value": "35",
+                                        },
+                                    ],
+                                    "command": ["/bin/sh", "-c"],
+                                    "args": [
+                                        'pg_dump --dbname="$RUST_DATABASE_URL" | gzip > "$BACKUP_DESTINATION/arima.sql.gz"'
+                                    ],
                                     "securityContext": {
                                         "allowPrivilegeEscalation": False,
                                         "readOnlyRootFilesystem": True,
@@ -136,12 +150,153 @@ def _backup_cronjob(image: str = "postgres@" + VALID_DIGEST) -> dict:
                                         "requests": {"cpu": "50m", "memory": "96Mi"},
                                         "limits": {"cpu": "500m", "memory": "256Mi"},
                                     },
+                                    "volumeMounts": [
+                                        {
+                                            "name": "backup-volume",
+                                            "mountPath": "/backup",
+                                        }
+                                    ],
+                                }
+                            ],
+                            "volumes": [
+                                {
+                                    "name": "backup-volume",
+                                    "persistentVolumeClaim": {
+                                        "claimName": "arima-db-backup"
+                                    },
                                 }
                             ],
                         }
                     }
                 }
             },
+        },
+    }
+
+
+def _backup_pvc() -> dict:
+    return {
+        "apiVersion": "v1",
+        "kind": "PersistentVolumeClaim",
+        "metadata": {"name": "arima-db-backup", "namespace": "arima-staging"},
+        "spec": {
+            "accessModes": ["ReadWriteOnce"],
+            "volumeMode": "Filesystem",
+            "resources": {"requests": {"storage": "20Gi"}},
+        },
+    }
+
+
+def _monitoring_configmap() -> dict:
+    return {
+        "apiVersion": "v1",
+        "kind": "ConfigMap",
+        "metadata": {"name": "arima-monitoring", "namespace": "arima-staging"},
+        "data": {
+            "alerts.yml": yaml.safe_dump(
+                {
+                    "groups": [
+                        {
+                            "name": "arima-staging",
+                            "rules": [
+                                {
+                                    "alert": alert,
+                                    "expr": "up == 0",
+                                    "for": "5m",
+                                }
+                                for alert in (
+                                    "ArimaApiDown",
+                                    "ArimaDatabaseNotReady",
+                                    "ArimaServerErrorResponses",
+                                )
+                            ],
+                        }
+                    ]
+                },
+                sort_keys=False,
+            ),
+            "scrape.yml": yaml.safe_dump(
+                {
+                    "scrape_configs": [
+                        {
+                            "job_name": "arima-api",
+                            "metrics_path": "/metrics",
+                            "static_configs": [{"targets": ["arima-api:80"]}],
+                        }
+                    ]
+                },
+                sort_keys=False,
+            ),
+        },
+    }
+
+
+def _dns_exception_policy() -> dict:
+    return {
+        "apiVersion": "networking.k8s.io/v1",
+        "kind": "NetworkPolicy",
+        "metadata": {"name": "arima-allow-dns-egress", "namespace": "arima-staging"},
+        "spec": {
+            "podSelector": {
+                "matchLabels": {"app.kubernetes.io/part-of": "arima"}
+            },
+            "policyTypes": ["Egress"],
+            "egress": [
+                {
+                    "to": [
+                        {
+                            "namespaceSelector": {
+                                "matchLabels": {
+                                    "kubernetes.io/metadata.name": "kube-system"
+                                }
+                            },
+                            "podSelector": {
+                                "matchLabels": {"k8s-app": "kube-dns"}
+                            },
+                        }
+                    ],
+                    "ports": [
+                        {"protocol": "UDP", "port": 53},
+                        {"protocol": "TCP", "port": 53},
+                    ],
+                }
+            ],
+        },
+    }
+
+
+def _monitoring_exception_policy() -> dict:
+    return {
+        "apiVersion": "networking.k8s.io/v1",
+        "kind": "NetworkPolicy",
+        "metadata": {
+            "name": "arima-allow-monitoring-ingress",
+            "namespace": "arima-staging",
+        },
+        "spec": {
+            "podSelector": {
+                "matchLabels": {"app.kubernetes.io/name": "arima-api"}
+            },
+            "policyTypes": ["Ingress"],
+            "ingress": [
+                {
+                    "from": [
+                        {
+                            "namespaceSelector": {
+                                "matchLabels": {
+                                    "kubernetes.io/metadata.name": "monitoring"
+                                }
+                            },
+                            "podSelector": {
+                                "matchLabels": {
+                                    "app.kubernetes.io/name": "prometheus"
+                                }
+                            },
+                        }
+                    ],
+                    "ports": [{"protocol": "TCP", "port": 10000}],
+                }
+            ],
         },
     }
 
@@ -175,6 +330,10 @@ def _valid_documents() -> list[dict]:
         _api_deployment(),
         _worker_deployment(),
         _backup_cronjob(),
+        _backup_pvc(),
+        _monitoring_configmap(),
+        _dns_exception_policy(),
+        _monitoring_exception_policy(),
         _default_deny(),
     ]
 
@@ -290,7 +449,11 @@ def test_checked_in_template_has_default_deny_network_policy() -> None:
             (ROOT / "k8s/staging" / name).read_text(encoding="utf-8")
         )
         for doc in docs:
-            if doc and doc.get("kind") == "NetworkPolicy":
+            if (
+                doc
+                and doc.get("kind") == "NetworkPolicy"
+                and doc.get("metadata", {}).get("name") == "default-deny-all"
+            ):
                 spec = doc.get("spec", {})
                 assert spec.get("podSelector") == {}
                 assert set(spec.get("policyTypes", [])) >= {"Ingress", "Egress"}
@@ -491,3 +654,113 @@ def test_network_policies_only_rejects_wildcard_peers(tmp_path: Path) -> None:
         result = _run_preflight_policies_only(manifest)
         assert result.returncode == 1, f"wildcard peer {peer!r} was accepted"
         assert "must use a narrow" in result.stderr
+
+
+def test_checked_in_template_wires_backup_pvc_monitoring_and_narrow_policies() -> None:
+    kustomization = yaml.safe_load(
+        (ROOT / "k8s/staging/kustomization.yaml").read_text(encoding="utf-8")
+    )
+    for resource in (
+        "backup-pvc.yaml",
+        "monitoring.yaml",
+        "network-policy.yaml",
+        "backup-cronjob.yaml",
+    ):
+        assert resource in kustomization["resources"]
+    cronjob = yaml.safe_load(
+        (ROOT / "k8s/staging/backup-cronjob.yaml").read_text(encoding="utf-8")
+    )
+    pod_spec = cronjob["spec"]["jobTemplate"]["spec"]["template"]["spec"]
+    container = pod_spec["containers"][0]
+    env = {item["name"]: item.get("value") for item in container["env"]}
+    assert env["BACKUP_DESTINATION"] == "/backup"
+    assert any(
+        mount.get("mountPath") == "/backup" for mount in container["volumeMounts"]
+    )
+    volume = next(
+        item
+        for item in pod_spec["volumes"]
+        if item["name"] == container["volumeMounts"][0]["name"]
+    )
+    assert volume["persistentVolumeClaim"]["claimName"] == "arima-db-backup"
+    policies = list(
+        yaml.safe_load_all(
+            (ROOT / "k8s/staging/network-policy.yaml").read_text(encoding="utf-8")
+        )
+    )
+    policy_names = {policy["metadata"]["name"] for policy in policies if policy}
+    assert {
+        "default-deny-all",
+        "arima-allow-dns-egress",
+        "arima-allow-monitoring-ingress",
+    }.issubset(policy_names)
+
+
+def test_backup_destination_must_be_non_empty_pvc_mount(tmp_path: Path) -> None:
+    documents = _valid_documents()
+    cronjob = next(doc for doc in documents if doc["kind"] == "CronJob")
+    pod_spec = cronjob["spec"]["jobTemplate"]["spec"]["template"]["spec"]
+    container = pod_spec["containers"][0]
+    for item in container["env"]:
+        if item["name"] == "BACKUP_DESTINATION":
+            item["value"] = ""
+    result = _run_preflight(_write_manifest(tmp_path, documents))
+    assert result.returncode == 1
+    assert "BACKUP_DESTINATION must be an absolute non-root PVC mount path" in result.stderr
+
+
+def test_backup_destination_rejects_ephemeral_volume(tmp_path: Path) -> None:
+    documents = _valid_documents()
+    cronjob = next(doc for doc in documents if doc["kind"] == "CronJob")
+    pod_spec = cronjob["spec"]["jobTemplate"]["spec"]["template"]["spec"]
+    pod_spec["volumes"] = [{"name": "backup-volume", "emptyDir": {}}]
+    result = _run_preflight(_write_manifest(tmp_path, documents))
+    assert result.returncode == 1
+    assert "PersistentVolumeClaim/arima-db-backup" in result.stderr
+    assert "ephemeral or hostPath volume" in result.stderr
+
+
+def test_missing_backup_pvc_is_rejected(tmp_path: Path) -> None:
+    documents = [
+        doc for doc in _valid_documents() if doc["kind"] != "PersistentVolumeClaim"
+    ]
+    result = _run_preflight(_write_manifest(tmp_path, documents))
+    assert result.returncode == 1
+    assert "PersistentVolumeClaim/arima-db-backup is missing" in result.stderr
+
+
+def test_monitoring_alert_rules_are_required(tmp_path: Path) -> None:
+    documents = _valid_documents()
+    configmap = next(
+        doc
+        for doc in documents
+        if doc["kind"] == "ConfigMap" and doc["metadata"]["name"] == "arima-monitoring"
+    )
+    configmap["data"]["alerts.yml"] = "groups: []\n"
+    result = _run_preflight(_write_manifest(tmp_path, documents))
+    assert result.returncode == 1
+    assert "missing required alert rules" in result.stderr
+
+
+def test_required_narrow_network_policy_exceptions_are_enforced(tmp_path: Path) -> None:
+    documents = [
+        doc
+        for doc in _valid_documents()
+        if doc.get("metadata", {}).get("name") != "arima-allow-monitoring-ingress"
+    ]
+    result = _run_preflight(_write_manifest(tmp_path, documents))
+    assert result.returncode == 1
+    assert "NetworkPolicy/arima-allow-monitoring-ingress is missing" in result.stderr
+
+    documents = _valid_documents()
+    policy = next(
+        doc
+        for doc in documents
+        if doc.get("metadata", {}).get("name") == "arima-allow-monitoring-ingress"
+    )
+    policy["spec"]["ingress"][0]["from"][0]["namespaceSelector"]["matchLabels"][
+        "kubernetes.io/metadata.name"
+    ] = "default"
+    result = _run_preflight(_write_manifest(tmp_path, documents))
+    assert result.returncode == 1
+    assert "monitoring/prometheus TCP 10000 only" in result.stderr

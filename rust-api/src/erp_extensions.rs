@@ -44,7 +44,7 @@ fn actor_in_tx(
         .map_err(|status| domain::error_response(status, "authorization failed"))
 }
 
-async fn enqueue_outbox(
+pub(crate) async fn enqueue_outbox(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     tenant: Uuid,
     event: DomainEvent,

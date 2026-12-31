@@ -69,7 +69,7 @@ bash scripts/qualification/redis-container-smoke.sh
 ARIMA_CONTAINER_RUNTIME=podman bash scripts/qualification/redis-container-smoke.sh
 ```
 
-It creates a temporary non-secret Compose environment, selects an ephemeral loopback port, validates the Compose model, starts an isolated project, waits for health, asserts the container hardening bounds, runs the cache/Streams qualification, verifies clean stop and removes the project and temporary files on exit. On Podman the script uses `podman compose` when that provider is usable, otherwise `podman-compose`, and requires working rootless user namespaces. The path-filtered/manual GitHub Actions workflow `.github/workflows/redis-qualification.yml` runs both the service-container qualification and this Compose lifecycle job.
+It creates a temporary non-secret Compose environment, selects an ephemeral loopback port, validates the Compose model, starts an isolated project, waits for health, asserts the container hardening bounds, runs the cache/Streams qualification, verifies clean stop and removes the project and temporary files on exit. On Podman the script uses `podman compose` when that provider is usable, otherwise `podman-compose`, and requires working rootless user namespaces. The path-filtered/manual GitHub Actions workflow `.github/workflows/redis-qualification.yml` runs this Compose lifecycle job; the shared cache/Streams qualification against the service container runs in `arima-core-qualification.yml`.
 
 Never treat Redis as durable storage or expose it beyond loopback. Key naming, bounded TTLs, ACL/TLS requirements for hosted use, fail-open behavior and qualification expectations are in [Redis cache and streams policy](../software/operations/redis-best-practices.md).
 

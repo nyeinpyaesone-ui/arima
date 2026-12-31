@@ -10,44 +10,56 @@
 name: rust-clippy analyze
 
 on:
-  push:
-    branches: [ "main" ]
-    paths:
-      - "rust-api/**"
-      - "rust-toolchain.toml"
-      - "scripts/ci/install-rust-toolchain.sh"
-      - ".github/workflows/rust-clippy.yml"
-  pull_request:
-    # The branches below must be a subset of the branches above
-    branches: [ "main" ]
-    paths:
-      - "rust-api/**"
-      - "rust-toolchain.toml"
-      - "scripts/ci/install-rust-toolchain.sh"
-      - ".github/workflows/rust-clippy.yml"
+  # Push/PR Clippy runs as a blocking gate in arima-core-qualification.yml.
+  # This advisory SARIF upload only needs the weekly scan and manual dispatch.
   schedule:
     - cron: '45 21 * * 2'
+  workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   rust-clippy-analyze:
     name: Run rust-clippy analyzing
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
     permissions:
       contents: read
       security-events: write
       actions: read # only required for a private repository by github/codeql-action/upload-sarif to get the Action run status
+    env:
+      CLIPPY_SARIF_VERSION: "0.8.0"
+      SARIF_FMT_VERSION: "0.8.0"
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Install Rust toolchain
         shell: bash
         run: bash scripts/ci/install-rust-toolchain.sh
 
+      - name: Cache clippy SARIF tools
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/cargo-clippy-tools
+          key: clippy-sarif-${{ runner.os }}-${{ runner.arch }}-${{ env.CLIPPY_SARIF_VERSION }}-${{ env.SARIF_FMT_VERSION }}
+
       - name: Install required cargo
-        run: cargo install --locked clippy-sarif@0.8.0 sarif-fmt@0.8.0
+        env:
+          TOOLS_DIR: ${{ runner.temp }}/cargo-clippy-tools
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          cargo install --locked --root "$TOOLS_DIR" \
+            "clippy-sarif@${CLIPPY_SARIF_VERSION}" \
+            "sarif-fmt@${SARIF_FMT_VERSION}"
+          echo "$TOOLS_DIR/bin" >> "$GITHUB_PATH"
 
       - name: Run rust-clippy
+        shell: bash
         run:
           cargo clippy
           --manifest-path rust-api/Cargo.toml

@@ -268,7 +268,6 @@ jobs:
           provenance: true
           sbom: true
           cache-from: type=gha,scope=${{ matrix.image.cache_scope }}
-          cache-to: type=gha,mode=max,scope=${{ matrix.image.cache_scope }}
 
       - name: Verify quarantine tag resolves to the pushed digest
         env:

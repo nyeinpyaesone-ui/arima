@@ -121,8 +121,8 @@ jobs:
       - name: Check Rust formatting
         run: cargo fmt --manifest-path rust-api/Cargo.toml --all -- --check
 
-      - name: Compile all targets and features
-        run: cargo check --manifest-path rust-api/Cargo.toml --locked --all-targets --all-features
+      # Clippy compiles every target and feature before linting; a separate
+      # `cargo check` with the same flags only duplicates that work.
       - name: Run Clippy with warnings denied
         run: cargo clippy --manifest-path rust-api/Cargo.toml --locked --all-targets --all-features -- -D warnings
 
@@ -426,11 +426,6 @@ jobs:
           PGPASSWORD="$OUTBOX_PGPASSWORD" psql "$ARIMA_OUTBOX_DATABASE_URL" --set ON_ERROR_STOP=1 --command 'SELECT public.arima_outbox_tenant_ids() LIMIT 0' >/dev/null
           bash scripts/qualification/test-idempotency-retention.sh
 
-      - name: Resolve build timestamp
-        id: build-timestamp
-        shell: bash
-        run: echo "created=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
-
       - name: Build non-root Python API image
         run: docker build --file Dockerfile --tag "arima-python-api:${VERSION:-qualification}" .
 
@@ -480,6 +475,28 @@ jobs:
             "arima-python-api:${VERSION:-qualification}" \
             "arima-rust-api:${VERSION:-qualification}" \
             "arima-outbox-worker:${VERSION:-qualification}"
+
+      - name: Generate CycloneDX SBOMs for built images
+        env:
+          VERSION: ${{ inputs.version }}
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          mkdir -p sbom
+          for image in arima-python-api arima-rust-api arima-outbox-worker; do
+            trivy image \
+              --quiet \
+              --format cyclonedx \
+              --output "sbom/${image}.cdx.json" \
+              "${image}:${VERSION:-qualification}"
+          done
+
+      - name: Upload CycloneDX SBOMs
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sbom-${{ inputs.version || github.sha }}
+          path: sbom/*.cdx.json
+          retention-days: 30
 
       - name: Run Rust qualification
         shell: bash

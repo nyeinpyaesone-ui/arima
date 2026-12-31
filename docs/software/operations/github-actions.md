@@ -4,8 +4,8 @@ Arima's active CI lives in `.github/workflows/` — primarily
 `arima-core-qualification.yml`, then release, container-publish,
 PHP-client, `redis-qualification.yml`, plus `dependency-security.yml`
 and `security-scans.yml`. The template SARIF workflow (`rust-clippy.yml`,
-which runs clippy against `rust-api/Cargo.toml` and is upload-only) is not a
-qualification gate; `hadolint.yml` was removed; `secret-scan.yml` is the
+weekly/manual only and upload-only; push/PR Clippy runs as a blocking gate in
+core qualification) is not a qualification gate; `hadolint.yml` was removed; `secret-scan.yml` is the
 checksum-pinned full-history gitleaks scan (server-side secret enforcement).
 Workflow-hygiene rules are defined in `docs/agents/ENGINEERING-PLAYBOOK.md` (§13 CI/CD). This page records reusable patterns; it is not a second workflow catalog.
 
@@ -20,7 +20,7 @@ Workflow-hygiene rules are defined in `docs/agents/ENGINEERING-PLAYBOOK.md` (§1
 
 ### Triggers, conditions, and concurrency
 
-- Automatic triggers in use: `push` to `main` and `v*.*.*` tags, `pull_request` to `main` (many workflows `paths`-filtered), `merge_group` (`checks_requested`), and weekly `schedule` (`dependency-security.yml`, `rust-clippy.yml`), plus `workflow_dispatch` / `workflow_call` for manual and reusable runs. PR triggers target `main` only; never use `pull_request_target`. Set explicit job timeouts.
+- Automatic triggers in use: `push` to `main` and `v*.*.*` tags, `pull_request` to `main` (many workflows `paths`-filtered), `merge_group` (`checks_requested`), and weekly `schedule` (`dependency-security.yml`, `security-scans.yml`, `rust-clippy.yml`), plus `workflow_dispatch` / `workflow_call` for manual and reusable runs. PR triggers target `main` only; never use `pull_request_target`. Set explicit job timeouts.
 - Guard jobs and steps with `if` (expression without `${{ }}`); use `needs.*.result`, `always()`, and `failure() || cancelled()` for cleanup. `workflow_call` callees inherit the caller's `github.event_name` and `github.workflow`, so gate called jobs on `inputs.*` (see `deploy-staging` in `kubernetes-staging-manifest-validation.yml`). `trusted-gate` in `arima-core-qualification.yml` fails closed on non-PR trusted refs unless both upstream `needs.*.result` are `success`.
 - For PR-triggered workflows, scope `concurrency.group` with `github.event.pull_request.head.repo.full_name || github.repository` and the PR head ref/`github.ref` to isolate forks; called workflows use a literal group prefix so they cannot cancel their caller. Only one run/job per group runs at a time (others queue or cancel). Set `cancel-in-progress: true` only for supersedable PR/merge-group runs; keep `false` on main push, publish, and deploy paths (`dockerhub-publish.yml`, `dependency-security.yml`, `deploy-arima-staging` job).
 
@@ -47,12 +47,15 @@ artifact names unique per OS/toolchain/SHA.
 
 ### Security jobs
 
-`dependency-security.yml` runs pinned `cargo-audit` against `rust-api/Cargo.lock`
-and `cargo-deny check advisories` against `rust-api/Cargo.toml` on dependency
-changes, weekly, and manual dispatch. Pull requests also run GitHub Dependency
-Review. Core qualification scans the locally built Python API, Rust API and
-outbox worker images with checksum-pinned Trivy (`scripts/ci/install-trivy.sh`
-and `scripts/ci/scan-container-images.sh`), and `reusable-container-publish.yml`
+`security-scans.yml` runs pinned `cargo-audit` against `rust-api/Cargo.lock`
+(including its documented advisory exception) and the HIGH/CRITICAL Trivy
+container scan on image-relevant changes, weekly, and manual dispatch.
+`dependency-security.yml` runs `cargo-deny check advisories` against
+`rust-api/Cargo.toml` on dependency changes, weekly, and manual dispatch; pull
+requests also run GitHub Dependency Review. Core qualification scans the locally
+built Python API, Rust API and outbox worker images with checksum-pinned Trivy
+(`scripts/ci/install-trivy.sh` and `scripts/ci/scan-container-images.sh`) and
+uploads CycloneDX SBOM artifacts for those images, and `reusable-container-publish.yml`
 builds candidate images locally and scans them before pushing any tag; it
 exposes both hyphenated (`api-digest`, `worker-digest`) and underscore
 (`api_digest`, `worker_digest`) output aliases for caller compatibility, and the
@@ -97,10 +100,15 @@ workflow declares it as a required `workflow_call` secret.
 
 Docker Hub publishing (`dockerhub-publish.yml`, workflow name `Docker Hub
 Publish`) needs the `DOCKER_USER` and `DOCKER_PASSWORD` repository secrets;
-never pass `-p` on `docker login` — pipe the password via `--password-stdin`.
+both are validated before any build work and the registry login runs before
+candidate image builds, so missing or mismatched credentials (for example an
+account password on a 2FA account that requires an access token) fail fast
+with an explicit error; never pass `-p` on `docker login` — pipe the password
+via `--password-stdin`.
 It publishes Docker Hub dev tags on `main` pushes (`:<short-sha>`, `:latest`)
-and version tags on release-tag pushes or dispatch with an existing tag, via
-`reusable-container-publish-dockerhub.yml`; as a publish path it keeps
+and version tags on dispatch with an existing tag, via
+`reusable-container-publish-dockerhub.yml`; release-tag version publishes are
+owned by `release.yml`'s `dockerhub-publish` job so the tag is built once. As a publish path it keeps
 `cancel-in-progress: false`. The GHCR release path (`release.yml` →
 `reusable-container-publish.yml`) remains the only release path.
 

@@ -21,6 +21,10 @@ on:
       - ".github/trivy-exceptions.txt"
       - ".github/workflows/security-scans.yml"
       - ".github/security-exceptions.md"
+  schedule:
+    # Weekly scan catches advisories and base-image fixes disclosed after the
+    # last dependency or Dockerfile change.
+    - cron: "42 6 * * 1"
   workflow_dispatch:
 
 permissions:
@@ -28,7 +32,7 @@ permissions:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.head.repo.full_name || github.repository }}-${{ github.event.pull_request.head.ref || github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   cargo-audit:
@@ -68,29 +72,12 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Resolve build timestamp
-        id: build-timestamp
-        shell: bash
-        run: echo "created=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
-
       - name: Build API and worker images for scanning
-        env:
-          OCI_VERSION: scan
-          OCI_REVISION: ${{ github.sha }}
-          OCI_CREATED: ${{ steps.build-timestamp.outputs.created }}
         shell: bash
         run: |
           set -Eeuo pipefail
-          docker build --file rust-api/Dockerfile \
-            --build-arg OCI_VERSION="$OCI_VERSION" \
-            --build-arg OCI_REVISION="$OCI_REVISION" \
-            --build-arg OCI_CREATED="$OCI_CREATED" \
-            --tag arima-rust-api:scan .
-          docker build --file Dockerfile.outbox-worker \
-            --build-arg OCI_VERSION="$OCI_VERSION" \
-            --build-arg OCI_REVISION="$OCI_REVISION" \
-            --build-arg OCI_CREATED="$OCI_CREATED" \
-            --tag arima-outbox-worker:scan .
+          docker build --file rust-api/Dockerfile --tag arima-rust-api:scan .
+          docker build --file Dockerfile.outbox-worker --tag arima-outbox-worker:scan .
 
       - name: Install pinned Trivy and fail on HIGH or CRITICAL findings
         env:

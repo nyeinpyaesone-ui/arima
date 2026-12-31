@@ -39,7 +39,7 @@ All CI jobs must pass on the current `main` head. Blocked locally (no Docker/Pos
 |---|---|---|---|---|
 | A1.1 | Run `arima-core-qualification.yml` on current `main` head | Workflow completes `success` on exact-head SHA; no skipped/startup-failed jobs | None | 1 day (CI only) |
 | A1.2 | Run `secret-scan.yml` full-history gitleaks | No unallowlisted findings; detection of known secret shapes still fires | None | 0.5 day |
-| A1.3 | Run `redis-qualification.yml` | Redis cache/Streams qualification passes | None | 0.5 day |
+| A1.3 | Run the core qualification Redis step and `redis-qualification.yml` | Redis cache/Streams qualification and Compose container lifecycle pass | None | 0.5 day |
 | A1.4 | Run `check-openapi-coverage.sh` + `validate-openapi.py` | Every `implemented` operation has a registered Rust route; contract-only operations excluded | None | 0.5 day |
 | A1.5 | Verify `arima-core-qualification.yml` DB-backed tests actually run (not skip) | `ARIMA_REQUIRE_DB_TESTS=1` enforced; no skipped DB tests counted as pass | A1.1 | 0.5 day |
 

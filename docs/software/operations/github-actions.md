@@ -20,7 +20,7 @@ Workflow-hygiene rules are defined in `docs/agents/ENGINEERING-PLAYBOOK.md` (§1
 
 ### Triggers, conditions, and concurrency
 
-- Automatic triggers in use: `push` to `main` and `v*.*.*` tags, `pull_request` to `main` (many workflows `paths`-filtered), `merge_group` (`checks_requested`), and weekly `schedule` (`dependency-security.yml`, `rust-clippy.yml`), plus `workflow_dispatch` / `workflow_call` for manual and reusable runs. PR triggers target `main` only; never use `pull_request_target`. Set explicit job timeouts.
+- Automatic triggers in use: `push` to `main` and `v*.*.*` tags, `pull_request` to `main` (many workflows `paths`-filtered), `merge_group` (`checks_requested`), and weekly `schedule` (`dependency-security.yml`, `security-scans.yml`, `rust-clippy.yml`), plus `workflow_dispatch` / `workflow_call` for manual and reusable runs. PR triggers target `main` only; never use `pull_request_target`. Set explicit job timeouts.
 - Guard jobs and steps with `if` (expression without `${{ }}`); use `needs.*.result`, `always()`, and `failure() || cancelled()` for cleanup. `workflow_call` callees inherit the caller's `github.event_name` and `github.workflow`, so gate called jobs on `inputs.*` (see `deploy-staging` in `kubernetes-staging-manifest-validation.yml`). `trusted-gate` in `arima-core-qualification.yml` fails closed on non-PR trusted refs unless both upstream `needs.*.result` are `success`.
 - For PR-triggered workflows, scope `concurrency.group` with `github.event.pull_request.head.repo.full_name || github.repository` and the PR head ref/`github.ref` to isolate forks; called workflows use a literal group prefix so they cannot cancel their caller. Only one run/job per group runs at a time (others queue or cancel). Set `cancel-in-progress: true` only for supersedable PR/merge-group runs; keep `false` on main push, publish, and deploy paths (`dockerhub-publish.yml`, `dependency-security.yml`, `deploy-arima-staging` job).
 
@@ -47,10 +47,13 @@ artifact names unique per OS/toolchain/SHA.
 
 ### Security jobs
 
-`dependency-security.yml` runs pinned `cargo-audit` against `rust-api/Cargo.lock`
-and `cargo-deny check advisories` against `rust-api/Cargo.toml` on dependency
-changes, weekly, and manual dispatch. Pull requests also run GitHub Dependency
-Review. Core qualification scans the locally built Python API, Rust API and
+`security-scans.yml` runs pinned `cargo-audit` against `rust-api/Cargo.lock`
+(including its documented advisory exception) and the HIGH/CRITICAL Trivy
+container scan on image-relevant changes, weekly, and manual dispatch.
+`dependency-security.yml` runs `cargo-deny check advisories` against
+`rust-api/Cargo.toml` on dependency changes, weekly, and manual dispatch; pull
+requests also run GitHub Dependency Review. Core qualification scans the locally
+built Python API, Rust API and
 outbox worker images with checksum-pinned Trivy (`scripts/ci/install-trivy.sh`
 and `scripts/ci/scan-container-images.sh`), and `reusable-container-publish.yml`
 builds candidate images locally and scans them before pushing any tag; it

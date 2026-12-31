@@ -21,6 +21,10 @@ on:
       - ".github/trivy-exceptions.txt"
       - ".github/workflows/security-scans.yml"
       - ".github/security-exceptions.md"
+  schedule:
+    # Weekly scan catches advisories and base-image fixes disclosed after the
+    # last dependency or Dockerfile change.
+    - cron: "42 6 * * 1"
   workflow_dispatch:
 
 permissions:

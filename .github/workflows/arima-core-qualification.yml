@@ -121,8 +121,8 @@ jobs:
       - name: Check Rust formatting
         run: cargo fmt --manifest-path rust-api/Cargo.toml --all -- --check
 
-      - name: Compile all targets and features
-        run: cargo check --manifest-path rust-api/Cargo.toml --locked --all-targets --all-features
+      # Clippy compiles every target and feature before linting; a separate
+      # `cargo check` with the same flags only duplicates that work.
       - name: Run Clippy with warnings denied
         run: cargo clippy --manifest-path rust-api/Cargo.toml --locked --all-targets --all-features -- -D warnings
 
@@ -425,11 +425,6 @@ jobs:
           bash scripts/qualification/test-outbox-dead-letter-requeue.sh
           PGPASSWORD="$OUTBOX_PGPASSWORD" psql "$ARIMA_OUTBOX_DATABASE_URL" --set ON_ERROR_STOP=1 --command 'SELECT public.arima_outbox_tenant_ids() LIMIT 0' >/dev/null
           bash scripts/qualification/test-idempotency-retention.sh
-
-      - name: Resolve build timestamp
-        id: build-timestamp
-        shell: bash
-        run: echo "created=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
 
       - name: Build non-root Python API image
         run: docker build --file Dockerfile --tag "arima-python-api:${VERSION:-qualification}" .

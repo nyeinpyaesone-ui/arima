@@ -30,8 +30,9 @@ still install pinned tool versions where reproducibility depends on them:
   with `actions/cache`; restored archives are checksum-verified again before
   extraction.
 - `actions/setup-python` caches pip downloads; Docker Buildx uses
-  `type=gha` cache scopes; `cargo-audit`/`cargo-deny` binaries use
-  `actions/cache`.
+  `type=gha` cache scopes; `cargo-deny` and `clippy-sarif`/`sarif-fmt` binaries
+  use `actions/cache`; `security-scans.yml` verifies and extracts a
+  checksum-pinned `cargo-audit` release archive each run.
 - Never cache Trivy's vulnerability database (`~/.cache/trivy`) so every scan
   downloads current advisories.
 

@@ -53,9 +53,9 @@ container scan on image-relevant changes, weekly, and manual dispatch.
 `dependency-security.yml` runs `cargo-deny check advisories` against
 `rust-api/Cargo.toml` on dependency changes, weekly, and manual dispatch; pull
 requests also run GitHub Dependency Review. Core qualification scans the locally
-built Python API, Rust API and
-outbox worker images with checksum-pinned Trivy (`scripts/ci/install-trivy.sh`
-and `scripts/ci/scan-container-images.sh`), and `reusable-container-publish.yml`
+built Python API, Rust API and outbox worker images with checksum-pinned Trivy
+(`scripts/ci/install-trivy.sh` and `scripts/ci/scan-container-images.sh`) and
+uploads CycloneDX SBOM artifacts for those images, and `reusable-container-publish.yml`
 builds candidate images locally and scans them before pushing any tag; it
 exposes both hyphenated (`api-digest`, `worker-digest`) and underscore
 (`api_digest`, `worker_digest`) output aliases for caller compatibility, and the

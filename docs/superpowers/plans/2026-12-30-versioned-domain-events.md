@@ -25,9 +25,9 @@
 |---|---|---|
 | Legacy dead-letter replay using an unversioned event type fails after the rename | `legacy_event_type_aliases_to_v1_contract` + `signed_delivery_token_preserves_legacy_event_type` | Task 1 / Task 2 |
 | Ambiguous or duplicate `.v1` names / aliases silently route to the wrong contract | `all_event_names_and_aliases_are_unique` | Task 1 |
-| Arbitrary string passed to `enqueue_outbox` creates an unregistered event | `unknown_event_type_is_rejected` | Task 2 |
+| Arbitrary string passed to `enqueue_outbox` creates an unregistered event | Typed `event: DomainEvent` parameter + `unknown_event_type_is_not_resolved` | Task 1 / Task 2 |
 | Cross-tenant outbox claim or replay escapes tenant scope | Remote qualification `arima_outbox_*` tenant isolation tests | Task 3 |
-| Existing 6 event payload shapes changed without a new version | `declared_payload_fields_match_current_producers` | Task 1 |
+| Existing 6 event payload shapes changed without a new version | Not pinned in this slice: payload JSON is unchanged and remains producer-owned; payload schemas belong to the follow-on event-contract plan | Out of scope |
 
 ---
 

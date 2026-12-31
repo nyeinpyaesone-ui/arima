@@ -435,6 +435,9 @@ jobs:
       - name: Build non-root outbox worker image
         run: docker build --file Dockerfile.outbox-worker --tag "arima-outbox-worker:${VERSION:-qualification}" .
 
+      - name: Build separate frontend image
+        run: docker build --file web/Dockerfile --tag "arima-frontend:${VERSION:-qualification}" .
+
       - name: Validate container image runtime security invariants
         shell: bash
         run: |
@@ -442,6 +445,7 @@ jobs:
           python_image="arima-python-api:${VERSION:-qualification}"
           api_image="arima-rust-api:${VERSION:-qualification}"
           worker_image="arima-outbox-worker:${VERSION:-qualification}"
+          frontend_image="arima-frontend:${VERSION:-qualification}"
           test "$(docker image inspect --format '{{.Config.User}}' "$python_image")" = "app"
           test "$(docker image inspect --format '{{.Config.User}}' "$api_image")" = "10001:10001"
           test "$(docker image inspect --format '{{.Config.User}}' "$worker_image")" = "10001:10001"
@@ -451,6 +455,8 @@ jobs:
             'test "$(id -u)" = "10001" && test "$(id -g)" = "10001" && test -x /usr/local/bin/arima-api'
           docker run --rm --entrypoint sh "$worker_image" -c \
             'test "$(id -u)" = "10001" && test "$(id -g)" = "10001" && test -x /usr/local/bin/arima-outbox-worker'
+          docker run --rm --entrypoint sh "$frontend_image" -c \
+            'test -f /usr/share/nginx/html/app/index.html && test -f /etc/nginx/templates/default.conf.template'
 
       - name: Cache pinned Trivy archive
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -474,7 +480,8 @@ jobs:
           bash scripts/ci/scan-container-images.sh \
             "arima-python-api:${VERSION:-qualification}" \
             "arima-rust-api:${VERSION:-qualification}" \
-            "arima-outbox-worker:${VERSION:-qualification}"
+            "arima-outbox-worker:${VERSION:-qualification}" \
+            "arima-frontend:${VERSION:-qualification}"
 
       - name: Generate CycloneDX SBOMs for built images
         env:
@@ -483,7 +490,7 @@ jobs:
         run: |
           set -Eeuo pipefail
           mkdir -p sbom
-          for image in arima-python-api arima-rust-api arima-outbox-worker; do
+          for image in arima-python-api arima-rust-api arima-outbox-worker arima-frontend; do
             trivy image \
               --quiet \
               --format cyclonedx \

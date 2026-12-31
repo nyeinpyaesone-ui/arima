@@ -46,6 +46,8 @@ Use this index to find the authoritative Markdown document for each audience and
 - [ADR-013 — Schema per domain](software/architecture/adr/ADR-013-schema-per-domain.md)
 - [ADR-014 — Release, container and staging policy](software/architecture/adr/ADR-014-release-container-staging-policy.md)
 - [ADR-015 — Inbound webhook receiver scope](software/architecture/adr/ADR-015-inbound-webhook-receiver-scope.md)
+- [ADR-016 — Feature flag / kill switch deferral](software/architecture/adr/ADR-016-feature-flag-kill-switch-deferral.md)
+- [ADR-017 — Separate frontend container](software/architecture/adr/ADR-017-separate-frontend-container.md)
 
 ## API, domain and integration contracts
 

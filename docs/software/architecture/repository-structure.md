@@ -8,7 +8,7 @@ ARIMA is a Rust/Axum modular monolith with PostgreSQL as the authoritative busin
 - Keep HTTP transport, application/domain rules, persistence and external adapters separated by responsibility.
 - Keep tenant authorization, audit, idempotency and transaction boundaries explicit for every sensitive mutation.
 - Redis and message brokers are optional future infrastructure, not current dependencies or sources of business truth.
-- Do not add a separate frontend stack/tree, generated scaffolding or placeholder packages; the embedded vanilla preview lives in `web/` and is served at `/app/`.
+- Do not add a separate frontend framework stack/tree, generated scaffolding or placeholder packages; the dependency-free preview lives in `web/`. ADR-017 approves only the separate nginx container in `web/Dockerfile` that serves the preview at `/app/` and proxies same-origin API paths.
 - Do not move or rename migration files, runtime entrypoints, CI scripts or deployment manifests as a documentation-only organization task.
 
 ## Current repository map
@@ -23,7 +23,7 @@ ARIMA is a Rust/Axum modular monolith with PostgreSQL as the authoritative busin
 | `rust-api/src/inventory.rs`, `stock_ops.rs`, `procurement/`, `fulfillment/`, `commerce.rs`, `pos*.rs`, `operations.rs`, `org_inventory_setup.rs` | Operational and ERP domain capabilities (`procurement/` and `fulfillment/` are split per flow: suppliers/purchase orders/goods receipts and shipments/returns) | Rust port in progress |
 | `rust-api/src/domain.rs`, `erp_extensions.rs`, `rust-api/src/bin/outbox-worker.rs` | Shared domain contracts, extension/outbox persistence routes and standalone worker entrypoint | Active |
 | `app/` | Existing Python/FastAPI compatibility implementation and parity baseline | Retained; not the target runtime |
-| `web/` | Embedded dependency-free browser preview served at `/app/` | Preview; limited workflow screens, not a production frontend |
+| `web/` | Dependency-free browser preview assets, embedded in the Rust API and packaged as the separate nginx frontend container (`web/Dockerfile`, ADR-017) | Preview; separate deployment container, not a production SPA |
 | `api/openapi.yaml` | Versioned OpenAPI description for the public HTTP contract; keep route coverage and release metadata checks aligned | Active contract |
 | `integrations/php-client/` | Separately versioned PHP client integration and its tests; not part of the Rust API crate | Active integration |
 | `migrations/` | Alembic environment and ordered PostgreSQL application-schema history | Authoritative during migration |
@@ -35,7 +35,7 @@ ARIMA is a Rust/Axum modular monolith with PostgreSQL as the authoritative busin
 | `.devcontainer/` | Dev Container definition, image and Compose development topology | Active |
 | `k8s/staging/` | Kubernetes staging manifests and deployment configuration | Staging delivery |
 | `nginx/` | Reverse-proxy configuration for the local multi-instance runtime | Active local runtime |
-| Root `Dockerfile`, `rust-api/Dockerfile`, `Dockerfile.outbox-worker` | Distinct Python compatibility API, Rust API and Rust outbox-worker image builds | Separate runtime paths |
+| Root `Dockerfile`, `rust-api/Dockerfile`, `Dockerfile.outbox-worker`, `web/Dockerfile` | Distinct Python compatibility API, Rust API, Rust outbox-worker and nginx frontend image builds | Separate runtime paths |
 | Root `pyproject.toml`, `requirements*.txt`, `.python-version`, `alembic.ini` | Python compatibility/test dependencies, pinned interpreter and Alembic configuration | Transitional toolchain |
 | `docs/software/architecture/adr/` | Accepted architecture decisions and their history | Canonical decisions |
 | `docs/software/architecture/` | Target architecture, boundaries and repository map | Architecture documentation |
@@ -92,6 +92,7 @@ Do not create empty directories or move modules solely to make the tree resemble
 - [ADR-013: single public schema](adr/ADR-013-schema-per-domain.md)
 - [ADR-014: release, container and staging policy](adr/ADR-014-release-container-staging-policy.md)
 - [ADR-015: inbound webhook receiver scope](adr/ADR-015-inbound-webhook-receiver-scope.md)
+- [ADR-017: separate frontend container](adr/ADR-017-separate-frontend-container.md)
 - [Coding standards](../../agents/CODING-STANDARDS.md)
 - [Developer guide](../../agents/DEVELOPER-GUIDE.md)
 
@@ -99,7 +100,7 @@ Do not create empty directories or move modules solely to make the tree resemble
 
 The repository is organized by runtime boundary and responsibility, not by file extension. Preserve these established top-level boundaries:
 
-- **Runtime code:** `app/` (Python compatibility implementation), `rust-api/` (Rust target), and `web/` (embedded preview).
+- **Runtime code:** `app/` (Python compatibility implementation), `rust-api/` (Rust target), and `web/` (browser preview assets and separate frontend container).
 - **Contracts and integrations:** `api/` and `integrations/`.
 - **Data lineage:** `migrations/` for the application Alembic history.
 - **Delivery and local infrastructure:** `.github/workflows/`, `.devcontainer/`, `k8s/`, and `nginx/`.

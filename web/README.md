@@ -2,6 +2,8 @@
 
 The dependency-free HTML/CSS/JavaScript preview is embedded and served by the Rust/Axum API at `/app/`. This keeps the readiness probe same-origin and avoids opening permissive CORS access.
 
+For deployed environments, `web/Dockerfile` packages the same static assets in a separate nginx container (ADR-017). It serves `/app/` and reverse-proxies `/api/`, `/health/` and `/app/config.json` to `ARIMA_API_UPSTREAM` so browser calls remain same-origin. Container health is exposed on `/healthz`; the local embedded preview remains available for development.
+
 ## Run
 
 From the repository root, start the Rust API against a qualified local PostgreSQL database:

@@ -45,11 +45,11 @@ Read the [user guide](docs/software/user/USER-GUIDE.md) before evaluating the pr
 | Business data | PostgreSQL is authoritative for business, financial, tenant, audit and durable integration state. |
 | Application schema | `migrations/` is the Alembic application-schema history. SQLx is the Rust data-access layer, not a second migration system. |
 | Identity and authorization | OIDC/JWKS identity validation combines with server-side identity, membership and permission records, tenant-scoped transactions and PostgreSQL RLS. |
-| Browser client | `web/` is a vanilla HTML/CSS/JavaScript preview embedded and served at `/app/`; it is not a separate React/Vite production frontend. |
+| Browser client | `web/` is a vanilla HTML/CSS/JavaScript preview embedded in the Rust API for local development and packaged as a separate nginx container (`web/Dockerfile`, ADR-017) that proxies same-origin API paths; it is not a React/Vite production frontend. |
 | Background delivery | A Rust outbox worker delivers PostgreSQL outbox events at least once; receivers must deduplicate using stable event identity. |
 | Optional cache | Redis is optional, cache/coordination-only and non-authoritative; see [Redis cache and streams policy](docs/software/operations/redis-best-practices.md). It must not own financial or inventory truth, idempotency or durable outbox delivery. |
 
-Keep the modular-monolith boundary. New services, brokers, mandatory infrastructure dependencies, frontend build systems or alternative schema-migration systems require demonstrated need and an accepted architecture decision. See the [target architecture](docs/software/architecture/ARIMA-TARGET-ARCHITECTURE.md).
+Keep the modular-monolith boundary. New services, brokers, mandatory infrastructure dependencies, frontend build systems or alternative schema-migration systems require demonstrated need and an accepted architecture decision. The separate static frontend container is approved by [ADR-017](docs/software/architecture/adr/ADR-017-separate-frontend-container.md); see the [target architecture](docs/software/architecture/ARIMA-TARGET-ARCHITECTURE.md).
 
 ## Developer quickstart
 

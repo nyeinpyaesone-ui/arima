@@ -29,6 +29,8 @@ Use this index to find the authoritative Markdown document for each audience and
 ## Architecture and technical decisions
 
 - [Target architecture](software/architecture/ARIMA-TARGET-ARCHITECTURE.md) — target design, constraints and cutover gates.
+- [Business logic architecture](software/architecture/BUSINESS-LOGIC-ARCHITECTURE.md) — layered architecture, fourteen business modules and four-container arrangement mapped onto current source.
+- [Module and ownership map](software/architecture/module-ownership.md) — per-module files, tables, permissions, events, tests and gaps.
 - [Rust runtime](software/architecture/ARIMA-RUST-RUNTIME.md) — current Rust runtime responsibilities and operating model.
 - [Repository structure](software/architecture/repository-structure.md) — ownership map and safe relocation policy.
 - [Module-pattern audit](software/architecture/module-pattern-audit.md) — module consistency and documented exceptions.
@@ -48,6 +50,7 @@ Use this index to find the authoritative Markdown document for each audience and
 - [ADR-015 — Inbound webhook receiver scope](software/architecture/adr/ADR-015-inbound-webhook-receiver-scope.md)
 - [ADR-016 — Feature flag / kill switch deferral](software/architecture/adr/ADR-016-feature-flag-kill-switch-deferral.md)
 - [ADR-017 — Separate frontend container](software/architecture/adr/ADR-017-separate-frontend-container.md)
+- [ADR-018 — Fourteen-module layered architecture and four-container topology](software/architecture/adr/ADR-018-fourteen-module-layered-architecture.md)
 
 ## API, domain and integration contracts
 

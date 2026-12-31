@@ -1,5 +1,11 @@
 # Operational business modules
 
+> **Scope note (2026-12-31):** this page preserves the dated implementation-slice notes below
+> (draft capture through stock-projection repair). For the current fourteen-module ownership
+> map — files, tables, permissions, events, tests and gaps — see
+> [`../architecture/module-ownership.md`](../architecture/module-ownership.md) and
+> [`../architecture/BUSINESS-LOGIC-ARCHITECTURE.md`](../architecture/BUSINESS-LOGIC-ARCHITECTURE.md).
+
 This slice adds tenant-scoped draft-document capture and list APIs for the next ARIMA domains.
 
 | Domain | API | Permission prefix | Document type |

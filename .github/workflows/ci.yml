@@ -1,0 +1,65 @@
+name: CI
+
+# Fast repository contract gates for pushes and pull requests. This workflow
+# satisfies the ship pipeline's phase-0 `.github/workflows/ci.yml` inventory
+# requirement and complements — never replaces — the full qualification,
+# release, container, Redis and secret-scan workflows.
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  merge_group:
+    types: [checks_requested]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.head.repo.full_name || github.repository }}-${{ github.event.pull_request.head.ref || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'merge_group' }}
+
+jobs:
+  repository-contracts:
+    name: Repository contract gates
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version-file: ".python-version"
+
+      - name: Install OpenAPI validator dependency
+        shell: bash
+        run: python3 -m pip install --disable-pip-version-check "PyYAML>=6.0.5,<7.0"
+
+      - name: Verify release metadata consistency
+        shell: bash
+        run: bash scripts/ci/verify-release-metadata.sh
+
+      - name: Verify Alembic has a single head
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          head="$(python3 scripts/ci/resolve-alembic-head.py)"
+          test -n "$head"
+          printf 'Alembic head: %s\n' "$head"
+
+      - name: Test pair-wide container promotion failure gate
+        shell: bash
+        run: bash scripts/ci/test-container-promotion-gate.sh
+
+      - name: Validate OpenAPI contract structure
+        shell: bash
+        run: python3 scripts/qualification/validate-openapi.py
+
+      - name: Verify Rust routes against the OpenAPI contract
+        shell: bash
+        run: bash scripts/qualification/check-openapi-coverage.sh

@@ -1,8 +1,8 @@
 # Rust module-pattern audit
 
-- Audit date: 2026-12-15
+- Audit date: 2026-12-15; refreshed 2026-12-31 against `origin/main` `2947f772` for module-ownership alignment
 - Scope: every source file under `rust-api/src/` including `rust-api/src/bin/outbox-worker.rs`
-- Related decision: [ADR-012: flat Rust module layout](adr/ADR-012-rust-module-layout.md)
+- Related decisions: [ADR-012: flat Rust module layout](adr/ADR-012-rust-module-layout.md), [ADR-018: fourteen-module layered architecture](adr/ADR-018-fourteen-module-layered-architecture.md), [Module and ownership map](module-ownership.md)
 - Verification commands: `cargo fmt --manifest-path rust-api/Cargo.toml --all -- --check`,
   `cargo clippy --manifest-path rust-api/Cargo.toml --locked --all-targets --all-features -- -D warnings`,
   `cargo test --manifest-path rust-api/Cargo.toml --locked --all-targets --all-features`
@@ -10,20 +10,23 @@
 
 ## Expected module pattern
 
-The crate is a flat modular monolith (ADR-012). Each domain module owns its HTTP routing
-function (`routes()`), request/response DTOs, handler functions, SQL access and domain
-invariants. Shared transport and safety primitives live in dedicated modules. There is no
-separate repository-trait or service layer, by accepted decision.
+The crate is a flat modular monolith (ADR-012) targeting the fourteen-module layered
+architecture in ADR-018. Each domain module owns its HTTP routing function (`routes()`),
+request/response DTOs, handler functions, SQL access and domain invariants; the current file,
+table, permission, event and test ownership is mapped per module in
+[`module-ownership.md`](module-ownership.md). Shared transport and safety primitives live in
+dedicated modules. There is no separate repository-trait or service layer, by accepted decision;
+owner-module application interfaces are the planned Approach B direction.
 
 | Responsibility | Current location |
 |---|---|
-| Process composition, shared `AppState`, service routes (health/metrics/preview/me), router nesting under `/api/v1`, middleware layer | `main.rs`, `observability.rs`, `logging.rs`, `contract.rs` |
+| Process composition, shared `AppState`, service routes (health/metrics/preview/me), 27 module routers nested under `/api/v1`, middleware layer | `main.rs`, `observability.rs`, `logging.rs`, `contract.rs`, `request_context.rs` |
 | OIDC/JWKS authentication, principal/tenant resolution, token tests | `auth.rs` |
 | Shared database pool guard, authorization-in-transaction, transaction-local tenant config, audit, idempotency key/claim/complete, SHA-256 helper | `domain.rs` |
 | Shared input validation helpers (exact decimals, currency normalization, bounded text) | `validation.rs` |
-| Finance, ledger, invoice posting, settlement, treasury, reports, integrity | `finance.rs`, `finance_ops.rs`, `finance_reports.rs`, `finance_statement_reports.rs`, `finance_integrity.rs`, `invoice_posting.rs`, `settlement.rs`, `supplier_advances.rs`, `treasury.rs` |
-| Inventory, stock operations, procurement, organization setup | `inventory.rs`, `stock_ops.rs`, `procurement/` (`mod.rs`, `suppliers.rs`, `purchase_orders.rs`, `goods_receipts.rs`), `org_inventory_setup.rs` |
-| Sales/commerce, fulfillment/returns, POS, ERP extensions | `commerce.rs`, `fulfillment/` (`mod.rs`, `shipment.rs`, `returns.rs`), `pos.rs`, `pos_close.rs`, `erp_extensions.rs`, `operations.rs` |
+| Finance module: ledger, AP/AR, invoice posting, settlement, treasury, budgets, collections, credit, AP controls, advances, reports, integrity | `finance.rs`, `finance_ops.rs`, `finance_reports.rs`, `finance_statement_reports.rs`, `finance_integrity.rs`, `invoice_posting.rs`, `settlement.rs`, `supplier_advances.rs`, `treasury.rs`, `budget.rs`, `collections.rs`, `credit.rs`, `ap_payment_controls.rs` |
+| Sales, Procurement, Inventory, Warehouse, Organization | `commerce.rs`, `fulfillment/` (`mod.rs`, `shipment.rs`, `returns.rs`), `procurement/` (`mod.rs`, `suppliers.rs`, `purchase_orders.rs`, `goods_receipts.rs`), `inventory.rs`, `stock_ops.rs`, `operations.rs`, `org_inventory_setup.rs` |
+| POS, Manufacturing, HR, CRM, Integrations/outbox administration | `pos.rs`, `pos_close.rs`, `manufacturing.rs`, `human_rs.rs`, `sales_crm.rs`, `erp_extensions.rs` |
 | AI boundary (bounded planning, provider client, read-only tools, provenance) | `ai_agent.rs`, `ai_provider.rs`, `ai_tools.rs` |
 | Leased outbox delivery worker | `bin/outbox-worker.rs` |
 
@@ -107,23 +110,40 @@ and request correlation:
 - Production `unsafe` is absent; the only `unsafe` block is the `#[cfg(test)]` OIDC test
   environment setup in `auth.rs`.
 
-### 6. Composition root and module ownership — aligned with ADR-012
+### 6. Composition root and module ownership — flat layout mapped to fourteen modules
 
 - `main.rs` only declares modules, builds shared state/logging/DB pool, registers service
   routes and merges domain `routes()` under `/api/v1`, and attaches the observability
   middleware. Domain rules are not defined in `main.rs`.
 - Handlers share `domain.rs`/`auth.rs`/`contract.rs` primitives; cross-module coupling is
-  limited to those shared primitives and existing table ownership defined in ADR-013.
+  limited to those shared primitives and existing table ownership defined in ADR-013 and
+  `module-ownership.md`.
 - New modules must follow the same `routes()` + DTO + handler + in-transaction shared-primitive
-  pattern unless a new accepted ADR changes the layout.
+  pattern and be registered to one of the fourteen modules unless a new accepted ADR changes
+  the layout.
+
+### 7. Fourteen-module boundary gaps — tracked by ADR-018
+
+- Cross-module workflows currently read and write other modules' tables directly inside one
+  PostgreSQL transaction (for example fulfillment/POS → inventory stock tables, sales invoice →
+  finance ledger). This is the largest gap against explicit module interfaces; owner-module
+  application interfaces are the Approach B follow-on slice.
+- Outbox `enqueue_outbox` is duplicated in four modules (`erp_extensions.rs`, `human_rs.rs`,
+  `manufacturing.rs`, `sales_crm.rs`) and emits 13 unversioned event strings. The versioned
+  `.v1` registry with alias-only compatibility is the first approved slice and exists only on
+  an unmerged branch at this baseline.
+- Several module files carry no inline tests (for example `invoice_posting.rs`,
+  `org_inventory_setup.rs`, `finance_statement_reports.rs`, `finance_integrity.rs`, the
+  `procurement/` submodules and `fulfillment/shipment.rs`/`returns.rs`); module-owned tests are
+  part of the target ownership.
 
 ## Residual checks and deferrals
 
-- Compile-time crate isolation/cross-module import linting is deferred with ADR-012 (re-review
-  by 2027-06-30).
+- Compile-time crate isolation/cross-module import linting is deferred to the staged Cargo
+  workspace split (ADR-018); current boundary enforcement is review plus this audit.
 - The flat layout stores SQL inline in handlers rather than in a repository abstraction;
   transaction, tenant, idempotency and audit invariants are enforced by the shared pattern and
   reviewed per change.
-- Container/release and staging hardening are tracked in ADR-014 and
+- Container/release and staging hardening are tracked in ADR-014, ADR-017, ADR-018 and
   `docs/software/operations/KUBERNETES-STAGING-PLAN.md`; RLS catalog evidence is in
   `docs/software/architecture/rls-audit.md`.

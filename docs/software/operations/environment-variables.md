@@ -31,6 +31,8 @@ Run ./scripts/dev-env-setup.sh. It creates the ignored `.devcontainer/.env` with
 | RUST_DATABASE_URL | Rust API | PostgreSQL URL using arima_runtime; primary Rust connection setting. |
 | MIGRATION_DATABASE_URL | Alembic | Synchronous PostgreSQL URL using arima_migrator; schema changes only. |
 | ARIMA_OUTBOX_DATABASE_URL | outbox worker | PostgreSQL URL using arima_outbox_worker; not exposed to the API or migration processes. |
+| ARIMA_OUTBOX_WEBHOOK_URL | outbox worker | HTTPS delivery destination (loopback HTTP allowed only in local development); keep out of source and example files. |
+| ARIMA_OUTBOX_WEBHOOK_SECRET | outbox worker | Shared HS-JWT signing secret for `X-Arima-Delivery-Token` (at least 32 characters); deployment secret, never commit or put in `.devcontainer/.env`. |
 | ARIMA_DB_AI_USER, ARIMA_DB_AI_PASSWORD | local Compose/bootstrap | Dedicated local `arima_ai` role credential, generated/backfilled by `scripts/dev-env-setup.sh`; read by the local bootstrap, grant and runtime-security verification scripts. Local-only; production role provisioning stays out-of-band and least-privilege. |
 | ARIMA_DB_AI_URL | Rust AI agent tool execution | PostgreSQL URL using arima_ai; separate read-only role for AI tool execution (suppliers SELECT only). Wired in Compose app-1/app-2, generated `.devcontainer/.env`, CI `rust-core-qualification` env, and staging Secret `arima-api-secrets`; the host bootstrap overrides it to loopback for host-side checks. Optional; when unset the AI tool path falls back to the main application pool. |
 | ARIMA_OIDC_ISSUER | Rust/Python auth | Exact HTTPS issuer URL from the chosen OIDC provider. Required. |

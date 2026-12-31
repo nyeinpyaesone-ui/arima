@@ -1,5 +1,12 @@
 # Production readiness runbook (phase 6)
 
+> **Historical snapshot (evidence base 2026-12-22):** this is the phase-6 prod-prep
+> checklist as recorded at that commit; it does not describe the current tree (for example
+> `.github/workflows/ci.yml`, migration head `0038_erp_crm_mfg_ext` and the separate
+> frontend container landed later). Use the root `production_runbook.md` and
+> `pre-deployment-runbook.md` for current procedures; verify any "gap" above against the
+> current source and roadmap.
+
 Scope: ARIMA at release-imminent, **staging-only** state. This is the filled prod-prep checklist; it
 does not authorize production deployment, a hosted schema change, or release publication. Procedure
 detail stays in the canonical documents it points at — this file records what exists, what is

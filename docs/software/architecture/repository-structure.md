@@ -2,13 +2,14 @@
 
 ## Architectural rules
 
-ARIMA is a Rust/Axum modular monolith with PostgreSQL as the authoritative business store. The Python/FastAPI application remains a compatibility and behavioral-parity reference until Rust parity, security, recovery and release gates are approved. Alembic is the single schema migration lineage during this transition.
+ARIMA is a Rust/Axum modular monolith with PostgreSQL as the authoritative business store. ADR-018 sets the target: four logical layers (API, Application, Domain, Infrastructure) inside the Rust Core container, fourteen business modules owning their data/rules/endpoints/events/tests, and a four-container deployment topology (Rust Core, PostgreSQL, outbox worker, frontend). The Python/FastAPI application remains a compatibility and behavioral-parity reference until Rust parity, security, recovery and release gates are approved. Alembic is the single schema migration lineage during this transition.
 
-- Keep domain capabilities inside the modular monolith; do not create services or deployment units without an accepted ADR and measured need.
+- Keep domain capabilities inside the modular monolith; do not create services or one container per module without an accepted ADR and measured need.
 - Keep HTTP transport, application/domain rules, persistence and external adapters separated by responsibility.
 - Keep tenant authorization, audit, idempotency and transaction boundaries explicit for every sensitive mutation.
+- Keep each of the fourteen modules' ownership explicit: every file and table maps to one owning module in [`module-ownership.md`](module-ownership.md); other modules call owner-module interfaces or consume versioned events instead of writing its tables directly.
 - Redis and message brokers are optional future infrastructure, not current dependencies or sources of business truth.
-- Do not add a separate frontend framework stack/tree, generated scaffolding or placeholder packages; the dependency-free preview lives in `web/`. ADR-017 approves only the separate nginx container in `web/Dockerfile` that serves the preview at `/app/` and proxies same-origin API paths.
+- Do not add a separate frontend framework stack/tree, generated scaffolding or placeholder packages; the dependency-free preview lives in `web/`. ADR-017 approves only the separate nginx container in `web/Dockerfile` that serves the preview at `/app/` and proxies same-origin API paths; the Rust API keeps embedded `/app/` only for local development.
 - Do not move or rename migration files, runtime entrypoints, CI scripts or deployment manifests as a documentation-only organization task.
 
 ## Current repository map
@@ -19,9 +20,9 @@ ARIMA is a Rust/Axum modular monolith with PostgreSQL as the authoritative busin
 | `rust-api/src/main.rs` | Axum composition root, shared application state, health/startup/readiness/metrics endpoints and route registration | Active |
 | `rust-api/src/observability.rs`, `logging.rs`, `contract.rs` | Request correlation, structured JSON logging, internal metrics and shared error contract | Active |
 | `rust-api/src/auth.rs` | OIDC/JWKS authentication and tenant identity boundary | Active foundation |
-| `rust-api/src/finance*.rs`, `invoice_posting.rs`, `settlement.rs`, `treasury.rs` | Finance, ledger posting, settlement and treasury capabilities | Rust port in progress |
-| `rust-api/src/inventory.rs`, `stock_ops.rs`, `procurement/`, `fulfillment/`, `commerce.rs`, `pos*.rs`, `operations.rs`, `org_inventory_setup.rs` | Operational and ERP domain capabilities (`procurement/` and `fulfillment/` are split per flow: suppliers/purchase orders/goods receipts and shipments/returns) | Rust port in progress |
-| `rust-api/src/domain.rs`, `erp_extensions.rs`, `rust-api/src/bin/outbox-worker.rs` | Shared domain contracts, extension/outbox persistence routes and standalone worker entrypoint | Active |
+| `rust-api/src/finance*.rs`, `invoice_posting.rs`, `settlement.rs`, `treasury.rs`, `budget.rs`, `collections.rs`, `credit.rs`, `ap_payment_controls.rs`, `supplier_advances.rs` | Finance module: ledger, AP/AR posting, settlement, treasury, budgets, collections, AP controls, advances and reports | Rust port in progress |
+| `rust-api/src/inventory.rs`, `stock_ops.rs`, `procurement/`, `fulfillment/`, `commerce.rs`, `sales_crm.rs`, `pos*.rs`, `operations.rs`, `org_inventory_setup.rs`, `human_rs.rs`, `manufacturing.rs`, `erp_extensions.rs` | Sales, Procurement, Inventory, Warehouse, POS, Manufacturing, HR, CRM and Organization modules (`procurement/` and `fulfillment/` split per flow; exact per-module file/table ownership in [`module-ownership.md`](module-ownership.md)) | Rust port in progress |
+| `rust-api/src/domain.rs`, `rust-api/src/bin/outbox-worker.rs`, `ai_*.rs` | Shared transaction/auth/audit/idempotency primitives, standalone outbox worker entrypoint and Integrations/AI boundary | Active |
 | `app/` | Existing Python/FastAPI compatibility implementation and parity baseline | Retained; not the target runtime |
 | `web/` | Dependency-free browser preview assets, embedded in the Rust API and packaged as the separate nginx frontend container (`web/Dockerfile`, ADR-017) | Preview; separate deployment container, not a production SPA |
 | `api/openapi.yaml` | Versioned OpenAPI description for the public HTTP contract; keep route coverage and release metadata checks aligned | Active contract |
@@ -47,13 +48,13 @@ ARIMA is a Rust/Axum modular monolith with PostgreSQL as the authoritative busin
 
 ## Target Rust source organization
 
-ADR-012 keeps the single crate and flat `rust-api/src/*.rs` layout for v0.1.0. The following is a logical ownership model, not a claim that these directories exist or should be created now; re-review is no later than 2027-06-30. Move modules only as a separately tested refactor that preserves route contracts and compile-time visibility.
+ADR-018 accepts the staged Approach B target: the current single crate and flat `rust-api/src/*.rs` layout (ADR-012) remains the implementation until the versioned `.v1` event registry, owner-module application interfaces and Cargo workspace split land as separate tested plans. The following is the target ownership model; it is not a claim that these directories exist today.
 
-- `api/`: router composition, transport DTOs, middleware and HTTP error mapping (current: `main.rs`, `contract.rs`).
-- `identity/`: OIDC/JWKS, principals, tenant resolution and authorization adapters (current: `auth.rs`, `domain.rs`).
-- `domains/<context>/`: bounded-context application services, domain types and repository contracts (current: flat domain modules; table ownership in ADR-013).
-- `infrastructure/postgres/`: SQLx repositories, transaction composition and database adapters (current: embedded in domain modules under the transaction-boundaries rules).
-- `integrations/`: external provider clients and inbound/outbound adapter contracts (current: outbox worker and AI provider modules; no repository-hosted inbound receiver per ADR-015).
+- `api/`: router composition, transport DTOs, middleware and HTTP error mapping (current: `main.rs`, `contract.rs`, `request_context.rs`, `validation.rs`).
+- `identity/` and `organization/`: OIDC/JWKS, principals, tenant context, RBAC and branch master (current: `auth.rs`, `domain.rs`, `org_inventory_setup.rs`).
+- `domains/<module>/`: the fourteen module boundaries — Identity, Organization, Finance, Sales, Procurement, Inventory, Warehouse, POS, Manufacturing, HR, CRM, Reporting, Integrations, Audit — each owning its API/application/domain rules, tables, permissions, events and tests (current: flat modules mapped in [`module-ownership.md`](module-ownership.md); table ownership in ADR-013).
+- `infrastructure/postgres/`: SQLx data access, transaction composition and database adapters (current: embedded in modules under the transaction-boundaries rules; single Alembic lineage).
+- `integrations/`: external provider clients, versioned event registry and outbound adapter contracts (current: outbox worker, `erp_extensions.rs` outbox administration and `ai_*.rs`; no repository-hosted inbound receiver per ADR-015).
 - `workers/`: only the standalone outbox worker (`rust-api/src/bin/outbox-worker.rs`) exists today; another worker/deployable requires an accepted ADR.
 - `observability/`: shared tracing, metrics and health instrumentation (current: `observability.rs`, `logging.rs`).
 
@@ -81,6 +82,8 @@ Do not create empty directories or move modules solely to make the tree resemble
 ## Related documents
 
 - [Target architecture](ARIMA-TARGET-ARCHITECTURE.md)
+- [Business logic architecture](BUSINESS-LOGIC-ARCHITECTURE.md)
+- [Module and ownership map](module-ownership.md)
 - [Transaction boundaries](transaction-boundaries.md)
 - [Module-pattern audit](module-pattern-audit.md)
 - [RLS and runtime-role audit](rls-audit.md)
@@ -93,6 +96,7 @@ Do not create empty directories or move modules solely to make the tree resemble
 - [ADR-014: release, container and staging policy](adr/ADR-014-release-container-staging-policy.md)
 - [ADR-015: inbound webhook receiver scope](adr/ADR-015-inbound-webhook-receiver-scope.md)
 - [ADR-017: separate frontend container](adr/ADR-017-separate-frontend-container.md)
+- [ADR-018: fourteen-module layered architecture and four-container topology](adr/ADR-018-fourteen-module-layered-architecture.md)
 - [Coding standards](../../agents/CODING-STANDARDS.md)
 - [Developer guide](../../agents/DEVELOPER-GUIDE.md)
 

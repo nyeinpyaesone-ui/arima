@@ -15,6 +15,17 @@ use crate::{AppState, domain};
 #[derive(Debug, Deserialize)]
 struct AsOfQuery {
     as_of: Option<String>,
+    #[serde(default = "default_limit")]
+    limit: u32,
+    #[serde(default)]
+    offset: u32,
+}
+
+const DEFAULT_LIMIT: u32 = 100;
+const MAX_LIMIT: u32 = 1000;
+
+fn default_limit() -> u32 {
+    DEFAULT_LIMIT
 }
 
 async fn begin_report<'a>(
@@ -45,14 +56,32 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/accounting/reports/trial-balance", get(trial_balance))
 }
 
-fn advance_allocation_expression(receivables: bool) -> &'static str {
+/// Returns the advance-allocation join fragment and its total column expression
+/// for the payables aging path. Receivables has no advance allocations.
+///
+/// Replaces the old per-invoice `LEFT JOIN LATERAL` correlated subquery with a
+/// single non-correlated `GROUP BY` subquery joined once on `invoice_id`:
+/// PostgreSQL scans `supplier_advance_allocations`/`journal_entries` once,
+/// aggregates per invoice, and hash-joins the result to the invoice rows
+/// instead of running a correlated subquery for every invoice row.
+fn advance_allocation_expr(receivables: bool) -> (&'static str, &'static str) {
     if receivables {
-        "0::numeric"
+        ("", "0::numeric")
     } else {
-        // Only posted applications effective by the report date reduce AP.
-        "(SELECT COALESCE(SUM(aa.amount),0) FROM supplier_advance_allocations aa JOIN journal_entries aj ON aj.tenant_id=aa.tenant_id AND aj.id=aa.journal_id WHERE aa.tenant_id=i.tenant_id AND aa.invoice_id=i.id AND aj.status='POSTED' AND aj.effective_date <= COALESCE($2::date,CURRENT_DATE))"
+        (
+            "LEFT JOIN (\
+                 SELECT aa.invoice_id, COALESCE(SUM(aa.amount), 0) AS advance_total \
+                 FROM supplier_advance_allocations aa \
+                 JOIN journal_entries aj ON aj.tenant_id=aa.tenant_id AND aj.id=aa.journal_id \
+                 WHERE aa.tenant_id=$1 \
+                   AND aj.status='POSTED' AND aj.effective_date <= COALESCE($2::date,CURRENT_DATE) \
+                 GROUP BY aa.invoice_id\
+             ) adv ON adv.invoice_id=i.id",
+            "COALESCE(adv.advance_total, 0)",
+        )
     }
 }
+
 async fn aging_report(
     state: AppState,
     headers: HeaderMap,
@@ -72,6 +101,9 @@ async fn aging_report(
         Ok(value) => value,
         Err(status) => return domain::error_response(status, "authorization failed"),
     };
+    if query.limit < 1 || query.limit > MAX_LIMIT {
+        return domain::error_response(StatusCode::BAD_REQUEST, "limit must be between 1 and 1000");
+    }
     let mut tx = match begin_report(&pool, principal.tenant_id).await {
         Ok(value) => value,
         Err(status) => return domain::error_response(status, "authorization or database failure"),
@@ -104,28 +136,66 @@ async fn aging_report(
         )
     };
 
-    let advance_allocations = advance_allocation_expression(receivables);
+    let (advance_join, advance_total) = advance_allocation_expr(receivables);
+
+    // Single aggregation subquery per allocation type: settlement allocations
+    // (and, for payables, supplier advance allocations) are aggregated once per
+    // invoice in a non-correlated GROUP BY subquery and joined on invoice_id.
+    // Both the detail projection and the currency summary reuse this one
+    // per-invoice aggregation, so the allocation tables are scanned once per
+    // report instead of once per invoice row as with the old LATERAL form.
+    let cte_sql = format!(
+        "WITH invoice_aggs AS (\
+             SELECT \
+                 i.id, \
+                 i.invoice_number, \
+                 i.{party_column} AS party_id, \
+                 i.currency, \
+                 i.due_date, \
+                 i.total_amount, \
+                 i.created_at, \
+                 COALESCE(ag.allocation_total, 0) AS allocation_total, \
+                 {advance_total} AS advance_total, \
+                 (i.total_amount - COALESCE(ag.allocation_total, 0) - {advance_total}) AS outstanding, \
+                 GREATEST((COALESCE($2::date,CURRENT_DATE) - COALESCE(i.due_date,COALESCE($2::date,CURRENT_DATE))),0)::int AS days_overdue, \
+                 CASE WHEN COALESCE(i.due_date,COALESCE($2::date,CURRENT_DATE)) >= COALESCE($2::date,CURRENT_DATE) THEN 'CURRENT' \
+                      WHEN COALESCE($2::date,CURRENT_DATE) - COALESCE(i.due_date,COALESCE($2::date,CURRENT_DATE)) <= 30 THEN 'DAYS_1_30' \
+                      WHEN COALESCE($2::date,CURRENT_DATE) - COALESCE(i.due_date,COALESCE($2::date,CURRENT_DATE)) <= 60 THEN 'DAYS_31_60' \
+                      WHEN COALESCE($2::date,CURRENT_DATE) - COALESCE(i.due_date,COALESCE($2::date,CURRENT_DATE)) <= 90 THEN 'DAYS_61_90' \
+                      ELSE 'OVER_90' END AS aging_bucket, \
+                 (COALESCE(i.due_date,COALESCE($2::date,CURRENT_DATE)) >= COALESCE($2::date,CURRENT_DATE)) AS is_current \
+             FROM {invoice_table} i \
+             LEFT JOIN (\
+                 SELECT a.invoice_id, COALESCE(SUM(a.amount), 0) AS allocation_total \
+                 FROM {allocation_table} a \
+                 JOIN {settlement_table} s ON s.tenant_id=a.tenant_id AND s.id=a.{allocation_doc_column} \
+                 WHERE a.tenant_id=$1 \
+                   AND s.status='POSTED' AND s.{settlement_date_column} <= COALESCE($2::date,CURRENT_DATE) \
+                 GROUP BY a.invoice_id\
+             ) ag ON ag.invoice_id=i.id \
+             {advance_join} \
+             WHERE i.tenant_id=$1 AND i.status='POSTED' \
+               AND i.created_at < (COALESCE($2::date,CURRENT_DATE) + interval '1 day')\
+         )"
+    );
+
+    // Detail page: open items only, bounded by limit/offset.
     let detail_sql = format!(
-        "SELECT i.id, i.invoice_number, i.{party_column} AS party_id, i.currency, \
-         i.due_date::text AS due_date, i.total_amount::text AS invoice_total, \
-         (i.total_amount - COALESCE((SELECT SUM(a.amount) FROM {allocation_table} a \
-           JOIN {settlement_table} s ON s.tenant_id=a.tenant_id AND s.id=a.{allocation_doc_column} \
-           WHERE a.tenant_id=i.tenant_id AND a.invoice_id=i.id AND s.status='POSTED' AND s.{settlement_date_column} <= COALESCE($2::date,CURRENT_DATE)),0) - {advance_allocations})::text AS outstanding, \
-         GREATEST((COALESCE($2::date,CURRENT_DATE) - COALESCE(i.due_date,COALESCE($2::date,CURRENT_DATE))),0)::int AS days_overdue, \
-         CASE WHEN COALESCE(i.due_date,COALESCE($2::date,CURRENT_DATE)) >= COALESCE($2::date,CURRENT_DATE) THEN 'CURRENT' \
-              WHEN COALESCE($2::date,CURRENT_DATE) - COALESCE(i.due_date,COALESCE($2::date,CURRENT_DATE)) <= 30 THEN 'DAYS_1_30' \
-              WHEN COALESCE($2::date,CURRENT_DATE) - COALESCE(i.due_date,COALESCE($2::date,CURRENT_DATE)) <= 60 THEN 'DAYS_31_60' \
-              WHEN COALESCE($2::date,CURRENT_DATE) - COALESCE(i.due_date,COALESCE($2::date,CURRENT_DATE)) <= 90 THEN 'DAYS_61_90' \
-              ELSE 'OVER_90' END AS aging_bucket \
-         FROM {invoice_table} i WHERE i.tenant_id=$1 AND i.status='POSTED' AND i.created_at::date <= COALESCE($2::date,CURRENT_DATE) \
-         AND i.total_amount > COALESCE((SELECT SUM(a.amount) FROM {allocation_table} a \
-           JOIN {settlement_table} s ON s.tenant_id=a.tenant_id AND s.id=a.{allocation_doc_column} \
-           WHERE a.tenant_id=i.tenant_id AND a.invoice_id=i.id AND s.status='POSTED' AND s.{settlement_date_column} <= COALESCE($2::date,CURRENT_DATE)),0) + {advance_allocations} \
-         ORDER BY i.currency,i.due_date NULLS LAST,i.invoice_number"
+        "{cte_sql} \
+         SELECT id, invoice_number, party_id, currency, due_date::text AS due_date, \
+                total_amount::text AS invoice_total, outstanding::text AS outstanding, \
+                days_overdue, aging_bucket \
+         FROM invoice_aggs \
+         WHERE outstanding > 0 \
+         ORDER BY currency, due_date NULLS LAST, invoice_number \
+         LIMIT $3 OFFSET $4",
+        cte_sql = cte_sql,
     );
     let details = match sqlx::query(sqlx::AssertSqlSafe(detail_sql.as_str()))
         .bind(principal.tenant_id)
         .bind(query.as_of.as_deref())
+        .bind(query.limit as i32)
+        .bind(query.offset as i32)
         .fetch_all(&mut *tx)
         .await
     {
@@ -144,24 +214,19 @@ async fn aging_report(
         }
     };
 
+    // Summary: reuses the same invoice_aggs aggregation, no second correlated pass.
     let summary_sql = format!(
-        "WITH open_items AS (SELECT i.currency, \
-         (i.total_amount - COALESCE((SELECT SUM(a.amount) FROM {allocation_table} a \
-           JOIN {settlement_table} s ON s.tenant_id=a.tenant_id AND s.id=a.{allocation_doc_column} \
-           WHERE a.tenant_id=i.tenant_id AND a.invoice_id=i.id AND s.status='POSTED' AND s.{settlement_date_column} <= COALESCE($2::date,CURRENT_DATE)),0) - {advance_allocations}) AS outstanding, \
-         GREATEST((COALESCE($2::date,CURRENT_DATE)-COALESCE(i.due_date,COALESCE($2::date,CURRENT_DATE))),0) AS days_overdue, \
-         (COALESCE(i.due_date,COALESCE($2::date,CURRENT_DATE)) >= COALESCE($2::date,CURRENT_DATE)) AS is_current \
-         FROM {invoice_table} i WHERE i.tenant_id=$1 AND i.status='POSTED' AND i.created_at::date <= COALESCE($2::date,CURRENT_DATE) \
-         AND i.total_amount > COALESCE((SELECT SUM(a.amount) FROM {allocation_table} a \
-           JOIN {settlement_table} s ON s.tenant_id=a.tenant_id AND s.id=a.{allocation_doc_column} \
-           WHERE a.tenant_id=i.tenant_id AND a.invoice_id=i.id AND s.status='POSTED' AND s.{settlement_date_column} <= COALESCE($2::date,CURRENT_DATE)),0) + {advance_allocations}) \
+        "{cte_sql} \
          SELECT currency, SUM(outstanding)::text AS total, \
-         COALESCE(SUM(outstanding) FILTER (WHERE is_current),0)::text AS current, \
-         COALESCE(SUM(outstanding) FILTER (WHERE NOT is_current AND days_overdue <= 30),0)::text AS days_1_30, \
-         COALESCE(SUM(outstanding) FILTER (WHERE days_overdue BETWEEN 31 AND 60),0)::text AS days_31_60, \
-         COALESCE(SUM(outstanding) FILTER (WHERE days_overdue BETWEEN 61 AND 90),0)::text AS days_61_90, \
-         COALESCE(SUM(outstanding) FILTER (WHERE days_overdue > 90),0)::text AS over_90 \
-         FROM open_items GROUP BY currency ORDER BY currency"
+                COALESCE(SUM(outstanding) FILTER (WHERE is_current), 0)::text AS current, \
+                COALESCE(SUM(outstanding) FILTER (WHERE NOT is_current AND days_overdue <= 30), 0)::text AS days_1_30, \
+                COALESCE(SUM(outstanding) FILTER (WHERE days_overdue BETWEEN 31 AND 60), 0)::text AS days_31_60, \
+                COALESCE(SUM(outstanding) FILTER (WHERE days_overdue BETWEEN 61 AND 90), 0)::text AS days_61_90, \
+                COALESCE(SUM(outstanding) FILTER (WHERE days_overdue > 90), 0)::text AS over_90 \
+         FROM invoice_aggs \
+         WHERE outstanding > 0 \
+         GROUP BY currency ORDER BY currency",
+        cte_sql = cte_sql,
     );
     let summaries = match sqlx::query(sqlx::AssertSqlSafe(summary_sql.as_str()))
         .bind(principal.tenant_id)
@@ -262,6 +327,9 @@ async fn trial_balance(
         Ok(value) => value,
         Err(status) => return domain::error_response(status, "authorization failed"),
     };
+    if query.limit < 1 || query.limit > MAX_LIMIT {
+        return domain::error_response(StatusCode::BAD_REQUEST, "limit must be between 1 and 1000");
+    }
     let mut tx = match begin_report(&pool, principal.tenant_id).await {
         Ok(value) => value,
         Err(status) => return domain::error_response(status, "authorization or database failure"),
@@ -370,7 +438,7 @@ async fn trial_balance(
 
 #[cfg(test)]
 mod tests {
-    use super::{advance_allocation_expression, begin_report};
+    use super::{advance_allocation_expr, begin_report};
     use crate::test_support::connect_pools;
     use sqlx::{PgPool, Postgres, Transaction};
     use uuid::Uuid;
@@ -559,16 +627,22 @@ mod tests {
     }
 
     #[test]
-    fn payables_aging_subtracts_only_posted_advance_applications_effective_as_of_date() {
-        let expression = advance_allocation_expression(false);
-        assert!(expression.contains("supplier_advance_allocations"));
-        assert!(expression.contains("journal_entries"));
-        assert!(expression.contains("aj.status='POSTED'"));
-        assert!(expression.contains("aj.effective_date <= COALESCE($2::date,CURRENT_DATE)"));
+    fn payables_aging_aggregates_advance_allocations_once_per_invoice() {
+        let (join_fragment, expression) = advance_allocation_expr(false);
+        // Non-correlated GROUP BY subquery joined once on invoice_id; no LATERAL.
+        assert!(join_fragment.contains("supplier_advance_allocations"));
+        assert!(join_fragment.contains("journal_entries"));
+        assert!(join_fragment.contains("GROUP BY aa.invoice_id"));
+        assert!(join_fragment.contains("adv.invoice_id=i.id"));
+        assert!(!join_fragment.contains("LATERAL"));
+        assert!(join_fragment.contains("aj.status='POSTED'"));
+        assert!(join_fragment.contains("aj.effective_date <= COALESCE($2::date,CURRENT_DATE)"));
+        assert_eq!(expression, "COALESCE(adv.advance_total, 0)");
     }
 
     #[test]
     fn receivables_aging_does_not_apply_supplier_advance_offsets() {
-        assert_eq!(advance_allocation_expression(true), "0::numeric");
+        let (join_fragment, expression) = advance_allocation_expr(true);
+        assert_eq!((join_fragment, expression), ("", "0::numeric"));
     }
 }

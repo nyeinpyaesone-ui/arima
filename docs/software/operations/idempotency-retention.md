@@ -4,6 +4,11 @@ Idempotency records are durable replay evidence for at least the retention windo
 minimum and current target is **30 days**; changing it below 30 days requires finance/operations
 sign-off and a new forward migration. Never delete rows inside the active replay window.
 
+The retention window used by operator pruning jobs is configured through
+`ARIMA_IDEMPOTENCY_RETENTION_DAYS` (default `30`), documented in
+`docs/software/operations/environment-variables.md`. The value is passed as
+`p_retention` to `public.arima_prune_idempotency_keys`.
+
 Pruning is an operator-only, bounded, tenant-scoped batch operation exposed by migration
 `0027_idempotency_retention`:
 

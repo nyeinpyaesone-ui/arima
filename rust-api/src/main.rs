@@ -367,6 +367,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 mod tests {
     use super::*;
 
+    use std::collections::BTreeMap;
+    use std::sync::{Arc, Mutex};
+    use tracing_subscriber::layer::SubscriberExt;
+
     #[test]
     fn browser_preview_assets_are_embedded_and_linked() {
         let html = include_str!("../../web/index.html");
@@ -797,5 +801,194 @@ mod tests {
         assert!(json["issuer"].is_string() || json["issuer"].is_null());
         assert!(json["client_id"].is_string() || json["client_id"].is_null());
         assert!(json.get("client_secret").is_none());
+    }
+
+    // --- tracing correlation test helpers ---
+
+    /// Collects `tracing` events emitted while the router handles requests,
+    /// so tests can assert structured request logs carry the correlated
+    /// `request_id` and no secret/PII fields.
+    #[derive(Clone, Default)]
+    struct LogCapture {
+        events: Arc<Mutex<Vec<LogEvent>>>,
+    }
+
+    #[allow(dead_code)]
+    #[derive(Clone, Debug, Default)]
+    struct LogEvent {
+        target: String,
+        level: Option<String>,
+        fields: BTreeMap<String, String>,
+    }
+
+    impl LogCapture {
+        fn events(&self) -> Vec<LogEvent> {
+            self.events
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .clone()
+        }
+    }
+
+    #[derive(Default)]
+    struct FieldVisitor(BTreeMap<String, String>);
+
+    impl tracing::field::Visit for FieldVisitor {
+        fn record_str(&mut self, field: &tracing::field::Field, value: &str) {
+            self.0.insert(field.name().to_owned(), value.to_owned());
+        }
+        fn record_debug(&mut self, field: &tracing::field::Field, value: &dyn std::fmt::Debug) {
+            self.0
+                .entry(field.name().to_owned())
+                .or_insert_with(|| format!("{value:?}"));
+        }
+        fn record_u64(&mut self, field: &tracing::field::Field, value: u64) {
+            self.0.insert(field.name().to_owned(), value.to_string());
+        }
+        fn record_i64(&mut self, field: &tracing::field::Field, value: i64) {
+            self.0.insert(field.name().to_owned(), value.to_string());
+        }
+        fn record_bool(&mut self, field: &tracing::field::Field, value: bool) {
+            self.0.insert(field.name().to_owned(), value.to_string());
+        }
+        fn record_f64(&mut self, field: &tracing::field::Field, value: f64) {
+            self.0.insert(field.name().to_owned(), value.to_string());
+        }
+    }
+
+    impl FieldVisitor {
+        fn fields(self) -> BTreeMap<String, String> {
+            self.0
+        }
+    }
+
+    impl<S> tracing_subscriber::layer::Layer<S> for LogCapture
+    where
+        S: tracing::Subscriber,
+    {
+        fn on_event(
+            &self,
+            event: &tracing::Event<'_>,
+            _ctx: tracing_subscriber::layer::Context<'_, S>,
+        ) {
+            let mut visitor = FieldVisitor::default();
+            event.record(&mut visitor);
+            let mut events = self
+                .events
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            events.push(LogEvent {
+                target: event.metadata().target().to_owned(),
+                level: Some(event.metadata().level().to_string()),
+                fields: visitor.fields(),
+            });
+        }
+    }
+
+    /// AC6: `request_id` appears in the structured log record (not only the
+    /// response body), and the log payload is free of secrets/PII (AC7).
+    #[tokio::test]
+    async fn request_id_appears_in_structured_log_records() {
+        let capture = LogCapture::default();
+        let subscriber = tracing_subscriber::registry().with(capture.clone());
+        let _guard = tracing::subscriber::set_default(subscriber);
+
+        let client_request_id = "client-req-log-1";
+        let response = app(AppState::default())
+            .oneshot(
+                Request::builder()
+                    .uri("/api/v1/me")
+                    .header("x-request-id", client_request_id)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .expect("router must respond");
+
+        assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(
+            response.headers().get("x-request-id").unwrap(),
+            client_request_id
+        );
+
+        let body = axum::body::to_bytes(response.into_body(), 4096)
+            .await
+            .expect("error body must be readable");
+        let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(json["trace_id"], client_request_id);
+
+        let events = capture.events();
+        let http_events: Vec<&LogEvent> = events
+            .iter()
+            .filter(|event| {
+                ["request_id", "method", "endpoint", "status"]
+                    .iter()
+                    .all(|field| event.fields.contains_key(*field))
+            })
+            .collect();
+        assert!(
+            !http_events.is_empty(),
+            "expected an http.request.completed log record carrying request_id, method, endpoint and status"
+        );
+
+        let record = http_events[0];
+        let strip_quotes = |value: &str| -> String { value.trim_matches('"').to_owned() };
+        assert_eq!(
+            strip_quotes(
+                record
+                    .fields
+                    .get("request_id")
+                    .expect("request_id must be logged")
+            ),
+            client_request_id,
+            "logged request_id must match the response trace_id"
+        );
+        assert_eq!(
+            record.fields.get("method").map(|value| value.as_str()),
+            Some("GET")
+        );
+        assert_eq!(
+            record.fields.get("endpoint").map(|value| value.as_str()),
+            Some("/api/v1/me")
+        );
+        assert_eq!(
+            record.fields.get("status").map(|value| value.as_str()),
+            Some("503")
+        );
+        assert!(
+            record
+                .fields
+                .get("duration_ms")
+                .is_some_and(|value| value.parse::<f64>().is_ok()),
+            "duration_ms must be logged as a number"
+        );
+
+        // AC7 / PII-safe: only the documented request-log fields are present,
+        // and none carry authorization tokens, credentials or personal data.
+        let allowed_fields = [
+            "request_id",
+            "method",
+            "endpoint",
+            "status",
+            "duration_ms",
+            "message",
+        ];
+        for (field, value) in &record.fields {
+            assert!(
+                allowed_fields.contains(&field.as_str()),
+                "unexpected log field {field} = {value}"
+            );
+            let lowered = value.to_ascii_lowercase();
+            assert!(
+                !lowered.contains("authorization")
+                    && !lowered.contains("bearer")
+                    && !lowered.contains("token")
+                    && !lowered.contains("secret")
+                    && !lowered.contains("password")
+                    && !lowered.contains("tenant_id")
+                    && !lowered.contains("user_id"),
+                "secret or PII-like value in log field {field}"
+            );
+        }
     }
 }

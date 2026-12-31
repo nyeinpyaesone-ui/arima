@@ -10,23 +10,11 @@
 name: rust-clippy analyze
 
 on:
-  push:
-    branches: [ "main" ]
-    paths:
-      - "rust-api/**"
-      - "rust-toolchain.toml"
-      - "scripts/ci/install-rust-toolchain.sh"
-      - ".github/workflows/rust-clippy.yml"
-  pull_request:
-    # The branches below must be a subset of the branches above
-    branches: [ "main" ]
-    paths:
-      - "rust-api/**"
-      - "rust-toolchain.toml"
-      - "scripts/ci/install-rust-toolchain.sh"
-      - ".github/workflows/rust-clippy.yml"
+  # Push/PR Clippy runs as a blocking gate in arima-core-qualification.yml.
+  # This advisory SARIF upload only needs the weekly scan and manual dispatch.
   schedule:
     - cron: '45 21 * * 2'
+  workflow_dispatch:
 
 permissions:
   contents: read

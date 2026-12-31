@@ -27,17 +27,17 @@ migration identity before the new application behaviour is exercised.
 
 ```bash
 export MIGRATION_DATABASE_URL=...        # arima_migrator (schema owner), never a runtime URL
-export ARIMA_DB_RUNTIME_USER=arima_runtime   # required: migrations 0027 and 0029 grant/revoke against it
+export ARIMA_DB_RUNTIME_USER=arima_runtime   # required: migrations 0020, 0027 and 0029 grant/revoke against it
 alembic current
 alembic upgrade head
 alembic current                          # must print the expected head
 ```
 
 `ARIMA_DB_RUNTIME_USER` must be the **actual** non-owner runtime role of that database.
-Migration `0027_idempotency_retention` fails closed without it, and using the wrong name
-would revoke `DELETE` on `idempotency_keys` from the wrong role. Migration
-`0029_stock_reconciliation_repair` also grants `EXECUTE` on its repair function to this
-role and fails closed without it.
+Migration `0020_outbox_worker` fails closed without it, migration `0027_idempotency_retention`
+grants/revokes against it (using the wrong name would revoke `DELETE` on `idempotency_keys`
+from the wrong role), and migration `0029_stock_reconciliation_repair` grants `EXECUTE` on its
+repair function to this role; all three fail closed when it is unset.
 
 Then re-apply grants and verify, as the bootstrap/migration administrator:
 

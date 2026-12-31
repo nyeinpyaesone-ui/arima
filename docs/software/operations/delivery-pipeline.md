@@ -52,10 +52,12 @@ state; update the pointers, not the rules, when ownership moves.
    Trivy **before** any tag is pushed, pushes immutable version tags with
    SBOM/provenance attestations, and reports registry digests (outputs
    `api-digest`/`worker-digest` plus underscore aliases).
-4. GitHub Release creation waits for `docker-publish` to finish.
-5. Docker Hub channel (`dockerhub-publish.yml`, name `Docker Hub Publish`):
-   `main` pushes publish `:<short-sha>` + `:latest` dev tags; release tags and
-   dispatch with an existing tag publish `:<version>`. Delegates to
+4. GitHub Release creation waits for `docker-publish` and `dockerhub-publish`
+   to finish.
+5. Docker Hub channel: `release.yml`'s `dockerhub-publish` job publishes
+   `:<version>` on release tags; `dockerhub-publish.yml` (name `Docker Hub
+   Publish`) publishes `:<short-sha>` + `:latest` dev tags on `main` pushes and
+   `:<version>` on dispatch with an existing tag. Both delegate to
    `reusable-container-publish-dockerhub.yml`. Requires `DOCKER_USER` /
    `DOCKER_PASSWORD` secrets; never `-p` on `docker login`.
 6. Do not add a second release path (`github-actions.md` §Release and

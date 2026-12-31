@@ -102,8 +102,9 @@ Docker Hub publishing (`dockerhub-publish.yml`, workflow name `Docker Hub
 Publish`) needs the `DOCKER_USER` and `DOCKER_PASSWORD` repository secrets;
 never pass `-p` on `docker login` — pipe the password via `--password-stdin`.
 It publishes Docker Hub dev tags on `main` pushes (`:<short-sha>`, `:latest`)
-and version tags on release-tag pushes or dispatch with an existing tag, via
-`reusable-container-publish-dockerhub.yml`; as a publish path it keeps
+and version tags on dispatch with an existing tag, via
+`reusable-container-publish-dockerhub.yml`; release-tag version publishes are
+owned by `release.yml`'s `dockerhub-publish` job so the tag is built once. As a publish path it keeps
 `cancel-in-progress: false`. The GHCR release path (`release.yml` →
 `reusable-container-publish.yml`) remains the only release path.
 

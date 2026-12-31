@@ -1,0 +1,32 @@
+name: Debug Anthropic Key
+
+on:
+  push:
+    branches:
+      - debug/anthropic-key
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check Anthropic API key validity
+        env:
+          KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          if [ -z "${KEY:-}" ]; then
+            echo "ANTHROPIC_API_KEY secret is empty or unset"
+            exit 0
+          fi
+          echo "key length: ${#KEY}"
+          code=$(curl -sS -o /tmp/resp.json -w '%{http_code}' \
+            https://api.anthropic.com/v1/models \
+            -H "x-api-key: ${KEY}" \
+            -H "anthropic-version: 2023-06-01" || true)
+          echo "HTTP ${code}"
+          head -c 600 /tmp/resp.json | sed -E 's/sk-ant-[A-Za-z0-9_-]+/[redacted]/g'
+          echo

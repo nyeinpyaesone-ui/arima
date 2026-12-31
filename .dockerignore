@@ -1,0 +1,27 @@
+# Keep Docker build contexts limited to the files the Dockerfiles actually copy.
+# CI restores rust-api/target from cache, so excluding it avoids sending a
+# multi-hundred-MB build context to the daemon on every image build.
+.git
+.github
+.devcontainer
+.ship
+.vscode
+.venv
+venv
+target
+rust-api/target
+audits
+deliverables
+docs
+integrations
+k8s
+migrations
+nginx
+tests
+*.md
+.env*
+**/__pycache__
+**/*.pyc
+.pytest_cache
+.ruff_cache
+.mypy_cache

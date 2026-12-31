@@ -72,29 +72,12 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Resolve build timestamp
-        id: build-timestamp
-        shell: bash
-        run: echo "created=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
-
       - name: Build API and worker images for scanning
-        env:
-          OCI_VERSION: scan
-          OCI_REVISION: ${{ github.sha }}
-          OCI_CREATED: ${{ steps.build-timestamp.outputs.created }}
         shell: bash
         run: |
           set -Eeuo pipefail
-          docker build --file rust-api/Dockerfile \
-            --build-arg OCI_VERSION="$OCI_VERSION" \
-            --build-arg OCI_REVISION="$OCI_REVISION" \
-            --build-arg OCI_CREATED="$OCI_CREATED" \
-            --tag arima-rust-api:scan .
-          docker build --file Dockerfile.outbox-worker \
-            --build-arg OCI_VERSION="$OCI_VERSION" \
-            --build-arg OCI_REVISION="$OCI_REVISION" \
-            --build-arg OCI_CREATED="$OCI_CREATED" \
-            --tag arima-outbox-worker:scan .
+          docker build --file rust-api/Dockerfile --tag arima-rust-api:scan .
+          docker build --file Dockerfile.outbox-worker --tag arima-outbox-worker:scan .
 
       - name: Install pinned Trivy and fail on HIGH or CRITICAL findings
         env:

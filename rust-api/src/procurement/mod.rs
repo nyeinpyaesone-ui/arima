@@ -4,6 +4,7 @@ use axum::{
     response::Response,
     routing::{get, post},
 };
+use chrono::NaiveDate;
 use serde::{Deserialize, Serialize};
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -44,6 +45,10 @@ struct GoodsReceiptLineInput {
     purchase_order_line_id: Uuid,
     warehouse_id: Uuid,
     quantity: String,
+    uom_id: Option<Uuid>,
+    lot_number: Option<String>,
+    serial_number: Option<String>,
+    expiry_date: Option<NaiveDate>,
 }
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -119,6 +124,7 @@ pub(crate) fn routes() -> Router<AppState> {
 mod tests {
     use super::*;
     use serde_json::json;
+    use sqlx::Row;
 
     #[test]
     fn idempotency_keys_must_be_between_8_and_200_characters() {
@@ -1008,6 +1014,322 @@ mod tests {
         )
         .await;
         assert_eq!(status3, StatusCode::CONFLICT, "PO with invalid UOM should fail");
+
+        identity.finish().await;
+        admin.close().await;
+        runtime.close().await;
+    }
+
+    #[tokio::test]
+    async fn goods_receipt_validates_uom_and_tracks_lot_serial() {
+        use crate::test_support::{connect_pools, seed_identity, send_json};
+        use axum::http::Method;
+
+        let _guard = crate::auth::TEST_AUTH_ENV_LOCK.lock().await;
+        let (admin, runtime) = connect_pools().await;
+        let identity = seed_identity(
+            &admin,
+            "procurement-gr-uom-test",
+            &[
+                "procurement.suppliers.read",
+                "procurement.suppliers.create",
+                "procurement.purchase_orders.read",
+                "procurement.purchase_orders.create",
+                "procurement.purchase_orders.approve",
+                "procurement.goods_receipts.read",
+                "procurement.goods_receipts.post",
+            ],
+        )
+        .await;
+        let tenant = identity.tenant;
+        let token = identity.token.clone();
+
+        // Create warehouse
+        let warehouse = Uuid::new_v4();
+        sqlx::query(
+            "INSERT INTO warehouses(id,tenant_id,code,name) VALUES($1,$2,$3,'Test warehouse')",
+        )
+        .bind(warehouse)
+        .bind(tenant)
+        .bind(warehouse.simple().to_string())
+        .execute(&admin)
+        .await
+        .expect("seed warehouse");
+
+        // Seed UOMs for this test tenant (EA, KG)
+        let ea_uom = Uuid::new_v4();
+        let kg_uom = Uuid::new_v4();
+        sqlx::query(
+            "INSERT INTO units_of_measure(id,tenant_id,code,name,dimension,is_active) VALUES
+            ($1,$2,'EA','Each','COUNT',true),
+            ($3,$2,'KG','Kilogram','MASS',true)",
+        )
+        .bind(ea_uom)
+        .bind(tenant)
+        .bind(kg_uom)
+        .execute(&admin)
+        .await
+        .expect("seed UOMs for test tenant");
+
+        // Create item with base_uom = EA
+        let item = Uuid::new_v4();
+        sqlx::query(
+            "INSERT INTO inventory_items(id,tenant_id,sku,name,base_uom) VALUES($1,$2,$3,'Component','EA')",
+        )
+        .bind(item)
+        .bind(tenant)
+        .bind(format!("SKU-GR-UOM-{item}"))
+        .execute(&admin)
+        .await
+        .expect("seed inventory item");
+
+        // Create conversion from KG to EA (1 KG = 10 EA)
+        sqlx::query(
+            "INSERT INTO item_uom_conversions(id,tenant_id,item_id,from_uom_id,to_uom_id,factor) VALUES($1,$2,$3,$4,$5,10.0)",
+        )
+        .bind(Uuid::new_v4())
+        .bind(tenant)
+        .bind(item)
+        .bind(kg_uom)
+        .bind(ea_uom)
+        .execute(&admin)
+        .await
+        .expect("seed conversion");
+
+        // Create supplier
+        let supplier = Uuid::new_v4();
+        sqlx::query(
+            "INSERT INTO suppliers(id,tenant_id,code,name) VALUES($1,$2,$3,'Test Supplier')",
+        )
+        .bind(supplier)
+        .bind(tenant)
+        .bind(supplier.simple().to_string())
+        .execute(&admin)
+        .await
+        .expect("seed supplier");
+
+        // Create PO with EA UOM
+        let order_payload = json!({
+            "supplier_id": supplier,
+            "order_number": format!("PO-GR-UOM-{tenant}"),
+            "currency": "MMK",
+            "lines": [{
+                "item_id": item,
+                "description": "Component",
+                "quantity": "10",
+                "unit_price": "4.50",
+                "uom_id": ea_uom.to_string()
+            }]
+        });
+        let app = Router::new()
+            .merge(routes())
+            .with_state(AppState {
+                database: Some(runtime.clone()),
+                ..AppState::default()
+            });
+
+        let (status, response) = send_json(
+            &app,
+            Method::POST,
+            "/procurement/purchase-orders",
+            &token,
+            Some("gr-po-create"),
+            Some(order_payload),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED);
+        let order_id = response["id"].as_str().expect("order id").to_owned();
+
+        // Approve PO
+        let (approve_status, _) = send_json(
+            &app,
+            Method::POST,
+            &format!("/procurement/purchase-orders/{order_id}/approve"),
+            &token,
+            Some("gr-po-approve"),
+            None,
+        )
+        .await;
+        assert_eq!(approve_status, StatusCode::OK);
+
+        // Test 1: GR with UOM matching PO line UOM (EA) - should succeed
+        let gr_payload1 = json!({
+            "purchase_order_id": order_id,
+            "receipt_number": format!("GR-MATCH-{tenant}"),
+            "lines": [{
+                "purchase_order_line_id": response["line_ids"][0].as_str().unwrap(),
+                "warehouse_id": warehouse.to_string(),
+                "quantity": "5",
+                "uom_id": ea_uom.to_string(),
+                "lot_number": "LOT-001",
+                "serial_number": "SN-001",
+                "expiry_date": "2025-12-31"
+            }]
+        });
+        let (gr_status1, gr_response1) = send_json(
+            &app,
+            Method::POST,
+            "/procurement/goods-receipts",
+            &token,
+            Some("gr-create-1"),
+            Some(gr_payload1),
+        )
+        .await;
+        assert_eq!(gr_status1, StatusCode::CREATED, "GR with matching UOM should succeed");
+
+        // Verify stock balance was updated in base UOM (5 * 1 = 5 EA)
+        let balance1: String = sqlx::query_scalar(
+            "SELECT quantity_on_hand::text FROM stock_balances WHERE tenant_id=$1 AND warehouse_id=$2 AND item_id=$3",
+        )
+        .bind(tenant)
+        .bind(warehouse)
+        .bind(item)
+        .fetch_one(&admin)
+        .await
+        .expect("get stock balance");
+        assert_eq!(balance1, "5.0000", "stock balance should be 5 EA");
+
+        // Verify lot_number, serial_number, expiry_date stored
+        let gr_line = sqlx::query(
+            "SELECT lot_number, serial_number, expiry_date, uom_id FROM goods_receipt_lines WHERE tenant_id=$1 AND goods_receipt_id=$2",
+        )
+        .bind(tenant)
+        .bind(gr_response1["id"].as_str().unwrap())
+        .fetch_one(&admin)
+        .await
+        .expect("get GR line");
+        assert_eq!(gr_line.get::<Option<String>, _>("lot_number"), Some("LOT-001".to_string()));
+        assert_eq!(gr_line.get::<Option<String>, _>("serial_number"), Some("SN-001".to_string()));
+        assert_eq!(gr_line.get::<Option<NaiveDate>, _>("expiry_date"), Some(NaiveDate::from_ymd_opt(2025, 12, 31).unwrap()));
+        assert_eq!(gr_line.get::<Option<Uuid>, _>("uom_id"), Some(ea_uom));
+
+        // Test 2: GR with different valid UOM (KG) that converts to base UOM - should succeed
+        // 3 KG = 30 EA (factor 10)
+        let gr_payload2 = json!({
+            "purchase_order_id": order_id,
+            "receipt_number": format!("GR-KG-{tenant}"),
+            "lines": [{
+                "purchase_order_line_id": response["line_ids"][0].as_str().unwrap(),
+                "warehouse_id": warehouse.to_string(),
+                "quantity": "3",
+                "uom_id": kg_uom.to_string(),
+                "lot_number": "LOT-002",
+                "serial_number": null,
+                "expiry_date": null
+            }]
+        });
+        let (gr_status2, gr_response2) = send_json(
+            &app,
+            Method::POST,
+            "/procurement/goods-receipts",
+            &token,
+            Some("gr-create-2"),
+            Some(gr_payload2),
+        )
+        .await;
+        assert_eq!(gr_status2, StatusCode::CREATED, "GR with valid conversion UOM should succeed");
+
+        // Verify stock balance was updated in base UOM (30 EA more = 35 EA total)
+        let balance2: String = sqlx::query_scalar(
+            "SELECT quantity_on_hand::text FROM stock_balances WHERE tenant_id=$1 AND warehouse_id=$2 AND item_id=$3",
+        )
+        .bind(tenant)
+        .bind(warehouse)
+        .bind(item)
+        .fetch_one(&admin)
+        .await
+        .expect("get stock balance 2");
+        assert_eq!(balance2, "35.0000", "stock balance should be 35 EA after 3 KG = 30 EA");
+
+        // Verify GR line has KG UOM stored
+        let gr_line2 = sqlx::query(
+            "SELECT uom_id, quantity::text FROM goods_receipt_lines WHERE tenant_id=$1 AND goods_receipt_id=$2",
+        )
+        .bind(tenant)
+        .bind(gr_response2["id"].as_str().unwrap())
+        .fetch_one(&admin)
+        .await
+        .expect("get GR line 2");
+        assert_eq!(gr_line2.get::<Option<Uuid>, _>("uom_id"), Some(kg_uom));
+        assert_eq!(gr_line2.get::<Option<String>, _>("quantity"), Some("3".to_string()));
+
+        // Test 3: GR with invalid UOM (no conversion, not base_uom) - should fail
+        let invalid_uom = Uuid::new_v4();
+        sqlx::query(
+            "INSERT INTO units_of_measure(id,tenant_id,code,name,dimension,is_active) VALUES($1,$2,'PCS','Pieces','COUNT',true)",
+        )
+        .bind(invalid_uom)
+        .bind(tenant)
+        .execute(&admin)
+        .await
+        .expect("seed invalid UOM");
+
+        let gr_payload3 = json!({
+            "purchase_order_id": order_id,
+            "receipt_number": format!("GR-INVALID-{tenant}"),
+            "lines": [{
+                "purchase_order_line_id": response["line_ids"][0].as_str().unwrap(),
+                "warehouse_id": warehouse.to_string(),
+                "quantity": "2",
+                "uom_id": invalid_uom.to_string()
+            }]
+        });
+        let (gr_status3, _) = send_json(
+            &app,
+            Method::POST,
+            "/procurement/goods-receipts",
+            &token,
+            Some("gr-create-3"),
+            Some(gr_payload3),
+        )
+        .await;
+        assert_eq!(gr_status3, StatusCode::CONFLICT, "GR with invalid UOM should fail");
+
+        // Test 4: Serial number uniqueness - second GR with same serial should fail
+        let gr_payload4 = json!({
+            "purchase_order_id": order_id,
+            "receipt_number": format!("GR-DUP-SERIAL-{tenant}"),
+            "lines": [{
+                "purchase_order_line_id": response["line_ids"][0].as_str().unwrap(),
+                "warehouse_id": warehouse.to_string(),
+                "quantity": "1",
+                "uom_id": ea_uom.to_string(),
+                "serial_number": "SN-001"  // Same as first GR
+            }]
+        });
+        let (gr_status4, _) = send_json(
+            &app,
+            Method::POST,
+            "/procurement/goods-receipts",
+            &token,
+            Some("gr-create-4"),
+            Some(gr_payload4),
+        )
+        .await;
+        assert_eq!(gr_status4, StatusCode::CONFLICT, "duplicate serial number should fail");
+
+        // Test 5: Expiry date in past should fail
+        let gr_payload5 = json!({
+            "purchase_order_id": order_id,
+            "receipt_number": format!("GR-EXPIRED-{tenant}"),
+            "lines": [{
+                "purchase_order_line_id": response["line_ids"][0].as_str().unwrap(),
+                "warehouse_id": warehouse.to_string(),
+                "quantity": "1",
+                "uom_id": ea_uom.to_string(),
+                "expiry_date": "2020-01-01"  // Past date
+            }]
+        });
+        let (gr_status5, _) = send_json(
+            &app,
+            Method::POST,
+            "/procurement/goods-receipts",
+            &token,
+            Some("gr-create-5"),
+            Some(gr_payload5),
+        )
+        .await;
+        assert_eq!(gr_status5, StatusCode::BAD_REQUEST, "past expiry date should fail");
 
         identity.finish().await;
         admin.close().await;

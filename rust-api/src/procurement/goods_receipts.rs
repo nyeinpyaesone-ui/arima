@@ -6,6 +6,7 @@ use axum::{
     http::{HeaderMap, StatusCode},
     response::IntoResponse,
 };
+use chrono::{NaiveDate, Utc};
 use serde_json::{Value, json};
 use sqlx::Row;
 use uuid::Uuid;
@@ -16,6 +17,190 @@ use crate::{
 };
 
 use super::{GoodsReceiptInput, authorized, begin_tenant, error, idempotency_key};
+
+/// Resolves and validates the UOM for a goods receipt line.
+/// Returns the UOM ID to use and the quantity converted to base UOM, or an error response.
+async fn resolve_gr_uom(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    tenant_id: Uuid,
+    po_line_id: Uuid,
+    provided_uom_id: Option<Uuid>,
+    provided_quantity: &str,
+) -> Result<(Uuid, String), axum::response::Response> {
+    // Fetch PO line's uom_id, item_id, quantity_ordered, quantity_received
+    let po_line = sqlx::query(
+        "SELECT uom_id, item_id, quantity_ordered::text, quantity_received::text
+         FROM purchase_order_lines WHERE tenant_id=$1 AND id=$2 FOR UPDATE",
+    )
+    .bind(tenant_id)
+    .bind(po_line_id)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(|_| error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable"))?
+    .ok_or_else(|| error(StatusCode::NOT_FOUND, "purchase order line not found"))?;
+
+    let po_uom_id: Uuid = po_line.get("uom_id");
+    let item_id: Uuid = po_line.get("item_id");
+    let qty_ordered: String = po_line.get("quantity_ordered");
+    let qty_received: String = po_line.get("quantity_received");
+
+    if let Some(uom_id) = provided_uom_id {
+        // Validate: GR uom_id == PO line uom_id OR conversion exists
+        if uom_id == po_uom_id {
+            // Same UOM as PO line, check remaining quantity
+            let remaining = sqlx::query_scalar::<_, bool>(
+                "SELECT $1::numeric > 0 AND $1::numeric <= $2::numeric - $3::numeric",
+            )
+            .bind(provided_quantity)
+            .bind(&qty_ordered)
+            .bind(&qty_received)
+            .fetch_one(&mut **tx)
+            .await
+            .map_err(|_| error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable"))?;
+
+            if !remaining {
+                return Err(error(
+                    StatusCode::CONFLICT,
+                    "receipt quantity must be positive and cannot exceed the remaining ordered quantity",
+                ));
+            }
+            // Convert to base UOM for stock
+            let base_quantity = convert_to_base_uom(tx, tenant_id, item_id, uom_id, provided_quantity).await?;
+            return Ok((uom_id, base_quantity));
+        }
+
+        // Check for conversion from provided UOM to PO line UOM
+        let conversion_exists: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM item_uom_conversions WHERE tenant_id=$1 AND item_id=$2 AND from_uom_id=$3 AND to_uom_id=$4)",
+        )
+        .bind(tenant_id)
+        .bind(item_id)
+        .bind(uom_id)
+        .bind(po_uom_id)
+        .fetch_one(&mut **tx)
+        .await
+        .map_err(|_| error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable"))?;
+
+        if conversion_exists {
+            // Check remaining quantity in PO line UOM (convert provided qty to PO UOM)
+            let po_quantity = convert_uom(tx, tenant_id, item_id, uom_id, po_uom_id, provided_quantity).await?;
+            let remaining = sqlx::query_scalar::<_, bool>(
+                "SELECT $1::numeric > 0 AND $1::numeric <= $2::numeric - $3::numeric",
+            )
+            .bind(&po_quantity)
+            .bind(&qty_ordered)
+            .bind(&qty_received)
+            .fetch_one(&mut **tx)
+            .await
+            .map_err(|_| error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable"))?;
+
+            if !remaining {
+                return Err(error(
+                    StatusCode::CONFLICT,
+                    "receipt quantity must be positive and cannot exceed the remaining ordered quantity",
+                ));
+            }
+            // Convert to base UOM for stock
+            let base_quantity = convert_to_base_uom(tx, tenant_id, item_id, uom_id, provided_quantity).await?;
+            return Ok((uom_id, base_quantity));
+        }
+
+        return Err(error(
+            StatusCode::CONFLICT,
+            "provided UOM does not match PO line UOM and no conversion exists",
+        ));
+    }
+
+    // No UOM provided: use PO line's uom_id
+    let remaining = sqlx::query_scalar::<_, bool>(
+        "SELECT $1::numeric > 0 AND $1::numeric <= $2::numeric - $3::numeric",
+    )
+    .bind(provided_quantity)
+    .bind(&qty_ordered)
+    .bind(&qty_received)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(|_| error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable"))?;
+
+    if !remaining {
+        return Err(error(
+            StatusCode::CONFLICT,
+            "receipt quantity must be positive and cannot exceed the remaining ordered quantity",
+        ));
+    }
+
+    // Convert to base UOM for stock
+    let base_quantity = convert_to_base_uom(tx, tenant_id, item_id, po_uom_id, provided_quantity).await?;
+    Ok((po_uom_id, base_quantity))
+}
+
+/// Convert quantity from one UOM to another using item_uom_conversions
+async fn convert_uom(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    tenant_id: Uuid,
+    item_id: Uuid,
+    from_uom_id: Uuid,
+    to_uom_id: Uuid,
+    quantity: &str,
+) -> Result<String, axum::response::Response> {
+    if from_uom_id == to_uom_id {
+        return Ok(quantity.to_string());
+    }
+
+    let factor: String = sqlx::query_scalar(
+        "SELECT factor::text FROM item_uom_conversions WHERE tenant_id=$1 AND item_id=$2 AND from_uom_id=$3 AND to_uom_id=$4",
+    )
+    .bind(tenant_id)
+    .bind(item_id)
+    .bind(from_uom_id)
+    .bind(to_uom_id)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(|_| error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable"))?
+    .ok_or_else(|| error(StatusCode::CONFLICT, "UOM conversion not found"))?;
+
+    // Multiply quantity by factor
+    let result: String = sqlx::query_scalar(
+        "SELECT ($1::numeric * $2::numeric)::text",
+    )
+    .bind(quantity)
+    .bind(&factor)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(|_| error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable"))?;
+
+    Ok(result)
+}
+
+/// Convert quantity from provided UOM to item's base UOM
+async fn convert_to_base_uom(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    tenant_id: Uuid,
+    item_id: Uuid,
+    from_uom_id: Uuid,
+    quantity: &str,
+) -> Result<String, axum::response::Response> {
+    // Get item's base UOM
+    let base_uom_code: String = sqlx::query_scalar(
+        "SELECT base_uom FROM inventory_items WHERE tenant_id=$1 AND id=$2 AND is_active",
+    )
+    .bind(tenant_id)
+    .bind(item_id)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(|_| error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable"))?;
+
+    let base_uom_id: Uuid = sqlx::query_scalar(
+        "SELECT id FROM units_of_measure WHERE tenant_id=$1 AND code=$2 AND is_active",
+    )
+    .bind(tenant_id)
+    .bind(&base_uom_code)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(|_| error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable"))?;
+
+    convert_uom(tx, tenant_id, item_id, from_uom_id, base_uom_id, quantity).await
+}
 
 pub(super) async fn post_goods_receipt(
     State(state): State<AppState>,
@@ -112,7 +297,32 @@ pub(super) async fn post_goods_receipt(
         return error(StatusCode::CONFLICT, "receipt number already exists or receipt is invalid").into_response();
     }
     for line in &input.lines {
-        let po_line = sqlx::query("SELECT item_id,quantity_ordered::text,quantity_received::text FROM purchase_order_lines WHERE tenant_id=$1 AND purchase_order_id=$2 AND id=$3 FOR UPDATE")
+        // Validate lot_number length
+        if let Some(ref lot) = line.lot_number {
+            if lot.len() > 64 {
+                return error(StatusCode::BAD_REQUEST, "lot_number must be at most 64 characters").into_response();
+            }
+        }
+        // Validate serial_number length
+        if let Some(ref serial) = line.serial_number {
+            if serial.len() > 128 {
+                return error(StatusCode::BAD_REQUEST, "serial_number must be at most 128 characters").into_response();
+            }
+        }
+        // Validate expiry_date is not in the past
+        if let Some(expiry) = line.expiry_date {
+            if expiry < NaiveDate::from(Utc::now().date_naive()) {
+                return error(StatusCode::BAD_REQUEST, "expiry_date cannot be in the past").into_response();
+            }
+        }
+
+        // Resolve UOM and convert quantity to base UOM
+        let (uom_id, base_quantity) = match resolve_gr_uom(&mut tx, principal.tenant_id, line.purchase_order_line_id, line.uom_id, &line.quantity).await {
+            Ok(result) => result,
+            Err(response) => return response.into_response(),
+        };
+
+        let po_line = sqlx::query("SELECT item_id FROM purchase_order_lines WHERE tenant_id=$1 AND purchase_order_id=$2 AND id=$3 FOR UPDATE")
             .bind(principal.tenant_id).bind(input.purchase_order_id).bind(line.purchase_order_line_id)
             .fetch_optional(&mut *tx).await;
         let po_line = match po_line {
@@ -127,22 +337,11 @@ pub(super) async fn post_goods_receipt(
             }
         };
         let item_id: Uuid = po_line.get("item_id");
-        let received: String = po_line.get("quantity_received");
-        let remaining = sqlx::query_scalar::<_, bool>(
-            "SELECT $1::numeric > 0 AND $1::numeric <= $2::numeric - $3::numeric",
-        )
-        .bind(&line.quantity)
-        .bind(po_line.get::<String, _>("quantity_ordered"))
-        .bind(&received)
-        .fetch_one(&mut *tx)
-        .await;
-        if !matches!(remaining, Ok(true)) {
-            return error(StatusCode::CONFLICT, "receipt quantity must be positive and cannot exceed the remaining ordered quantity").into_response();
-        }
+
         let movement_id = Uuid::new_v4();
         if sqlx::query("INSERT INTO stock_movements(id,tenant_id,warehouse_id,item_id,movement_type,direction,quantity,source_type,source_id,created_by) SELECT $1,$2,$3,$4,'RECEIPT','IN',$5::numeric,'PROCUREMENT_RECEIPT',$6,$7 WHERE EXISTS (SELECT 1 FROM warehouses WHERE tenant_id=$2 AND id=$3 AND is_active) AND EXISTS (SELECT 1 FROM inventory_items WHERE tenant_id=$2 AND id=$4 AND is_active)")
             .bind(movement_id).bind(principal.tenant_id).bind(line.warehouse_id).bind(item_id)
-            .bind(&line.quantity).bind(receipt_id.to_string()).bind(principal.user_id)
+            .bind(&base_quantity).bind(receipt_id.to_string()).bind(principal.user_id)
             .execute(&mut *tx).await.is_err() {
             return error(StatusCode::CONFLICT, "stock receipt rejected; verify active warehouse, item and quantity").into_response();
         }
@@ -151,9 +350,10 @@ pub(super) async fn post_goods_receipt(
             .bind(&line.quantity).execute(&mut *tx).await.is_err() {
             return error(StatusCode::CONFLICT, "purchase order receipt quantity update failed").into_response();
         }
-        if sqlx::query("INSERT INTO goods_receipt_lines(id,tenant_id,goods_receipt_id,purchase_order_line_id,warehouse_id,item_id,quantity,stock_movement_id) VALUES($1,$2,$3,$4,$5,$6,$7::numeric,$8)")
+        if sqlx::query("INSERT INTO goods_receipt_lines(id,tenant_id,goods_receipt_id,purchase_order_line_id,warehouse_id,item_id,quantity,stock_movement_id,uom_id,lot_number,serial_number,expiry_date) VALUES($1,$2,$3,$4,$5,$6,$7::numeric,$8,$9,$10,$11,$12)")
             .bind(Uuid::new_v4()).bind(principal.tenant_id).bind(receipt_id).bind(line.purchase_order_line_id)
             .bind(line.warehouse_id).bind(item_id).bind(&line.quantity).bind(movement_id)
+            .bind(uom_id).bind(&line.lot_number).bind(&line.serial_number).bind(&line.expiry_date)
             .execute(&mut *tx).await.is_err() {
             return error(StatusCode::CONFLICT, "goods receipt line rejected").into_response();
         }

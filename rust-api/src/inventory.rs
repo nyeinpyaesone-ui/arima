@@ -14,6 +14,8 @@ use crate::{AppState, domain};
 
 use crate::validation::nonnegative_decimal;
 
+pub(crate) mod uom;
+
 #[derive(Deserialize)]
 struct WarehouseInput {
     code: String,
@@ -114,6 +116,7 @@ pub(crate) fn routes() -> Router<AppState> {
             "/inventory/cycle-counts/{id}/reject",
             post(reject_cycle_count),
         )
+        .merge(uom::routes())
 }
 
 async fn list_warehouses(State(s): State<AppState>, h: HeaderMap) -> impl IntoResponse {

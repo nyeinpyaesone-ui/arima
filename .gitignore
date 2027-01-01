@@ -31,3 +31,4 @@ build/
 # SSH keys (never commit private keys)
 /arima
 /arima.pub
+.worktrees/

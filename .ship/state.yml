@@ -32,6 +32,10 @@ phases:
       verdict: PASS
       recorded: '2026-12-31'
       gate_path: .ship/gates/2_spec.md
+    gate_passed: true
+    status: done
+    commit_sha: aaa9ab161310c8a403f4c122bc7dc2b59ec782be
+    checked_at: '2027-01-01T00:14:59Z'
   3_build:
     checks:
       build: true

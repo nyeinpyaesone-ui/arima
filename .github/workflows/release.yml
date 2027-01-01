@@ -298,10 +298,14 @@ jobs:
     uses: ./.github/workflows/reusable-container-publish-dockerhub.yml
     with:
       version: ${{ needs.validate-version.outputs.version }}
+      # Pass simple tags (e.g., "v0.2.0" and "latest").
+      # The reusable workflow normalizes them to docker.io/${{ secrets.DOCKER_USER }}/<image>:<tag>
       api-tags: |
-        docker.io/${{ secrets.DOCKER_USER }}/arima-rust-api:${{ needs.validate-version.outputs.version }}
+        ${{ needs.validate-version.outputs.version }}
+        latest
       worker-tags: |
-        docker.io/${{ secrets.DOCKER_USER }}/arima-outbox-worker:${{ needs.validate-version.outputs.version }}
+        ${{ needs.validate-version.outputs.version }}
+        latest
     # The secrets context is not available in a workflow_call `with:` block;
     # credentials must be passed through the job-level secrets block.
     # The reusable workflow uses ${{ inputs.docker-user || secrets.DOCKER_USER }} for validation,

@@ -29,11 +29,12 @@ required.
   service/quotes), Sales (no quotations/pricing engine), Reporting (0 owned tables; read-only
   financial reports), Integrations (no inbound receiver/MCP endpoint), Identity (no identity-admin
   routes); browser client is a static preview with in-memory PKCE or paste-token auth.
-- **Ship pipeline state (`.ship/state.yml`):** phases 4–7 historically marked done; phase 8
-  `deploy` in_progress with all 5 checks recorded true last pass but `gate_passed: false` and
-  `signoffs: []`; phases 1–3 artifact/check gaps recorded below; phase 9 monitor checks missing.
-  `gate_check.py` currently blocks phase 8 on the current branch not being in CI branches (`main`)
-  and any dirty worktree; phases 0/1/2 also hard-block on owner sign-off.
+- **Ship pipeline state (`.ship/state.yml`):** owner sign-offs recorded for phases 0, 1, 2
+  (`approved_by: "owner"`, `approved_at: "2026-12-31"`); phases 4–7 historically marked done;
+  phase 8 `deploy` in_progress with `gate_passed: false`; phases 1–3 checks/judge records
+  completed on 2027-01-01 (phase-1 judge 80/80 PASS, phase-2 judge 88/80 PASS); phase 9 monitor
+  checks missing. `gate_check.py` currently blocks phase 8 on the current branch not being in CI
+  branches (`main`) and any dirty worktree.
 
 ## 2. Workstream A — Land the architecture and event-contract slices
 

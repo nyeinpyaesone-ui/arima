@@ -183,3 +183,9 @@ fork nothing.** Specifically:
 6. **Credentials/config:** who supplies `ARIMA_OIDC_ISSUER`, `ARIMA_OIDC_AUDIENCE`,
    `ARIMA_OIDC_CLIENT_ID`, `ARIMA_OUTBOX_WEBHOOK_URL` (routable HTTPS),
    `ARIMA_OUTBOX_WEBHOOK_SECRET` (≥32 chars), and when do staging/production cutovers happen?
+7. **OpenAPI generation (`oss-scan.md` Q2):** adopt `utoipa` (per-module rollout) or keep the
+   hand-authored `api/openapi.yaml` plus an external schema validator?
+8. **Decimal boundary policy (`oss-scan.md` Q3):** in-Rust `rust_decimal` with explicit rounding
+   for new modules, or continue validated strings → PostgreSQL `::numeric` everywhere?
+9. **Deeper Rust ERP landscape audit (`oss-scan.md` Q4):** whether to invest in a code-level review
+   of star/recency-matched Rust ERP repos before the first public release.

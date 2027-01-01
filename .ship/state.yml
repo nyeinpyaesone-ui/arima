@@ -13,6 +13,12 @@ phases:
   1_research:
     checks:
       oss_verdict: true
+    judge:
+      score: 80
+      threshold: 80
+      verdict: PASS
+      recorded: '2027-01-01'
+      gate_path: .ship/gates/1_research.md
   2_spec:
     checks:
       acceptance_machine_checkable: true
@@ -22,6 +28,21 @@ phases:
       verdict: PASS
       recorded: '2026-12-31'
       gate_path: .ship/gates/2_spec.md
+  3_build:
+    checks:
+      build: true
+      tests: true
+      lint: true
+      secret_scan: true
+      envs_wired: true
+    evidence:
+      ci_commit: 6f3c976c8f1f4256f69b8762fad407b917d3adcf
+      workflows:
+        'ARIMA Rust Core Qualification': success (53050185488)
+        'CI': success (53050185625)
+        'Secret Scan': success (53050185587)
+        'Docker Hub Publish': success (53050185704)
+        'Security Scans': failure (53050185499, container scan nginx:1.30.8-alpine 19 HIGH)
   4_qa:
     qa:
       execution_status: complete

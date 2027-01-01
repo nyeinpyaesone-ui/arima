@@ -115,6 +115,10 @@ pub(crate) fn routes() -> Router<AppState> {
             post(purchase_orders::approve_purchase_order),
         )
         .route(
+            "/procurement/purchase-orders/{id}/cancel",
+            post(purchase_orders::cancel_purchase_order),
+        )
+        .route(
             "/procurement/goods-receipts",
             get(goods_receipts::list_goods_receipts).post(goods_receipts::post_goods_receipt),
         )

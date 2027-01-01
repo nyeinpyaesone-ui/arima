@@ -425,3 +425,143 @@ pub(super) async fn approve_purchase_order(
     }
     Json(response).into_response()
 }
+
+pub(super) async fn cancel_purchase_order(
+    Path(order_id): Path<Uuid>,
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> impl IntoResponse {
+    let Some(pool) = state.database else {
+        return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable").into_response();
+    };
+    let principal =
+        match domain::authorize(&headers, &pool, "procurement.purchase_orders.cancel").await {
+            Ok(value) => value,
+            Err(status) => return error(status, "authorization failed").into_response(),
+        };
+    let key = match idempotency_key(&headers) {
+        Ok(value) => value,
+        Err(status) => return error(status, "Idempotency-Key required").into_response(),
+    };
+    let request = json!({"purchase_order_id":order_id,"action":"cancel"});
+    let mut tx = match begin_tenant(&pool, principal.tenant_id).await {
+        Ok(value) => value,
+        Err(status) => return error(status, "database unavailable").into_response(),
+    };
+    let principal = match authorized(&headers, &mut tx, "procurement.purchase_orders.cancel").await
+    {
+        Ok(value) => value,
+        Err(status) => return error(status, "authorization failed").into_response(),
+    };
+    let claim = match domain::claim_idempotency(&mut tx, principal.tenant_id, key, &request).await {
+        Ok(value) => value,
+        Err(status) => return error(status, "idempotency conflict").into_response(),
+    };
+    if let IdempotencyResult::Replay(status, body) = claim {
+        return (
+            StatusCode::from_u16(status).unwrap_or(StatusCode::OK),
+            Json(body),
+        )
+            .into_response();
+    }
+    let IdempotencyResult::New(idem_id) = claim else {
+        unreachable!()
+    };
+    // Check if PO exists and get status, also check for goods receipts
+    let row = sqlx::query(
+        "SELECT po.status FROM purchase_orders po
+         WHERE po.tenant_id=$1 AND po.id=$2
+         FOR UPDATE",
+    )
+    .bind(principal.tenant_id)
+    .bind(order_id)
+    .fetch_optional(&mut *tx)
+    .await;
+    let row = match row {
+        Ok(Some(value)) => value,
+        Ok(None) => {
+            return error(StatusCode::NOT_FOUND, "purchase order not found").into_response();
+        }
+        Err(_) => {
+            return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable").into_response();
+        }
+    };
+    let status: String = row.get("status");
+    // Only DRAFT or APPROVED (with no receipts) can be cancelled
+    if status != "DRAFT" && status != "APPROVED" {
+        return error(
+            StatusCode::CONFLICT,
+            "only DRAFT or APPROVED purchase orders can be cancelled",
+        )
+        .into_response();
+    }
+    // Check for goods receipts if APPROVED
+    if status == "APPROVED" {
+        let has_receipts = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM goods_receipts WHERE tenant_id=$1 AND purchase_order_id=$2)",
+        )
+        .bind(principal.tenant_id)
+        .bind(order_id)
+        .fetch_one(&mut *tx)
+        .await;
+        let has_receipts = match has_receipts {
+            Ok(value) => value,
+            Err(_) => {
+                return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable").into_response();
+            }
+        };
+        if has_receipts {
+            return error(
+                StatusCode::CONFLICT,
+                "cannot cancel APPROVED purchase order with goods receipts; use returns instead",
+            )
+            .into_response();
+        }
+    }
+    let row = sqlx::query(
+        "UPDATE purchase_orders SET status='CANCELLED' WHERE tenant_id=$1 AND id=$2 AND status IN ('DRAFT','APPROVED') RETURNING id,order_number",
+    )
+    .bind(principal.tenant_id)
+    .bind(order_id)
+    .fetch_optional(&mut *tx)
+    .await;
+    let row = match row {
+        Ok(Some(value)) => value,
+        Ok(None) => {
+            return error(
+                StatusCode::CONFLICT,
+                "purchase order not found or already cancelled",
+            )
+            .into_response();
+        }
+        Err(_) => {
+            return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable").into_response();
+        }
+    };
+    let response = json!({"id":row.get::<Uuid,_>("id"),"order_number":row.get::<String,_>("order_number"),"status":"CANCELLED"});
+    if domain::audit(
+        &mut tx,
+        principal.tenant_id,
+        principal.user_id,
+        "purchase_order.cancelled",
+        "purchase_order",
+        order_id,
+        response.clone(),
+    )
+    .await
+    .is_err()
+        || domain::complete_idempotency(&mut tx, idem_id, 200, response.clone())
+            .await
+            .is_err()
+    {
+        return error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "audit/idempotency write failed",
+        )
+        .into_response();
+    }
+    if tx.commit().await.is_err() {
+        return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable").into_response();
+    }
+    Json(response).into_response()
+}

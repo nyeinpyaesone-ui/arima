@@ -11,6 +11,7 @@ use axum::http::StatusCode;
 
 mod goods_receipts;
 mod purchase_orders;
+mod purchase_returns;
 mod suppliers;
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -72,6 +73,15 @@ pub(crate) fn routes() -> Router<AppState> {
         .route(
             "/procurement/goods-receipts",
             get(goods_receipts::list_goods_receipts).post(goods_receipts::post_goods_receipt),
+        )
+        .route(
+            "/procurement/returns",
+            get(purchase_returns::list_purchase_returns)
+                .post(purchase_returns::create_purchase_return),
+        )
+        .route(
+            "/procurement/returns/{id}/post",
+            post(purchase_returns::post_purchase_return),
         )
 }
 

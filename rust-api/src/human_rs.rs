@@ -17,7 +17,7 @@ use serde_json::{Value, json};
 use sqlx::Row;
 use uuid::Uuid;
 
-use crate::{AppState, domain, domain_events::DomainEvent, erp_extensions::enqueue_outbox};
+use crate::{AppState, domain};
 
 use crate::validation::valid_text;
 
@@ -38,6 +38,25 @@ fn db_error_status(error: &sqlx::Error) -> StatusCode {
         },
         _ => StatusCode::SERVICE_UNAVAILABLE,
     }
+}
+
+async fn enqueue_outbox(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    tenant: Uuid,
+    event_type: &str,
+    aggregate_type: &str,
+    aggregate_id: Uuid,
+    payload: Value,
+) -> Result<(), sqlx::Error> {
+    crate::outbox::enqueue(
+        tx,
+        tenant,
+        event_type,
+        aggregate_type,
+        aggregate_id,
+        payload,
+    )
+    .await
 }
 
 pub(crate) fn routes() -> Router<AppState> {
@@ -275,7 +294,8 @@ async fn create_department(
         || enqueue_outbox(
             &mut tx,
             principal.tenant_id,
-            DomainEvent::PeopleDepartmentCreated,
+            "people.department.created",
+            "department",
             id,
             body.clone(),
         )

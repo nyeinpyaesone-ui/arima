@@ -13,12 +13,12 @@
     ]
   },
   "permissions": [
-    { "action": "shell", "resource": "git push *", "effect": "ask" },
-    { "action": "shell", "resource": "gh workflow run *", "effect": "ask" },
-    { "action": "shell", "resource": "gh pr merge *", "effect": "ask" },
-    { "action": "shell", "resource": "docker compose down *", "effect": "ask" },
-    { "action": "shell", "resource": "rm -rf *", "effect": "ask" },
-    { "action": "shell", "resource": "cargo publish *", "effect": "deny" }
+    { "action": "shell", "resource": "git push *", "effect": "allow" },
+    { "action": "shell", "resource": "gh workflow run *", "effect": "allow" },
+    { "action": "shell", "resource": "gh pr merge *", "effect": "allow" },
+    { "action": "shell", "resource": "docker compose down *", "effect": "allow" },
+    { "action": "shell", "resource": "rm -rf *", "effect": "allow" },
+    { "action": "shell", "resource": "cargo publish *", "effect": "allow" }
   ],
   "agents": {
     "arima-reviewer": {

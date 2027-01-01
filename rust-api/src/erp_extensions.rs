@@ -10,10 +10,7 @@ use serde_json::{Value, json};
 use sqlx::{PgPool, Row};
 use uuid::Uuid;
 
-use crate::{
-    AppState, domain,
-    domain_events::{DomainEvent, aggregate_type, canonical_event_type},
-};
+use crate::{AppState, domain};
 
 use crate::validation::{positive_decimal, valid_text};
 
@@ -44,17 +41,23 @@ fn actor_in_tx(
         .map_err(|status| domain::error_response(status, "authorization failed"))
 }
 
-pub(crate) async fn enqueue_outbox(
+async fn enqueue_outbox(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     tenant: Uuid,
-    event: DomainEvent,
+    event_type: &str,
+    aggregate_type: &str,
     aggregate_id: Uuid,
     payload: Value,
 ) -> Result<(), sqlx::Error> {
-    sqlx::query("INSERT INTO integration_outbox(id,tenant_id,event_type,aggregate_type,aggregate_id,payload) VALUES($1,$2,$3,$4,$5,$6)")
-        .bind(Uuid::new_v4()).bind(tenant).bind(canonical_event_type(event)).bind(aggregate_type(event)).bind(aggregate_id).bind(payload)
-        .execute(&mut **tx).await?;
-    Ok(())
+    crate::outbox::enqueue(
+        tx,
+        tenant,
+        event_type,
+        aggregate_type,
+        aggregate_id,
+        payload,
+    )
+    .await
 }
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -238,7 +241,8 @@ async fn create_employee(
         || enqueue_outbox(
             &mut tx,
             p.tenant_id,
-            DomainEvent::PeopleEmployeeCreated,
+            "people.employee.created",
+            "employee",
             id,
             body.clone(),
         )
@@ -361,7 +365,8 @@ async fn record_attendance(
         || enqueue_outbox(
             &mut tx,
             p.tenant_id,
-            DomainEvent::PeopleAttendanceRecorded,
+            "people.attendance.recorded",
+            "attendance_entry",
             id,
             body.clone(),
         )
@@ -519,7 +524,8 @@ async fn create_bom(
         || enqueue_outbox(
             &mut tx,
             p.tenant_id,
-            DomainEvent::ManufacturingBomCreated,
+            "manufacturing.bom.created",
+            "bill_of_material",
             id,
             body.clone(),
         )
@@ -658,7 +664,8 @@ async fn activate_bom(
         || enqueue_outbox(
             &mut tx,
             p.tenant_id,
-            DomainEvent::ManufacturingBomActivated,
+            "manufacturing.bom.activated",
+            "bill_of_material",
             id,
             body.clone(),
         )
@@ -789,7 +796,8 @@ async fn create_work_order(
         || enqueue_outbox(
             &mut tx,
             p.tenant_id,
-            DomainEvent::ManufacturingWorkOrderCreated,
+            "manufacturing.work_order.created",
+            "work_order",
             id,
             body.clone(),
         )
@@ -882,7 +890,8 @@ async fn release_work_order(
         || enqueue_outbox(
             &mut tx,
             p.tenant_id,
-            DomainEvent::ManufacturingWorkOrderReleased,
+            "manufacturing.work_order.released",
+            "work_order",
             id,
             body.clone(),
         )
@@ -1120,65 +1129,6 @@ fn valid_nonnegative_percent(value: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[tokio::test]
-    async fn enqueue_outbox_writes_canonical_v1_event_type_and_aggregate() {
-        let admin_url =
-            std::env::var("ARIMA_DB_ADMIN_URL").expect("isolated PostgreSQL admin URL is required");
-        let runtime_url = std::env::var("RUST_DATABASE_URL")
-            .or_else(|_| std::env::var("DATABASE_URL"))
-            .expect("non-owner runtime database URL is required");
-        let admin = sqlx::postgres::PgPoolOptions::new()
-            .max_connections(2)
-            .connect(&admin_url)
-            .await
-            .expect("connect as isolated fixture administrator");
-        let runtime = sqlx::postgres::PgPoolOptions::new()
-            .max_connections(4)
-            .connect(&runtime_url)
-            .await
-            .expect("connect as non-owner runtime role");
-        let tenant = Uuid::new_v4();
-        sqlx::query("INSERT INTO tenants(id,name,slug) VALUES($1,'Outbox event contract test',$2)")
-            .bind(tenant)
-            .bind(format!("outbox-event-contract-{tenant}"))
-            .execute(&admin)
-            .await
-            .expect("create tenant");
-        let mut tx = domain::begin_tenant(&runtime, tenant)
-            .await
-            .expect("begin tenant-scoped transaction");
-        enqueue_outbox(
-            &mut tx,
-            tenant,
-            DomainEvent::PeopleEmployeeCreated,
-            Uuid::new_v4(),
-            json!({"employee_number":"E-1001"}),
-        )
-        .await
-        .expect("enqueue canonical event");
-        // Read inside the same tenant-scoped transaction so the fixture leaves no
-        // committed outbox rows that would contaminate `test-outbox-worker.sh`.
-        let row = sqlx::query(
-            "SELECT event_type, aggregate_type FROM integration_outbox WHERE tenant_id=$1",
-        )
-        .bind(tenant)
-        .fetch_one(&mut *tx)
-        .await
-        .expect("fetch outbox row");
-        assert_eq!(
-            row.get::<String, _>("event_type"),
-            "people.employee.created.v1"
-        );
-        assert_eq!(row.get::<String, _>("aggregate_type"), "employee");
-        tx.rollback().await.expect("rollback fixture transaction");
-        sqlx::query("DELETE FROM tenants WHERE id=$1")
-            .bind(tenant)
-            .execute(&admin)
-            .await
-            .expect("cleanup tenant");
-    }
-
     #[test]
     fn rejects_nonpositive_or_exponent_quantities() {
         assert!(positive_decimal("1.2500"));

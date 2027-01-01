@@ -16,9 +16,20 @@ use serde_json::{Value, json};
 use sqlx::{Row, postgres::PgRow};
 use uuid::Uuid;
 
-use crate::{AppState, domain, domain_events::DomainEvent, erp_extensions::enqueue_outbox};
+use crate::{AppState, domain};
 
-use crate::validation::{nonnegative_decimal, positive_decimal, valid_text};
+use crate::validation::{currency_or_default, nonnegative_decimal, positive_decimal, valid_text};
+
+#[derive(Debug, Deserialize, Serialize)]
+struct CustomerInput {
+    code: String,
+    name: String,
+    email: Option<String>,
+    phone: Option<String>,
+    tax_identifier: Option<String>,
+    credit_limit: Option<String>,
+    currency: Option<String>,
+}
 
 #[derive(Debug, Deserialize, Serialize)]
 struct CreateLeadInput {
@@ -93,6 +104,25 @@ fn db_error_status(error: &sqlx::Error) -> StatusCode {
     }
 }
 
+async fn enqueue_outbox(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    tenant: Uuid,
+    event_type: &str,
+    aggregate_type: &str,
+    aggregate_id: Uuid,
+    payload: Value,
+) -> Result<(), sqlx::Error> {
+    crate::outbox::enqueue(
+        tx,
+        tenant,
+        event_type,
+        aggregate_type,
+        aggregate_id,
+        payload,
+    )
+    .await
+}
+
 fn lead_json(row: &PgRow) -> Value {
     json!({
         "id": row.get::<Uuid, _>("id"),
@@ -150,8 +180,128 @@ fn campaign_json(row: &PgRow) -> Value {
     })
 }
 
+async fn list_customers(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    let pool = match domain::require_database(&state) {
+        Ok(pool) => pool,
+        Err(response) => return response,
+    };
+    let principal = match domain::authorize(&headers, &pool, "crm.customers.read").await {
+        Ok(v) => v,
+        Err(s) => return domain::error_response(s, "authorization failed"),
+    };
+    let mut tx = match domain::begin_tenant(&pool, principal.tenant_id).await {
+        Ok(v) => v,
+        Err(s) => return domain::error_response(s, "database unavailable"),
+    };
+    let p = match domain::authorize_principal(&principal, "crm.customers.read") {
+        Ok(v) => v,
+        Err(s) => return domain::error_response(s, "authorization failed"),
+    };
+    let rows = sqlx::query("SELECT id,code,name,email,phone,tax_identifier,credit_limit::text,currency,is_active FROM customers WHERE tenant_id=$1 ORDER BY code LIMIT 500")
+        .bind(p.tenant_id).fetch_all(&mut *tx).await;
+    match rows {
+        Ok(rows) => Json(Value::Array(rows.iter().map(|r| json!({
+            "id":r.get::<Uuid,_>("id"),"code":r.get::<String,_>("code"),
+            "name":r.get::<String,_>("name"),"email":r.get::<Option<String>,_>("email"),
+            "phone":r.get::<Option<String>,_>("phone"),"tax_identifier":r.get::<Option<String>,_>("tax_identifier"),
+            "credit_limit":r.get::<String,_>("credit_limit"),"currency":r.get::<String,_>("currency"),
+            "is_active":r.get::<bool,_>("is_active")
+        })).collect())).into_response(),
+        Err(_) => domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable"),
+    }
+}
+
+async fn create_customer(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(input): Json<CustomerInput>,
+) -> Response {
+    let pool = match domain::require_database(&state) {
+        Ok(pool) => pool,
+        Err(response) => return response,
+    };
+    let principal = match domain::authorize(&headers, &pool, "crm.customers.create").await {
+        Ok(v) => v,
+        Err(s) => return domain::error_response(s, "authorization failed"),
+    };
+    let idem = match domain::require_idempotency_key(&headers, "valid Idempotency-Key required") {
+        Ok(value) => value,
+        Err(response) => return response,
+    };
+    if input.code.trim().is_empty()
+        || input.code.len() > 40
+        || input.name.trim().is_empty()
+        || input.name.len() > 180
+    {
+        return domain::error_response(
+            StatusCode::BAD_REQUEST,
+            "customer code and name are required and must fit their limits",
+        );
+    }
+    let Some(currency) = currency_or_default(input.currency.as_deref()) else {
+        return domain::error_response(
+            StatusCode::BAD_REQUEST,
+            "currency must be a three-letter code",
+        );
+    };
+    let request = match serde_json::to_value(&input) {
+        Ok(v) => v,
+        Err(_) => return domain::error_response(StatusCode::BAD_REQUEST, "invalid request"),
+    };
+    let mut tx = match domain::begin_tenant(&pool, principal.tenant_id).await {
+        Ok(v) => v,
+        Err(s) => return domain::error_response(s, "database unavailable"),
+    };
+    let p = match domain::authorize_principal(&principal, "crm.customers.create") {
+        Ok(v) => v,
+        Err(s) => return domain::error_response(s, "authorization failed"),
+    };
+    let idem_id =
+        match domain::claim_idempotency_or_replay(&mut tx, p.tenant_id, idem, &request).await {
+            Ok(value) => value,
+            Err(response) => return response,
+        };
+    let id = Uuid::new_v4();
+    let inserted = sqlx::query("INSERT INTO customers(id,tenant_id,code,name,email,phone,tax_identifier,credit_limit,currency) VALUES($1,$2,$3,$4,$5,$6,$7,$8::numeric,$9)")
+        .bind(id).bind(p.tenant_id).bind(input.code.trim()).bind(input.name.trim())
+        .bind(input.email.as_deref()).bind(input.phone.as_deref()).bind(input.tax_identifier.as_deref())
+        .bind(input.credit_limit.as_deref().unwrap_or("0")).bind(&currency).execute(&mut *tx).await;
+    if inserted.is_err() {
+        return domain::error_response(
+            StatusCode::CONFLICT,
+            "customer code or credit limit violates tenant constraints",
+        );
+    }
+    let body = json!({"id":id,"code":input.code.trim(),"name":input.name.trim(),"currency":currency,"is_active":true});
+    if domain::audit(
+        &mut tx,
+        p.tenant_id,
+        p.user_id,
+        "customer.created",
+        "customer",
+        id,
+        body.clone(),
+    )
+    .await
+    .is_err()
+        || domain::complete_idempotency(&mut tx, idem_id, 201, body.clone())
+            .await
+            .is_err()
+    {
+        return domain::error_response(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "audit/idempotency write failed",
+        );
+    }
+    if tx.commit().await.is_err() {
+        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+    }
+    (StatusCode::CREATED, Json(body)).into_response()
+}
+
 pub(crate) fn routes() -> Router<AppState> {
     Router::new()
+        .route("/crm/customers", get(list_customers).post(create_customer))
         .route("/crm/leads", get(list_leads).post(create_lead))
         .route("/crm/leads/{lead_id}", get(get_lead))
         .route("/crm/contacts", get(list_contacts).post(create_contact))
@@ -340,7 +490,8 @@ async fn create_lead(
         || enqueue_outbox(
             &mut tx,
             principal.tenant_id,
-            DomainEvent::CrmLeadCreated,
+            "crm.lead.created",
+            "crm_lead",
             id,
             body.clone(),
         )
@@ -536,7 +687,8 @@ async fn create_contact(
         || enqueue_outbox(
             &mut tx,
             principal.tenant_id,
-            DomainEvent::CrmContactCreated,
+            "crm.contact.created",
+            "crm_contact",
             id,
             body.clone(),
         )
@@ -749,7 +901,8 @@ async fn create_opportunity(
         || enqueue_outbox(
             &mut tx,
             principal.tenant_id,
-            DomainEvent::CrmOpportunityCreated,
+            "crm.opportunity.created",
+            "crm_opportunity",
             id,
             body.clone(),
         )
@@ -955,7 +1108,8 @@ async fn create_campaign(
         || enqueue_outbox(
             &mut tx,
             principal.tenant_id,
-            DomainEvent::CrmCampaignCreated,
+            "crm.campaign.created",
+            "crm_campaign",
             id,
             body.clone(),
         )

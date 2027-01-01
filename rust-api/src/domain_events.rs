@@ -42,6 +42,7 @@ impl DomainEvent {
     ];
 }
 
+#[allow(dead_code)]
 pub fn canonical_event_type(event: DomainEvent) -> &'static str {
     match event {
         DomainEvent::PeopleEmployeeCreated => "people.employee.created.v1",
@@ -104,6 +105,7 @@ pub fn resolve_event_type(name: &str) -> Option<DomainEvent> {
     }
 }
 
+#[allow(dead_code)]
 pub fn aggregate_type(event: DomainEvent) -> &'static str {
     match event {
         DomainEvent::PeopleEmployeeCreated => "employee",

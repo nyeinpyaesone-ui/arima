@@ -6,7 +6,7 @@ use axum::{
     http::{HeaderMap, StatusCode},
     response::IntoResponse,
 };
-use chrono::{NaiveDate, Utc};
+use chrono::Utc;
 use serde_json::{Value, json};
 use sqlx::Row;
 use uuid::Uuid;
@@ -300,31 +300,31 @@ pub(super) async fn post_goods_receipt(
     }
     for line in &input.lines {
         // Validate lot_number length
-        if let Some(ref lot) = line.lot_number {
-            if lot.len() > 64 {
-                return error(
-                    StatusCode::BAD_REQUEST,
-                    "lot_number must be at most 64 characters",
-                )
-                .into_response();
-            }
+        if let Some(ref lot) = line.lot_number
+            && lot.len() > 64
+        {
+            return error(
+                StatusCode::BAD_REQUEST,
+                "lot_number must be at most 64 characters",
+            )
+            .into_response();
         }
         // Validate serial_number length
-        if let Some(ref serial) = line.serial_number {
-            if serial.len() > 128 {
-                return error(
-                    StatusCode::BAD_REQUEST,
-                    "serial_number must be at most 128 characters",
-                )
-                .into_response();
-            }
+        if let Some(ref serial) = line.serial_number
+            && serial.len() > 128
+        {
+            return error(
+                StatusCode::BAD_REQUEST,
+                "serial_number must be at most 128 characters",
+            )
+            .into_response();
         }
         // Validate expiry_date is not in the past
-        if let Some(expiry) = line.expiry_date {
-            if expiry < NaiveDate::from(Utc::now().date_naive()) {
-                return error(StatusCode::BAD_REQUEST, "expiry_date cannot be in the past")
-                    .into_response();
-            }
+        if let Some(expiry) = line.expiry_date
+            && expiry < Utc::now().date_naive()
+        {
+            return error(StatusCode::BAD_REQUEST, "expiry_date cannot be in the past")
+                .into_response();
         }
 
         // Resolve UOM and convert quantity to base UOM
@@ -372,7 +372,7 @@ pub(super) async fn post_goods_receipt(
         if sqlx::query("INSERT INTO goods_receipt_lines(id,tenant_id,goods_receipt_id,purchase_order_line_id,warehouse_id,item_id,quantity,stock_movement_id,uom_id,lot_number,serial_number,expiry_date) VALUES($1,$2,$3,$4,$5,$6,$7::numeric,$8,$9,$10,$11,$12)")
             .bind(Uuid::new_v4()).bind(principal.tenant_id).bind(receipt_id).bind(line.purchase_order_line_id)
             .bind(line.warehouse_id).bind(item_id).bind(&line.quantity).bind(movement_id)
-            .bind(uom_id).bind(&line.lot_number).bind(&line.serial_number).bind(&line.expiry_date)
+            .bind(uom_id).bind(&line.lot_number).bind(&line.serial_number).bind(line.expiry_date)
             .execute(&mut *tx).await.is_err() {
             return error(StatusCode::CONFLICT, "goods receipt line rejected").into_response();
         }

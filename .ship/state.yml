@@ -19,6 +19,10 @@ phases:
       verdict: PASS
       recorded: '2027-01-01'
       gate_path: .ship/gates/1_research.md
+    gate_passed: true
+    status: done
+    commit_sha: eb42eb73a5ce093d25319782364c4f776f451de5
+    checked_at: '2027-01-01T00:14:50Z'
   2_spec:
     checks:
       acceptance_machine_checkable: true
@@ -38,11 +42,12 @@ phases:
     evidence:
       ci_commit: 6f3c976c8f1f4256f69b8762fad407b917d3adcf
       workflows:
-        'ARIMA Rust Core Qualification': success (53050185488)
-        'CI': success (53050185625)
-        'Secret Scan': success (53050185587)
-        'Docker Hub Publish': success (53050185704)
-        'Security Scans': failure (53050185499, container scan nginx:1.30.8-alpine 19 HIGH)
+        ARIMA Rust Core Qualification: success (53050185488)
+        CI: success (53050185625)
+        Secret Scan: success (53050185587)
+        Docker Hub Publish: success (53050185704)
+        Security Scans: failure (53050185499, container scan nginx:1.30.8-alpine 19
+          HIGH)
   4_qa:
     qa:
       execution_status: complete
@@ -100,12 +105,12 @@ phases:
     gate_passed: false
     status: in_progress
 signoffs:
-  - phase: 0
-    approved_by: "owner"
-    approved_at: "2026-12-31"
-  - phase: 1
-    approved_by: "owner"
-    approved_at: "2026-12-31"
-  - phase: 2
-    approved_by: "owner"
-    approved_at: "2026-12-31"
+- phase: 0
+  approved_by: owner
+  approved_at: '2026-12-31'
+- phase: 1
+  approved_by: owner
+  approved_at: '2026-12-31'
+- phase: 2
+  approved_by: owner
+  approved_at: '2026-12-31'

@@ -56,14 +56,6 @@ pub(crate) fn routes() -> Router<AppState> {
             "/sales/returns/{id}/post",
             axum::routing::post(returns::post_sales_return),
         )
-        .route(
-            "/procurement/returns",
-            get(returns::list_purchase_returns).post(returns::create_purchase_return),
-        )
-        .route(
-            "/procurement/returns/{id}/post",
-            axum::routing::post(returns::post_purchase_return),
-        )
 }
 
 #[cfg(test)]

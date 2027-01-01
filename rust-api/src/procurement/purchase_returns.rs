@@ -13,12 +13,12 @@ use crate::validation::positive_decimal;
 use crate::{AppState, domain};
 
 #[derive(Debug, Deserialize, Serialize)]
-struct ReturnLine {
+pub(super) struct ReturnLine {
     source_line_id: Uuid,
     quantity: String,
 }
 #[derive(Debug, Deserialize, Serialize)]
-struct ReturnInput {
+pub(super) struct ReturnInput {
     source_id: Uuid,
     return_number: String,
     reason: String,

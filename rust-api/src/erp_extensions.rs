@@ -49,10 +49,15 @@ async fn enqueue_outbox(
     aggregate_id: Uuid,
     payload: Value,
 ) -> Result<(), sqlx::Error> {
-    sqlx::query("INSERT INTO integration_outbox(id,tenant_id,event_type,aggregate_type,aggregate_id,payload) VALUES($1,$2,$3,$4,$5,$6)")
-        .bind(Uuid::new_v4()).bind(tenant).bind(event_type).bind(aggregate_type).bind(aggregate_id).bind(payload)
-        .execute(&mut **tx).await?;
-    Ok(())
+    crate::outbox::enqueue(
+        tx,
+        tenant,
+        event_type,
+        aggregate_type,
+        aggregate_id,
+        payload,
+    )
+    .await
 }
 
 #[derive(Debug, Deserialize, Serialize)]

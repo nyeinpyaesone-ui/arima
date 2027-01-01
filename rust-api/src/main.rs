@@ -26,6 +26,7 @@ mod manufacturing;
 mod observability;
 mod operations;
 mod org_inventory_setup;
+mod outbox;
 mod pos;
 mod pos_close;
 mod procurement;

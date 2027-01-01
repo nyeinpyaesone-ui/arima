@@ -214,6 +214,20 @@ async fn outbox_worker_enforces_claim_fencing_retry_and_dead_letter() {
     .await
     .expect("dedicated worker role must read aggregate outbox metrics");
 
+    // Remove the disposable fixture so a reused PostgreSQL database starts clean
+    // for `scripts/qualification/test-outbox-worker.sh`.
+    for statement in [
+        "DELETE FROM public.integration_outbox WHERE tenant_id = $1",
+        "DELETE FROM public.integration_outbox_tenants WHERE tenant_id = $1",
+        "DELETE FROM public.tenants WHERE id = $1",
+    ] {
+        sqlx::query(statement)
+            .bind(tenant_id)
+            .execute(&admin)
+            .await
+            .expect("admin must clean up the disposable outbox tenant fixture");
+    }
+
     worker.close().await;
     admin.close().await;
 }

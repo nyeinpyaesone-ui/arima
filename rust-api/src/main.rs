@@ -11,6 +11,7 @@ mod credit;
 #[allow(dead_code)]
 mod db;
 mod domain;
+mod domain_events;
 mod erp_extensions;
 mod finance;
 mod finance_integrity;

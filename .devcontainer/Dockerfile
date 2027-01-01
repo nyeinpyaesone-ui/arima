@@ -32,7 +32,7 @@ RUN for source in /etc/apt/sources.list.d/*; do \
     && rustup component add rustfmt clippy \
     && cargo install --locked \
         cargo-watch \
-        sqlx-cli@0.8 --features postgres \
+        sqlx-cli@^0.8 --features postgres \
     && chown -R vscode:vscode /usr/local/cargo /usr/local/rustup
 
 USER vscode

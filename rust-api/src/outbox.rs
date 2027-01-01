@@ -5,6 +5,7 @@
 //! identity and payload shape); the outbox table and delivery semantics are
 //! owned by Integrations.
 
+use crate::domain_events::{aggregate_type, canonical_event_type, DomainEvent};
 use serde_json::Value;
 use sqlx::Postgres;
 use uuid::Uuid;
@@ -34,4 +35,25 @@ pub(crate) async fn enqueue(
     .execute(&mut **tx)
     .await?;
     Ok(())
+}
+
+/// Typed outbox emission: resolves the canonical `.v1` event type and
+/// aggregate type from a [`DomainEvent`] variant, then enqueues in the
+/// caller's transaction.
+pub(crate) async fn emit(
+    tx: &mut sqlx::Transaction<'_, Postgres>,
+    tenant: Uuid,
+    event: DomainEvent,
+    aggregate_id: Uuid,
+    payload: Value,
+) -> Result<(), sqlx::Error> {
+    enqueue(
+        tx,
+        tenant,
+        canonical_event_type(event),
+        aggregate_type(event),
+        aggregate_id,
+        payload,
+    )
+    .await
 }

@@ -16,7 +16,8 @@ use serde_json::{Value, json};
 use sqlx::{Row, postgres::PgRow};
 use uuid::Uuid;
 
-use crate::{AppState, domain};
+use crate::{AppState, domain, outbox};
+use crate::domain_events::DomainEvent;
 
 use crate::validation::{currency_or_default, nonnegative_decimal, positive_decimal, valid_text};
 
@@ -102,25 +103,6 @@ fn db_error_status(error: &sqlx::Error) -> StatusCode {
         },
         _ => StatusCode::SERVICE_UNAVAILABLE,
     }
-}
-
-async fn enqueue_outbox(
-    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
-    tenant: Uuid,
-    event_type: &str,
-    aggregate_type: &str,
-    aggregate_id: Uuid,
-    payload: Value,
-) -> Result<(), sqlx::Error> {
-    crate::outbox::enqueue(
-        tx,
-        tenant,
-        event_type,
-        aggregate_type,
-        aggregate_id,
-        payload,
-    )
-    .await
 }
 
 fn lead_json(row: &PgRow) -> Value {
@@ -487,11 +469,10 @@ async fn create_lead(
     )
     .await
     .is_err()
-        || enqueue_outbox(
+        || outbox::emit(
             &mut tx,
             principal.tenant_id,
-            "crm.lead.created",
-            "crm_lead",
+            DomainEvent::CrmLeadCreated,
             id,
             body.clone(),
         )
@@ -684,11 +665,10 @@ async fn create_contact(
     )
     .await
     .is_err()
-        || enqueue_outbox(
+        || outbox::emit(
             &mut tx,
             principal.tenant_id,
-            "crm.contact.created",
-            "crm_contact",
+            DomainEvent::CrmContactCreated,
             id,
             body.clone(),
         )
@@ -898,11 +878,10 @@ async fn create_opportunity(
     )
     .await
     .is_err()
-        || enqueue_outbox(
+        || outbox::emit(
             &mut tx,
             principal.tenant_id,
-            "crm.opportunity.created",
-            "crm_opportunity",
+            DomainEvent::CrmOpportunityCreated,
             id,
             body.clone(),
         )
@@ -1105,11 +1084,10 @@ async fn create_campaign(
     )
     .await
     .is_err()
-        || enqueue_outbox(
+        || outbox::emit(
             &mut tx,
             principal.tenant_id,
-            "crm.campaign.created",
-            "crm_campaign",
+            DomainEvent::CrmCampaignCreated,
             id,
             body.clone(),
         )

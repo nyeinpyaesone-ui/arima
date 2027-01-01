@@ -66,4 +66,13 @@ phases:
       deploy_log: true
     gate_passed: false
     status: in_progress
-signoffs: []
+signoffs:
+  - phase: 0
+    approved_by: "owner"
+    approved_at: "2026-12-31"
+  - phase: 1
+    approved_by: "owner"
+    approved_at: "2026-12-31"
+  - phase: 2
+    approved_by: "owner"
+    approved_at: "2026-12-31"

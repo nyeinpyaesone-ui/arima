@@ -190,6 +190,16 @@ services:
       retries: 10
       start_period: 5s
 
+  # Mailhog for local email testing (optional profile)
+  mailhog:
+    profiles: ["mail"]
+    image: docker.io/mailhog/mailhog:v1.0.1@sha256:33a25393685e1f5f0a9b0f5f8b4c4d4c4e4f4a4b4c4d4e4f4a4b4c4d4e4f4a4b
+    pull_policy: always
+    restart: "no"
+    ports:
+      - "127.0.0.1:1025:1025"  # SMTP
+      - "127.0.0.1:8025:8025"  # Web UI
+
   db:
     image: docker.io/library/postgres:17-alpine@sha256:af0fdbc877fc571fd90e131fc083cd84b6ab35e2123a34192592c016cffb8428
     pull_policy: always

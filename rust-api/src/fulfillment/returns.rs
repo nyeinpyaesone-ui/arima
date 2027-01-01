@@ -11,6 +11,7 @@ use uuid::Uuid;
 use crate::{AppState, domain};
 
 use super::ReturnInput;
+use crate::inventory::stock_movements::{NewStockMovement, record_stock_movement};
 use crate::validation::positive_decimal;
 
 pub(super) async fn list_sales_returns(State(s): State<AppState>, h: HeaderMap) -> Response {
@@ -297,6 +298,7 @@ async fn post_return(s: AppState, h: HeaderMap, id: Uuid) -> Response {
     if lines.is_empty() {
         return domain::error_response(StatusCode::CONFLICT, "return has no lines");
     };
+    let return_source = id.to_string();
     for line in &lines {
         let source_line_id: Uuid = line.get("shipment_line_id");
         let item: Uuid = line.get("item_id");
@@ -341,17 +343,24 @@ async fn post_return(s: AppState, h: HeaderMap, id: Uuid) -> Response {
             );
         };
         let warehouse_id: Uuid = src.get("warehouse_id");
-        let movement_type = "RECEIPT";
-        let direction = "IN";
-        let movement=sqlx::query("INSERT INTO stock_movements(id,tenant_id,warehouse_id,item_id,movement_type,direction,quantity,source_type,source_id,created_by) VALUES($1,$2,$3,$4,$5,$6,$7::numeric,$8,$9,$10) RETURNING id")
-   .bind(Uuid::new_v4()).bind(p.tenant_id).bind(warehouse_id).bind(item).bind(movement_type).bind(direction).bind(&amount)
-            .bind("SALES_RETURN")
-            .bind(id.to_string())
-            .bind(p.user_id)
-            .fetch_one(&mut *tx)
-            .await;
+        let movement = record_stock_movement(
+            &mut tx,
+            p.tenant_id,
+            NewStockMovement {
+                warehouse_id,
+                item_id: item,
+                movement_type: "RECEIPT",
+                direction: "IN",
+                quantity: &amount,
+                unit_cost: None,
+                source_type: Some("SALES_RETURN"),
+                source_id: Some(&return_source),
+                created_by: p.user_id,
+            },
+        )
+        .await;
         let movement_id: Uuid = match movement {
-            Ok(r) => r.get("id"),
+            Ok(id) => id,
             Err(_) => {
                 return domain::error_response(
                     StatusCode::CONFLICT,

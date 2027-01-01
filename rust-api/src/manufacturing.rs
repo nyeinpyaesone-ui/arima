@@ -73,20 +73,15 @@ async fn enqueue_outbox(
     aggregate_id: Uuid,
     payload: Value,
 ) -> Result<(), sqlx::Error> {
-    sqlx::query(
-        "INSERT INTO integration_outbox
-            (id, tenant_id, event_type, aggregate_type, aggregate_id, payload)
-         VALUES ($1, $2, $3, $4, $5, $6)",
+    crate::outbox::enqueue(
+        tx,
+        tenant,
+        event_type,
+        aggregate_type,
+        aggregate_id,
+        payload,
     )
-    .bind(Uuid::new_v4())
-    .bind(tenant)
-    .bind(event_type)
-    .bind(aggregate_type)
-    .bind(aggregate_id)
-    .bind(payload)
-    .execute(&mut **tx)
-    .await?;
-    Ok(())
+    .await
 }
 
 fn production_run_json(row: &PgRow) -> Value {

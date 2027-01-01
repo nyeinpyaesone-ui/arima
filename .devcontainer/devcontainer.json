@@ -68,6 +68,7 @@
   "remoteUser": "vscode",
   "updateRemoteUserUID": true,
   "mounts": [
-    "source=${localWorkspaceFolder}/.devcontainer/.env,target=/workspaces/arima/.devcontainer/.env,type=bind,consistency=cached"
+    "source=${localWorkspaceFolder}/.devcontainer/.env,target=/workspaces/arima/.devcontainer/.env,type=bind,consistency=cached",
+    "source=/var/run/docker.sock,target=/var/run/docker.sock,type=bind"
   ]
 }

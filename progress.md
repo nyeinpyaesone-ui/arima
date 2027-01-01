@@ -22,6 +22,18 @@ Run: 2bd72b84433c · mode: standard · project: arima
   the tag's current digest is unchanged, so the fix needs an `apk upgrade` layer or refreshed
   base image. Rust dependency security scan and API/worker image scans passed.
 - Context packs built for phases 1–8 under `.ship/context/2bd72b84433c/`.
+- Gate status after the records above: phases 0, 1, 2, 3, 4, 5, 6, 7 PASS via `gate_check.py`;
+  phase 8 BLOCKED only on the branch/CI mismatch (local work is on
+  `docs/architecture-goal-alignment`, CI workflows target `main`); phase 9 BLOCKED on missing
+  monitor evidence and no `9_monitor` record.
+- Prepared locally, awaiting owner approval to push/open PRs:
+  - `fix/frontend-alpine-cve` @ `6c5f03b1` (worktree `/home/devuser/workspace/arima-frontend-cve`):
+    adds `apk upgrade --no-cache` to `web/Dockerfile` to clear 19 HIGH busybox/openssl/libxml2
+    CVEs in the pinned `nginx:1.30.8-alpine` image; not yet CI-verified.
+  - `feat/versioned-domain-events` @ `cab7bebd` (worktree `/home/devuser/workspace/arima-versioned-events`):
+    rebased onto `origin/main` `6f3c976c`; DB-backed/outbox tests still not run on this head.
+  - This branch (`docs/architecture-goal-alignment`) carries the ship records ahead of
+    `origin/main` `6f3c976c`.
 - Still blocked on owner inputs: OIDC configuration, outbox webhook receiver/secret, Railway
   service-limit decision for the frontend container, and LICENSE decision.
 

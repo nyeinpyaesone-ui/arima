@@ -124,7 +124,7 @@ jobs:
           VERSION: ${{ needs.validate-version.outputs.version }}
           COMMIT: ${{ github.sha }}
           API_DIGEST: ${{ needs.docker-publish.outputs.api_digest }}
-          WORKER_DIGEST: ${{ needs.docker-publish.outputs.worker_digest }}
+          WORKER_DIGEST: ${{ needs.dockerhub-publish.outputs.worker_digest }}
           API_DOCKERHUB_DIGEST: ${{ needs.dockerhub-publish.outputs.api_digest }}
           WORKER_DOCKERHUB_DIGEST: ${{ needs.dockerhub-publish.outputs.worker_digest }}
           ALEMBIC_REVISION: ${{ needs.validate-version.outputs.alembic-head }}
@@ -194,7 +194,7 @@ jobs:
           TAG: ${{ needs.validate-version.outputs.tag }}
           COMMIT: ${{ github.sha }}
           API_DIGEST: ${{ needs.docker-publish.outputs.api_digest }}
-          WORKER_DIGEST: ${{ needs.docker-publish.outputs.worker_digest }}
+          WORKER_DIGEST: ${{ needs.dockerhub-publish.outputs.worker_digest }}
           API_DOCKERHUB_DIGEST: ${{ needs.dockerhub-publish.outputs.api_digest }}
           WORKER_DOCKERHUB_DIGEST: ${{ needs.dockerhub-publish.outputs.worker_digest }}
           ALEMBIC_HEAD: ${{ needs.validate-version.outputs.alembic-head }}
@@ -298,6 +298,7 @@ jobs:
     uses: ./.github/workflows/reusable-container-publish-dockerhub.yml
     with:
       version: ${{ needs.validate-version.outputs.version }}
+      docker-user: ${{ secrets.DOCKER_USER }}
       api-tags: |
         docker.io/${{ github.repository_owner }}/arima-rust-api:${{ needs.validate-version.outputs.version }}
       worker-tags: |

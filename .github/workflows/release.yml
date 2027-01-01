@@ -306,6 +306,7 @@ jobs:
       worker-tags: |
         ${{ needs.validate-version.outputs.version }}
         latest
+      docker-user: ${{ secrets.DOCKER_USER }}
     # The secrets context is not available in a workflow_call `with:` block;
     # credentials must be passed through the job-level secrets block.
     # The reusable workflow uses ${{ inputs.docker-user || secrets.DOCKER_USER }} for validation,

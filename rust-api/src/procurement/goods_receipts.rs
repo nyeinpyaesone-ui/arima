@@ -13,6 +13,7 @@ use uuid::Uuid;
 use crate::{AppState, domain};
 
 use super::GoodsReceiptInput;
+use crate::inventory::stock_movements::{NewStockMovement, record_stock_movement};
 
 pub(super) async fn post_goods_receipt(
     State(state): State<AppState>,
@@ -118,6 +119,7 @@ pub(super) async fn post_goods_receipt(
         .bind(input.receipt_number.trim()).bind(principal.user_id).execute(&mut *tx).await.is_err() {
         return domain::error_response(StatusCode::CONFLICT, "receipt number already exists or receipt is invalid").into_response();
     }
+    let receipt_source = receipt_id.to_string();
     for line in &input.lines {
         let po_line = sqlx::query("SELECT item_id,quantity_ordered::text,quantity_received::text FROM purchase_order_lines WHERE tenant_id=$1 AND purchase_order_id=$2 AND id=$3 FOR UPDATE")
             .bind(principal.tenant_id).bind(input.purchase_order_id).bind(line.purchase_order_line_id)
@@ -152,13 +154,32 @@ pub(super) async fn post_goods_receipt(
         if !matches!(remaining, Ok(true)) {
             return domain::error_response(StatusCode::CONFLICT, "receipt quantity must be positive and cannot exceed the remaining ordered quantity").into_response();
         }
-        let movement_id = Uuid::new_v4();
-        if sqlx::query("INSERT INTO stock_movements(id,tenant_id,warehouse_id,item_id,movement_type,direction,quantity,source_type,source_id,created_by) SELECT $1,$2,$3,$4,'RECEIPT','IN',$5::numeric,'PROCUREMENT_RECEIPT',$6,$7 WHERE EXISTS (SELECT 1 FROM warehouses WHERE tenant_id=$2 AND id=$3 AND is_active) AND EXISTS (SELECT 1 FROM inventory_items WHERE tenant_id=$2 AND id=$4 AND is_active)")
-            .bind(movement_id).bind(principal.tenant_id).bind(line.warehouse_id).bind(item_id)
-            .bind(&line.quantity).bind(receipt_id.to_string()).bind(principal.user_id)
-            .execute(&mut *tx).await.is_err() {
-            return domain::error_response(StatusCode::CONFLICT, "stock receipt rejected; verify active warehouse, item and quantity").into_response();
-        }
+        let movement_id = match record_stock_movement(
+            &mut tx,
+            principal.tenant_id,
+            NewStockMovement {
+                warehouse_id: line.warehouse_id,
+                item_id,
+                movement_type: "RECEIPT",
+                direction: "IN",
+                quantity: &line.quantity,
+                unit_cost: None,
+                source_type: Some("PROCUREMENT_RECEIPT"),
+                source_id: Some(&receipt_source),
+                created_by: principal.user_id,
+            },
+        )
+        .await
+        {
+            Ok(id) => id,
+            Err(_) => {
+                return domain::error_response(
+                    StatusCode::CONFLICT,
+                    "stock receipt rejected; verify active warehouse, item and quantity",
+                )
+                .into_response();
+            }
+        };
         if sqlx::query("UPDATE purchase_order_lines SET quantity_received=quantity_received+$4::numeric WHERE tenant_id=$1 AND purchase_order_id=$2 AND id=$3")
             .bind(principal.tenant_id).bind(input.purchase_order_id).bind(line.purchase_order_line_id)
             .bind(&line.quantity).execute(&mut *tx).await.is_err() {

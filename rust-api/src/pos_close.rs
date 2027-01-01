@@ -12,6 +12,7 @@ use uuid::Uuid;
 
 use crate::{AppState, domain};
 
+use crate::inventory::stock_movements::{NewStockMovement, record_stock_movement};
 use crate::validation::{nonnegative_decimal, positive_decimal};
 
 #[derive(Deserialize)]
@@ -300,22 +301,31 @@ async fn accept_tender(
             return domain::error_response(StatusCode::CONFLICT, "sale has no inventory lines");
         }
         let warehouse_id: Uuid = row.get("warehouse_id");
+        let pos_source = sale_id.to_string();
         for line in &lines {
-            if sqlx::query(
-                "INSERT INTO stock_movements(id,tenant_id,warehouse_id,item_id,movement_type,direction,quantity,source_type,source_id,created_by)                  VALUES($1,$2,$3,$4,'ISSUE','OUT',$5::numeric,'POS_SALE',$6,$7)",
+            let quantity: String = line.get("quantity");
+            if record_stock_movement(
+                &mut tx,
+                actor.tenant_id,
+                NewStockMovement {
+                    warehouse_id,
+                    item_id: line.get::<Uuid, _>("item_id"),
+                    movement_type: "ISSUE",
+                    direction: "OUT",
+                    quantity: &quantity,
+                    unit_cost: None,
+                    source_type: Some("POS_SALE"),
+                    source_id: Some(&pos_source),
+                    created_by: actor.user_id,
+                },
             )
-            .bind(Uuid::new_v4())
-            .bind(actor.tenant_id)
-            .bind(warehouse_id)
-            .bind(line.get::<Uuid, _>("item_id"))
-            .bind(line.get::<String, _>("quantity"))
-            .bind(sale_id.to_string())
-            .bind(actor.user_id)
-            .execute(&mut *tx)
             .await
             .is_err()
             {
-                return domain::error_response(StatusCode::CONFLICT, "insufficient stock or POS stock issue rejected");
+                return domain::error_response(
+                    StatusCode::CONFLICT,
+                    "insufficient stock or POS stock issue rejected",
+                );
             }
         }
         if sqlx::query("UPDATE pos_sales SET status='COMPLETED' WHERE tenant_id=$1 AND id=$2 AND status='DRAFT'")

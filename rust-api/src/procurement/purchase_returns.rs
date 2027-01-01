@@ -374,12 +374,14 @@ pub(super) async fn post_purchase_return(
             );
         }
     }
-    if sqlx::query("UPDATE purchase_returns SET status='POSTED' WHERE tenant_id=$1 AND id=$2")
-        .bind(p.tenant_id)
-        .bind(id)
-        .execute(&mut *tx)
-        .await
-        .is_err()
+    if sqlx::query(
+        "UPDATE purchase_returns SET status='POSTED',posted_at=now() WHERE tenant_id=$1 AND id=$2",
+    )
+    .bind(p.tenant_id)
+    .bind(id)
+    .execute(&mut *tx)
+    .await
+    .is_err()
     {
         return domain::error_response(
             StatusCode::SERVICE_UNAVAILABLE,

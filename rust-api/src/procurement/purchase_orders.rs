@@ -190,10 +190,11 @@ pub(super) async fn create_purchase_order(
     for (index, line) in input.lines.iter().enumerate() {
         let line_id = Uuid::new_v4();
         // Resolve and validate UOM
-        let uom_id = match resolve_uom(&mut tx, principal.tenant_id, line.item_id, line.uom_id).await {
-            Ok(id) => id,
-            Err(response) => return response.into_response(),
-        };
+        let uom_id =
+            match resolve_uom(&mut tx, principal.tenant_id, line.item_id, line.uom_id).await {
+                Ok(id) => id,
+                Err(response) => return response.into_response(),
+            };
         let result = sqlx::query("INSERT INTO purchase_order_lines(id,tenant_id,purchase_order_id,line_number,item_id,description,quantity_ordered,unit_price,uom_id) SELECT $1,$2,$3,$4,$5,$6,$7::numeric,$8::numeric,$9 WHERE EXISTS (SELECT 1 FROM inventory_items WHERE tenant_id=$2 AND id=$5 AND is_active)")
             .bind(line_id).bind(principal.tenant_id).bind(order_id).bind((index + 1) as i32)
             .bind(line.item_id).bind(line.description.as_deref().unwrap_or(""))
@@ -507,7 +508,8 @@ pub(super) async fn cancel_purchase_order(
         let has_receipts = match has_receipts {
             Ok(value) => value,
             Err(_) => {
-                return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable").into_response();
+                return error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable")
+                    .into_response();
             }
         };
         if has_receipts {

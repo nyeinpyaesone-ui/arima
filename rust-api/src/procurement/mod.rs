@@ -907,12 +907,10 @@ mod tests {
         .await
         .expect("seed supplier");
 
-        let app = Router::new()
-            .merge(routes())
-            .with_state(AppState {
-                database: Some(runtime.clone()),
-                ..AppState::default()
-            });
+        let app = Router::new().merge(routes()).with_state(AppState {
+            database: Some(runtime.clone()),
+            ..AppState::default()
+        });
 
         // Test 1: PO without UOM should default to item's base_uom (EA)
         let order_payload = json!({
@@ -947,7 +945,10 @@ mod tests {
         .fetch_one(&admin)
         .await
         .expect("get line uom");
-        assert_eq!(line_uom, ea_uom, "PO without UOM should default to base_uom");
+        assert_eq!(
+            line_uom, ea_uom,
+            "PO without UOM should default to base_uom"
+        );
 
         // Test 2: PO with valid conversion UOM (KG) should succeed
         let order_payload2 = json!({
@@ -971,7 +972,11 @@ mod tests {
             Some(order_payload2),
         )
         .await;
-        assert_eq!(status2, StatusCode::CREATED, "PO with valid conversion UOM should succeed");
+        assert_eq!(
+            status2,
+            StatusCode::CREATED,
+            "PO with valid conversion UOM should succeed"
+        );
         let order_id2 = response2["id"].as_str().expect("order id").to_owned();
 
         // Verify the line has uom_id = KG
@@ -1017,7 +1022,11 @@ mod tests {
             Some(order_payload3),
         )
         .await;
-        assert_eq!(status3, StatusCode::CONFLICT, "PO with invalid UOM should fail");
+        assert_eq!(
+            status3,
+            StatusCode::CONFLICT,
+            "PO with invalid UOM should fail"
+        );
 
         identity.finish().await;
         admin.close().await;
@@ -1125,12 +1134,10 @@ mod tests {
                 "uom_id": ea_uom.to_string()
             }]
         });
-        let app = Router::new()
-            .merge(routes())
-            .with_state(AppState {
-                database: Some(runtime.clone()),
-                ..AppState::default()
-            });
+        let app = Router::new().merge(routes()).with_state(AppState {
+            database: Some(runtime.clone()),
+            ..AppState::default()
+        });
 
         let (status, response) = send_json(
             &app,
@@ -1179,7 +1186,11 @@ mod tests {
             Some(gr_payload1),
         )
         .await;
-        assert_eq!(gr_status1, StatusCode::CREATED, "GR with matching UOM should succeed");
+        assert_eq!(
+            gr_status1,
+            StatusCode::CREATED,
+            "GR with matching UOM should succeed"
+        );
 
         // Verify stock balance was updated in base UOM (5 * 1 = 5 EA)
         let balance1: String = sqlx::query_scalar(
@@ -1202,9 +1213,18 @@ mod tests {
         .fetch_one(&admin)
         .await
         .expect("get GR line");
-        assert_eq!(gr_line.get::<Option<String>, _>("lot_number"), Some("LOT-001".to_string()));
-        assert_eq!(gr_line.get::<Option<String>, _>("serial_number"), Some("SN-001".to_string()));
-        assert_eq!(gr_line.get::<Option<NaiveDate>, _>("expiry_date"), Some(NaiveDate::from_ymd_opt(2025, 12, 31).unwrap()));
+        assert_eq!(
+            gr_line.get::<Option<String>, _>("lot_number"),
+            Some("LOT-001".to_string())
+        );
+        assert_eq!(
+            gr_line.get::<Option<String>, _>("serial_number"),
+            Some("SN-001".to_string())
+        );
+        assert_eq!(
+            gr_line.get::<Option<NaiveDate>, _>("expiry_date"),
+            Some(NaiveDate::from_ymd_opt(2025, 12, 31).unwrap())
+        );
         assert_eq!(gr_line.get::<Option<Uuid>, _>("uom_id"), Some(ea_uom));
 
         // Test 2: GR with different valid UOM (KG) that converts to base UOM - should succeed
@@ -1231,7 +1251,11 @@ mod tests {
             Some(gr_payload2),
         )
         .await;
-        assert_eq!(gr_status2, StatusCode::CREATED, "GR with valid conversion UOM should succeed");
+        assert_eq!(
+            gr_status2,
+            StatusCode::CREATED,
+            "GR with valid conversion UOM should succeed"
+        );
 
         // Verify stock balance was updated in base UOM (30 EA more = 35 EA total)
         let balance2: String = sqlx::query_scalar(
@@ -1243,7 +1267,10 @@ mod tests {
         .fetch_one(&admin)
         .await
         .expect("get stock balance 2");
-        assert_eq!(balance2, "35.0000", "stock balance should be 35 EA after 3 KG = 30 EA");
+        assert_eq!(
+            balance2, "35.0000",
+            "stock balance should be 35 EA after 3 KG = 30 EA"
+        );
 
         // Verify GR line has KG UOM stored
         let gr_line2 = sqlx::query(
@@ -1255,7 +1282,10 @@ mod tests {
         .await
         .expect("get GR line 2");
         assert_eq!(gr_line2.get::<Option<Uuid>, _>("uom_id"), Some(kg_uom));
-        assert_eq!(gr_line2.get::<Option<String>, _>("quantity"), Some("3".to_string()));
+        assert_eq!(
+            gr_line2.get::<Option<String>, _>("quantity"),
+            Some("3".to_string())
+        );
 
         // Test 3: GR with invalid UOM (no conversion, not base_uom) - should fail
         let invalid_uom = Uuid::new_v4();
@@ -1287,7 +1317,11 @@ mod tests {
             Some(gr_payload3),
         )
         .await;
-        assert_eq!(gr_status3, StatusCode::CONFLICT, "GR with invalid UOM should fail");
+        assert_eq!(
+            gr_status3,
+            StatusCode::CONFLICT,
+            "GR with invalid UOM should fail"
+        );
 
         // Test 4: Serial number uniqueness - second GR with same serial should fail
         let gr_payload4 = json!({
@@ -1310,7 +1344,11 @@ mod tests {
             Some(gr_payload4),
         )
         .await;
-        assert_eq!(gr_status4, StatusCode::CONFLICT, "duplicate serial number should fail");
+        assert_eq!(
+            gr_status4,
+            StatusCode::CONFLICT,
+            "duplicate serial number should fail"
+        );
 
         // Test 5: Expiry date in past should fail
         let gr_payload5 = json!({
@@ -1333,7 +1371,11 @@ mod tests {
             Some(gr_payload5),
         )
         .await;
-        assert_eq!(gr_status5, StatusCode::BAD_REQUEST, "past expiry date should fail");
+        assert_eq!(
+            gr_status5,
+            StatusCode::BAD_REQUEST,
+            "past expiry date should fail"
+        );
 
         identity.finish().await;
         admin.close().await;

@@ -65,7 +65,8 @@ async fn resolve_gr_uom(
                 ));
             }
             // Convert to base UOM for stock
-            let base_quantity = convert_to_base_uom(tx, tenant_id, item_id, uom_id, provided_quantity).await?;
+            let base_quantity =
+                convert_to_base_uom(tx, tenant_id, item_id, uom_id, provided_quantity).await?;
             return Ok((uom_id, base_quantity));
         }
 
@@ -83,7 +84,8 @@ async fn resolve_gr_uom(
 
         if conversion_exists {
             // Check remaining quantity in PO line UOM (convert provided qty to PO UOM)
-            let po_quantity = convert_uom(tx, tenant_id, item_id, uom_id, po_uom_id, provided_quantity).await?;
+            let po_quantity =
+                convert_uom(tx, tenant_id, item_id, uom_id, po_uom_id, provided_quantity).await?;
             let remaining = sqlx::query_scalar::<_, bool>(
                 "SELECT $1::numeric > 0 AND $1::numeric <= $2::numeric - $3::numeric",
             )
@@ -101,7 +103,8 @@ async fn resolve_gr_uom(
                 ));
             }
             // Convert to base UOM for stock
-            let base_quantity = convert_to_base_uom(tx, tenant_id, item_id, uom_id, provided_quantity).await?;
+            let base_quantity =
+                convert_to_base_uom(tx, tenant_id, item_id, uom_id, provided_quantity).await?;
             return Ok((uom_id, base_quantity));
         }
 
@@ -130,7 +133,8 @@ async fn resolve_gr_uom(
     }
 
     // Convert to base UOM for stock
-    let base_quantity = convert_to_base_uom(tx, tenant_id, item_id, po_uom_id, provided_quantity).await?;
+    let base_quantity =
+        convert_to_base_uom(tx, tenant_id, item_id, po_uom_id, provided_quantity).await?;
     Ok((po_uom_id, base_quantity))
 }
 
@@ -160,14 +164,12 @@ async fn convert_uom(
     .ok_or_else(|| error(StatusCode::CONFLICT, "UOM conversion not found"))?;
 
     // Multiply quantity by factor
-    let result: String = sqlx::query_scalar(
-        "SELECT ($1::numeric * $2::numeric)::text",
-    )
-    .bind(quantity)
-    .bind(&factor)
-    .fetch_one(&mut **tx)
-    .await
-    .map_err(|_| error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable"))?;
+    let result: String = sqlx::query_scalar("SELECT ($1::numeric * $2::numeric)::text")
+        .bind(quantity)
+        .bind(&factor)
+        .fetch_one(&mut **tx)
+        .await
+        .map_err(|_| error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable"))?;
 
     Ok(result)
 }
@@ -300,24 +302,41 @@ pub(super) async fn post_goods_receipt(
         // Validate lot_number length
         if let Some(ref lot) = line.lot_number {
             if lot.len() > 64 {
-                return error(StatusCode::BAD_REQUEST, "lot_number must be at most 64 characters").into_response();
+                return error(
+                    StatusCode::BAD_REQUEST,
+                    "lot_number must be at most 64 characters",
+                )
+                .into_response();
             }
         }
         // Validate serial_number length
         if let Some(ref serial) = line.serial_number {
             if serial.len() > 128 {
-                return error(StatusCode::BAD_REQUEST, "serial_number must be at most 128 characters").into_response();
+                return error(
+                    StatusCode::BAD_REQUEST,
+                    "serial_number must be at most 128 characters",
+                )
+                .into_response();
             }
         }
         // Validate expiry_date is not in the past
         if let Some(expiry) = line.expiry_date {
             if expiry < NaiveDate::from(Utc::now().date_naive()) {
-                return error(StatusCode::BAD_REQUEST, "expiry_date cannot be in the past").into_response();
+                return error(StatusCode::BAD_REQUEST, "expiry_date cannot be in the past")
+                    .into_response();
             }
         }
 
         // Resolve UOM and convert quantity to base UOM
-        let (uom_id, base_quantity) = match resolve_gr_uom(&mut tx, principal.tenant_id, line.purchase_order_line_id, line.uom_id, &line.quantity).await {
+        let (uom_id, base_quantity) = match resolve_gr_uom(
+            &mut tx,
+            principal.tenant_id,
+            line.purchase_order_line_id,
+            line.uom_id,
+            &line.quantity,
+        )
+        .await
+        {
             Ok(result) => result,
             Err(response) => return response.into_response(),
         };

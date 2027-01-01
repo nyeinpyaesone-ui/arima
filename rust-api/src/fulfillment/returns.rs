@@ -16,9 +16,6 @@ use crate::validation::positive_decimal;
 pub(super) async fn list_sales_returns(State(s): State<AppState>, h: HeaderMap) -> Response {
     list_return_headers(s,h,"sales.returns.read","SELECT id,return_number,sales_order_id,shipment_id,reason,status,created_at::text FROM sales_returns WHERE tenant_id=$1 ORDER BY created_at DESC LIMIT 500").await
 }
-pub(super) async fn list_purchase_returns(State(s): State<AppState>, h: HeaderMap) -> Response {
-    list_return_headers(s,h,"procurement.returns.read","SELECT id,return_number,purchase_order_id,goods_receipt_id,reason,status,created_at::text FROM purchase_returns WHERE tenant_id=$1 ORDER BY created_at DESC LIMIT 500").await
-}
 async fn list_return_headers(
     s: AppState,
     h: HeaderMap,
@@ -68,21 +65,13 @@ pub(super) async fn create_sales_return(
     h: HeaderMap,
     Json(i): Json<ReturnInput>,
 ) -> Response {
-    create_return(s, h, i, "sales.returns.create", true).await
-}
-pub(super) async fn create_purchase_return(
-    State(s): State<AppState>,
-    h: HeaderMap,
-    Json(i): Json<ReturnInput>,
-) -> Response {
-    create_return(s, h, i, "procurement.returns.create", false).await
+    create_return(s, h, i, "sales.returns.create").await
 }
 async fn create_return(
     s: AppState,
     h: HeaderMap,
     i: ReturnInput,
     permission: &'static str,
-    is_sales: bool,
 ) -> Response {
     let pool = match domain::require_database(&s) {
         Ok(pool) => pool,
@@ -125,19 +114,10 @@ async fn create_return(
         Ok(value) => value,
         Err(response) => return response,
     };
-    let source_table = if is_sales {
-        "sales_shipments"
-    } else {
-        "goods_receipts"
-    };
+    let source_table = "sales_shipments";
     let source = sqlx::query(sqlx::AssertSqlSafe(format!(
         "SELECT id,status,{} FROM {} WHERE tenant_id=$1 AND id=$2 FOR UPDATE",
-        if is_sales {
-            "sales_order_id"
-        } else {
-            "purchase_order_id"
-        },
-        source_table
+        "sales_order_id", source_table
     )))
     .bind(p.tenant_id)
     .bind(i.source_id)
@@ -155,17 +135,9 @@ async fn create_return(
             "returns require a posted source document",
         );
     }
-    let parent: Uuid = src.get(if is_sales {
-        "sales_order_id"
-    } else {
-        "purchase_order_id"
-    });
+    let parent: Uuid = src.get("sales_order_id");
     let id = Uuid::new_v4();
-    let sql = if is_sales {
-        "INSERT INTO sales_returns(id,tenant_id,sales_order_id,shipment_id,return_number,reason,created_by) VALUES($1,$2,$3,$4,$5,$6,$7)"
-    } else {
-        "INSERT INTO purchase_returns(id,tenant_id,purchase_order_id,goods_receipt_id,return_number,reason,created_by) VALUES($1,$2,$3,$4,$5,$6,$7)"
-    };
+    let sql = "INSERT INTO sales_returns(id,tenant_id,sales_order_id,shipment_id,return_number,reason,created_by) VALUES($1,$2,$3,$4,$5,$6,$7)";
     if sqlx::query(sql)
         .bind(id)
         .bind(p.tenant_id)
@@ -184,19 +156,11 @@ async fn create_return(
         );
     }
     for line in &i.lines {
-        let (table, idcol, select) = if is_sales {
-            (
-                "sales_shipment_lines",
-                "shipment_line_id",
-                "SELECT item_id FROM sales_shipment_lines WHERE tenant_id=$1 AND shipment_id=$2 AND id=$3",
-            )
-        } else {
-            (
-                "goods_receipt_lines",
-                "goods_receipt_line_id",
-                "SELECT item_id,warehouse_id FROM goods_receipt_lines WHERE tenant_id=$1 AND goods_receipt_id=$2 AND id=$3",
-            )
-        };
+        let (table, idcol, select) = (
+            "sales_shipment_lines",
+            "shipment_line_id",
+            "SELECT item_id FROM sales_shipment_lines WHERE tenant_id=$1 AND shipment_id=$2 AND id=$3",
+        );
         let source_line = sqlx::query(select)
             .bind(p.tenant_id)
             .bind(i.source_id)
@@ -210,12 +174,15 @@ async fn create_return(
             );
         };
         let item: Uuid = source_line.get("item_id");
-        let ins = if is_sales {
-            sqlx::query("INSERT INTO sales_return_lines(id,tenant_id,return_id,shipment_line_id,item_id,quantity) VALUES($1,$2,$3,$4,$5,$6::numeric)").bind(Uuid::new_v4()).bind(p.tenant_id).bind(id).bind(line.source_line_id).bind(item).bind(&line.quantity).execute(&mut *tx).await
-        } else {
-            let warehouse: Uuid = source_line.get("warehouse_id");
-            sqlx::query("INSERT INTO purchase_return_lines(id,tenant_id,return_id,goods_receipt_line_id,item_id,warehouse_id,quantity) VALUES($1,$2,$3,$4,$5,$6,$7::numeric)").bind(Uuid::new_v4()).bind(p.tenant_id).bind(id).bind(line.source_line_id).bind(item).bind(warehouse).bind(&line.quantity).execute(&mut *tx).await
-        };
+        let ins = sqlx::query("INSERT INTO sales_return_lines(id,tenant_id,return_id,shipment_line_id,item_id,quantity) VALUES($1,$2,$3,$4,$5,$6::numeric)")
+            .bind(Uuid::new_v4())
+            .bind(p.tenant_id)
+            .bind(id)
+            .bind(line.source_line_id)
+            .bind(item)
+            .bind(&line.quantity)
+            .execute(&mut *tx)
+            .await;
         if ins.is_err() {
             let _ = table;
             let _ = idcol;
@@ -230,16 +197,8 @@ async fn create_return(
         &mut tx,
         p.tenant_id,
         p.user_id,
-        if is_sales {
-            "sales_return.created"
-        } else {
-            "purchase_return.created"
-        },
-        if is_sales {
-            "sales_return"
-        } else {
-            "purchase_return"
-        },
+        "sales_return.created",
+        "sales_return",
         id,
         b.clone(),
     )
@@ -264,42 +223,12 @@ pub(super) async fn post_sales_return(
     h: HeaderMap,
     Path(id): Path<Uuid>,
 ) -> Response {
-    post_return(
-        s,
-        h,
-        id,
-        "sales_returns",
-        "sales_return_lines",
-        "sales.returns.create",
-        true,
-    )
-    .await
+    post_return(s, h, id).await
 }
-pub(super) async fn post_purchase_return(
-    State(s): State<AppState>,
-    h: HeaderMap,
-    Path(id): Path<Uuid>,
-) -> Response {
-    post_return(
-        s,
-        h,
-        id,
-        "purchase_returns",
-        "purchase_return_lines",
-        "procurement.returns.create",
-        false,
-    )
-    .await
-}
-async fn post_return(
-    s: AppState,
-    h: HeaderMap,
-    id: Uuid,
-    table: &'static str,
-    line_table: &'static str,
-    permission: &'static str,
-    is_sales: bool,
-) -> Response {
+async fn post_return(s: AppState, h: HeaderMap, id: Uuid) -> Response {
+    let table = "sales_returns";
+    let line_table = "sales_return_lines";
+    let permission = "sales.returns.create";
     let pool = match domain::require_database(&s) {
         Ok(pool) => pool,
         Err(response) => return response,
@@ -325,16 +254,8 @@ async fn post_return(
         Ok(value) => value,
         Err(response) => return response,
     };
-    let source_col = if is_sales {
-        "shipment_id"
-    } else {
-        "goods_receipt_id"
-    };
-    let source_table = if is_sales {
-        "sales_shipments"
-    } else {
-        "goods_receipts"
-    };
+    let source_col = "shipment_id";
+    let source_table = "sales_shipments";
     let header = sqlx::query(sqlx::AssertSqlSafe(format!(
         "SELECT {source_col},status FROM {table} WHERE tenant_id=$1 AND id=$2 FOR UPDATE"
     )))
@@ -362,11 +283,7 @@ async fn post_return(
     if src.get::<String, _>("status") != "POSTED" {
         return domain::error_response(StatusCode::CONFLICT, "source document is not posted");
     };
-    let source_line_col = if is_sales {
-        "shipment_line_id"
-    } else {
-        "goods_receipt_line_id"
-    };
+    let source_line_col = "shipment_line_id";
     let lines = sqlx::query(sqlx::AssertSqlSafe(format!(
         "SELECT id,{source_line_col},item_id,quantity::text AS quantity FROM {line_table} WHERE tenant_id=$1 AND return_id=$2 ORDER BY id FOR UPDATE"
     )))
@@ -381,19 +298,14 @@ async fn post_return(
         return domain::error_response(StatusCode::CONFLICT, "return has no lines");
     };
     for line in &lines {
-        let source_line_id: Uuid = line.get(if is_sales {
-            "shipment_line_id"
-        } else {
-            "goods_receipt_line_id"
-        });
+        let source_line_id: Uuid = line.get("shipment_line_id");
         let item: Uuid = line.get("item_id");
         let amount: String = line.get("quantity");
-        let (source_lines_table, quantity_col, ref_col) = if is_sales {
-            ("sales_shipment_lines", "quantity", "shipment_id")
-        } else {
-            ("goods_receipt_lines", "quantity", "goods_receipt_id")
-        };
-        let original=sqlx::query(sqlx::AssertSqlSafe(format!("SELECT quantity::text,item_id{} FROM {} WHERE tenant_id=$1 AND id=$2 AND {}=$3 FOR UPDATE",if is_sales{""}else{",warehouse_id"},source_lines_table,ref_col)))
+        let (source_lines_table, quantity_col, ref_col) =
+            ("sales_shipment_lines", "quantity", "shipment_id");
+        let original = sqlx::query(sqlx::AssertSqlSafe(format!(
+            "SELECT quantity::text,item_id FROM {source_lines_table} WHERE tenant_id=$1 AND id=$2 AND {ref_col}=$3 FOR UPDATE"
+        )))
     .bind(p.tenant_id).bind(source_line_id).bind(source_id).fetch_optional(&mut *tx).await;
         let Ok(Some(orig)) = original else {
             return domain::error_response(StatusCode::CONFLICT, "return source line not found");
@@ -405,7 +317,9 @@ async fn post_return(
                 "return item does not match the source line",
             );
         };
-        let returned=sqlx::query_scalar::<_,String>(sqlx::AssertSqlSafe(format!("SELECT COALESCE(SUM(rl.quantity),0)::text FROM {} rl JOIN {} rh ON rh.tenant_id=rl.tenant_id AND rh.id=rl.return_id WHERE rl.tenant_id=$1 AND rl.{}=$2 AND rh.status='POSTED'",line_table,table,if is_sales{"shipment_line_id"}else{"goods_receipt_line_id"})))
+        let returned = sqlx::query_scalar::<_, String>(sqlx::AssertSqlSafe(format!(
+            "SELECT COALESCE(SUM(rl.quantity),0)::text FROM {line_table} rl JOIN {table} rh ON rh.tenant_id=rl.tenant_id AND rh.id=rl.return_id WHERE rl.tenant_id=$1 AND rl.shipment_line_id=$2 AND rh.status='POSTED'"
+        )))
     .bind(p.tenant_id).bind(source_line_id).fetch_one(&mut *tx).await;
         let Ok(returned) = returned else {
             return domain::error_response(
@@ -426,16 +340,16 @@ async fn post_return(
                 "return quantity exceeds unreturned source quantity",
             );
         };
-        let warehouse_id = if is_sales {
-            src.get::<Uuid, _>("warehouse_id")
-        } else {
-            orig.get::<Uuid, _>("warehouse_id")
-        };
-        let movement_type = if is_sales { "RECEIPT" } else { "ISSUE" };
-        let direction = if is_sales { "IN" } else { "OUT" };
+        let warehouse_id: Uuid = src.get("warehouse_id");
+        let movement_type = "RECEIPT";
+        let direction = "IN";
         let movement=sqlx::query("INSERT INTO stock_movements(id,tenant_id,warehouse_id,item_id,movement_type,direction,quantity,source_type,source_id,created_by) VALUES($1,$2,$3,$4,$5,$6,$7::numeric,$8,$9,$10) RETURNING id")
    .bind(Uuid::new_v4()).bind(p.tenant_id).bind(warehouse_id).bind(item).bind(movement_type).bind(direction).bind(&amount)
-   .bind(if is_sales{"SALES_RETURN"}else{"PURCHASE_RETURN"}).bind(id.to_string()).bind(p.user_id).fetch_one(&mut *tx).await;
+            .bind("SALES_RETURN")
+            .bind(id.to_string())
+            .bind(p.user_id)
+            .fetch_one(&mut *tx)
+            .await;
         let movement_id: Uuid = match movement {
             Ok(r) => r.get("id"),
             Err(_) => {
@@ -480,12 +394,8 @@ async fn post_return(
         &mut tx,
         p.tenant_id,
         p.user_id,
-        if is_sales {
-            "sales_return.posted"
-        } else {
-            "purchase_return.posted"
-        },
-        table,
+        "sales_return.posted",
+        "sales_return",
         id,
         b.clone(),
     )

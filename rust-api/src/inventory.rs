@@ -12,7 +12,10 @@ use uuid::Uuid;
 
 use crate::{AppState, domain};
 
+use self::stock_movements::{NewStockMovement, record_stock_movement};
 use crate::validation::nonnegative_decimal;
+
+pub(crate) mod stock_movements;
 
 #[derive(Deserialize)]
 struct WarehouseInput {
@@ -357,7 +360,6 @@ async fn movement(
         Ok(value) => value,
         Err(response) => return response,
     };
-    let id = Uuid::new_v4();
     let active=sqlx::query_scalar::<_,i64>("SELECT count(*) FROM warehouses w JOIN inventory_items i ON i.tenant_id=w.tenant_id WHERE w.tenant_id=$1 AND w.id=$2 AND i.id=$3 AND w.is_active AND i.is_active")
         .bind(p.tenant_id).bind(input.warehouse_id).bind(input.item_id).fetch_one(&mut *tx).await;
     if !matches!(active, Ok(1)) {
@@ -398,15 +400,32 @@ async fn movement(
     } else {
         ("ISSUE", "OUT")
     };
-    let r=sqlx::query("INSERT INTO stock_movements(id,tenant_id,warehouse_id,item_id,movement_type,direction,quantity,unit_cost,source_type,source_id,created_by) VALUES($1,$2,$3,$4,$5,$6,$7::numeric,$8::numeric,$9,$10,$11)")
-        .bind(id).bind(p.tenant_id).bind(input.warehouse_id).bind(input.item_id).bind(movement).bind(direction).bind(&input.quantity).bind(input.unit_cost.as_deref()).bind(input.source_type.as_deref()).bind(input.source_id.as_deref()).bind(p.user_id).execute(&mut *tx).await;
-    if r.is_err() {
-        return domain::error_response(
-            StatusCode::CONFLICT,
-            "stock movement rejected: verify active entities and available quantity",
-        )
-        .into_response();
-    }
+    let id = match record_stock_movement(
+        &mut tx,
+        p.tenant_id,
+        NewStockMovement {
+            warehouse_id: input.warehouse_id,
+            item_id: input.item_id,
+            movement_type: movement,
+            direction,
+            quantity: &input.quantity,
+            unit_cost: input.unit_cost.as_deref(),
+            source_type: input.source_type.as_deref(),
+            source_id: input.source_id.as_deref(),
+            created_by: p.user_id,
+        },
+    )
+    .await
+    {
+        Ok(id) => id,
+        Err(_) => {
+            return domain::error_response(
+                StatusCode::CONFLICT,
+                "stock movement rejected: verify active entities and available quantity",
+            )
+            .into_response();
+        }
+    };
     let response =
         json!({"id":id,"movement_type":movement,"direction":direction,"quantity":input.quantity});
     if domain::audit(
@@ -599,10 +618,25 @@ async fn change_reservation(
                 .into_response();
         }
     };
+    let reservation_quantity: String = row.get("quantity");
     if action == "consume" {
-        let r=sqlx::query("INSERT INTO stock_movements(id,tenant_id,warehouse_id,item_id,movement_type,direction,quantity,created_by) VALUES($1,$2,$3,$4,'RESERVATION_CONSUMPTION','OUT',$5::numeric,$6)")
-            .bind(Uuid::new_v4()).bind(p.tenant_id).bind(row.get::<Uuid,_>("warehouse_id")).bind(row.get::<Uuid,_>("item_id")).bind(row.get::<String,_>("quantity")).bind(p.user_id).execute(&mut *tx).await;
-        if r.is_err() {
+        let movement = record_stock_movement(
+            &mut tx,
+            p.tenant_id,
+            NewStockMovement {
+                warehouse_id: row.get::<Uuid, _>("warehouse_id"),
+                item_id: row.get::<Uuid, _>("item_id"),
+                movement_type: "RESERVATION_CONSUMPTION",
+                direction: "OUT",
+                quantity: &reservation_quantity,
+                unit_cost: None,
+                source_type: None,
+                source_id: None,
+                created_by: p.user_id,
+            },
+        )
+        .await;
+        if movement.is_err() {
             return domain::error_response(
                 StatusCode::CONFLICT,
                 "reservation consumption rejected",
@@ -1099,6 +1133,7 @@ async fn post_cycle_count(
                 .into_response();
         }
     };
+    let cycle_count_source = id.to_string();
     for line in &lines {
         let item_id = line.get::<Uuid, _>("item_id");
         let variance = line.get::<String, _>("variance_quantity");
@@ -1122,13 +1157,22 @@ async fn post_cycle_count(
         } else {
             variance.trim_start_matches('-').to_string()
         };
-        let r = sqlx::query(
-            "INSERT INTO stock_movements(id,tenant_id,warehouse_id,item_id,movement_type,direction,quantity,source_type,source_id,created_by)
-             VALUES($1,$2,$3,$4,$5,$6,$7::numeric,'CYCLE_COUNT',$8,$9)",
+        let r = record_stock_movement(
+            &mut tx,
+            p.tenant_id,
+            NewStockMovement {
+                warehouse_id,
+                item_id,
+                movement_type,
+                direction,
+                quantity: &qty,
+                unit_cost: None,
+                source_type: Some("CYCLE_COUNT"),
+                source_id: Some(&cycle_count_source),
+                created_by: p.user_id,
+            },
         )
-        .bind(Uuid::new_v4()).bind(p.tenant_id).bind(warehouse_id).bind(item_id)
-        .bind(movement_type).bind(direction).bind(&qty).bind(id.to_string()).bind(p.user_id)
-        .execute(&mut *tx).await;
+        .await;
         if r.is_err() {
             return domain::error_response(
                 StatusCode::CONFLICT,

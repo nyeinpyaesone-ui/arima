@@ -12,6 +12,7 @@ use uuid::Uuid;
 
 use crate::{AppState, domain};
 
+use crate::inventory::stock_movements::{NewStockMovement, record_stock_movement};
 use crate::validation::decimal;
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -245,20 +246,54 @@ async fn post_transfer(
     }
     let source: Uuid = h.get("source_warehouse_id");
     let target: Uuid = h.get("target_warehouse_id");
+    let transfer_source = id.to_string();
     for line in &lines {
         let item: Uuid = line.get("item_id");
         let qty: String = line.get("quantity");
-        let movement=sqlx::query("INSERT INTO stock_movements(id,tenant_id,warehouse_id,item_id,movement_type,direction,quantity,source_type,source_id,created_by) VALUES($1,$2,$3,$4,'ISSUE','OUT',$5::numeric,'STOCK_TRANSFER',$6,$7)")
-            .bind(Uuid::new_v4()).bind(p.tenant_id).bind(source).bind(item).bind(&qty).bind(id.to_string()).bind(p.user_id).execute(&mut *tx).await;
+        let movement = record_stock_movement(
+            &mut tx,
+            p.tenant_id,
+            NewStockMovement {
+                warehouse_id: source,
+                item_id: item,
+                movement_type: "ISSUE",
+                direction: "OUT",
+                quantity: &qty,
+                unit_cost: None,
+                source_type: Some("STOCK_TRANSFER"),
+                source_id: Some(&transfer_source),
+                created_by: p.user_id,
+            },
+        )
+        .await;
         if movement.is_err() {
             return domain::error_response(
                 StatusCode::CONFLICT,
                 "insufficient source stock or invalid outbound movement",
             );
         }
-        if sqlx::query("INSERT INTO stock_movements(id,tenant_id,warehouse_id,item_id,movement_type,direction,quantity,source_type,source_id,created_by) VALUES($1,$2,$3,$4,'RECEIPT','IN',$5::numeric,'STOCK_TRANSFER',$6,$7)")
-            .bind(Uuid::new_v4()).bind(p.tenant_id).bind(target).bind(item).bind(&qty).bind(id.to_string()).bind(p.user_id).execute(&mut *tx).await.is_err(){
-            return domain::error_response(StatusCode::SERVICE_UNAVAILABLE,"inbound transfer movement failed");
+        if record_stock_movement(
+            &mut tx,
+            p.tenant_id,
+            NewStockMovement {
+                warehouse_id: target,
+                item_id: item,
+                movement_type: "RECEIPT",
+                direction: "IN",
+                quantity: &qty,
+                unit_cost: None,
+                source_type: Some("STOCK_TRANSFER"),
+                source_id: Some(&transfer_source),
+                created_by: p.user_id,
+            },
+        )
+        .await
+        .is_err()
+        {
+            return domain::error_response(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "inbound transfer movement failed",
+            );
         }
     }
     if sqlx::query("UPDATE stock_transfers SET status='POSTED' WHERE tenant_id=$1 AND id=$2")
@@ -493,6 +528,7 @@ async fn post_adjustment(
     if lines.is_empty() {
         return domain::error_response(StatusCode::CONFLICT, "adjustment has no lines");
     }
+    let adjustment_source = id.to_string();
     for line in &lines {
         let item: Uuid = line.get("item_id");
         let direction: String = line.get("direction");
@@ -503,9 +539,28 @@ async fn post_adjustment(
         } else {
             ("ADJUSTMENT_OUT", "OUT")
         };
-        if sqlx::query("INSERT INTO stock_movements(id,tenant_id,warehouse_id,item_id,movement_type,direction,quantity,unit_cost,source_type,source_id,created_by) VALUES($1,$2,$3,$4,$5,$6,$7::numeric,$8::numeric,'STOCK_ADJUSTMENT',$9,$10)")
-            .bind(Uuid::new_v4()).bind(p.tenant_id).bind(warehouse).bind(item).bind(kind).bind(dir).bind(&qty).bind(cost.as_deref()).bind(id.to_string()).bind(p.user_id).execute(&mut *tx).await.is_err(){
-            return domain::error_response(StatusCode::CONFLICT,"stock adjustment movement rejected by balance or ledger constraints");
+        if record_stock_movement(
+            &mut tx,
+            p.tenant_id,
+            NewStockMovement {
+                warehouse_id: warehouse,
+                item_id: item,
+                movement_type: kind,
+                direction: dir,
+                quantity: &qty,
+                unit_cost: cost.as_deref(),
+                source_type: Some("STOCK_ADJUSTMENT"),
+                source_id: Some(&adjustment_source),
+                created_by: p.user_id,
+            },
+        )
+        .await
+        .is_err()
+        {
+            return domain::error_response(
+                StatusCode::CONFLICT,
+                "stock adjustment movement rejected by balance or ledger constraints",
+            );
         }
     }
     if sqlx::query("UPDATE stock_adjustments SET status='POSTED' WHERE tenant_id=$1 AND id=$2")

@@ -96,7 +96,7 @@ deployment boundary.
 | Module/table ownership index | Documented in `module-ownership.md` (no schema change) |
 | Separate frontend container | Landed via PR #183 / ADR-017; development deployment blocked only by Railway free-plan service limit |
 | Versioned `.v1` event registry + alias-only compatibility | Implementation exists on a separate unmerged branch; not on `origin/main` |
-| Module-owned application interfaces for cross-module writes | Not started; tracked per module in `module-ownership.md` |
+| Module-owned application interfaces for cross-module writes | Inventory stock-movement interface started (record_stock_movement in `inventory/stock_movements.rs`; callers rewired in shipment/returns/procurement/pos); pending: adjustment, pos_close, residual callers |
 | Cargo workspace split by bounded context | Not started; requires its own plan and remote qualification |
 
 ## Verification

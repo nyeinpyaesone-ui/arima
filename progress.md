@@ -2,6 +2,19 @@
 
 Run: 2bd72b84433c · mode: standard · project: arima
 
+## 2027-01-01 · Phase 1/2 artifacts landed and owner records updated
+
+- PR #184 merged (`docs/architecture-goal-alignment` → `main`, merge commit `6f3c976c`): research
+  dossier, `DESIGN.md`, `PROJECT.md` env matrix, `.ship/gates/2_spec.md` now on `origin/main`.
+- `research/08-ANALYSIS-arima.md` capstone (strategy synthesis + open questions) added.
+- `DESIGN.md` direction **A — Ledger Desk** chosen; dark mode not shipped today.
+- Owner sign-offs recorded in `.ship/state.yml` for phases 0/1/2 (2026-12-31); phase-2 spec
+  judge score 88 / threshold 80 PASS (`.ship/gates/2_spec.md`); phase-1 research judge
+  scorecard `.ship/gates/1_research.md`.
+- Context packs built for phases 1–8 under `.ship/context/2bd72b84433c/`.
+- Still blocked on owner inputs: OIDC configuration, outbox webhook receiver/secret, Railway
+  service-limit decision for the frontend container, and LICENSE decision.
+
 ## 2026-12-31 · Architecture and ship alignment
 
 - Target architecture aligned to the owner-approved business-logic architecture: fourteen modules

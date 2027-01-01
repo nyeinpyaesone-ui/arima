@@ -39,14 +39,19 @@ Implementation and external changes require owner sign-off (see `CONSTITUTION.md
 - [x] SEO / go-to-market strategy (`seo-strategy.md`)
 - [x] ★ Capstone analysis + strategy with open questions (`08-ANALYSIS-arima.md`)
 - [x] ★ Grounded execution plan (`10-execution-plan-grounded.md`)
-- [ ] ⛔ Owner answered open questions and approved strategy — THEN and only then, exit to Spec
-  (phase-2 artifacts are drafted but gate sign-off remains pending).
+- [x] Owner sign-offs recorded in `.ship/state.yml` for phases 0/1/2 (`approved_by: "owner"`,
+  `approved_at: "2026-12-31"`); dossier + DESIGN merged to `origin/main` via PR #184 (`6f3c976c`).
+- [x] `DESIGN.md` direction chosen: **A — Ledger Desk** (dark mode not shipped today).
+- [ ] ⛔ Phase-1 judge scorecard `.ship/gates/1_research.md` (in progress).
+- [ ] ⛔ Remaining open questions answered (see below) — then exit-ready to Spec.
 
 ## Open questions for the owner (detail in capstone and execution plan)
 1. Which product wedge/ICP emphasis for v0.2.0 communication: multi-branch inventory+POS+finance,
-   forced-RLS multi-tenant/self-host, or API-first integration?
+   forced-RLS multi-tenant/self-host, or API-first integration? (capstone recommends leading with
+   exact-decimal multi-branch ops + ledger with forced RLS and first-class API)
 2. Approve the rebased `feat/versioned-domain-events` slice and the owner-module interface order?
-3. Which `DESIGN.md` direction (A Ledger Desk / B Field Office / C Control Room) and dark mode?
+3. ~~Which `DESIGN.md` direction and dark mode?~~ Resolved: **A — Ledger Desk**, dark mode not
+   shipped today.
 4. License decision (repo has no LICENSE today), repo description/topics and public docs/demo?
 5. Railway plan/service decision for the frontend container (4-service free-plan limit)?
 6. OIDC issuer/client/redirect, webhook receiver URL/secret, and staging/production timing —

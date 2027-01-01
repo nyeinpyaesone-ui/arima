@@ -4,12 +4,24 @@ current_phase: 8
 last_completed_phase: 7
 run_id: 2bd72b84433c
 mode: standard
-updated: '2026-12-23'
+updated: '2027-01-01'
 template_provenance:
   plugin_version: 0.10.5
   scaffolded: '2026-12-22'
   baseline_dir: .ship/baseline/0.10.5
 phases:
+  1_research:
+    checks:
+      oss_verdict: true
+  2_spec:
+    checks:
+      acceptance_machine_checkable: true
+    judge:
+      score: 88
+      threshold: 80
+      verdict: PASS
+      recorded: '2026-12-31'
+      gate_path: .ship/gates/2_spec.md
   4_qa:
     qa:
       execution_status: complete

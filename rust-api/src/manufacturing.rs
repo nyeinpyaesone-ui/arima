@@ -17,7 +17,7 @@ use serde_json::{Value, json};
 use sqlx::{Row, postgres::PgRow};
 use uuid::Uuid;
 
-use crate::{AppState, domain};
+use crate::{AppState, domain, domain_events::DomainEvent, erp_extensions::enqueue_outbox};
 
 use crate::validation::{nonnegative_decimal, valid_text};
 
@@ -63,30 +63,6 @@ fn db_error_status(error: &sqlx::Error) -> StatusCode {
         },
         _ => StatusCode::SERVICE_UNAVAILABLE,
     }
-}
-
-async fn enqueue_outbox(
-    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
-    tenant: Uuid,
-    event_type: &str,
-    aggregate_type: &str,
-    aggregate_id: Uuid,
-    payload: Value,
-) -> Result<(), sqlx::Error> {
-    sqlx::query(
-        "INSERT INTO integration_outbox
-            (id, tenant_id, event_type, aggregate_type, aggregate_id, payload)
-         VALUES ($1, $2, $3, $4, $5, $6)",
-    )
-    .bind(Uuid::new_v4())
-    .bind(tenant)
-    .bind(event_type)
-    .bind(aggregate_type)
-    .bind(aggregate_id)
-    .bind(payload)
-    .execute(&mut **tx)
-    .await?;
-    Ok(())
 }
 
 fn production_run_json(row: &PgRow) -> Value {
@@ -408,8 +384,7 @@ async fn create_production_run(
         || enqueue_outbox(
             &mut tx,
             principal.tenant_id,
-            "manufacturing.production_run.recorded",
-            "production_run",
+            DomainEvent::ManufacturingProductionRunRecorded,
             id,
             body.clone(),
         )
@@ -568,8 +543,7 @@ async fn record_machine_status(
         || enqueue_outbox(
             &mut tx,
             principal.tenant_id,
-            "manufacturing.machine_status.recorded",
-            "machine_status_event",
+            DomainEvent::ManufacturingMachineStatusRecorded,
             id,
             body.clone(),
         )

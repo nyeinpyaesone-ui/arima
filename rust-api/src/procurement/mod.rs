@@ -28,6 +28,7 @@ struct PurchaseOrderLineInput {
     description: Option<String>,
     quantity: String,
     unit_price: String,
+    uom_id: Option<Uuid>,
 }
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -798,6 +799,215 @@ mod tests {
             tenant_b_balance, "5.0000",
             "cross-tenant rejection must not mutate tenant B stock"
         );
+
+        identity.finish().await;
+        admin.close().await;
+        runtime.close().await;
+    }
+
+    #[tokio::test]
+    async fn purchase_order_rejects_invalid_uom() {
+        use crate::test_support::{connect_pools, seed_identity, send_json};
+        use axum::http::Method;
+
+        let _guard = crate::auth::TEST_AUTH_ENV_LOCK.lock().await;
+        let (admin, runtime) = connect_pools().await;
+        let identity = seed_identity(
+            &admin,
+            "procurement-uom-test",
+            &[
+                "procurement.suppliers.read",
+                "procurement.suppliers.create",
+                "procurement.purchase_orders.read",
+                "procurement.purchase_orders.create",
+                "procurement.purchase_orders.approve",
+            ],
+        )
+        .await;
+        let tenant = identity.tenant;
+        let token = identity.token.clone();
+
+        // Create warehouse
+        let warehouse = Uuid::new_v4();
+        sqlx::query(
+            "INSERT INTO warehouses(id,tenant_id,code,name) VALUES($1,$2,$3,'Test warehouse')",
+        )
+        .bind(warehouse)
+        .bind(tenant)
+        .bind(warehouse.simple().to_string())
+        .execute(&admin)
+        .await
+        .expect("seed warehouse");
+
+        // Seed UOMs for this test tenant (EA, KG, M, L)
+        let ea_uom = Uuid::new_v4();
+        let kg_uom = Uuid::new_v4();
+        let m_uom = Uuid::new_v4();
+        let l_uom = Uuid::new_v4();
+        sqlx::query(
+            "INSERT INTO units_of_measure(id,tenant_id,code,name,dimension,is_active) VALUES
+            ($1,$2,'EA','Each','COUNT',true),
+            ($3,$2,'KG','Kilogram','MASS',true),
+            ($4,$2,'M','Meter','LENGTH',true),
+            ($5,$2,'L','Liter','VOLUME',true)",
+        )
+        .bind(ea_uom)
+        .bind(tenant)
+        .bind(kg_uom)
+        .bind(m_uom)
+        .bind(l_uom)
+        .execute(&admin)
+        .await
+        .expect("seed UOMs for test tenant");
+
+        // Create item with base_uom = EA
+        let item = Uuid::new_v4();
+        sqlx::query(
+            "INSERT INTO inventory_items(id,tenant_id,sku,name,base_uom) VALUES($1,$2,$3,'Component','EA')",
+        )
+        .bind(item)
+        .bind(tenant)
+        .bind(format!("SKU-UOM-{item}"))
+        .execute(&admin)
+        .await
+        .expect("seed inventory item");
+
+        // Create conversion from KG to EA (1 KG = 10 EA)
+        sqlx::query(
+            "INSERT INTO item_uom_conversions(id,tenant_id,item_id,from_uom_id,to_uom_id,factor) VALUES($1,$2,$3,$4,$5,10.0)",
+        )
+        .bind(Uuid::new_v4())
+        .bind(tenant)
+        .bind(item)
+        .bind(kg_uom)
+        .bind(ea_uom)
+        .execute(&admin)
+        .await
+        .expect("seed conversion");
+
+        // Create supplier
+        let supplier = Uuid::new_v4();
+        sqlx::query(
+            "INSERT INTO suppliers(id,tenant_id,code,name) VALUES($1,$2,$3,'Test Supplier')",
+        )
+        .bind(supplier)
+        .bind(tenant)
+        .bind(supplier.simple().to_string())
+        .execute(&admin)
+        .await
+        .expect("seed supplier");
+
+        let app = Router::new()
+            .merge(routes())
+            .with_state(AppState {
+                database: Some(runtime.clone()),
+                ..AppState::default()
+            });
+
+        // Test 1: PO without UOM should default to item's base_uom (EA)
+        let order_payload = json!({
+            "supplier_id": supplier,
+            "order_number": format!("PO-NO-UOM-{tenant}"),
+            "currency": "MMK",
+            "lines": [{
+                "item_id": item,
+                "description": "Component",
+                "quantity": "10",
+                "unit_price": "4.50"
+            }]
+        });
+        let (status, response) = send_json(
+            &app,
+            Method::POST,
+            "/procurement/purchase-orders",
+            &token,
+            Some("po-uom-test-1"),
+            Some(order_payload),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED, "PO without UOM should succeed");
+        let order_id = response["id"].as_str().expect("order id").to_owned();
+
+        // Verify the line has uom_id = EA
+        let line_uom: Uuid = sqlx::query_scalar(
+            "SELECT uom_id FROM purchase_order_lines WHERE tenant_id=$1 AND purchase_order_id=$2::uuid",
+        )
+        .bind(tenant)
+        .bind(&order_id)
+        .fetch_one(&admin)
+        .await
+        .expect("get line uom");
+        assert_eq!(line_uom, ea_uom, "PO without UOM should default to base_uom");
+
+        // Test 2: PO with valid conversion UOM (KG) should succeed
+        let order_payload2 = json!({
+            "supplier_id": supplier,
+            "order_number": format!("PO-WITH-KG-{tenant}"),
+            "currency": "MMK",
+            "lines": [{
+                "item_id": item,
+                "description": "Component",
+                "quantity": "5",
+                "unit_price": "45.00",
+                "uom_id": kg_uom.to_string()
+            }]
+        });
+        let (status2, response2) = send_json(
+            &app,
+            Method::POST,
+            "/procurement/purchase-orders",
+            &token,
+            Some("po-uom-test-2"),
+            Some(order_payload2),
+        )
+        .await;
+        assert_eq!(status2, StatusCode::CREATED, "PO with valid conversion UOM should succeed");
+        let order_id2 = response2["id"].as_str().expect("order id").to_owned();
+
+        // Verify the line has uom_id = KG
+        let line_uom2: Uuid = sqlx::query_scalar(
+            "SELECT uom_id FROM purchase_order_lines WHERE tenant_id=$1 AND purchase_order_id=$2::uuid",
+        )
+        .bind(tenant)
+        .bind(&order_id2)
+        .fetch_one(&admin)
+        .await
+        .expect("get line uom 2");
+        assert_eq!(line_uom2, kg_uom, "PO with KG UOM should store KG");
+
+        // Test 3: PO with invalid UOM (no conversion, not base_uom) should fail
+        let invalid_uom = Uuid::new_v4();
+        sqlx::query(
+            "INSERT INTO units_of_measure(id,tenant_id,code,name,dimension,is_active) VALUES($1,$2,'PCS','Pieces','COUNT',true)",
+        )
+        .bind(invalid_uom)
+        .bind(tenant)
+        .execute(&admin)
+        .await
+        .expect("seed invalid UOM");
+
+        let order_payload3 = json!({
+            "supplier_id": supplier,
+            "order_number": format!("PO-INV-UOM-{}", tenant.simple()),
+            "currency": "MMK",
+            "lines": [{
+                "item_id": item,
+                "description": "Component",
+                "quantity": "10",
+                "unit_price": "4.50",
+                "uom_id": invalid_uom.to_string()
+            }]
+        });
+        let (status3, _) = send_json(
+            &app,
+            Method::POST,
+            "/procurement/purchase-orders",
+            &token,
+            Some("po-uom-test-3"),
+            Some(order_payload3),
+        )
+        .await;
+        assert_eq!(status3, StatusCode::CONFLICT, "PO with invalid UOM should fail");
 
         identity.finish().await;
         admin.close().await;

@@ -15,6 +15,86 @@ use crate::{
 
 use super::{PurchaseOrderInput, authorized, begin_tenant, error, idempotency_key};
 
+/// Resolves and validates the UOM for a purchase order line.
+/// Returns the UOM ID to use, or an error response if the UOM is invalid.
+async fn resolve_uom(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    tenant_id: Uuid,
+    item_id: Uuid,
+    provided_uom_id: Option<Uuid>,
+) -> Result<Uuid, axum::response::Response> {
+    // Fetch item's base_uom code
+    let base_uom_code: String = sqlx::query_scalar(
+        "SELECT base_uom FROM inventory_items WHERE tenant_id=$1 AND id=$2 AND is_active",
+    )
+    .bind(tenant_id)
+    .bind(item_id)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(|_| error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable"))?
+    .ok_or_else(|| error(StatusCode::CONFLICT, "item not found or inactive"))?;
+
+    if let Some(uom_id) = provided_uom_id {
+        // Fetch the provided UOM's code
+        let uom_code: String = sqlx::query_scalar(
+            "SELECT code FROM units_of_measure WHERE tenant_id=$1 AND id=$2 AND is_active",
+        )
+        .bind(tenant_id)
+        .bind(uom_id)
+        .fetch_optional(&mut **tx)
+        .await
+        .map_err(|_| error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable"))?
+        .ok_or_else(|| error(StatusCode::CONFLICT, "provided UOM not found or inactive"))?;
+
+        // Validate: UOM matches base_uom OR conversion exists
+        if uom_code == base_uom_code {
+            return Ok(uom_id);
+        }
+
+        // Check for conversion from provided UOM to base_uom
+        let base_uom_id: Uuid = sqlx::query_scalar(
+            "SELECT id FROM units_of_measure WHERE tenant_id=$1 AND code=$2 AND is_active",
+        )
+        .bind(tenant_id)
+        .bind(&base_uom_code)
+        .fetch_one(&mut **tx)
+        .await
+        .map_err(|_| error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable"))?;
+
+        let conversion_exists: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM item_uom_conversions WHERE tenant_id=$1 AND item_id=$2 AND from_uom_id=$3 AND to_uom_id=$4)",
+        )
+        .bind(tenant_id)
+        .bind(item_id)
+        .bind(uom_id)
+        .bind(base_uom_id)
+        .fetch_one(&mut **tx)
+        .await
+        .map_err(|_| error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable"))?;
+
+        if conversion_exists {
+            return Ok(uom_id);
+        }
+
+        return Err(error(
+            StatusCode::CONFLICT,
+            "provided UOM does not match item's base UOM and no conversion exists",
+        ));
+    }
+
+    // No UOM provided: use item's base_uom
+    let base_uom_id: Uuid = sqlx::query_scalar(
+        "SELECT id FROM units_of_measure WHERE tenant_id=$1 AND code=$2 AND is_active",
+    )
+    .bind(tenant_id)
+    .bind(&base_uom_code)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(|_| error(StatusCode::SERVICE_UNAVAILABLE, "database unavailable"))?;
+
+    Ok(base_uom_id)
+}
+
 pub(super) async fn create_purchase_order(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -109,14 +189,19 @@ pub(super) async fn create_purchase_order(
     let mut line_ids = Vec::new();
     for (index, line) in input.lines.iter().enumerate() {
         let line_id = Uuid::new_v4();
-        let result = sqlx::query("INSERT INTO purchase_order_lines(id,tenant_id,purchase_order_id,line_number,item_id,description,quantity_ordered,unit_price) SELECT $1,$2,$3,$4,$5,$6,$7::numeric,$8::numeric WHERE EXISTS (SELECT 1 FROM inventory_items WHERE tenant_id=$2 AND id=$5 AND is_active)")
+        // Resolve and validate UOM
+        let uom_id = match resolve_uom(&mut tx, principal.tenant_id, line.item_id, line.uom_id).await {
+            Ok(id) => id,
+            Err(response) => return response.into_response(),
+        };
+        let result = sqlx::query("INSERT INTO purchase_order_lines(id,tenant_id,purchase_order_id,line_number,item_id,description,quantity_ordered,unit_price,uom_id) SELECT $1,$2,$3,$4,$5,$6,$7::numeric,$8::numeric,$9 WHERE EXISTS (SELECT 1 FROM inventory_items WHERE tenant_id=$2 AND id=$5 AND is_active)")
             .bind(line_id).bind(principal.tenant_id).bind(order_id).bind((index + 1) as i32)
             .bind(line.item_id).bind(line.description.as_deref().unwrap_or(""))
-            .bind(&line.quantity).bind(&line.unit_price).execute(&mut *tx).await;
+            .bind(&line.quantity).bind(&line.unit_price).bind(uom_id).execute(&mut *tx).await;
         if !matches!(result, Ok(ref query_result) if query_result.rows_affected() == 1) {
             return error(
                 StatusCode::CONFLICT,
-                "purchase order line has invalid item, quantity or unit price",
+                "purchase order line has invalid item, quantity, unit price or UOM",
             )
             .into_response();
         }

@@ -16,6 +16,7 @@ use self::stock_movements::{NewStockMovement, record_stock_movement};
 use crate::validation::nonnegative_decimal;
 
 pub(crate) mod stock_movements;
+pub(crate) mod uom;
 
 #[derive(Deserialize)]
 struct WarehouseInput {
@@ -117,6 +118,7 @@ pub(crate) fn routes() -> Router<AppState> {
             "/inventory/cycle-counts/{id}/reject",
             post(reject_cycle_count),
         )
+        .merge(uom::routes())
 }
 
 async fn list_warehouses(State(s): State<AppState>, h: HeaderMap) -> impl IntoResponse {

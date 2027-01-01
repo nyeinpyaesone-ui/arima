@@ -1,0 +1,241 @@
+//! Inventory-owned unit-of-measure and conversion endpoints.
+//!
+//! `units_of_measure` and `item_uom_conversions` are Inventory tables; the
+//! handlers, validation and persistence live here instead of the shared
+//! organization/warehouse setup module.
+
+use crate::validation::valid_unsigned_decimal;
+use crate::{AppState, domain};
+use axum::{
+    Json, Router,
+    extract::State,
+    http::{HeaderMap, StatusCode},
+    response::{IntoResponse, Response},
+    routing::get,
+};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use sqlx::Row;
+use uuid::Uuid;
+
+#[derive(Debug, Deserialize, Serialize)]
+struct UomInput {
+    code: String,
+    name: String,
+    dimension: String,
+}
+#[derive(Debug, Deserialize, Serialize)]
+struct ConversionInput {
+    item_id: Uuid,
+    from_uom_id: Uuid,
+    to_uom_id: Uuid,
+    factor: String,
+}
+
+pub(crate) fn routes() -> Router<AppState> {
+    Router::new()
+        .route("/inventory/uom", get(list_uom).post(create_uom))
+        .route(
+            "/inventory/uom/conversions",
+            get(list_conversions).post(create_conversion),
+        )
+}
+
+async fn list_uom(State(s): State<AppState>, h: HeaderMap) -> Response {
+    let pool = match domain::require_database(&s) {
+        Ok(pool) => pool,
+        Err(response) => return response,
+    };
+    let p = match domain::authorize(&h, &pool, "inventory.uom.read").await {
+        Ok(v) => v,
+        Err(c) => return domain::error_response(c, "authorization failed"),
+    };
+    let mut tx = match domain::begin_tenant(&pool, p.tenant_id).await {
+        Ok(v) => v,
+        Err(c) => return domain::error_response(c, "database unavailable"),
+    };
+    let p = match domain::authorize_principal(&p, "inventory.uom.read") {
+        Ok(v) => v,
+        Err(c) => return domain::error_response(c, "authorization failed"),
+    };
+    let rows=sqlx::query("SELECT id,code,name,dimension,is_active FROM units_of_measure WHERE tenant_id=$1 ORDER BY code").bind(p.tenant_id).fetch_all(&mut *tx).await;
+    match rows{Ok(rows)=>Json(Value::Array(rows.iter().map(|r|json!({"id":r.get::<Uuid,_>("id"),"code":r.get::<String,_>("code"),"name":r.get::<String,_>("name"),"dimension":r.get::<String,_>("dimension"),"is_active":r.get::<bool,_>("is_active")})).collect())).into_response(),Err(_)=>domain::error_response(StatusCode::SERVICE_UNAVAILABLE,"database unavailable")}
+}
+async fn create_uom(State(s): State<AppState>, h: HeaderMap, Json(i): Json<UomInput>) -> Response {
+    let pool = match domain::require_database(&s) {
+        Ok(pool) => pool,
+        Err(response) => return response,
+    };
+    let p = match domain::authorize(&h, &pool, "inventory.uom.create").await {
+        Ok(v) => v,
+        Err(c) => return domain::error_response(c, "authorization failed"),
+    };
+    let idem = match domain::require_idempotency_key(&h, "Idempotency-Key required") {
+        Ok(value) => value,
+        Err(response) => return response,
+    };
+    let dims = ["COUNT", "MASS", "VOLUME", "LENGTH", "AREA", "TIME"];
+    if i.code.trim().is_empty()
+        || i.code.len() > 12
+        || i.name.trim().is_empty()
+        || !dims.contains(&i.dimension.as_str())
+    {
+        return domain::error_response(
+            StatusCode::BAD_REQUEST,
+            "valid UOM code, name and dimension are required",
+        );
+    }
+    let req = match serde_json::to_value(&i) {
+        Ok(v) => v,
+        Err(_) => return domain::error_response(StatusCode::BAD_REQUEST, "invalid request"),
+    };
+    let mut tx = match domain::begin_tenant(&pool, p.tenant_id).await {
+        Ok(v) => v,
+        Err(c) => return domain::error_response(c, "database unavailable"),
+    };
+    let p = match domain::authorize_principal(&p, "inventory.uom.create") {
+        Ok(v) => v,
+        Err(c) => return domain::error_response(c, "authorization failed"),
+    };
+    let iid = match domain::claim_idempotency_or_replay(&mut tx, p.tenant_id, idem, &req).await {
+        Ok(value) => value,
+        Err(response) => return response,
+    };
+    let id = Uuid::new_v4();
+    if sqlx::query(
+        "INSERT INTO units_of_measure(id,tenant_id,code,name,dimension) VALUES($1,$2,$3,$4,$5)",
+    )
+    .bind(id)
+    .bind(p.tenant_id)
+    .bind(i.code.trim())
+    .bind(i.name.trim())
+    .bind(&i.dimension)
+    .execute(&mut *tx)
+    .await
+    .is_err()
+    {
+        return domain::error_response(
+            StatusCode::CONFLICT,
+            "UOM code already exists or data is invalid",
+        );
+    }
+    let b = json!({"id":id,"code":i.code.trim(),"name":i.name.trim(),"dimension":i.dimension});
+    if domain::audit(
+        &mut tx,
+        p.tenant_id,
+        p.user_id,
+        "uom.created",
+        "unit_of_measure",
+        id,
+        b.clone(),
+    )
+    .await
+    .is_err()
+        || domain::complete_idempotency(&mut tx, iid, 201, b.clone())
+            .await
+            .is_err()
+    {
+        return domain::error_response(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "audit/idempotency write failed",
+        );
+    }
+    if tx.commit().await.is_err() {
+        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+    }
+    (StatusCode::CREATED, Json(b)).into_response()
+}
+async fn list_conversions(State(s): State<AppState>, h: HeaderMap) -> Response {
+    let pool = match domain::require_database(&s) {
+        Ok(pool) => pool,
+        Err(response) => return response,
+    };
+    let p = match domain::authorize(&h, &pool, "inventory.uom.read").await {
+        Ok(v) => v,
+        Err(c) => return domain::error_response(c, "authorization failed"),
+    };
+    let mut tx = match domain::begin_tenant(&pool, p.tenant_id).await {
+        Ok(v) => v,
+        Err(c) => return domain::error_response(c, "database unavailable"),
+    };
+    let p = match domain::authorize_principal(&p, "inventory.uom.read") {
+        Ok(v) => v,
+        Err(c) => return domain::error_response(c, "authorization failed"),
+    };
+    let rows=sqlx::query("SELECT c.id,c.item_id,c.from_uom_id,c.to_uom_id,c.factor::text FROM item_uom_conversions c WHERE c.tenant_id=$1 ORDER BY c.item_id").bind(p.tenant_id).fetch_all(&mut *tx).await;
+    match rows{Ok(rows)=>Json(Value::Array(rows.iter().map(|r|json!({"id":r.get::<Uuid,_>("id"),"item_id":r.get::<Uuid,_>("item_id"),"from_uom_id":r.get::<Uuid,_>("from_uom_id"),"to_uom_id":r.get::<Uuid,_>("to_uom_id"),"factor":r.get::<String,_>("factor")})).collect())).into_response(),Err(_)=>domain::error_response(StatusCode::SERVICE_UNAVAILABLE,"database unavailable")}
+}
+async fn create_conversion(
+    State(s): State<AppState>,
+    h: HeaderMap,
+    Json(i): Json<ConversionInput>,
+) -> Response {
+    let pool = match domain::require_database(&s) {
+        Ok(pool) => pool,
+        Err(response) => return response,
+    };
+    let p = match domain::authorize(&h, &pool, "inventory.uom.create").await {
+        Ok(v) => v,
+        Err(c) => return domain::error_response(c, "authorization failed"),
+    };
+    let idem = match domain::require_idempotency_key(&h, "Idempotency-Key required") {
+        Ok(value) => value,
+        Err(response) => return response,
+    };
+    if i.from_uom_id == i.to_uom_id || !valid_unsigned_decimal(&i.factor, 12, 8, false) {
+        return domain::error_response(
+            StatusCode::BAD_REQUEST,
+            "conversion requires distinct units and a positive factor",
+        );
+    }
+    let req = match serde_json::to_value(&i) {
+        Ok(v) => v,
+        Err(_) => return domain::error_response(StatusCode::BAD_REQUEST, "invalid request"),
+    };
+    let mut tx = match domain::begin_tenant(&pool, p.tenant_id).await {
+        Ok(v) => v,
+        Err(c) => return domain::error_response(c, "database unavailable"),
+    };
+    let p = match domain::authorize_principal(&p, "inventory.uom.create") {
+        Ok(v) => v,
+        Err(c) => return domain::error_response(c, "authorization failed"),
+    };
+    let iid = match domain::claim_idempotency_or_replay(&mut tx, p.tenant_id, idem, &req).await {
+        Ok(value) => value,
+        Err(response) => return response,
+    };
+    let dims=sqlx::query("SELECT f.dimension=t.dimension AND f.is_active AND t.is_active FROM units_of_measure f JOIN units_of_measure t ON t.tenant_id=f.tenant_id WHERE f.tenant_id=$1 AND f.id=$2 AND t.id=$3").bind(p.tenant_id).bind(i.from_uom_id).bind(i.to_uom_id).fetch_optional(&mut *tx).await;
+    if !matches!(dims,Ok(Some(row)) if row.get::<bool,_>(0)) {
+        return domain::error_response(
+            StatusCode::CONFLICT,
+            "units must exist, be active and share a dimension",
+        );
+    }
+    let id = Uuid::new_v4();
+    if sqlx::query("INSERT INTO item_uom_conversions(id,tenant_id,item_id,from_uom_id,to_uom_id,factor) VALUES($1,$2,$3,$4,$5,$6::numeric)").bind(id).bind(p.tenant_id).bind(i.item_id).bind(i.from_uom_id).bind(i.to_uom_id).bind(&i.factor).execute(&mut *tx).await.is_err(){return domain::error_response(StatusCode::CONFLICT,"item or unit conversion already exists or is invalid");}
+    let b = json!({"id":id,"item_id":i.item_id,"from_uom_id":i.from_uom_id,"to_uom_id":i.to_uom_id,"factor":i.factor});
+    if domain::audit(
+        &mut tx,
+        p.tenant_id,
+        p.user_id,
+        "item_uom_conversion.created",
+        "item_uom_conversion",
+        id,
+        b.clone(),
+    )
+    .await
+    .is_err()
+        || domain::complete_idempotency(&mut tx, iid, 201, b.clone())
+            .await
+            .is_err()
+    {
+        return domain::error_response(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "audit/idempotency write failed",
+        );
+    }
+    if tx.commit().await.is_err() {
+        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+    }
+    (StatusCode::CREATED, Json(b)).into_response()
+}

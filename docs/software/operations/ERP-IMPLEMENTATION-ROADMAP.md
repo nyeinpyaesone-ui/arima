@@ -19,9 +19,15 @@ This is the maintained v0.1.0 execution sequence. Deliver complete, auditable bu
 - [x] Establish Dev Container and isolated PostgreSQL Compose services.
 - [x] Separate admin, runtime, migration and outbox-worker database identities.
 - [x] Retain Alembic as the only migration authority.
-- [ ] Pass exact-head Dev Container bootstrap, Compose validation and Rust/PostgreSQL qualification. Blocked locally — no Docker/Postgres available; runs on GitHub-hosted CI via `arima-core-qualification.yml`.
+- [ ] Pass exact-head Dev Container bootstrap, Compose validation and Rust/PostgreSQL qualification. Partly run locally on 2027-01-01 (see below); Dev Container bootstrap and Compose stack smoke were not run, and exact-head qualification stays with `arima-core-qualification.yml`.
 - [ ] Verify all required CI jobs start and finish on the same exact PR head; distinguish skipped, queued, startup-failed and passed states. Not done — requires CI run on this branch's exact head.
 - [ ] Complete independent security/domain/accounting review of the current implementation head. Not obtained.
+
+**Local check, 2027-01-01, code at `2d28f4a` (not CI evidence):** host bootstrap with Compose PostgreSQL and Rust 1.100.1.
+- Passed: `cargo fmt --check`, Clippy with warnings denied, `cargo test` (128 tests), release builds of `arima-api` and `outbox-worker`, Ruff, pytest (154 tests).
+- Passed: Alembic upgrade to `0038_erp_crm_mfg_ext`, runtime security and RLS SQL checks, outbox worker (on an emptied queue), dead-letter requeue and idempotency retention scripts, OpenAPI coverage and validation, release metadata.
+- Not run: Dev Container bootstrap, migration downgrade/upgrade chain, container image builds, image scans, Redis qualification.
+- Rust steps ran with one build job and no debug symbols because the machine has 2 GB of memory.
 
 **Implementation note:** items 1–4 verified (toolchain pinned, Compose stack defined, role bootstrap SQL present, Alembic lineage single-head). Items 5–7 require CI/PostgreSQL and independent review. Full roadmap completion still requires exact-head CI qualification per the roadmap rule that code presence alone doesn't complete a capability.
 
@@ -95,7 +101,7 @@ This is the maintained v0.1.0 execution sequence. Deliver complete, auditable bu
 
 ## Phase 6 — Staging and release qualification
 
-- [ ] Complete OpenAPI/RestAPI/Webhook contract coverage implementation and documented compatibility behavior and Execution tasks (OpenAPI 3.1 structural validator and method+path coverage exist; full request/response schemas, handler-shape parity tests and receiver contract fixture are tracked separately). `scripts/qualification/check-openapi-coverage.sh` and `validate-openapi.py` exist and can run locally without a database; not yet executed as part of a qualification run on this branch.
+- [ ] Complete OpenAPI/RestAPI/Webhook contract coverage implementation and documented compatibility behavior and Execution tasks (OpenAPI 3.1 structural validator and method+path coverage exist; full request/response schemas, handler-shape parity tests and receiver contract fixture are tracked separately). `scripts/qualification/check-openapi-coverage.sh` and `validate-openapi.py` passed locally on 2027-01-01 at `2d28f4a`; full schema and parity coverage remain open.
 - [ ] Run end-to-end workflows across procurement, inventory, sales/returns, POS, payment settlement and finance close. Not done — requires PostgreSQL and CI.
 - [ ] Establish production-relevant telemetry, audit review, security tests and load baselines. Not implemented.
 - [ ] Provision isolated staging only after the runtime and hosting topology are approved. Blocked — phase 7 provisioning awaiting owner inputs (`.ship/state.yml`).
@@ -103,7 +109,7 @@ This is the maintained v0.1.0 execution sequence. Deliver complete, auditable bu
 - [ ] Obtain independent security, domain and accounting approval. Not obtained.
 - [ ] Approve production cutover separately; retain the deployment rollback path until acceptance. Not approved.
 
-**Implementation note:** Phase 6 is blocked on CI qualification (no local Docker/Postgres) and staging provisioning (phase 7, owner-gated). OpenAPI coverage scripts exist locally but have not been run against this branch's exact head. Per the roadmap rule, code presence alone doesn't complete a capability.
+**Implementation note:** Phase 6 is blocked on exact-head CI qualification and staging provisioning (phase 7, owner-gated). Per the roadmap rule, code presence alone doesn't complete a capability.
 
 **Exit gate:** signed release evidence for exact artifact digests, schema state, security posture, restore results, rollback and operational ownership.
 

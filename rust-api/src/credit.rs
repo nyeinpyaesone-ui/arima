@@ -297,6 +297,7 @@ mod tests {
         let app = Router::new()
             .merge(routes())
             .merge(crate::commerce::routes())
+            .merge(crate::sales_crm::routes())
             .merge(crate::finance_ops::routes())
             .with_state(AppState {
                 database: Some(runtime.clone()),
@@ -541,6 +542,7 @@ mod tests {
         let app = Router::new()
             .merge(routes())
             .merge(crate::commerce::routes())
+            .merge(crate::sales_crm::routes())
             .with_state(AppState {
                 database: Some(runtime.clone()),
                 ..AppState::default()

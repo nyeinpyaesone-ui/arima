@@ -2652,6 +2652,12 @@ paths:
       responses:
         '200':
           description: Successful response.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/GoodsReceiptLineResponse'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -2689,6 +2695,12 @@ paths:
       responses:
         '200':
           description: Successful response.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/PurchaseOrderLineResponse'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -2708,6 +2720,10 @@ paths:
       responses:
         '200':
           description: Purchase order with its lines.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PurchaseOrderDetailResponse'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -4464,6 +4480,22 @@ components:
           format: 'uuid'
         quantity:
           $ref: '#/components/schemas/DecimalString'
+        uom_id:
+          type: 'string'
+          format: 'uuid'
+          description: Unit of measure for received quantity (defaults to PO line UOM if omitted)
+        lot_number:
+          type: [string, 'null']
+          maxLength: 64
+          description: Lot/batch number for traceability
+        serial_number:
+          type: [string, 'null']
+          maxLength: 128
+          description: Serial number for unique item tracking
+        expiry_date:
+          type: [string, 'null']
+          format: date
+          description: Expiry date for perishable items
     GoodsReceiptCreateRequest:
       type: 'object'
       additionalProperties: false
@@ -4493,6 +4525,10 @@ components:
           $ref: '#/components/schemas/DecimalString'
         unit_price:
           $ref: '#/components/schemas/DecimalString'
+        uom_id:
+          type: 'string'
+          format: 'uuid'
+          description: Unit of measure for this line (defaults to item's base_uom if omitted)
     PurchaseOrderCreateRequest:
       type: 'object'
       additionalProperties: false
@@ -4523,6 +4559,87 @@ components:
           type: [string, 'null']
         tax_identifier:
           type: [string, 'null']
+    PurchaseOrderLineResponse:
+      type: 'object'
+      additionalProperties: false
+      properties:
+        id:
+          type: 'string'
+          format: 'uuid'
+        line_number:
+          type: integer
+        item_id:
+          type: 'string'
+          format: 'uuid'
+        description:
+          type: 'string'
+        quantity_ordered:
+          $ref: '#/components/schemas/DecimalString'
+        quantity_received:
+          $ref: '#/components/schemas/DecimalString'
+        unit_price:
+          $ref: '#/components/schemas/DecimalString'
+        uom_id:
+          type: 'string'
+          format: 'uuid'
+        uom_code:
+          type: 'string'
+    GoodsReceiptLineResponse:
+      type: 'object'
+      additionalProperties: false
+      properties:
+        id:
+          type: 'string'
+          format: 'uuid'
+        purchase_order_line_id:
+          type: 'string'
+          format: 'uuid'
+        warehouse_id:
+          type: 'string'
+          format: 'uuid'
+        item_id:
+          type: 'string'
+          format: 'uuid'
+        quantity:
+          $ref: '#/components/schemas/DecimalString'
+        uom_id:
+          type: 'string'
+          format: 'uuid'
+        uom_code:
+          type: 'string'
+        lot_number:
+          type: [string, 'null']
+        serial_number:
+          type: [string, 'null']
+        expiry_date:
+          type: [string, 'null']
+          format: date
+        stock_movement_id:
+          type: 'string'
+          format: 'uuid'
+    PurchaseOrderDetailResponse:
+      type: 'object'
+      additionalProperties: false
+      properties:
+        id:
+          type: 'string'
+          format: 'uuid'
+        order_number:
+          type: 'string'
+        supplier_id:
+          type: 'string'
+          format: 'uuid'
+        currency:
+          type: 'string'
+        status:
+          type: 'string'
+        created_at:
+          type: 'string'
+          format: date-time
+        lines:
+          type: array
+          items:
+            $ref: '#/components/schemas/PurchaseOrderLineResponse'
     SalesOrderLineCreateRequest:
       type: 'object'
       additionalProperties: false

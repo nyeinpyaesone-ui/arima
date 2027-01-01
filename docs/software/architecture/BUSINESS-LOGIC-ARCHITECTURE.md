@@ -40,7 +40,7 @@ The fourteen modules own the files, tables, permissions, events and tests listed
 | Finance | `finance.rs`, `finance_ops.rs`, `finance_integrity.rs`, `invoice_posting.rs`, `settlement.rs`, `treasury.rs`, `budget.rs`, `collections.rs`, `credit.rs`, `ap_payment_controls.rs`, `supplier_advances.rs`, `finance_reports.rs`, `finance_statement_reports.rs` | 26 tables (GL, periods, AP/AR, advances, receipts/payments, bank reconciliation, budgets/encumbrances, dunning, AP controls) | GL, AP/AR posting, settlement, treasury, budget, aging/statements; no fixed assets, tax engine, FX policy, credit notes/refunds. |
 | Sales | `commerce.rs`, `fulfillment/shipment.rs`, `fulfillment/returns.rs`, `finance_ops.rs`, `invoice_posting.rs` | 8: orders, order lines, invoices, invoice lines, shipments, shipment lines, returns, return lines | Order/invoice capture, confirm, shipment/return posting; no quotes, pricing engine or credit notes; calls inventory tables directly. |
 | Procurement | `procurement/mod.rs`, `suppliers.rs`, `purchase_orders.rs`, `goods_receipts.rs` | 7: suppliers, POs/lines, goods receipts/lines, purchase returns/lines | Supplier/PO/approval/receipt/return paths; no EDI/ASN or supplier portal. |
-| Inventory | `inventory.rs`, `stock_ops.rs` | 10: items, balances, movements, reservations, adjustments/lines, cycle counts/lines, UOM, UOM conversions | Items, receipts/issues, reservations, movements, adjustments, transfers, cycle counts, UOM, reconciliation repair; no costing/valuation policy or demand planning. |
+| Inventory | `inventory.rs`, `inventory/uom.rs`, `stock_ops.rs` | 10: items, balances, movements, reservations, adjustments/lines, cycle counts/lines, UOM, UOM conversions | Items, receipts/issues, reservations, movements, adjustments, transfers, cycle counts, UOM, reconciliation repair; no costing/valuation policy or demand planning. |
 | Warehouse | `org_inventory_setup.rs`, `inventory.rs`, `stock_ops.rs`, `operations.rs` | 3: `warehouses`, `stock_transfers`, `stock_transfer_lines` | Warehouse master, branch assignment and transfers; no bins/locations, picking or wave planning. |
 | POS | `pos.rs`, `pos_close.rs` | 6: registers, sessions, sales/lines, tenders, cash movements | Draft/tender capture, exact-tender checkout with stock issue, session close; external payment authorization/refunds/receipts absent. |
 | Manufacturing | `erp_extensions.rs`, `manufacturing.rs` | 5: BOMs/lines, work orders, production runs, machine status events | BOM create/activate, work-order create/release, production run/machine status records; no completion, material consumption, QC, costing or maintenance. |
@@ -96,7 +96,7 @@ deployment boundary.
 | Module/table ownership index | Documented in `module-ownership.md` (no schema change) |
 | Separate frontend container | Landed via PR #183 / ADR-017; development deployment blocked only by Railway free-plan service limit |
 | Versioned `.v1` event registry + alias-only compatibility | Implementation exists on a separate unmerged branch; not on `origin/main` |
-| Module-owned application interfaces for cross-module writes | Not started; tracked per module in `module-ownership.md` |
+| Module-owned application interfaces for cross-module writes | Inventory stock-movement interface started (record_stock_movement in `inventory/stock_movements.rs`; callers rewired in shipment/returns/procurement/pos); pending: adjustment, pos_close, residual callers |
 | Cargo workspace split by bounded context | Not started; requires its own plan and remote qualification |
 
 ## Verification

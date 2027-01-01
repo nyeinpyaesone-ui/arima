@@ -11,6 +11,7 @@ use uuid::Uuid;
 use crate::{AppState, domain};
 
 use super::ShipmentInput;
+use crate::inventory::stock_movements::{NewStockMovement, record_stock_movement};
 use crate::validation::positive_decimal;
 
 pub(super) async fn list_shipments(State(s): State<AppState>, h: HeaderMap) -> Response {
@@ -197,6 +198,7 @@ pub(super) async fn post_shipment(
     if lines.is_empty() {
         return domain::error_response(StatusCode::CONFLICT, "shipment has no lines");
     }
+    let shipment_source = id.to_string();
     for line in &lines {
         let line_id: Uuid = line.get("id");
         let order_line: Uuid = line.get("sales_order_line_id");
@@ -210,10 +212,24 @@ pub(super) async fn post_shipment(
                 "shipment exceeds remaining sales order quantity or item does not match",
             );
         }
-        let movement=sqlx::query("INSERT INTO stock_movements(id,tenant_id,warehouse_id,item_id,movement_type,direction,quantity,source_type,source_id,created_by) VALUES($1,$2,$3,$4,'ISSUE','OUT',$5::numeric,'SALES_SHIPMENT',$6,$7) RETURNING id")
-   .bind(Uuid::new_v4()).bind(p.tenant_id).bind(warehouse).bind(item).bind(&amount).bind(id.to_string()).bind(p.user_id).fetch_one(&mut *tx).await;
+        let movement = record_stock_movement(
+            &mut tx,
+            p.tenant_id,
+            NewStockMovement {
+                warehouse_id: warehouse,
+                item_id: item,
+                movement_type: "ISSUE",
+                direction: "OUT",
+                quantity: &amount,
+                unit_cost: None,
+                source_type: Some("SALES_SHIPMENT"),
+                source_id: Some(&shipment_source),
+                created_by: p.user_id,
+            },
+        )
+        .await;
         let movement_id: Uuid = match movement {
-            Ok(r) => r.get("id"),
+            Ok(id) => id,
             Err(_) => {
                 return domain::error_response(
                     StatusCode::CONFLICT,

@@ -138,4 +138,8 @@ if psql "$ARIMA_OUTBOX_DATABASE_URL" --no-psqlrc --quiet --command 'SELECT count
   exit 1
 fi
 
+# Leave the database clean so the exact qualification chain is repeatable.
+psql "$ARIMA_DB_ADMIN_URL" --no-psqlrc --quiet --set ON_ERROR_STOP=1 \
+  --command "DELETE FROM integration_outbox WHERE tenant_id = '${tenant_id}'::uuid; DELETE FROM integration_outbox_tenants WHERE tenant_id = '${tenant_id}'::uuid; DELETE FROM tenants WHERE id = '${tenant_id}'::uuid;" >/dev/null
+
 echo "Outbox worker qualification passed: tenant isolation, lease expiry/fencing, bounded retry, dead-lettering, acknowledgement and concurrent claims."

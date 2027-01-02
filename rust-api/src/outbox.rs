@@ -56,11 +56,6 @@ pub(crate) async fn emit(
     )
     .await
 }
-        aggregate_id,
-        payload,
-    )
-    .await
-}
 
 #[cfg(test)]
 mod tests {

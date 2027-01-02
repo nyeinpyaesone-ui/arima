@@ -529,3 +529,1150 @@ async fn post_invoice(
     }
     (StatusCode::OK, Json(body)).into_response()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test_support::{connect_pools, seed_identity, send_json};
+    use axum::http::Method;
+    use serde_json::json;
+    use sqlx::PgPool;
+
+    struct SalesFixture {
+        tenant: Uuid,
+        user: Uuid,
+        period: Uuid,
+        customer: Uuid,
+        item: Uuid,
+        ar: Uuid,
+        revenue: Uuid,
+        tax: Uuid,
+        expense: Uuid,
+    }
+
+    struct SupplierFixture {
+        tenant: Uuid,
+        user: Uuid,
+        period: Uuid,
+        supplier: Uuid,
+        item: Uuid,
+        expense: Uuid,
+        tax_asset: Uuid,
+        ap: Uuid,
+    }
+
+    struct SupplierDraft<'a> {
+        po_id: Option<Uuid>,
+        number: &'a str,
+        subtotal: &'a str,
+        tax: &'a str,
+        lines: &'a [(Uuid, Option<Uuid>, &'a str, &'a str)],
+    }
+
+    async fn seed_account(
+        admin: &PgPool,
+        tenant: Uuid,
+        code: &str,
+        account_type: &str,
+        normal_balance: &str,
+        is_active: bool,
+    ) -> Uuid {
+        sqlx::query_scalar::<_, Uuid>(
+            "INSERT INTO accounts(id,tenant_id,code,name,account_type,normal_balance,is_active) \
+             VALUES($1,$2,$3,$3,$4,$5,$6) RETURNING id",
+        )
+        .bind(Uuid::new_v4())
+        .bind(tenant)
+        .bind(code)
+        .bind(account_type)
+        .bind(normal_balance)
+        .bind(is_active)
+        .fetch_one(admin)
+        .await
+        .expect("seed ledger account")
+    }
+
+    async fn seed_period(
+        admin: &PgPool,
+        tenant: Uuid,
+        starts_on: &str,
+        ends_on: &str,
+        status: &str,
+    ) -> Uuid {
+        sqlx::query_scalar::<_, Uuid>(
+            "INSERT INTO accounting_periods(id,tenant_id,name,starts_on,ends_on,status) \
+             VALUES($1,$2,'Test Period',$3::date,$4::date,$5) RETURNING id",
+        )
+        .bind(Uuid::new_v4())
+        .bind(tenant)
+        .bind(starts_on)
+        .bind(ends_on)
+        .bind(status)
+        .fetch_one(admin)
+        .await
+        .expect("seed accounting period")
+    }
+
+    async fn seed_sales_fixture(
+        admin: &PgPool,
+        tenant: Uuid,
+        user: Uuid,
+        period_status: &str,
+    ) -> SalesFixture {
+        let period = seed_period(admin, tenant, "2027-01-01", "2027-12-31", period_status).await;
+        let customer = sqlx::query_scalar::<_, Uuid>(
+            "INSERT INTO customers(id,tenant_id,code,name) VALUES($1,$2,'CUST-1','Customer One') RETURNING id",
+        )
+        .bind(Uuid::new_v4())
+        .bind(tenant)
+        .fetch_one(admin)
+        .await
+        .expect("seed customer");
+        let item = sqlx::query_scalar::<_, Uuid>(
+            "INSERT INTO inventory_items(id,tenant_id,sku,name,base_uom) VALUES($1,$2,'SKU-1','Item One','EA') RETURNING id",
+        )
+        .bind(Uuid::new_v4())
+        .bind(tenant)
+        .fetch_one(admin)
+        .await
+        .expect("seed inventory item");
+        let ar = seed_account(admin, tenant, "1100", "ASSET", "DEBIT", true).await;
+        let revenue = seed_account(admin, tenant, "4000", "REVENUE", "CREDIT", true).await;
+        let tax = seed_account(admin, tenant, "2100", "LIABILITY", "CREDIT", true).await;
+        let expense = seed_account(admin, tenant, "5000", "EXPENSE", "DEBIT", true).await;
+        SalesFixture {
+            tenant,
+            user,
+            period,
+            customer,
+            item,
+            ar,
+            revenue,
+            tax,
+            expense,
+        }
+    }
+
+    async fn seed_supplier_fixture(admin: &PgPool, tenant: Uuid, user: Uuid) -> SupplierFixture {
+        let period = seed_period(admin, tenant, "2027-01-01", "2027-12-31", "OPEN").await;
+        let supplier = sqlx::query_scalar::<_, Uuid>(
+            "INSERT INTO suppliers(id,tenant_id,code,name) VALUES($1,$2,'SUP-1','Supplier One') RETURNING id",
+        )
+        .bind(Uuid::new_v4())
+        .bind(tenant)
+        .fetch_one(admin)
+        .await
+        .expect("seed supplier");
+        let item = sqlx::query_scalar::<_, Uuid>(
+            "INSERT INTO inventory_items(id,tenant_id,sku,name,base_uom) VALUES($1,$2,'SKU-S1','Stock Item','EA') RETURNING id",
+        )
+        .bind(Uuid::new_v4())
+        .bind(tenant)
+        .fetch_one(admin)
+        .await
+        .expect("seed supplier item");
+        let expense = seed_account(admin, tenant, "5000", "EXPENSE", "DEBIT", true).await;
+        let tax_asset = seed_account(admin, tenant, "1300", "ASSET", "DEBIT", true).await;
+        let ap = seed_account(admin, tenant, "2000", "LIABILITY", "CREDIT", true).await;
+        SupplierFixture {
+            tenant,
+            user,
+            period,
+            supplier,
+            item,
+            expense,
+            tax_asset,
+            ap,
+        }
+    }
+
+    async fn seed_sales_draft(
+        admin: &PgPool,
+        ctx: &SalesFixture,
+        number: &str,
+        subtotal: &str,
+        tax: &str,
+        lines: &[(i32, &str, &str)],
+    ) -> Uuid {
+        let id = Uuid::new_v4();
+        sqlx::query(
+            "INSERT INTO sales_invoices(id,tenant_id,customer_id,invoice_number,subtotal,tax_amount,total_amount,created_by) \
+             VALUES($1,$2,$3,$4,$5::numeric,$6::numeric,$5::numeric+$6::numeric,$7)",
+        )
+        .bind(id)
+        .bind(ctx.tenant)
+        .bind(ctx.customer)
+        .bind(number)
+        .bind(subtotal)
+        .bind(tax)
+        .bind(ctx.user)
+        .execute(admin)
+        .await
+        .expect("seed draft sales invoice header");
+        for &(line_number, quantity, unit_price) in lines {
+            sqlx::query(
+                "INSERT INTO sales_invoice_lines(id,tenant_id,invoice_id,line_number,item_id,quantity,unit_price,line_total) \
+                 VALUES($1,$2,$3,$4,$5,$6::numeric,$7::numeric,$6::numeric*$7::numeric)",
+            )
+            .bind(Uuid::new_v4())
+            .bind(ctx.tenant)
+            .bind(id)
+            .bind(line_number)
+            .bind(ctx.item)
+            .bind(quantity)
+            .bind(unit_price)
+            .execute(admin)
+            .await
+            .expect("seed draft sales invoice line");
+        }
+        id
+    }
+
+    async fn seed_po(admin: &PgPool, ctx: &SupplierFixture, order_number: &str) -> Uuid {
+        sqlx::query_scalar::<_, Uuid>(
+            "INSERT INTO purchase_orders(id,tenant_id,supplier_id,order_number,currency,status,created_by) \
+             VALUES($1,$2,$3,$4,'MMK','APPROVED',$5) RETURNING id",
+        )
+        .bind(Uuid::new_v4())
+        .bind(ctx.tenant)
+        .bind(ctx.supplier)
+        .bind(order_number)
+        .bind(ctx.user)
+        .fetch_one(admin)
+        .await
+        .expect("seed approved purchase order")
+    }
+
+    async fn seed_po_line(
+        admin: &PgPool,
+        ctx: &SupplierFixture,
+        po_id: Uuid,
+        received: &str,
+        price: &str,
+    ) -> Uuid {
+        sqlx::query_scalar::<_, Uuid>(
+            "INSERT INTO purchase_order_lines(id,tenant_id,purchase_order_id,line_number,item_id,quantity_ordered,quantity_received,unit_price) \
+             VALUES($1,$2,$3,1,$4,GREATEST($5::numeric,10::numeric),$5::numeric,$6::numeric) RETURNING id",
+        )
+        .bind(Uuid::new_v4())
+        .bind(ctx.tenant)
+        .bind(po_id)
+        .bind(ctx.item)
+        .bind(received)
+        .bind(price)
+        .fetch_one(admin)
+        .await
+        .expect("seed purchase order line")
+    }
+
+    async fn seed_supplier_draft(
+        admin: &PgPool,
+        ctx: &SupplierFixture,
+        draft: &SupplierDraft<'_>,
+    ) -> Uuid {
+        let id = Uuid::new_v4();
+        sqlx::query(
+            "INSERT INTO supplier_invoices(id,tenant_id,supplier_id,purchase_order_id,invoice_number,subtotal,tax_amount,total_amount,created_by) \
+             VALUES($1,$2,$3,$4,$5,$6::numeric,$7::numeric,$6::numeric+$7::numeric,$8)",
+        )
+        .bind(id)
+        .bind(ctx.tenant)
+        .bind(ctx.supplier)
+        .bind(draft.po_id)
+        .bind(draft.number)
+        .bind(draft.subtotal)
+        .bind(draft.tax)
+        .bind(ctx.user)
+        .execute(admin)
+        .await
+        .expect("seed draft supplier invoice header");
+        for (index, &(item_id, po_line_id, quantity, unit_price)) in draft.lines.iter().enumerate() {
+            sqlx::query(
+                "INSERT INTO supplier_invoice_lines(id,tenant_id,invoice_id,line_number,item_id,purchase_order_line_id,quantity,unit_price,line_total) \
+                 VALUES($1,$2,$3,$4,$5,$6,$7::numeric,$8::numeric,$7::numeric*$8::numeric)",
+            )
+            .bind(Uuid::new_v4())
+            .bind(ctx.tenant)
+            .bind(id)
+            .bind((index + 1) as i32)
+            .bind(item_id)
+            .bind(po_line_id)
+            .bind(quantity)
+            .bind(unit_price)
+            .execute(admin)
+            .await
+            .expect("seed draft supplier invoice line");
+        }
+        id
+    }
+
+    fn post_body(period: Uuid, date: &str, debit: Uuid, credit: Uuid, tax: Option<Uuid>) -> Value {
+        json!({
+            "period_id": period,
+            "effective_date": date,
+            "debit_account_id": debit,
+            "credit_account_id": credit,
+            "tax_account_id": tax
+        })
+    }
+
+    async fn invoice_state(
+        admin: &PgPool,
+        tenant: Uuid,
+        id: Uuid,
+        sales: bool,
+    ) -> (String, Option<Uuid>) {
+        if sales {
+            sqlx::query_as(
+                "SELECT status,posted_journal_id FROM sales_invoices WHERE tenant_id=$1 AND id=$2",
+            )
+            .bind(tenant)
+            .bind(id)
+            .fetch_one(admin)
+            .await
+            .expect("read sales invoice state")
+        } else {
+            sqlx::query_as(
+                "SELECT status,posted_journal_id FROM supplier_invoices WHERE tenant_id=$1 AND id=$2",
+            )
+            .bind(tenant)
+            .bind(id)
+            .fetch_one(admin)
+            .await
+            .expect("read supplier invoice state")
+        }
+    }
+
+    async fn journal_count(admin: &PgPool, tenant: Uuid) -> i64 {
+        sqlx::query_scalar::<_, i64>(
+            "SELECT COUNT(*)::bigint FROM journal_entries WHERE tenant_id=$1",
+        )
+        .bind(tenant)
+        .fetch_one(admin)
+        .await
+        .expect("count tenant journals")
+    }
+
+    async fn posting_audit_count(admin: &PgPool, tenant: Uuid, entity_type: &str) -> i64 {
+        sqlx::query_scalar::<_, i64>(
+            "SELECT COUNT(*)::bigint FROM audit_events WHERE tenant_id=$1 AND action='invoice.posted' AND entity_type=$2",
+        )
+        .bind(tenant)
+        .bind(entity_type)
+        .fetch_one(admin)
+        .await
+        .expect("count invoice posting audit events")
+    }
+
+    async fn idempotency_count(admin: &PgPool, tenant: Uuid) -> i64 {
+        sqlx::query_scalar::<_, i64>(
+            "SELECT COUNT(*)::bigint FROM idempotency_keys WHERE tenant_id=$1",
+        )
+        .bind(tenant)
+        .fetch_one(admin)
+        .await
+        .expect("count tenant idempotency keys")
+    }
+
+    fn assert_error(status: StatusCode, body: &Value, expected: StatusCode, detail: &str) {
+        assert_eq!(status, expected, "unexpected status for detail {detail}: {body}");
+        assert_eq!(body["detail"], json!(detail), "unexpected error body: {body}");
+    }
+
+    #[tokio::test]
+    async fn sales_invoice_posting_creates_exact_balanced_journal_and_is_idempotent() {
+        let _guard = crate::auth::TEST_AUTH_ENV_LOCK.lock().await;
+        let (admin, runtime) = connect_pools().await;
+        let who = seed_identity(&admin, "inv-post-ok", &["sales.invoices.post"]).await;
+        let ctx = seed_sales_fixture(&admin, who.tenant, who.user, "OPEN").await;
+        let app = Router::new()
+            .nest("/api/v1", routes())
+            .with_state(AppState {
+                database: Some(runtime.clone()),
+                ..AppState::default()
+            });
+
+        crate::auth::test_select_issuer(&who.issuer).await;
+        let inv = seed_sales_draft(
+            &admin,
+            &ctx,
+            "SI-1001",
+            "1000.00",
+            "130.00",
+            &[(1, "2", "300"), (2, "1", "400")],
+        )
+        .await;
+        let uri = format!("/api/v1/sales/invoices/{inv}/post");
+        let good = post_body(ctx.period, "2027-03-15", ctx.ar, ctx.revenue, Some(ctx.tax));
+
+        let (status, body) =
+            send_json(&app, Method::POST, &uri, &who.token, None, Some(good.clone())).await;
+        assert_error(
+            status,
+            &body,
+            StatusCode::BAD_REQUEST,
+            "valid Idempotency-Key required",
+        );
+        let (status, body) = send_json(
+            &app,
+            Method::POST,
+            &uri,
+            &who.token,
+            Some("short"),
+            Some(good.clone()),
+        )
+        .await;
+        assert_error(
+            status,
+            &body,
+            StatusCode::BAD_REQUEST,
+            "valid Idempotency-Key required",
+        );
+
+        let (status, body) = send_json(
+            &app,
+            Method::POST,
+            &uri,
+            &who.token,
+            Some("inv-key-bad-date"),
+            Some(post_body(
+                ctx.period,
+                "2027-3-5",
+                ctx.ar,
+                ctx.revenue,
+                Some(ctx.tax),
+            )),
+        )
+        .await;
+        assert_error(
+            status,
+            &body,
+            StatusCode::BAD_REQUEST,
+            "effective_date must use YYYY-MM-DD",
+        );
+
+        let (status, body) = send_json(
+            &app,
+            Method::POST,
+            &uri,
+            &who.token,
+            Some("inv-key-no-period"),
+            Some(post_body(
+                Uuid::new_v4(),
+                "2027-03-15",
+                ctx.ar,
+                ctx.revenue,
+                Some(ctx.tax),
+            )),
+        )
+        .await;
+        assert_error(
+            status,
+            &body,
+            StatusCode::NOT_FOUND,
+            "accounting period not found",
+        );
+
+        let (status, body) = send_json(
+            &app,
+            Method::POST,
+            &uri,
+            &who.token,
+            Some("inv-key-date-oob"),
+            Some(post_body(
+                ctx.period,
+                "2028-01-10",
+                ctx.ar,
+                ctx.revenue,
+                Some(ctx.tax),
+            )),
+        )
+        .await;
+        assert_error(
+            status,
+            &body,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "accounting period is closed or date is outside period",
+        );
+
+        let (status, body) = send_json(
+            &app,
+            Method::POST,
+            &uri,
+            &who.token,
+            Some("inv-key-no-tax"),
+            Some(post_body(ctx.period, "2027-03-15", ctx.ar, ctx.revenue, None)),
+        )
+        .await;
+        assert_error(
+            status,
+            &body,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "tax account is required when tax amount is positive",
+        );
+
+        for (key, debit, credit, tax) in [
+            ("inv-key-dup-acct", ctx.ar, ctx.ar, Some(ctx.tax)),
+            ("inv-key-wrong-rev", ctx.ar, ctx.expense, Some(ctx.tax)),
+            ("inv-key-tax-dup", ctx.ar, ctx.revenue, Some(ctx.ar)),
+            ("inv-key-bad-tax-type", ctx.ar, ctx.revenue, Some(ctx.expense)),
+        ] {
+            let (status, body) = send_json(
+                &app,
+                Method::POST,
+                &uri,
+                &who.token,
+                Some(key),
+                Some(post_body(ctx.period, "2027-03-15", debit, credit, tax)),
+            )
+            .await;
+            assert_error(
+                status,
+                &body,
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "ledger accounts are inactive, duplicated, or have incompatible account types",
+            );
+        }
+
+        let (status, body) = send_json(
+            &app,
+            Method::POST,
+            &format!("/api/v1/sales/invoices/{}/post", Uuid::new_v4()),
+            &who.token,
+            Some("inv-key-no-invoice"),
+            Some(good.clone()),
+        )
+        .await;
+        assert_error(status, &body, StatusCode::NOT_FOUND, "invoice not found");
+
+        // Every rejected attempt rolled back: no journal, audit row, idempotency claim, or state change.
+        assert_eq!(
+            invoice_state(&admin, who.tenant, inv, true).await,
+            ("DRAFT".to_owned(), None)
+        );
+        assert_eq!(journal_count(&admin, who.tenant).await, 0);
+        assert_eq!(posting_audit_count(&admin, who.tenant, "sales_invoice").await, 0);
+        assert_eq!(idempotency_count(&admin, who.tenant).await, 0);
+
+        let (status, posted) = send_json(
+            &app,
+            Method::POST,
+            &uri,
+            &who.token,
+            Some("inv-post-sales-001"),
+            Some(good.clone()),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "post failed: {posted}");
+        assert_eq!(posted["status"], json!("POSTED"));
+        assert_eq!(posted["invoice_id"], json!(inv));
+        assert_eq!(posted["total_amount"], json!("1130.0000"));
+        assert_eq!(posted["currency"], json!("MMK"));
+        let journal_number = posted["journal_number"]
+            .as_str()
+            .expect("journal number string");
+        assert!(journal_number.starts_with("AUTO-") && journal_number.len() == 37);
+        let journal_id = Uuid::parse_str(
+            posted["journal_id"]
+                .as_str()
+                .expect("journal id string"),
+        )
+        .expect("parse journal id");
+
+        assert_eq!(
+            invoice_state(&admin, who.tenant, inv, true).await,
+            ("POSTED".to_owned(), Some(journal_id))
+        );
+        let journal_row: (String, String, String, Uuid, bool) = sqlx::query_as(
+            "SELECT status,currency,effective_date::text,period_id,(posted_at IS NOT NULL) FROM journal_entries WHERE tenant_id=$1 AND id=$2",
+        )
+        .bind(who.tenant)
+        .bind(journal_id)
+        .fetch_one(&admin)
+        .await
+        .expect("read posted journal header");
+        assert_eq!(
+            journal_row,
+            (
+                "POSTED".to_owned(),
+                "MMK".to_owned(),
+                "2027-03-15".to_owned(),
+                ctx.period,
+                true
+            )
+        );
+        let lines: Vec<(i32, Uuid, String, String)> = sqlx::query_as(
+            "SELECT line_number,account_id,debit::text,credit::text FROM journal_lines WHERE tenant_id=$1 AND journal_id=$2 ORDER BY line_number",
+        )
+        .bind(who.tenant)
+        .bind(journal_id)
+        .fetch_all(&admin)
+        .await
+        .expect("read posted journal lines");
+        assert_eq!(
+            lines,
+            vec![
+                (1, ctx.ar, "1130.0000".to_owned(), "0.0000".to_owned()),
+                (2, ctx.revenue, "0.0000".to_owned(), "1000.0000".to_owned()),
+                (3, ctx.tax, "0.0000".to_owned(), "130.0000".to_owned()),
+            ]
+        );
+        let audit_match = sqlx::query_scalar::<_, i64>(
+            "SELECT COUNT(*)::bigint FROM audit_events WHERE tenant_id=$1 AND actor_user_id=$2 AND action='invoice.posted' AND entity_type='sales_invoice' AND entity_id=$3 AND event_data->>'journal_id'=$4",
+        )
+        .bind(who.tenant)
+        .bind(who.user)
+        .bind(inv.to_string())
+        .bind(journal_id.to_string())
+        .fetch_one(&admin)
+        .await
+        .expect("verify audit event payload");
+        assert_eq!(audit_match, 1);
+
+        // Exact replay returns the stored 200 body without writing a second journal or audit row.
+        let (status, replay) = send_json(
+            &app,
+            Method::POST,
+            &uri,
+            &who.token,
+            Some("inv-post-sales-001"),
+            Some(good.clone()),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(replay, posted);
+
+        let mut changed = good.clone();
+        changed["effective_date"] = json!("2027-03-16");
+        let (status, body) = send_json(
+            &app,
+            Method::POST,
+            &uri,
+            &who.token,
+            Some("inv-post-sales-001"),
+            Some(changed),
+        )
+        .await;
+        assert_error(status, &body, StatusCode::CONFLICT, "idempotency conflict");
+
+        let (status, body) = send_json(
+            &app,
+            Method::POST,
+            &uri,
+            &who.token,
+            Some("inv-post-sales-002"),
+            Some(good),
+        )
+        .await;
+        assert_error(
+            status,
+            &body,
+            StatusCode::CONFLICT,
+            "only an unposted draft invoice can be posted",
+        );
+
+        assert_eq!(journal_count(&admin, who.tenant).await, 1);
+        assert_eq!(posting_audit_count(&admin, who.tenant, "sales_invoice").await, 1);
+        assert_eq!(idempotency_count(&admin, who.tenant).await, 1);
+
+        who.finish().await;
+        admin.close().await;
+        runtime.close().await;
+    }
+
+    #[tokio::test]
+    async fn sales_invoice_posting_rejects_period_line_and_account_violations_atomically() {
+        let _guard = crate::auth::TEST_AUTH_ENV_LOCK.lock().await;
+        let (admin, runtime) = connect_pools().await;
+        let who = seed_identity(&admin, "inv-post-val", &["sales.invoices.post"]).await;
+        let closed_who = seed_identity(&admin, "inv-post-closed", &["sales.invoices.post"]).await;
+        let ctx = seed_sales_fixture(&admin, who.tenant, who.user, "OPEN").await;
+        let closed_ctx =
+            seed_sales_fixture(&admin, closed_who.tenant, closed_who.user, "CLOSED").await;
+        let inactive_rev =
+            seed_account(&admin, who.tenant, "4999", "REVENUE", "CREDIT", false).await;
+
+        let app = Router::new()
+            .nest("/api/v1", routes())
+            .with_state(AppState {
+                database: Some(runtime.clone()),
+                ..AppState::default()
+            });
+
+        crate::auth::test_select_issuer(&who.issuer).await;
+        let no_lines = seed_sales_draft(&admin, &ctx, "SI-NOLINE", "100", "0", &[]).await;
+        let short_lines =
+            seed_sales_draft(&admin, &ctx, "SI-SHORT", "100", "0", &[(1, "1", "90")]).await;
+        let zero_total =
+            seed_sales_draft(&admin, &ctx, "SI-ZERO", "0", "0", &[(1, "2", "0")]).await;
+        let clean = seed_sales_draft(
+            &admin,
+            &ctx,
+            "SI-CLEAN",
+            "200",
+            "0",
+            &[(1, "2", "100")],
+        )
+        .await;
+
+        for (invoice, key) in [(no_lines, "inv-val-nolines"), (short_lines, "inv-val-short")] {
+            let (status, body) = send_json(
+                &app,
+                Method::POST,
+                &format!("/api/v1/sales/invoices/{invoice}/post"),
+                &who.token,
+                Some(key),
+                Some(post_body(
+                    ctx.period,
+                    "2027-03-15",
+                    ctx.ar,
+                    ctx.revenue,
+                    None,
+                )),
+            )
+            .await;
+            assert_error(
+                status,
+                &body,
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "invoice lines must exist and sum exactly to the invoice subtotal",
+            );
+        }
+
+        let (status, body) = send_json(
+            &app,
+            Method::POST,
+            &format!("/api/v1/sales/invoices/{zero_total}/post"),
+            &who.token,
+            Some("inv-val-zero"),
+            Some(post_body(ctx.period, "2027-03-15", ctx.ar, ctx.revenue, None)),
+        )
+        .await;
+        assert_error(
+            status,
+            &body,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "invoice subtotal and tax must be non-negative and sum exactly to a positive total",
+        );
+
+        for (key, debit, credit) in [
+            ("inv-val-inactive", ctx.ar, inactive_rev),
+            ("inv-val-foreign-acct", closed_ctx.ar, ctx.revenue),
+        ] {
+            let (status, body) = send_json(
+                &app,
+                Method::POST,
+                &format!("/api/v1/sales/invoices/{clean}/post"),
+                &who.token,
+                Some(key),
+                Some(post_body(ctx.period, "2027-03-15", debit, credit, None)),
+            )
+            .await;
+            assert_error(
+                status,
+                &body,
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "ledger accounts are inactive, duplicated, or have incompatible account types",
+            );
+        }
+
+        // Another tenant's period is invisible (404, not usable).
+        let (status, body) = send_json(
+            &app,
+            Method::POST,
+            &format!("/api/v1/sales/invoices/{clean}/post"),
+            &who.token,
+            Some("inv-val-foreign-period"),
+            Some(post_body(
+                closed_ctx.period,
+                "2027-03-15",
+                ctx.ar,
+                ctx.revenue,
+                None,
+            )),
+        )
+        .await;
+        assert_error(
+            status,
+            &body,
+            StatusCode::NOT_FOUND,
+            "accounting period not found",
+        );
+
+        // Foreign invoice id is invisible under caller tenant scope.
+        let foreign_draft = seed_sales_draft(
+            &admin,
+            &closed_ctx,
+            "SI-FOREIGN",
+            "100",
+            "0",
+            &[(1, "1", "100")],
+        )
+        .await;
+        let (status, body) = send_json(
+            &app,
+            Method::POST,
+            &format!("/api/v1/sales/invoices/{foreign_draft}/post"),
+            &who.token,
+            Some("inv-val-foreign-inv"),
+            Some(post_body(ctx.period, "2027-03-15", ctx.ar, ctx.revenue, None)),
+        )
+        .await;
+        assert_error(status, &body, StatusCode::NOT_FOUND, "invoice not found");
+
+        // CLOSED period owned by the caller still rejects posting with 422.
+        let closed_draft = seed_sales_draft(
+            &admin,
+            &closed_ctx,
+            "SI-IN-CLOSED",
+            "100",
+            "0",
+            &[(1, "1", "100")],
+        )
+        .await;
+        crate::auth::test_select_issuer(&closed_who.issuer).await;
+        let (status, body) = send_json(
+            &app,
+            Method::POST,
+            &format!("/api/v1/sales/invoices/{closed_draft}/post"),
+            &closed_who.token,
+            Some("inv-val-closed-per"),
+            Some(post_body(
+                closed_ctx.period,
+                "2027-03-15",
+                closed_ctx.ar,
+                closed_ctx.revenue,
+                None,
+            )),
+        )
+        .await;
+        assert_error(
+            status,
+            &body,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "accounting period is closed or date is outside period",
+        );
+
+        for invoice in [no_lines, short_lines, zero_total, clean] {
+            assert_eq!(
+                invoice_state(&admin, who.tenant, invoice, true).await,
+                ("DRAFT".to_owned(), None)
+            );
+        }
+        assert_eq!(
+            invoice_state(&admin, closed_who.tenant, closed_draft, true).await,
+            ("DRAFT".to_owned(), None)
+        );
+        assert_eq!(journal_count(&admin, who.tenant).await, 0);
+        assert_eq!(journal_count(&admin, closed_who.tenant).await, 0);
+
+        who.finish().await;
+        closed_who.finish().await;
+        admin.close().await;
+        runtime.close().await;
+    }
+
+    #[tokio::test]
+    async fn supplier_invoice_three_way_match_enforces_price_and_cumulative_receipt_quantity() {
+        let _guard = crate::auth::TEST_AUTH_ENV_LOCK.lock().await;
+        let (admin, runtime) = connect_pools().await;
+        let who = seed_identity(
+            &admin,
+            "sup-match",
+            &["finance.supplier_invoices.post"],
+        )
+        .await;
+        let ctx = seed_supplier_fixture(&admin, who.tenant, who.user).await;
+
+        let po_full = seed_po(&admin, &ctx, "PO-100").await;
+        let line_full = seed_po_line(&admin, &ctx, po_full, "10", "50").await;
+        let po_partial = seed_po(&admin, &ctx, "PO-200").await;
+        let line_partial = seed_po_line(&admin, &ctx, po_partial, "4", "50").await;
+
+        let app = Router::new()
+            .nest("/api/v1", routes())
+            .with_state(AppState {
+                database: Some(runtime.clone()),
+                ..AppState::default()
+            });
+        crate::auth::test_select_issuer(&who.issuer).await;
+
+        let match_detail =
+            "supplier invoice failed PO, accepted-receipt, item, price or remaining-quantity matching";
+
+        // Unit price 55 differs from approved PO price 50 (no tolerance).
+        let price_draft = SupplierDraft {
+            po_id: Some(po_full),
+            number: "PI-PRICE",
+            subtotal: "110",
+            tax: "0",
+            lines: &[(ctx.item, Some(line_full), "2", "55")],
+        };
+        let price_inv = seed_supplier_draft(&admin, &ctx, &price_draft).await;
+        let (status, body) = send_json(
+            &app,
+            Method::POST,
+            &format!("/api/v1/finance/supplier-invoices/{price_inv}/post"),
+            &who.token,
+            Some("sup-price-0001"),
+            Some(post_body(ctx.period, "2027-05-10", ctx.expense, ctx.ap, None)),
+        )
+        .await;
+        assert_error(status, &body, StatusCode::UNPROCESSABLE_ENTITY, match_detail);
+
+        // Quantity 5 exceeds accepted receipt 4 on PO-200.
+        let over_qty = SupplierDraft {
+            po_id: Some(po_partial),
+            number: "PI-OVER-QTY",
+            subtotal: "250",
+            tax: "0",
+            lines: &[(ctx.item, Some(line_partial), "5", "50")],
+        };
+        let over_qty_inv = seed_supplier_draft(&admin, &ctx, &over_qty).await;
+        let (status, body) = send_json(
+            &app,
+            Method::POST,
+            &format!("/api/v1/finance/supplier-invoices/{over_qty_inv}/post"),
+            &who.token,
+            Some("sup-overqty-001"),
+            Some(post_body(ctx.period, "2027-05-10", ctx.expense, ctx.ap, None)),
+        )
+        .await;
+        assert_error(status, &body, StatusCode::UNPROCESSABLE_ENTITY, match_detail);
+
+        // A PO-backed invoice line missing purchase_order_line_id is rejected by three-way match.
+        let unmapped = SupplierDraft {
+            po_id: Some(po_full),
+            number: "PI-UNMAPPED",
+            subtotal: "50",
+            tax: "0",
+            lines: &[(ctx.item, None, "1", "50")],
+        };
+        let unmapped_inv = seed_supplier_draft(&admin, &ctx, &unmapped).await;
+        let (status, body) = send_json(
+            &app,
+            Method::POST,
+            &format!("/api/v1/finance/supplier-invoices/{unmapped_inv}/post"),
+            &who.token,
+            Some("sup-unmapped-01"),
+            Some(post_body(ctx.period, "2027-05-10", ctx.expense, ctx.ap, None)),
+        )
+        .await;
+        assert_error(status, &body, StatusCode::UNPROCESSABLE_ENTITY, match_detail);
+
+        // Cumulative receipt consumption: 10 received -> 6 posts, +5 fails, +4 posts, +1 fails.
+        // The failed 5-unit draft must NOT consume remaining PO capacity.
+        for (number, qty, subtotal, key, expected) in [
+            ("PI-CUM-A", "6", "300", "sup-cum-a-0001", StatusCode::OK),
+            (
+                "PI-CUM-B",
+                "5",
+                "250",
+                "sup-cum-b-0001",
+                StatusCode::UNPROCESSABLE_ENTITY,
+            ),
+            ("PI-CUM-C", "4", "200", "sup-cum-c-0001", StatusCode::OK),
+            (
+                "PI-CUM-D",
+                "1",
+                "50",
+                "sup-cum-d-0001",
+                StatusCode::UNPROCESSABLE_ENTITY,
+            ),
+        ] {
+            let draft = SupplierDraft {
+                po_id: Some(po_full),
+                number,
+                subtotal,
+                tax: "0",
+                lines: &[(ctx.item, Some(line_full), qty, "50")],
+            };
+            let invoice = seed_supplier_draft(&admin, &ctx, &draft).await;
+            let (status, body) = send_json(
+                &app,
+                Method::POST,
+                &format!("/api/v1/finance/supplier-invoices/{invoice}/post"),
+                &who.token,
+                Some(key),
+                Some(post_body(ctx.period, "2027-05-11", ctx.expense, ctx.ap, None)),
+            )
+            .await;
+            assert_eq!(status, expected, "unexpected status for {number}: {body}");
+            if expected == StatusCode::OK {
+                assert_eq!(body["status"], json!("POSTED"));
+                assert_eq!(body["total_amount"], json!(format!("{subtotal}.0000")));
+                if number == "PI-CUM-C" {
+                    let journal_id = Uuid::parse_str(
+                        body["journal_id"]
+                            .as_str()
+                            .expect("journal id string"),
+                    )
+                    .expect("parse journal id");
+                    let lines: Vec<(i32, Uuid, String, String)> = sqlx::query_as(
+                        "SELECT line_number,account_id,debit::text,credit::text FROM journal_lines WHERE tenant_id=$1 AND journal_id=$2 ORDER BY line_number",
+                    )
+                    .bind(who.tenant)
+                    .bind(journal_id)
+                    .fetch_all(&admin)
+                    .await
+                    .expect("read PI-CUM-C journal lines");
+                    assert_eq!(
+                        lines,
+                        vec![
+                            (1, ctx.expense, "200.0000".to_owned(), "0.0000".to_owned()),
+                            (2, ctx.ap, "0.0000".to_owned(), "200.0000".to_owned()),
+                        ]
+                    );
+                }
+            } else {
+                assert_error(status, &body, expected, match_detail);
+                assert_eq!(
+                    invoice_state(&admin, who.tenant, invoice, false).await,
+                    ("DRAFT".to_owned(), None)
+                );
+            }
+        }
+
+        for rejected in [price_inv, over_qty_inv, unmapped_inv] {
+            assert_eq!(
+                invoice_state(&admin, who.tenant, rejected, false).await,
+                ("DRAFT".to_owned(), None)
+            );
+        }
+        assert_eq!(journal_count(&admin, who.tenant).await, 2);
+        assert_eq!(
+            posting_audit_count(&admin, who.tenant, "supplier_invoice").await,
+            2
+        );
+
+        who.finish().await;
+        admin.close().await;
+        runtime.close().await;
+    }
+
+    #[tokio::test]
+    async fn supplier_invoice_non_po_tax_posting_uses_exact_tax_and_liability_lines() {
+        let _guard = crate::auth::TEST_AUTH_ENV_LOCK.lock().await;
+        let (admin, runtime) = connect_pools().await;
+        let who = seed_identity(
+            &admin,
+            "sup-nonpo",
+            &["finance.supplier_invoices.post"],
+        )
+        .await;
+        let denied = seed_identity(&admin, "sup-nonpo-denied", &[]).await;
+        let ctx = seed_supplier_fixture(&admin, who.tenant, who.user).await;
+        let other_liability =
+            seed_account(&admin, who.tenant, "2200", "LIABILITY", "CREDIT", true).await;
+
+        let draft = SupplierDraft {
+            po_id: None,
+            number: "PI-NONPO-TAX",
+            subtotal: "200",
+            tax: "20",
+            lines: &[(ctx.item, None, "2", "100")],
+        };
+        let invoice = seed_supplier_draft(&admin, &ctx, &draft).await;
+        let app = Router::new()
+            .nest("/api/v1", routes())
+            .with_state(AppState {
+                database: Some(runtime.clone()),
+                ..AppState::default()
+            });
+        let uri = format!("/api/v1/finance/supplier-invoices/{invoice}/post");
+
+        // Missing permission is denied before touching state (and warms `denied`'s JWKS server).
+        crate::auth::test_select_issuer(&denied.issuer).await;
+        let (status, body) = send_json(
+            &app,
+            Method::POST,
+            &uri,
+            &denied.token,
+            Some("sup-denied-0001"),
+            Some(post_body(
+                ctx.period,
+                "2027-04-10",
+                ctx.expense,
+                ctx.ap,
+                Some(ctx.tax_asset),
+            )),
+        )
+        .await;
+        assert_error(status, &body, StatusCode::FORBIDDEN, "authorization failed");
+
+        crate::auth::test_select_issuer(&who.issuer).await;
+        // Supplier input-tax account must be an ASSET account (LIABILITY is rejected).
+        let (status, body) = send_json(
+            &app,
+            Method::POST,
+            &uri,
+            &who.token,
+            Some("sup-wrong-tax-acct"),
+            Some(post_body(
+                ctx.period,
+                "2027-04-10",
+                ctx.expense,
+                ctx.ap,
+                Some(other_liability),
+            )),
+        )
+        .await;
+        assert_error(
+            status,
+            &body,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "ledger accounts are inactive, duplicated, or have incompatible account types",
+        );
+        assert_eq!(
+            invoice_state(&admin, who.tenant, invoice, false).await,
+            ("DRAFT".to_owned(), None)
+        );
+
+        let (status, posted) = send_json(
+            &app,
+            Method::POST,
+            &uri,
+            &who.token,
+            Some("sup-nonpo-tax-01"),
+            Some(post_body(
+                ctx.period,
+                "2027-04-10",
+                ctx.expense,
+                ctx.ap,
+                Some(ctx.tax_asset),
+            )),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "supplier post failed: {posted}");
+        assert_eq!(posted["total_amount"], json!("220.0000"));
+        let journal_id =
+            Uuid::parse_str(posted["journal_id"].as_str().expect("journal id string"))
+                .expect("parse journal id");
+        assert_eq!(
+            invoice_state(&admin, who.tenant, invoice, false).await,
+            ("POSTED".to_owned(), Some(journal_id))
+        );
+        let lines: Vec<(i32, Uuid, String, String)> = sqlx::query_as(
+            "SELECT line_number,account_id,debit::text,credit::text FROM journal_lines WHERE tenant_id=$1 AND journal_id=$2 ORDER BY line_number",
+        )
+        .bind(who.tenant)
+        .bind(journal_id)
+        .fetch_all(&admin)
+        .await
+        .expect("read supplier journal lines");
+        assert_eq!(
+            lines,
+            vec![
+                (1, ctx.expense, "200.0000".to_owned(), "0.0000".to_owned()),
+                (2, ctx.tax_asset, "20.0000".to_owned(), "0.0000".to_owned()),
+                (3, ctx.ap, "0.0000".to_owned(), "220.0000".to_owned()),
+            ]
+        );
+        assert_eq!(posting_audit_count(&admin, who.tenant, "supplier_invoice").await, 1);
+
+        who.finish().await;
+        denied.finish().await;
+        admin.close().await;
+        runtime.close().await;
+    }
+}

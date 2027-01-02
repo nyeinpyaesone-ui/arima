@@ -323,7 +323,7 @@ async fn record_attendance(
     };
     let id = Uuid::new_v4();
     let inserted = sqlx::query("INSERT INTO attendance_entries(id,tenant_id,employee_id,work_date,clock_in_at,clock_out_at,note,recorded_by) SELECT $1,$2,e.id,$4::date,$5::timestamptz,$6::timestamptz,$7,$8 FROM employees e WHERE e.tenant_id=$2 AND e.id=$3 AND e.employment_status='ACTIVE'")
-        .bind(id).bind(p.tenant_id).bind(&input.employee_id).bind(&input.work_date).bind(&input.clock_in_at)
+        .bind(id).bind(p.tenant_id).bind(input.employee_id).bind(&input.work_date).bind(&input.clock_in_at)
         .bind(input.clock_out_at.as_deref()).bind(input.note.as_deref().unwrap_or("")).bind(p.user_id).execute(&mut *tx).await;
     if inserted.is_err() || inserted.as_ref().is_ok_and(|r| r.rows_affected() != 1) {
         return domain::error_response(

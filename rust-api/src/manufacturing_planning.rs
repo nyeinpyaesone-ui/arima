@@ -232,9 +232,24 @@ async fn activate_bom(
         Err(e) => return e,
     };
     let body = json!({"bom_id":bom_id});
-    sqlx::query("UPDATE bills_of_material SET is_active=true WHERE id=$1 AND tenant_id=$2 RETURNING item_code")
-        .bind(bom_id).bind(p.tenant_id)
-        .fetch_optional(&mut *tx).await;
+    let activated =
+        sqlx::query("UPDATE bills_of_material SET is_active=true WHERE id=$1 AND tenant_id=$2")
+            .bind(bom_id)
+            .bind(p.tenant_id)
+            .execute(&mut *tx)
+            .await;
+    match activated {
+        Ok(result) if result.rows_affected() == 1 => {}
+        Ok(_) => {
+            return domain::error_response(StatusCode::CONFLICT, "BOM not found in this tenant");
+        }
+        Err(_) => {
+            return domain::error_response(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "BOM activation failed",
+            );
+        }
+    }
     if domain::audit(
         &mut tx,
         p.tenant_id,

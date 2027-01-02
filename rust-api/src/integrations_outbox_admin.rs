@@ -9,19 +9,11 @@ use axum::{
     http::{HeaderMap, StatusCode},
     routing::{get, post},
 };
-use serde::Serialize;
 use serde_json::{Value, json};
 use sqlx::Row;
 use uuid::Uuid;
 
 use crate::{AppState, domain};
-
-#[derive(Debug, Serialize)]
-struct ReplayDeadLetterRequest {
-    #[serde(default)]
-    dry_run: bool,
-    reason: Option<String>,
-}
 
 pub(crate) fn routes() -> Router<AppState> {
     Router::new()

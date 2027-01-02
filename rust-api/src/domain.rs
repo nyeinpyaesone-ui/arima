@@ -155,12 +155,11 @@ pub async fn begin_tenant_detailed(
     pool: &PgPool,
     tenant: Uuid,
 ) -> Result<Transaction<'_, Postgres>, (StatusCode, &'static str)> {
-    let mut tx = pool.begin().await.map_err(|err| {
-        eprintln!("begin_tenant pool.begin failed: {err:?}");
-        (StatusCode::SERVICE_UNAVAILABLE, "database unavailable")
-    })?;
-    set_tenant(&mut tx, tenant).await.map_err(|err| {
-        eprintln!("set_tenant failed: {err:?}");
+    let mut tx = pool
+        .begin()
+        .await
+        .map_err(|_| (StatusCode::SERVICE_UNAVAILABLE, "database unavailable"))?;
+    set_tenant(&mut tx, tenant).await.map_err(|_| {
         (
             StatusCode::SERVICE_UNAVAILABLE,
             "tenant context unavailable",

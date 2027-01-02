@@ -12,7 +12,9 @@ mod credit;
 mod db;
 mod domain;
 mod domain_events;
-mod erp_extensions;
+mod human_resources;
+mod manufacturing_planning;
+mod integrations_outbox_admin;
 mod finance;
 mod finance_integrity;
 mod finance_ops;
@@ -297,7 +299,9 @@ fn app(state: AppState) -> Router {
                 .merge(pos::routes())
                 .merge(pos_close::routes())
                 .merge(fulfillment::routes())
-                .merge(erp_extensions::routes())
+                .merge(human_resources::routes())
+                .merge(manufacturing_planning::routes())
+                .merge(integrations_outbox_admin::routes())
                 .merge(human_rs::routes())
                 .merge(sales_crm::routes())
                 .merge(manufacturing::routes()),

@@ -91,33 +91,8 @@ struct WorkOrderInput {
 }
 
 pub(crate) fn routes() -> Router<AppState> {
+    // Routes relocated to human_resources, manufacturing_planning, integrations_outbox_admin
     Router::new()
-        .route(
-            "/people/employees",
-            get(list_employees).post(create_employee),
-        )
-        .route(
-            "/people/attendance",
-            get(list_attendance).post(record_attendance),
-        )
-        .route("/manufacturing/boms", get(list_boms).post(create_bom))
-        .route(
-            "/manufacturing/boms/{id}/activate",
-            axum::routing::post(activate_bom),
-        )
-        .route(
-            "/manufacturing/work-orders",
-            get(list_work_orders).post(create_work_order),
-        )
-        .route(
-            "/manufacturing/work-orders/{id}/release",
-            axum::routing::post(release_work_order),
-        )
-        .route("/integrations/outbox", get(list_outbox))
-        .route(
-            "/integrations/outbox/dead-letters/{event_id}/replay",
-            post(replay_dead_letter),
-        )
 }
 
 async fn list_employees(State(state): State<AppState>, headers: HeaderMap) -> Response {

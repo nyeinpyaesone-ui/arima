@@ -198,7 +198,6 @@ impl PaginationRequest {
     }
 }
 
-#[allow(dead_code)]
 #[derive(Debug, Clone, Serialize)]
 pub(crate) struct PaginationResponse<T> {
     pub(crate) items: Vec<T>,
@@ -348,7 +347,8 @@ mod tests {
         assert!(OPENAPI_SPEC.contains("DunningActionCreateRequest:"));
         assert!(OPENAPI_SPEC.contains("CustomerPromiseCreateRequest:"));
         assert!(OPENAPI_SPEC.contains("CustomerPromiseResolveRequest:"));
-        assert!(OPENAPI_SPEC.contains("x-arima-status: contract-only"));
+        assert!(OPENAPI_SPEC.contains("operationId: listAccounts"));
+        assert!(OPENAPI_SPEC.contains("operationId: createAccount"));
     }
 
     #[test]

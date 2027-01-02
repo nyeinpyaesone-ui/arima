@@ -80,8 +80,8 @@ paths:
     get:
       operationId: listAccounts
       summary: List chart-of-accounts entries
-      description: Contract-only placeholder; not implemented or routed by the Rust API. Use GET /api/v1/accounting/accounts for the implemented chart-of-accounts resource.
-      x-arima-status: contract-only
+      description: Paginated chart-of-accounts listing, ordered by code; `cursor` is the last code seen.
+      x-arima-status: implemented
       parameters:
         - $ref: '#/components/parameters/Cursor'
         - $ref: '#/components/parameters/Limit'
@@ -99,8 +99,8 @@ paths:
     post:
       operationId: createAccount
       summary: Create a chart-of-accounts entry
-      description: Contract-only placeholder; not implemented or routed by the Rust API. Use POST /api/v1/accounting/accounts for the implemented chart-of-accounts resource.
-      x-arima-status: contract-only
+      description: Creates a chart-of-accounts entry. `normal_balance` is derived from `account_type` (ASSET/EXPENSE -> DEBIT, LIABILITY/EQUITY/REVENUE -> CREDIT).
+      x-arima-status: implemented
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
       requestBody:
@@ -116,6 +116,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Account'
+        '400':
+          $ref: '#/components/responses/ErrorResponse'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -4234,15 +4236,14 @@ components:
         code:
           type: string
           minLength: 1
-          maxLength: 48
+          maxLength: 40
         name:
           type: string
           minLength: 1
-          maxLength: 120
+          maxLength: 160
         account_type:
           type: string
-        opening_balance:
-          $ref: '#/components/schemas/DecimalString'
+          enum: [ASSET, LIABILITY, EQUITY, REVENUE, EXPENSE]
     SalesInvoiceDraftRequest:
       type: object
       additionalProperties: false

@@ -105,8 +105,8 @@ Read-only mapping against `origin/main` `2947f772`:
 
 - `grep -n '\.merge(' rust-api/src/main.rs` — 27 module routers merged under `/api/v1`.
 - `ls migrations/versions/*.py | wc -l` — 39 revisions; single head `0038_erp_crm_mfg_ext`.
-- `bash scripts/qualification/check-openapi-coverage.sh` — 187 implemented OpenAPI operations
-  matched by 188 registered Rust HTTP routes (2 contract-only operations excluded).
+- `bash scripts/qualification/check-openapi-coverage.sh` — 189 implemented OpenAPI operations
+  matched by 190 registered Rust HTTP routes (no contract-only operations remain).
 - `grep -rn 'INSERT INTO integration_outbox' rust-api/src` — 4 producer modules; extracted
   `enqueue_outbox` call sites yield 13 unique unversioned event types.
 - Table ownership reconciled across every migration `create_table`/table-list constant: 88

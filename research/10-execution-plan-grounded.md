@@ -16,7 +16,7 @@ required.
   binary), `web/Dockerfile` + `web/nginx.conf.template` (separate frontend, ADR-017), PostgreSQL
   service. Local Compose remains `app-1`/`app-2`/nginx/db (+ optional worker/redis).
 - **Contract:** `api/openapi.yaml` OpenAPI 3.1 — 137 paths / 189 operations; coverage script
-  matches 187 implemented operations to 188 Rust routes (2 contract-only operations).
+  matches 189 implemented operations to 190 Rust routes (no contract-only operations).
 - **Outbox events:** 4 producer modules (`erp_extensions.rs`, `human_rs.rs`, `manufacturing.rs`,
   `sales_crm.rs`) emit 13 unique unversioned event names through duplicated `enqueue_outbox`
   helpers; the rebased branch `feat/versioned-domain-events` (commits `8f4fbf44`, `ab4fb22b`,

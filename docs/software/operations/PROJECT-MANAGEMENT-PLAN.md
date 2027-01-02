@@ -247,7 +247,7 @@ Per `ERP-IMPLEMENTATION-ROADMAP.md` line 1: **"current readiness is determined o
 | Outbox delivery signing | `rust-api/src/bin/outbox-worker.rs` | HS256 `X-Arima-Delivery-Token` signing; part of Epic A delivery qualification |
 | UOM conversion routes | `rust-api/src/org_inventory_setup.rs` | Defines `/organization/branches`, `/inventory/uom`, `/inventory/uom/conversions` — supports Story A3.4 (UOM validation) |
 | Local dev entry point | `scripts/arima-rust.sh` | `up`, `build`, `check`, `start`, `down` commands; local equivalent of CI checks |
-| Contract-only route | `api/openapi.yaml` lines 79-102 | `/api/v1/accounts` documented as contract-only placeholder; no Rust route registered |
+| Accounts route | `api/openapi.yaml` + `rust-api/src/finance.rs` | `GET`/`POST /api/v1/accounts` implemented in Rust (cursor-paginated list; derived `normal_balance`) |
 | Skip-to-fail enforcement | `scripts/qualification/verify-pytest-results.py --forbid-skipped` | CI line 534 prevents skipped DB tests from counting as pass |
 | RLS audit script | `scripts/qualification/rls-audit.sql` | Runs at CI line 419; verifies forced RLS + tenant-predicated policies (table count verified at runtime) |
 

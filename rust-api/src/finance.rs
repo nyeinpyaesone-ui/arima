@@ -1,6 +1,6 @@
 use axum::{
     Json, Router,
-    extract::{Path, State},
+    extract::{Path, Query, State},
     http::{HeaderMap, StatusCode},
     response::IntoResponse,
     routing::{get, post},
@@ -10,7 +10,30 @@ use serde_json::{Value, json};
 use sqlx::Row;
 use uuid::Uuid;
 
+use crate::contract;
 use crate::{AppState, domain};
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ContractCreateAccount {
+    code: String,
+    name: String,
+    account_type: String,
+}
+
+#[derive(Deserialize)]
+struct ContractAccountsParams {
+    cursor: Option<String>,
+    limit: Option<u8>,
+}
+
+fn derive_normal_balance(account_type: &str) -> Option<&'static str> {
+    match account_type.to_uppercase().as_str() {
+        "ASSET" | "EXPENSE" => Some("DEBIT"),
+        "LIABILITY" | "EQUITY" | "REVENUE" => Some("CREDIT"),
+        _ => None,
+    }
+}
 
 #[derive(Deserialize)]
 struct AccountInput {
@@ -50,6 +73,10 @@ pub(crate) fn routes() -> Router<AppState> {
         .route(
             "/accounting/accounts",
             get(list_accounts).post(create_account),
+        )
+        .route(
+            "/accounts",
+            get(list_accounts_contract).post(create_account_contract),
         )
         .route("/accounting/periods", get(list_periods).post(create_period))
         .route("/accounting/periods/{period_id}/close", post(close_period))
@@ -144,6 +171,197 @@ async fn create_account(
         &mut tx,
         p.tenant_id,
         p.user_id,
+        "account.created",
+        "account",
+        id,
+        response.clone(),
+    )
+    .await
+    .is_err()
+        || domain::complete_idempotency(&mut tx, iid, 201, response.clone())
+            .await
+            .is_err()
+    {
+        return domain::error_response(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "audit/idempotency write failed",
+        )
+        .into_response();
+    }
+    if tx.commit().await.is_err() {
+        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable")
+            .into_response();
+    }
+    (StatusCode::CREATED, Json(response)).into_response()
+}
+
+async fn list_accounts_contract(
+    State(s): State<AppState>,
+    h: HeaderMap,
+    Query(params): Query<ContractAccountsParams>,
+) -> impl IntoResponse {
+    let pool = match domain::require_database(&s) {
+        Ok(pool) => pool,
+        Err(response) => return response,
+    };
+    let limit = params.limit.unwrap_or(50);
+    if !(1..=100).contains(&limit) {
+        return domain::error_response(StatusCode::BAD_REQUEST, "limit must be between 1 and 100")
+            .into_response();
+    }
+    if let Some(cursor) = params.cursor.as_deref()
+        && cursor.len() > 200
+    {
+        return domain::error_response(
+            StatusCode::BAD_REQUEST,
+            "cursor must be at most 200 characters",
+        )
+        .into_response();
+    }
+    let principal = match domain::require_principal(&h, &pool, "accounting.accounts.read").await {
+        Ok(principal) => principal,
+        Err(response) => return response,
+    };
+    let mut tx = match domain::begin_tenant(&pool, principal.tenant_id).await {
+        Ok(tx) => tx,
+        Err(status) => {
+            return domain::error_response(status, "database unavailable").into_response();
+        }
+    };
+    let principal = match domain::authorize_principal(&principal, "accounting.accounts.read") {
+        Ok(principal) => principal,
+        Err(status) => {
+            return domain::error_response(status, "authorization failed").into_response();
+        }
+    };
+    let fetch_limit = u32::from(limit) + 1;
+    let rows = sqlx::query(
+        "SELECT id,code,name,account_type FROM accounts WHERE tenant_id=$1 \
+         AND ($2::text IS NULL OR code > $2) ORDER BY code ASC LIMIT $3",
+    )
+    .bind(principal.tenant_id)
+    .bind(params.cursor.as_deref())
+    .bind(i64::from(fetch_limit))
+    .fetch_all(&mut *tx)
+    .await;
+    let rows = match rows {
+        Ok(rows) => rows,
+        Err(_) => {
+            return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable")
+                .into_response();
+        }
+    };
+    let mut items: Vec<Value> = rows
+        .iter()
+        .map(|row| {
+            json!({
+                "id": row.get::<Uuid, _>("id"),
+                "code": row.get::<String, _>("code"),
+                "name": row.get::<String, _>("name"),
+                "account_type": row.get::<String, _>("account_type"),
+            })
+        })
+        .collect();
+    let next_cursor = if items.len() > usize::from(limit) {
+        items.truncate(usize::from(limit));
+        items.last().and_then(|item| {
+            item.get("code")
+                .and_then(Value::as_str)
+                .map(ToOwned::to_owned)
+        })
+    } else {
+        None
+    };
+    (
+        StatusCode::OK,
+        Json(contract::PaginationResponse { items, next_cursor }),
+    )
+        .into_response()
+}
+
+async fn create_account_contract(
+    State(s): State<AppState>,
+    h: HeaderMap,
+    Json(input): Json<ContractCreateAccount>,
+) -> impl IntoResponse {
+    let pool = match domain::require_database(&s) {
+        Ok(pool) => pool,
+        Err(response) => return response,
+    };
+    let principal = match domain::require_principal(&h, &pool, "accounting.accounts.create").await {
+        Ok(principal) => principal,
+        Err(response) => return response,
+    };
+    let idem = match domain::require_idempotency_key(&h, "Idempotency-Key required") {
+        Ok(value) => value,
+        Err(response) => return response,
+    };
+    let code = input.code.trim();
+    let name = input.name.trim();
+    let account_type = input.account_type.trim().to_uppercase();
+    if code.is_empty() || name.is_empty() {
+        return domain::error_response(StatusCode::BAD_REQUEST, "code and name are required")
+            .into_response();
+    }
+    if code.len() > 40 || name.len() > 160 {
+        return domain::error_response(
+            StatusCode::BAD_REQUEST,
+            "code must be at most 40 characters and name at most 160 characters",
+        )
+        .into_response();
+    }
+    let Some(normal_balance) = derive_normal_balance(&account_type) else {
+        return domain::error_response(
+            StatusCode::BAD_REQUEST,
+            "account_type must be one of ASSET, LIABILITY, EQUITY, REVENUE, EXPENSE",
+        )
+        .into_response();
+    };
+    let mut tx = match domain::begin_tenant(&pool, principal.tenant_id).await {
+        Ok(tx) => tx,
+        Err(status) => {
+            return domain::error_response(status, "database unavailable").into_response();
+        }
+    };
+    let principal = match domain::authorize_principal(&principal, "accounting.accounts.create") {
+        Ok(principal) => principal,
+        Err(status) => {
+            return domain::error_response(status, "authorization failed").into_response();
+        }
+    };
+    let request = json!({"code": code, "name": name, "account_type": &account_type});
+    let iid =
+        match domain::claim_idempotency_or_replay(&mut tx, principal.tenant_id, idem, &request)
+            .await
+        {
+            Ok(value) => value,
+            Err(response) => return response,
+        };
+    let id = Uuid::new_v4();
+    let result = sqlx::query(
+        "INSERT INTO accounts(id,tenant_id,code,name,account_type,normal_balance) \
+         VALUES($1,$2,$3,$4,$5,$6)",
+    )
+    .bind(id)
+    .bind(principal.tenant_id)
+    .bind(code)
+    .bind(name)
+    .bind(&account_type)
+    .bind(normal_balance)
+    .execute(&mut *tx)
+    .await;
+    if result.is_err() {
+        return domain::error_response(
+            StatusCode::CONFLICT,
+            "account violates tenant or account constraints",
+        )
+        .into_response();
+    }
+    let response = json!({"id": id, "code": code, "name": name, "account_type": &account_type});
+    if domain::audit(
+        &mut tx,
+        principal.tenant_id,
+        principal.user_id,
         "account.created",
         "account",
         id,
@@ -753,6 +971,182 @@ mod tests {
         .await;
         assert_eq!(unauthorized_status, StatusCode::UNAUTHORIZED);
         assert_eq!(unauthorized["detail"], "invalid access token");
+
+        identity.finish().await;
+        admin.close().await;
+        runtime.close().await;
+    }
+
+    #[test]
+    fn normal_balance_derives_from_account_type() {
+        assert_eq!(derive_normal_balance("ASSET"), Some("DEBIT"));
+        assert_eq!(derive_normal_balance("EXPENSE"), Some("DEBIT"));
+        assert_eq!(derive_normal_balance("LIABILITY"), Some("CREDIT"));
+        assert_eq!(derive_normal_balance("EQUITY"), Some("CREDIT"));
+        assert_eq!(derive_normal_balance("REVENUE"), Some("CREDIT"));
+        assert_eq!(derive_normal_balance("BANK"), None);
+        assert_eq!(derive_normal_balance("asset"), Some("DEBIT"));
+    }
+
+    #[tokio::test]
+    async fn contract_accounts_roundtrip_and_pagination() {
+        let _guard = crate::auth::TEST_AUTH_ENV_LOCK.lock().await;
+        let (admin, runtime) = connect_pools().await;
+        let identity = seed_identity(
+            &admin,
+            "contract-accounts",
+            &["accounting.accounts.create", "accounting.accounts.read"],
+        )
+        .await;
+        let app = Router::new().merge(routes()).with_state(AppState {
+            database: Some(runtime.clone()),
+            ..AppState::default()
+        });
+
+        let body = json!({
+            "code": "CTR-AAA",
+            "name": "Contract Treasury Asset",
+            "account_type": "ASSET"
+        });
+        let (status, created) = send_json(
+            &app,
+            Method::POST,
+            "/accounts",
+            &identity.token,
+            Some("contract-accounts-key-0001"),
+            Some(body.clone()),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED);
+        assert_eq!(created["code"], "CTR-AAA");
+        assert_eq!(created["account_type"], "ASSET");
+        assert!(created.get("normal_balance").is_none());
+        let id = created["id"]
+            .as_str()
+            .expect("created account carries id")
+            .to_owned();
+
+        // Idempotent replay returns the stored response with the same id.
+        let (replay_status, replay) = send_json(
+            &app,
+            Method::POST,
+            "/accounts",
+            &identity.token,
+            Some("contract-accounts-key-0001"),
+            Some(body.clone()),
+        )
+        .await;
+        assert_eq!(replay_status, StatusCode::CREATED);
+        assert_eq!(replay["id"], id);
+
+        // A new key with the same code conflicts.
+        let (conflict_status, _) = send_json(
+            &app,
+            Method::POST,
+            "/accounts",
+            &identity.token,
+            Some("contract-accounts-key-0002"),
+            Some(body),
+        )
+        .await;
+        assert_eq!(conflict_status, StatusCode::CONFLICT);
+
+        // Unknown account_type is rejected before any write.
+        let (bad_type_status, _) = send_json(
+            &app,
+            Method::POST,
+            "/accounts",
+            &identity.token,
+            Some("contract-accounts-key-0003"),
+            Some(json!({
+                "code": "CTR-BBB",
+                "name": "Contract Bad Type",
+                "account_type": "BANK"
+            })),
+        )
+        .await;
+        assert_eq!(bad_type_status, StatusCode::BAD_REQUEST);
+
+        // Unknown fields are loudly rejected, not silently dropped.
+        let (unknown_field_status, _) = send_json(
+            &app,
+            Method::POST,
+            "/accounts",
+            &identity.token,
+            Some("contract-accounts-key-0004"),
+            Some(json!({
+                "code": "CTR-CCC",
+                "name": "Contract Opening Balance",
+                "account_type": "ASSET",
+                "opening_balance": "100.00"
+            })),
+        )
+        .await;
+        assert_eq!(unknown_field_status, StatusCode::UNPROCESSABLE_ENTITY);
+
+        // A second account to exercise pagination.
+        let (second_status, _) = send_json(
+            &app,
+            Method::POST,
+            "/accounts",
+            &identity.token,
+            Some("contract-accounts-key-0005"),
+            Some(json!({
+                "code": "CTR-AAB",
+                "name": "Contract Payable",
+                "account_type": "LIABILITY"
+            })),
+        )
+        .await;
+        assert_eq!(second_status, StatusCode::CREATED);
+
+        // First page ordered by code; next_cursor is the last code seen.
+        let (page_status, page) = send_json(
+            &app,
+            Method::GET,
+            "/accounts?limit=1",
+            &identity.token,
+            None,
+            None,
+        )
+        .await;
+        assert_eq!(page_status, StatusCode::OK);
+        assert_eq!(page["items"].as_array().map(Vec::len), Some(1));
+        let cursor = page["next_cursor"]
+            .as_str()
+            .expect("next_cursor set on truncated page")
+            .to_owned();
+
+        let (page2_status, page2) = send_json(
+            &app,
+            Method::GET,
+            &format!("/accounts?limit=10&cursor={cursor}"),
+            &identity.token,
+            None,
+            None,
+        )
+        .await;
+        assert_eq!(page2_status, StatusCode::OK);
+        let second_page_codes: Vec<&str> = page2["items"]
+            .as_array()
+            .expect("items array")
+            .iter()
+            .filter_map(|item| item["code"].as_str())
+            .collect();
+        assert!(second_page_codes.contains(&"CTR-AAB"));
+        assert!(!second_page_codes.contains(&cursor.as_str()));
+
+        // limit=0 is rejected.
+        let (zero_status, _) = send_json(
+            &app,
+            Method::GET,
+            "/accounts?limit=0",
+            &identity.token,
+            None,
+            None,
+        )
+        .await;
+        assert_eq!(zero_status, StatusCode::BAD_REQUEST);
 
         identity.finish().await;
         admin.close().await;

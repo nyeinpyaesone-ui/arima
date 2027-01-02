@@ -41,25 +41,6 @@ fn actor_in_tx(
         .map_err(|status| domain::error_response(status, "authorization failed"))
 }
 
-async fn enqueue_outbox(
-    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
-    tenant: Uuid,
-    event_type: &str,
-    aggregate_type: &str,
-    aggregate_id: Uuid,
-    payload: Value,
-) -> Result<(), sqlx::Error> {
-    crate::outbox::enqueue(
-        tx,
-        tenant,
-        event_type,
-        aggregate_type,
-        aggregate_id,
-        payload,
-    )
-    .await
-}
-
 #[derive(Debug, Deserialize, Serialize)]
 struct EmployeeInput {
     employee_number: String,
@@ -238,11 +219,10 @@ async fn create_employee(
     )
     .await
     .is_err()
-        || enqueue_outbox(
+        || crate::outbox::emit(
             &mut tx,
             p.tenant_id,
-            "people.employee.created",
-            "employee",
+            crate::domain_events::DomainEvent::PeopleEmployeeCreated,
             id,
             body.clone(),
         )
@@ -362,11 +342,10 @@ async fn record_attendance(
     )
     .await
     .is_err()
-        || enqueue_outbox(
+        || crate::outbox::emit(
             &mut tx,
             p.tenant_id,
-            "people.attendance.recorded",
-            "attendance_entry",
+            crate::domain_events::DomainEvent::PeopleAttendanceRecorded,
             id,
             body.clone(),
         )
@@ -521,11 +500,10 @@ async fn create_bom(
     )
     .await
     .is_err()
-        || enqueue_outbox(
+        || crate::outbox::emit(
             &mut tx,
             p.tenant_id,
-            "manufacturing.bom.created",
-            "bill_of_material",
+            crate::domain_events::DomainEvent::ManufacturingBomCreated,
             id,
             body.clone(),
         )
@@ -661,11 +639,10 @@ async fn activate_bom(
     )
     .await
     .is_err()
-        || enqueue_outbox(
+        || crate::outbox::emit(
             &mut tx,
             p.tenant_id,
-            "manufacturing.bom.activated",
-            "bill_of_material",
+            crate::domain_events::DomainEvent::ManufacturingBomActivated,
             id,
             body.clone(),
         )
@@ -793,11 +770,10 @@ async fn create_work_order(
     )
     .await
     .is_err()
-        || enqueue_outbox(
+        || crate::outbox::emit(
             &mut tx,
             p.tenant_id,
-            "manufacturing.work_order.created",
-            "work_order",
+            crate::domain_events::DomainEvent::ManufacturingWorkOrderCreated,
             id,
             body.clone(),
         )
@@ -887,11 +863,10 @@ async fn release_work_order(
     )
     .await
     .is_err()
-        || enqueue_outbox(
+        || crate::outbox::emit(
             &mut tx,
             p.tenant_id,
-            "manufacturing.work_order.released",
-            "work_order",
+            crate::domain_events::DomainEvent::ManufacturingWorkOrderReleased,
             id,
             body.clone(),
         )

@@ -65,25 +65,6 @@ fn db_error_status(error: &sqlx::Error) -> StatusCode {
     }
 }
 
-async fn enqueue_outbox(
-    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
-    tenant: Uuid,
-    event_type: &str,
-    aggregate_type: &str,
-    aggregate_id: Uuid,
-    payload: Value,
-) -> Result<(), sqlx::Error> {
-    crate::outbox::enqueue(
-        tx,
-        tenant,
-        event_type,
-        aggregate_type,
-        aggregate_id,
-        payload,
-    )
-    .await
-}
-
 fn production_run_json(row: &PgRow) -> Value {
     json!({
         "id": row.get::<Uuid, _>("id"),
@@ -400,11 +381,10 @@ async fn create_production_run(
     )
     .await
     .is_err()
-        || enqueue_outbox(
+        || crate::outbox::emit(
             &mut tx,
             principal.tenant_id,
-            "manufacturing.production_run.recorded",
-            "production_run",
+            crate::domain_events::DomainEvent::ManufacturingProductionRunRecorded,
             id,
             body.clone(),
         )
@@ -560,11 +540,10 @@ async fn record_machine_status(
     )
     .await
     .is_err()
-        || enqueue_outbox(
+        || crate::outbox::emit(
             &mut tx,
             principal.tenant_id,
-            "manufacturing.machine_status.recorded",
-            "machine_status_event",
+            crate::domain_events::DomainEvent::ManufacturingMachineStatusRecorded,
             id,
             body.clone(),
         )

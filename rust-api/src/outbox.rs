@@ -35,3 +35,74 @@ pub(crate) async fn enqueue(
     .await?;
     Ok(())
 }
+
+/// Emit a versioned domain event in the caller's transaction.
+pub(crate) async fn emit(
+    tx: &mut sqlx::Transaction<'_, Postgres>,
+    tenant: Uuid,
+    event: crate::domain_events::DomainEvent,
+    aggregate_id: Uuid,
+    payload: Value,
+) -> Result<(), sqlx::Error> {
+    enqueue(
+        tx,
+        tenant,
+        crate::domain_events::canonical_event_type(event),
+        crate::domain_events::aggregate_type(event),
+        aggregate_id,
+        payload,
+    )
+    .await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::domain_events::{DomainEvent, resolve_event_type};
+    use serde_json::json;
+    use sqlx::Row;
+
+    #[tokio::test]
+    async fn emit_writes_canonical_event_type_and_aggregate_type() {
+        let (admin, runtime) = crate::test_support::connect_pools().await;
+        let tenant = Uuid::new_v4();
+        sqlx::query("INSERT INTO tenants(id,name,slug) VALUES($1,$2,$3)")
+            .bind(tenant)
+            .bind(format!("Outbox emit fixture {tenant}"))
+            .bind(format!("outbox-emit-{tenant}"))
+            .execute(&admin)
+            .await
+            .expect("create isolated tenant");
+
+        let mut tx = runtime.begin().await.expect("begin runtime tx");
+        crate::domain::set_tenant(&mut tx, tenant)
+            .await
+            .expect("set tenant");
+        emit(
+            &mut tx,
+            tenant,
+            DomainEvent::PeopleEmployeeCreated,
+            Uuid::new_v4(),
+            json!({"employee":"fixture"}),
+        )
+        .await
+        .expect("emit canonical event");
+        tx.commit().await.expect("commit");
+
+        let row = sqlx::query(
+            "SELECT event_type, aggregate_type FROM integration_outbox WHERE tenant_id=$1",
+        )
+        .bind(tenant)
+        .fetch_one(&admin)
+        .await
+        .expect("read emitted outbox row");
+        let event_type: String = row.get("event_type");
+        let aggregate_type: String = row.get("aggregate_type");
+        assert_eq!(event_type, "people.employee.created.v1");
+        assert_eq!(aggregate_type, "employee");
+        assert_eq!(
+            resolve_event_type(&event_type),
+            Some(DomainEvent::PeopleEmployeeCreated)
+        );
+    }
+}

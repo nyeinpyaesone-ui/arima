@@ -59,7 +59,7 @@ with a stock template.
   keyboard-first command layer; signature: a command/search palette and live exception queue
   (low stock, unposted documents, failed outbox deliveries). Higher churn and requires careful
   contrast/accessibility work; best if NOC-like operational monitoring is the priority.
-- **Chosen:** **pending owner sign-off** — recommendation is **A** for the v0.2.0 browser preview,
+- **Chosen:** **A** — Ledger Desk chosen per owner direction 2026-12-31, recommended for v0.2.0 browser preview. The signature ribbon and tabular numerals from this direction are adopted, and the existing preview states are preserved. Dark mode is not shipped today; if added, contrast ratios for text, chips and focus rings are preserved and never rely on color alone for status.
   with the signature ribbon and tabular numerals adopted from this direction and the existing
   preview states preserved.
 

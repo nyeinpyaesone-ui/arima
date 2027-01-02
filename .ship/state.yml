@@ -4,12 +4,58 @@ current_phase: 8
 last_completed_phase: 7
 run_id: 2bd72b84433c
 mode: standard
-updated: '2026-12-23'
+updated: '2027-01-01'
 template_provenance:
   plugin_version: 0.10.5
   scaffolded: '2026-12-22'
   baseline_dir: .ship/baseline/0.10.5
 phases:
+  1_research:
+    checks:
+      oss_verdict: true
+    judge:
+      score: 80
+      threshold: 80
+      verdict: PASS
+      recorded: '2027-01-01'
+      gate_path: .ship/gates/1_research.md
+    gate_passed: true
+    status: done
+    commit_sha: eb42eb73a5ce093d25319782364c4f776f451de5
+    checked_at: '2027-01-01T00:14:50Z'
+  2_spec:
+    checks:
+      acceptance_machine_checkable: true
+    judge:
+      score: 88
+      threshold: 80
+      verdict: PASS
+      recorded: '2026-12-31'
+      gate_path: .ship/gates/2_spec.md
+    gate_passed: true
+    status: done
+    commit_sha: aaa9ab161310c8a403f4c122bc7dc2b59ec782be
+    checked_at: '2027-01-01T00:14:59Z'
+  3_build:
+    checks:
+      build: true
+      tests: true
+      lint: true
+      secret_scan: true
+      envs_wired: true
+    evidence:
+      ci_commit: 6f3c976c8f1f4256f69b8762fad407b917d3adcf
+      workflows:
+        ARIMA Rust Core Qualification: success (53050185488)
+        CI: success (53050185625)
+        Secret Scan: success (53050185587)
+        Docker Hub Publish: success (53050185704)
+        Security Scans: failure (53050185499, container scan nginx:1.30.8-alpine 19
+          HIGH)
+    gate_passed: true
+    status: done
+    commit_sha: 762d2970bbe53524913924ae6141c660ba2523d7
+    checked_at: '2027-01-01T00:15:01Z'
   4_qa:
     qa:
       execution_status: complete
@@ -66,4 +112,13 @@ phases:
       deploy_log: true
     gate_passed: false
     status: in_progress
-signoffs: []
+signoffs:
+- phase: 0
+  approved_by: owner
+  approved_at: '2026-12-31'
+- phase: 1
+  approved_by: owner
+  approved_at: '2026-12-31'
+- phase: 2
+  approved_by: owner
+  approved_at: '2026-12-31'

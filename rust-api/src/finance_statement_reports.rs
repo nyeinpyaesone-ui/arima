@@ -423,12 +423,27 @@ mod tests {
         .await
         .expect("seed statement period");
         let cash_acct = seed_account(admin, tenant, "1000", "Cash", "ASSET", "DEBIT").await;
-        let ar_acct =
-            seed_account(admin, tenant, "1100", "Accounts Receivable", "ASSET", "DEBIT").await;
-        let revenue_acct = seed_account(admin, tenant, "4000", "Revenue", "REVENUE", "CREDIT").await;
+        let ar_acct = seed_account(
+            admin,
+            tenant,
+            "1100",
+            "Accounts Receivable",
+            "ASSET",
+            "DEBIT",
+        )
+        .await;
+        let revenue_acct =
+            seed_account(admin, tenant, "4000", "Revenue", "REVENUE", "CREDIT").await;
         let expense_acct = seed_account(admin, tenant, "5000", "Expense", "EXPENSE", "DEBIT").await;
-        let ap_acct =
-            seed_account(admin, tenant, "2000", "Accounts Payable", "LIABILITY", "CREDIT").await;
+        let ap_acct = seed_account(
+            admin,
+            tenant,
+            "2000",
+            "Accounts Payable",
+            "LIABILITY",
+            "CREDIT",
+        )
+        .await;
         let equity_acct = seed_account(admin, tenant, "3000", "Capital", "EQUITY", "CREDIT").await;
         Scope {
             tenant,
@@ -525,8 +540,20 @@ mod tests {
                 currency: "MMK",
                 status: "POSTED",
                 lines: &[
-                    LineSpec { line_number: 1, account: scope.cash_acct, debit: "1000", credit: "0", description: "J1 line 1" },
-                    LineSpec { line_number: 2, account: scope.revenue_acct, debit: "0", credit: "1000", description: "J1 line 2" },
+                    LineSpec {
+                        line_number: 1,
+                        account: scope.cash_acct,
+                        debit: "1000",
+                        credit: "0",
+                        description: "J1 line 1",
+                    },
+                    LineSpec {
+                        line_number: 2,
+                        account: scope.revenue_acct,
+                        debit: "0",
+                        credit: "1000",
+                        description: "J1 line 2",
+                    },
                 ],
             },
         )
@@ -540,8 +567,20 @@ mod tests {
                 currency: "MMK",
                 status: "POSTED",
                 lines: &[
-                    LineSpec { line_number: 1, account: scope.expense_acct, debit: "300", credit: "0", description: "J2 line 1" },
-                    LineSpec { line_number: 2, account: scope.revenue_acct, debit: "0", credit: "300", description: "J2 line 2" },
+                    LineSpec {
+                        line_number: 1,
+                        account: scope.expense_acct,
+                        debit: "300",
+                        credit: "0",
+                        description: "J2 line 1",
+                    },
+                    LineSpec {
+                        line_number: 2,
+                        account: scope.revenue_acct,
+                        debit: "0",
+                        credit: "300",
+                        description: "J2 line 2",
+                    },
                 ],
             },
         )
@@ -554,9 +593,13 @@ mod tests {
                 date: "2027-03-20",
                 currency: "MMK",
                 status: "DRAFT",
-                lines: &[
-                    LineSpec { line_number: 1, account: scope.expense_acct, debit: "999", credit: "0", description: "draft" },
-                ],
+                lines: &[LineSpec {
+                    line_number: 1,
+                    account: scope.expense_acct,
+                    debit: "999",
+                    credit: "0",
+                    description: "draft",
+                }],
             },
         )
         .await;
@@ -569,9 +612,27 @@ mod tests {
                 currency: "USD",
                 status: "POSTED",
                 lines: &[
-                    LineSpec { line_number: 1, account: scope.expense_acct, debit: "75.25", credit: "0", description: "J4 line 1" },
-                    LineSpec { line_number: 2, account: scope.revenue_acct, debit: "0", credit: "200", description: "J4 line 2" },
-                    LineSpec { line_number: 3, account: scope.cash_acct, debit: "124.75", credit: "0", description: "J4 line 3" },
+                    LineSpec {
+                        line_number: 1,
+                        account: scope.expense_acct,
+                        debit: "75.25",
+                        credit: "0",
+                        description: "J4 line 1",
+                    },
+                    LineSpec {
+                        line_number: 2,
+                        account: scope.revenue_acct,
+                        debit: "0",
+                        credit: "200",
+                        description: "J4 line 2",
+                    },
+                    LineSpec {
+                        line_number: 3,
+                        account: scope.cash_acct,
+                        debit: "124.75",
+                        credit: "0",
+                        description: "J4 line 3",
+                    },
                 ],
             },
         )
@@ -585,8 +646,20 @@ mod tests {
                 currency: "MMK",
                 status: "POSTED",
                 lines: &[
-                    LineSpec { line_number: 1, account: scope_b.cash_acct, debit: "8888", credit: "0", description: "J7 line 1" },
-                    LineSpec { line_number: 2, account: scope_b.revenue_acct, debit: "0", credit: "8888", description: "J7 line 2" },
+                    LineSpec {
+                        line_number: 1,
+                        account: scope_b.cash_acct,
+                        debit: "8888",
+                        credit: "0",
+                        description: "J7 line 1",
+                    },
+                    LineSpec {
+                        line_number: 2,
+                        account: scope_b.revenue_acct,
+                        debit: "0",
+                        credit: "8888",
+                        description: "J7 line 2",
+                    },
                 ],
             },
         )
@@ -600,19 +673,36 @@ mod tests {
                 currency: "MMK",
                 status: "POSTED",
                 lines: &[
-                    LineSpec { line_number: 1, account: scope_b.expense_acct, debit: "88", credit: "0", description: "J8 line 1" },
-                    LineSpec { line_number: 2, account: scope_b.cash_acct, debit: "0", credit: "88", description: "J8 line 2" },
+                    LineSpec {
+                        line_number: 1,
+                        account: scope_b.expense_acct,
+                        debit: "88",
+                        credit: "0",
+                        description: "J8 line 1",
+                    },
+                    LineSpec {
+                        line_number: 2,
+                        account: scope_b.cash_acct,
+                        debit: "0",
+                        credit: "88",
+                        description: "J8 line 2",
+                    },
                 ],
             },
         )
         .await;
 
         let app = app_for(&runtime);
-        let uri = "/api/v1/accounting/reports/income-statement?from_date=2027-01-01&as_of=2027-12-31";
+        let uri =
+            "/api/v1/accounting/reports/income-statement?from_date=2027-01-01&as_of=2027-12-31";
 
         crate::auth::test_select_issuer(&who.issuer).await;
         let (status, body) = send_json(&app, Method::GET, uri, &who.token, None, None).await;
-        assert_eq!(status, StatusCode::OK, "income statement query failed: {body}");
+        assert_eq!(
+            status,
+            StatusCode::OK,
+            "income statement query failed: {body}"
+        );
         let accounts = body["accounts"].as_array().expect("accounts array");
         assert_eq!(accounts.len(), 4);
         assert_eq!(
@@ -689,8 +779,20 @@ mod tests {
                 currency: "MMK",
                 status: "POSTED",
                 lines: &[
-                    LineSpec { line_number: 1, account: scope.cash_acct, debit: "5000", credit: "0", description: "J1 line 1" },
-                    LineSpec { line_number: 2, account: scope.equity_acct, debit: "0", credit: "5000", description: "J1 line 2" },
+                    LineSpec {
+                        line_number: 1,
+                        account: scope.cash_acct,
+                        debit: "5000",
+                        credit: "0",
+                        description: "J1 line 1",
+                    },
+                    LineSpec {
+                        line_number: 2,
+                        account: scope.equity_acct,
+                        debit: "0",
+                        credit: "5000",
+                        description: "J1 line 2",
+                    },
                 ],
             },
         )
@@ -704,8 +806,20 @@ mod tests {
                 currency: "MMK",
                 status: "POSTED",
                 lines: &[
-                    LineSpec { line_number: 1, account: scope.ar_acct, debit: "1200", credit: "0", description: "J2 line 1" },
-                    LineSpec { line_number: 2, account: scope.revenue_acct, debit: "0", credit: "1200", description: "J2 line 2" },
+                    LineSpec {
+                        line_number: 1,
+                        account: scope.ar_acct,
+                        debit: "1200",
+                        credit: "0",
+                        description: "J2 line 1",
+                    },
+                    LineSpec {
+                        line_number: 2,
+                        account: scope.revenue_acct,
+                        debit: "0",
+                        credit: "1200",
+                        description: "J2 line 2",
+                    },
                 ],
             },
         )
@@ -719,8 +833,20 @@ mod tests {
                 currency: "MMK",
                 status: "POSTED",
                 lines: &[
-                    LineSpec { line_number: 1, account: scope.cash_acct, debit: "800", credit: "0", description: "J3 line 1" },
-                    LineSpec { line_number: 2, account: scope.ap_acct, debit: "0", credit: "800", description: "J3 line 2" },
+                    LineSpec {
+                        line_number: 1,
+                        account: scope.cash_acct,
+                        debit: "800",
+                        credit: "0",
+                        description: "J3 line 1",
+                    },
+                    LineSpec {
+                        line_number: 2,
+                        account: scope.ap_acct,
+                        debit: "0",
+                        credit: "800",
+                        description: "J3 line 2",
+                    },
                 ],
             },
         )
@@ -734,8 +860,20 @@ mod tests {
                 currency: "MMK",
                 status: "POSTED",
                 lines: &[
-                    LineSpec { line_number: 1, account: scope.expense_acct, debit: "200", credit: "0", description: "J4 line 1" },
-                    LineSpec { line_number: 2, account: scope.cash_acct, debit: "0", credit: "200", description: "J4 line 2" },
+                    LineSpec {
+                        line_number: 1,
+                        account: scope.expense_acct,
+                        debit: "200",
+                        credit: "0",
+                        description: "J4 line 1",
+                    },
+                    LineSpec {
+                        line_number: 2,
+                        account: scope.cash_acct,
+                        debit: "0",
+                        credit: "200",
+                        description: "J4 line 2",
+                    },
                 ],
             },
         )
@@ -749,8 +887,20 @@ mod tests {
                 currency: "MMK",
                 status: "POSTED",
                 lines: &[
-                    LineSpec { line_number: 1, account: scope.cash_acct, debit: "999", credit: "0", description: "after cutoff" },
-                    LineSpec { line_number: 2, account: scope.equity_acct, debit: "0", credit: "999", description: "after cutoff" },
+                    LineSpec {
+                        line_number: 1,
+                        account: scope.cash_acct,
+                        debit: "999",
+                        credit: "0",
+                        description: "after cutoff",
+                    },
+                    LineSpec {
+                        line_number: 2,
+                        account: scope.equity_acct,
+                        debit: "0",
+                        credit: "999",
+                        description: "after cutoff",
+                    },
                 ],
             },
         )
@@ -764,8 +914,20 @@ mod tests {
                 currency: "USD",
                 status: "POSTED",
                 lines: &[
-                    LineSpec { line_number: 1, account: scope.cash_acct, debit: "300", credit: "0", description: "J6 line 1" },
-                    LineSpec { line_number: 2, account: scope.ap_acct, debit: "0", credit: "300", description: "J6 line 2" },
+                    LineSpec {
+                        line_number: 1,
+                        account: scope.cash_acct,
+                        debit: "300",
+                        credit: "0",
+                        description: "J6 line 1",
+                    },
+                    LineSpec {
+                        line_number: 2,
+                        account: scope.ap_acct,
+                        debit: "0",
+                        credit: "300",
+                        description: "J6 line 2",
+                    },
                 ],
             },
         )
@@ -779,8 +941,20 @@ mod tests {
                 currency: "USD",
                 status: "POSTED",
                 lines: &[
-                    LineSpec { line_number: 1, account: scope.cash_acct, debit: "50", credit: "0", description: "J7 line 1" },
-                    LineSpec { line_number: 2, account: scope.equity_acct, debit: "0", credit: "50", description: "J7 line 2" },
+                    LineSpec {
+                        line_number: 1,
+                        account: scope.cash_acct,
+                        debit: "50",
+                        credit: "0",
+                        description: "J7 line 1",
+                    },
+                    LineSpec {
+                        line_number: 2,
+                        account: scope.equity_acct,
+                        debit: "0",
+                        credit: "50",
+                        description: "J7 line 2",
+                    },
                 ],
             },
         )
@@ -794,8 +968,20 @@ mod tests {
                 currency: "MMK",
                 status: "POSTED",
                 lines: &[
-                    LineSpec { line_number: 1, account: scope_b.cash_acct, debit: "777", credit: "0", description: "JB1 line 1" },
-                    LineSpec { line_number: 2, account: scope_b.equity_acct, debit: "0", credit: "777", description: "JB1 line 2" },
+                    LineSpec {
+                        line_number: 1,
+                        account: scope_b.cash_acct,
+                        debit: "777",
+                        credit: "0",
+                        description: "JB1 line 1",
+                    },
+                    LineSpec {
+                        line_number: 2,
+                        account: scope_b.equity_acct,
+                        debit: "0",
+                        credit: "777",
+                        description: "JB1 line 2",
+                    },
                 ],
             },
         )
@@ -917,8 +1103,20 @@ mod tests {
                 currency: "USD",
                 status: "POSTED",
                 lines: &[
-                    LineSpec { line_number: 1, account: scope.cash_acct, debit: "12.50", credit: "0", description: "c-line-1" },
-                    LineSpec { line_number: 2, account: scope.revenue_acct, debit: "0", credit: "12.50", description: "c-line-2" },
+                    LineSpec {
+                        line_number: 1,
+                        account: scope.cash_acct,
+                        debit: "12.50",
+                        credit: "0",
+                        description: "c-line-1",
+                    },
+                    LineSpec {
+                        line_number: 2,
+                        account: scope.revenue_acct,
+                        debit: "0",
+                        credit: "12.50",
+                        description: "c-line-2",
+                    },
                 ],
             },
         )
@@ -932,8 +1130,20 @@ mod tests {
                 currency: "MMK",
                 status: "POSTED",
                 lines: &[
-                    LineSpec { line_number: 1, account: scope.cash_acct, debit: "100", credit: "0", description: "Journal line" },
-                    LineSpec { line_number: 2, account: scope.revenue_acct, debit: "0", credit: "100", description: "Journal line" },
+                    LineSpec {
+                        line_number: 1,
+                        account: scope.cash_acct,
+                        debit: "100",
+                        credit: "0",
+                        description: "Journal line",
+                    },
+                    LineSpec {
+                        line_number: 2,
+                        account: scope.revenue_acct,
+                        debit: "0",
+                        credit: "100",
+                        description: "Journal line",
+                    },
                 ],
             },
         )
@@ -947,9 +1157,27 @@ mod tests {
                 currency: "MMK",
                 status: "POSTED",
                 lines: &[
-                    LineSpec { line_number: 1, account: scope.cash_acct, debit: "15", credit: "0", description: "b-line-1" },
-                    LineSpec { line_number: 2, account: scope.revenue_acct, debit: "0", credit: "40", description: "b-line-2" },
-                    LineSpec { line_number: 3, account: scope.cash_acct, debit: "25", credit: "0", description: "b-line-3" },
+                    LineSpec {
+                        line_number: 1,
+                        account: scope.cash_acct,
+                        debit: "15",
+                        credit: "0",
+                        description: "b-line-1",
+                    },
+                    LineSpec {
+                        line_number: 2,
+                        account: scope.revenue_acct,
+                        debit: "0",
+                        credit: "40",
+                        description: "b-line-2",
+                    },
+                    LineSpec {
+                        line_number: 3,
+                        account: scope.cash_acct,
+                        debit: "25",
+                        credit: "0",
+                        description: "b-line-3",
+                    },
                 ],
             },
         )
@@ -962,9 +1190,13 @@ mod tests {
                 date: "2026-03-05",
                 currency: "MMK",
                 status: "DRAFT",
-                lines: &[
-                    LineSpec { line_number: 1, account: scope.cash_acct, debit: "777", credit: "0", description: "draft" },
-                ],
+                lines: &[LineSpec {
+                    line_number: 1,
+                    account: scope.cash_acct,
+                    debit: "777",
+                    credit: "0",
+                    description: "draft",
+                }],
             },
         )
         .await;
@@ -977,8 +1209,20 @@ mod tests {
                 currency: "MMK",
                 status: "POSTED",
                 lines: &[
-                    LineSpec { line_number: 1, account: scope.cash_acct, debit: "50", credit: "0", description: "after-line-1" },
-                    LineSpec { line_number: 2, account: scope.revenue_acct, debit: "0", credit: "50", description: "after-line-2" },
+                    LineSpec {
+                        line_number: 1,
+                        account: scope.cash_acct,
+                        debit: "50",
+                        credit: "0",
+                        description: "after-line-1",
+                    },
+                    LineSpec {
+                        line_number: 2,
+                        account: scope.revenue_acct,
+                        debit: "0",
+                        credit: "50",
+                        description: "after-line-2",
+                    },
                 ],
             },
         )
@@ -997,7 +1241,11 @@ mod tests {
             None,
         )
         .await;
-        assert_eq!(status, StatusCode::OK, "account activity query failed: {body}");
+        assert_eq!(
+            status,
+            StatusCode::OK,
+            "account activity query failed: {body}"
+        );
         let entries = body["entries"].as_array().expect("entries array");
         assert_eq!(body["entry_count"].as_u64().unwrap(), 4);
         assert_eq!(entries.len(), 4);
@@ -1050,7 +1298,8 @@ mod tests {
 
         crate::auth::test_select_issuer(&who.issuer).await;
         let foreign_uri = format!("/api/v1/accounting/accounts/{}/activity", scope_b.cash_acct);
-        let (status5, body5) = send_json(&app, Method::GET, &foreign_uri, &who.token, None, None).await;
+        let (status5, body5) =
+            send_json(&app, Method::GET, &foreign_uri, &who.token, None, None).await;
         assert_eq!(status5, StatusCode::NOT_FOUND);
         assert_eq!(body5["detail"], json!("account not found"));
 

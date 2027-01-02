@@ -626,8 +626,7 @@ mod tests {
         let uri = "/api/v1/finance/reports/posting-integrity";
 
         crate::auth::test_select_issuer(&who.issuer).await;
-        let (status, body) =
-            send_json(&app, Method::GET, uri, &who.token, None, None).await;
+        let (status, body) = send_json(&app, Method::GET, uri, &who.token, None, None).await;
         assert_eq!(status, StatusCode::OK, "integrity query failed: {body}");
         assert_eq!(
             body,
@@ -646,8 +645,14 @@ mod tests {
         assert_eq!(neighbor_body["healthy"], json!(false));
         assert_eq!(neighbor_body["issue_count"], json!(1));
         assert_eq!(neighbor_body["issues"].as_array().map(Vec::len), Some(1));
-        assert_eq!(neighbor_body["issues"][0]["document_number"], json!("N-SI-BROKEN"));
-        assert_eq!(neighbor_body["issues"][0]["issue"], json!("MISSING_JOURNAL"));
+        assert_eq!(
+            neighbor_body["issues"][0]["document_number"],
+            json!("N-SI-BROKEN")
+        );
+        assert_eq!(
+            neighbor_body["issues"][0]["issue"],
+            json!("MISSING_JOURNAL")
+        );
 
         crate::auth::test_select_issuer(&denied.issuer).await;
         let (status, denied_body) =
@@ -1111,18 +1116,19 @@ mod tests {
         tx.commit().await.expect("commit fault fixture tx");
 
         // Recover the generated ids for documents whose return value was not bound above.
-        let id_by_number: std::collections::HashMap<String, Uuid> = sqlx::query_as::<_, (String, Uuid)>(
-            "SELECT invoice_number, id FROM sales_invoices WHERE tenant_id=$1 \
+        let id_by_number: std::collections::HashMap<String, Uuid> =
+            sqlx::query_as::<_, (String, Uuid)>(
+                "SELECT invoice_number, id FROM sales_invoices WHERE tenant_id=$1 \
              UNION ALL SELECT invoice_number, id FROM supplier_invoices WHERE tenant_id=$1 \
              UNION ALL SELECT receipt_number, id FROM customer_receipts WHERE tenant_id=$1 \
              UNION ALL SELECT payment_number, id FROM supplier_payments WHERE tenant_id=$1",
-        )
-        .bind(who.tenant)
-        .fetch_all(&admin)
-        .await
-        .expect("load seeded document ids")
-        .into_iter()
-        .collect();
+            )
+            .bind(who.tenant)
+            .fetch_all(&admin)
+            .await
+            .expect("load seeded document ids")
+            .into_iter()
+            .collect();
         let doc_id = |number: &str| -> Uuid {
             *id_by_number
                 .get(number)
@@ -1153,19 +1159,20 @@ mod tests {
         let uri = "/api/v1/finance/reports/posting-integrity";
 
         crate::auth::test_select_issuer(&who.issuer).await;
-        let (status, body) =
-            send_json(&app, Method::GET, uri, &who.token, None, None).await;
+        let (status, body) = send_json(&app, Method::GET, uri, &who.token, None, None).await;
         assert_eq!(status, StatusCode::OK, "integrity query failed: {body}");
         assert_eq!(
             body["checked_document_types"],
-            json!(["sales_invoice","supplier_invoice","customer_receipt","supplier_payment"])
+            json!([
+                "sales_invoice",
+                "supplier_invoice",
+                "customer_receipt",
+                "supplier_payment"
+            ])
         );
         assert_eq!(body["healthy"], json!(false));
         assert_eq!(body["issue_count"], json!(12));
-        let mut actual_issues = body["issues"]
-            .as_array()
-            .expect("issues array")
-            .clone();
+        let mut actual_issues = body["issues"].as_array().expect("issues array").clone();
         let sort_key = |v: &Value| v["document_number"].as_str().unwrap_or("").to_owned();
         actual_issues.sort_by_key(sort_key);
         expected.sort_by_key(sort_key);

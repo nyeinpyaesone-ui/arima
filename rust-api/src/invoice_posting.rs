@@ -786,7 +786,8 @@ mod tests {
         .execute(admin)
         .await
         .expect("seed draft supplier invoice header");
-        for (index, &(item_id, po_line_id, quantity, unit_price)) in draft.lines.iter().enumerate() {
+        for (index, &(item_id, po_line_id, quantity, unit_price)) in draft.lines.iter().enumerate()
+        {
             sqlx::query(
                 "INSERT INTO supplier_invoice_lines(id,tenant_id,invoice_id,line_number,item_id,purchase_order_line_id,quantity,unit_price,line_total) \
                  VALUES($1,$2,$3,$4,$5,$6,$7::numeric,$8::numeric,$7::numeric*$8::numeric)",
@@ -875,8 +876,15 @@ mod tests {
     }
 
     fn assert_error(status: StatusCode, body: &Value, expected: StatusCode, detail: &str) {
-        assert_eq!(status, expected, "unexpected status for detail {detail}: {body}");
-        assert_eq!(body["detail"], json!(detail), "unexpected error body: {body}");
+        assert_eq!(
+            status, expected,
+            "unexpected status for detail {detail}: {body}"
+        );
+        assert_eq!(
+            body["detail"],
+            json!(detail),
+            "unexpected error body: {body}"
+        );
     }
 
     #[tokio::test]
@@ -905,8 +913,15 @@ mod tests {
         let uri = format!("/api/v1/sales/invoices/{inv}/post");
         let good = post_body(ctx.period, "2027-03-15", ctx.ar, ctx.revenue, Some(ctx.tax));
 
-        let (status, body) =
-            send_json(&app, Method::POST, &uri, &who.token, None, Some(good.clone())).await;
+        let (status, body) = send_json(
+            &app,
+            Method::POST,
+            &uri,
+            &who.token,
+            None,
+            Some(good.clone()),
+        )
+        .await;
         assert_error(
             status,
             &body,
@@ -1001,7 +1016,13 @@ mod tests {
             &uri,
             &who.token,
             Some("inv-key-no-tax"),
-            Some(post_body(ctx.period, "2027-03-15", ctx.ar, ctx.revenue, None)),
+            Some(post_body(
+                ctx.period,
+                "2027-03-15",
+                ctx.ar,
+                ctx.revenue,
+                None,
+            )),
         )
         .await;
         assert_error(
@@ -1015,7 +1036,12 @@ mod tests {
             ("inv-key-dup-acct", ctx.ar, ctx.ar, Some(ctx.tax)),
             ("inv-key-wrong-rev", ctx.ar, ctx.expense, Some(ctx.tax)),
             ("inv-key-tax-dup", ctx.ar, ctx.revenue, Some(ctx.ar)),
-            ("inv-key-bad-tax-type", ctx.ar, ctx.revenue, Some(ctx.expense)),
+            (
+                "inv-key-bad-tax-type",
+                ctx.ar,
+                ctx.revenue,
+                Some(ctx.expense),
+            ),
         ] {
             let (status, body) = send_json(
                 &app,
@@ -1051,7 +1077,10 @@ mod tests {
             ("DRAFT".to_owned(), None)
         );
         assert_eq!(journal_count(&admin, who.tenant).await, 0);
-        assert_eq!(posting_audit_count(&admin, who.tenant, "sales_invoice").await, 0);
+        assert_eq!(
+            posting_audit_count(&admin, who.tenant, "sales_invoice").await,
+            0
+        );
         assert_eq!(idempotency_count(&admin, who.tenant).await, 0);
 
         let (status, posted) = send_json(
@@ -1072,12 +1101,8 @@ mod tests {
             .as_str()
             .expect("journal number string");
         assert!(journal_number.starts_with("AUTO-") && journal_number.len() == 37);
-        let journal_id = Uuid::parse_str(
-            posted["journal_id"]
-                .as_str()
-                .expect("journal id string"),
-        )
-        .expect("parse journal id");
+        let journal_id = Uuid::parse_str(posted["journal_id"].as_str().expect("journal id string"))
+            .expect("parse journal id");
 
         assert_eq!(
             invoice_state(&admin, who.tenant, inv, true).await,
@@ -1172,7 +1197,10 @@ mod tests {
         );
 
         assert_eq!(journal_count(&admin, who.tenant).await, 1);
-        assert_eq!(posting_audit_count(&admin, who.tenant, "sales_invoice").await, 1);
+        assert_eq!(
+            posting_audit_count(&admin, who.tenant, "sales_invoice").await,
+            1
+        );
         assert_eq!(idempotency_count(&admin, who.tenant).await, 1);
 
         who.finish().await;
@@ -1205,17 +1233,13 @@ mod tests {
             seed_sales_draft(&admin, &ctx, "SI-SHORT", "100", "0", &[(1, "1", "90")]).await;
         let zero_total =
             seed_sales_draft(&admin, &ctx, "SI-ZERO", "0", "0", &[(1, "2", "0")]).await;
-        let clean = seed_sales_draft(
-            &admin,
-            &ctx,
-            "SI-CLEAN",
-            "200",
-            "0",
-            &[(1, "2", "100")],
-        )
-        .await;
+        let clean =
+            seed_sales_draft(&admin, &ctx, "SI-CLEAN", "200", "0", &[(1, "2", "100")]).await;
 
-        for (invoice, key) in [(no_lines, "inv-val-nolines"), (short_lines, "inv-val-short")] {
+        for (invoice, key) in [
+            (no_lines, "inv-val-nolines"),
+            (short_lines, "inv-val-short"),
+        ] {
             let (status, body) = send_json(
                 &app,
                 Method::POST,
@@ -1245,7 +1269,13 @@ mod tests {
             &format!("/api/v1/sales/invoices/{zero_total}/post"),
             &who.token,
             Some("inv-val-zero"),
-            Some(post_body(ctx.period, "2027-03-15", ctx.ar, ctx.revenue, None)),
+            Some(post_body(
+                ctx.period,
+                "2027-03-15",
+                ctx.ar,
+                ctx.revenue,
+                None,
+            )),
         )
         .await;
         assert_error(
@@ -1315,7 +1345,13 @@ mod tests {
             &format!("/api/v1/sales/invoices/{foreign_draft}/post"),
             &who.token,
             Some("inv-val-foreign-inv"),
-            Some(post_body(ctx.period, "2027-03-15", ctx.ar, ctx.revenue, None)),
+            Some(post_body(
+                ctx.period,
+                "2027-03-15",
+                ctx.ar,
+                ctx.revenue,
+                None,
+            )),
         )
         .await;
         assert_error(status, &body, StatusCode::NOT_FOUND, "invoice not found");
@@ -1376,12 +1412,7 @@ mod tests {
     async fn supplier_invoice_three_way_match_enforces_price_and_cumulative_receipt_quantity() {
         let _guard = crate::auth::TEST_AUTH_ENV_LOCK.lock().await;
         let (admin, runtime) = connect_pools().await;
-        let who = seed_identity(
-            &admin,
-            "sup-match",
-            &["finance.supplier_invoices.post"],
-        )
-        .await;
+        let who = seed_identity(&admin, "sup-match", &["finance.supplier_invoices.post"]).await;
         let ctx = seed_supplier_fixture(&admin, who.tenant, who.user).await;
 
         let po_full = seed_po(&admin, &ctx, "PO-100").await;
@@ -1397,8 +1428,7 @@ mod tests {
             });
         crate::auth::test_select_issuer(&who.issuer).await;
 
-        let match_detail =
-            "supplier invoice failed PO, accepted-receipt, item, price or remaining-quantity matching";
+        let match_detail = "supplier invoice failed PO, accepted-receipt, item, price or remaining-quantity matching";
 
         // Unit price 55 differs from approved PO price 50 (no tolerance).
         let price_draft = SupplierDraft {
@@ -1415,10 +1445,21 @@ mod tests {
             &format!("/api/v1/finance/supplier-invoices/{price_inv}/post"),
             &who.token,
             Some("sup-price-0001"),
-            Some(post_body(ctx.period, "2027-05-10", ctx.expense, ctx.ap, None)),
+            Some(post_body(
+                ctx.period,
+                "2027-05-10",
+                ctx.expense,
+                ctx.ap,
+                None,
+            )),
         )
         .await;
-        assert_error(status, &body, StatusCode::UNPROCESSABLE_ENTITY, match_detail);
+        assert_error(
+            status,
+            &body,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            match_detail,
+        );
 
         // Quantity 5 exceeds accepted receipt 4 on PO-200.
         let over_qty = SupplierDraft {
@@ -1435,10 +1476,21 @@ mod tests {
             &format!("/api/v1/finance/supplier-invoices/{over_qty_inv}/post"),
             &who.token,
             Some("sup-overqty-001"),
-            Some(post_body(ctx.period, "2027-05-10", ctx.expense, ctx.ap, None)),
+            Some(post_body(
+                ctx.period,
+                "2027-05-10",
+                ctx.expense,
+                ctx.ap,
+                None,
+            )),
         )
         .await;
-        assert_error(status, &body, StatusCode::UNPROCESSABLE_ENTITY, match_detail);
+        assert_error(
+            status,
+            &body,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            match_detail,
+        );
 
         // A PO-backed invoice line missing purchase_order_line_id is rejected by three-way match.
         let unmapped = SupplierDraft {
@@ -1455,10 +1507,21 @@ mod tests {
             &format!("/api/v1/finance/supplier-invoices/{unmapped_inv}/post"),
             &who.token,
             Some("sup-unmapped-01"),
-            Some(post_body(ctx.period, "2027-05-10", ctx.expense, ctx.ap, None)),
+            Some(post_body(
+                ctx.period,
+                "2027-05-10",
+                ctx.expense,
+                ctx.ap,
+                None,
+            )),
         )
         .await;
-        assert_error(status, &body, StatusCode::UNPROCESSABLE_ENTITY, match_detail);
+        assert_error(
+            status,
+            &body,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            match_detail,
+        );
 
         // Cumulative receipt consumption: 10 received -> 6 posts, +5 fails, +4 posts, +1 fails.
         // The failed 5-unit draft must NOT consume remaining PO capacity.
@@ -1494,7 +1557,13 @@ mod tests {
                 &format!("/api/v1/finance/supplier-invoices/{invoice}/post"),
                 &who.token,
                 Some(key),
-                Some(post_body(ctx.period, "2027-05-11", ctx.expense, ctx.ap, None)),
+                Some(post_body(
+                    ctx.period,
+                    "2027-05-11",
+                    ctx.expense,
+                    ctx.ap,
+                    None,
+                )),
             )
             .await;
             assert_eq!(status, expected, "unexpected status for {number}: {body}");
@@ -1502,12 +1571,9 @@ mod tests {
                 assert_eq!(body["status"], json!("POSTED"));
                 assert_eq!(body["total_amount"], json!(format!("{subtotal}.0000")));
                 if number == "PI-CUM-C" {
-                    let journal_id = Uuid::parse_str(
-                        body["journal_id"]
-                            .as_str()
-                            .expect("journal id string"),
-                    )
-                    .expect("parse journal id");
+                    let journal_id =
+                        Uuid::parse_str(body["journal_id"].as_str().expect("journal id string"))
+                            .expect("parse journal id");
                     let lines: Vec<(i32, Uuid, String, String)> = sqlx::query_as(
                         "SELECT line_number,account_id,debit::text,credit::text FROM journal_lines WHERE tenant_id=$1 AND journal_id=$2 ORDER BY line_number",
                     )
@@ -1554,12 +1620,7 @@ mod tests {
     async fn supplier_invoice_non_po_tax_posting_uses_exact_tax_and_liability_lines() {
         let _guard = crate::auth::TEST_AUTH_ENV_LOCK.lock().await;
         let (admin, runtime) = connect_pools().await;
-        let who = seed_identity(
-            &admin,
-            "sup-nonpo",
-            &["finance.supplier_invoices.post"],
-        )
-        .await;
+        let who = seed_identity(&admin, "sup-nonpo", &["finance.supplier_invoices.post"]).await;
         let denied = seed_identity(&admin, "sup-nonpo-denied", &[]).await;
         let ctx = seed_supplier_fixture(&admin, who.tenant, who.user).await;
         let other_liability =
@@ -1645,9 +1706,8 @@ mod tests {
         .await;
         assert_eq!(status, StatusCode::OK, "supplier post failed: {posted}");
         assert_eq!(posted["total_amount"], json!("220.0000"));
-        let journal_id =
-            Uuid::parse_str(posted["journal_id"].as_str().expect("journal id string"))
-                .expect("parse journal id");
+        let journal_id = Uuid::parse_str(posted["journal_id"].as_str().expect("journal id string"))
+            .expect("parse journal id");
         assert_eq!(
             invoice_state(&admin, who.tenant, invoice, false).await,
             ("POSTED".to_owned(), Some(journal_id))
@@ -1668,7 +1728,10 @@ mod tests {
                 (3, ctx.ap, "0.0000".to_owned(), "220.0000".to_owned()),
             ]
         );
-        assert_eq!(posting_audit_count(&admin, who.tenant, "supplier_invoice").await, 1);
+        assert_eq!(
+            posting_audit_count(&admin, who.tenant, "supplier_invoice").await,
+            1
+        );
 
         who.finish().await;
         denied.finish().await;

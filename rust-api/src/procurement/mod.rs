@@ -764,4 +764,184 @@ mod tests {
         admin.close().await;
         runtime.close().await;
     }
+
+    #[tokio::test]
+    async fn purchase_return_post_rejects_inactive_warehouse_via_inventory_interface() {
+        use crate::test_support::{connect_pools, seed_identity, send_json};
+        use axum::http::Method;
+
+        let _guard = crate::auth::TEST_AUTH_ENV_LOCK.lock().await;
+        let (admin, runtime) = connect_pools().await;
+        let identity = seed_identity(
+            &admin,
+            "procurement-inactive-warehouse",
+            &[
+                "procurement.suppliers.create",
+                "procurement.purchase_orders.create",
+                "procurement.purchase_orders.approve",
+                "procurement.goods_receipts.post",
+                "procurement.returns.create",
+            ],
+        )
+        .await;
+        let tenant = identity.tenant;
+        let token = identity.token.clone();
+
+        let warehouse = Uuid::new_v4();
+        let item = Uuid::new_v4();
+        sqlx::query(
+            "INSERT INTO warehouses(id,tenant_id,code,name) VALUES($1,$2,$3,'Inactive warehouse fixture')",
+        )
+        .bind(warehouse)
+        .bind(tenant)
+        .bind(warehouse.simple().to_string())
+        .execute(&admin)
+        .await
+        .expect("seed warehouse");
+        sqlx::query(
+            "INSERT INTO inventory_items(id,tenant_id,sku,name,base_uom) VALUES($1,$2,$3,'Component','EA')",
+        )
+        .bind(item)
+        .bind(tenant)
+        .bind(format!("SKU-IW-{item}"))
+        .execute(&admin)
+        .await
+        .expect("seed inventory item");
+
+        let app = Router::new().merge(routes()).with_state(AppState {
+            database: Some(runtime.clone()),
+            ..AppState::default()
+        });
+
+        let (supplier_status, supplier) = send_json(
+            &app,
+            Method::POST,
+            "/procurement/suppliers",
+            &token,
+            Some("proc-iw-supplier-001"),
+            Some(json!({
+                "code": format!("SUP-IW-{}", tenant.simple()),
+                "name": "Inactive Warehouse Supplier",
+                "email": null,
+                "tax_identifier": null
+            })),
+        )
+        .await;
+        assert_eq!(supplier_status, StatusCode::CREATED);
+        let supplier_id = supplier["id"].as_str().expect("supplier id").to_owned();
+
+        let (order_status, created_order) = send_json(
+            &app,
+            Method::POST,
+            "/procurement/purchase-orders",
+            &token,
+            Some("proc-iw-po-001"),
+            Some(json!({
+                "supplier_id": supplier_id,
+                "order_number": format!("PO-IW-{tenant}"),
+                "currency": "MMK",
+                "lines": [{
+                    "item_id": item,
+                    "description": "Component",
+                    "quantity": "8",
+                    "unit_price": "4.50"
+                }]
+            })),
+        )
+        .await;
+        assert_eq!(order_status, StatusCode::CREATED);
+        let order_id = created_order["id"].as_str().expect("order id").to_owned();
+        let order_line = created_order["line_ids"][0]
+            .as_str()
+            .expect("order line id")
+            .to_owned();
+        let (approve_status, _) = send_json(
+            &app,
+            Method::POST,
+            &format!("/procurement/purchase-orders/{order_id}/approve"),
+            &token,
+            Some("proc-iw-approve-001"),
+            None,
+        )
+        .await;
+        assert_eq!(approve_status, StatusCode::OK);
+
+        let (receipt_status, receipt) = send_json(
+            &app,
+            Method::POST,
+            "/procurement/goods-receipts",
+            &token,
+            Some("proc-iw-gr-001"),
+            Some(json!({
+                "purchase_order_id": order_id,
+                "receipt_number": format!("GR-IW-{tenant}"),
+                "lines": [{
+                    "purchase_order_line_id": order_line,
+                    "warehouse_id": warehouse,
+                    "quantity": "8"
+                }]
+            })),
+        )
+        .await;
+        assert_eq!(receipt_status, StatusCode::CREATED);
+        let receipt_id = receipt["id"].as_str().expect("receipt id").to_owned();
+
+        let receipt_line: Uuid = sqlx::query_scalar(
+            "SELECT id FROM goods_receipt_lines
+             WHERE tenant_id=$1 AND goods_receipt_id=$2::uuid",
+        )
+        .bind(tenant)
+        .bind(&receipt_id)
+        .fetch_one(&admin)
+        .await
+        .expect("read goods receipt line id");
+        let (return_status, created_return) = send_json(
+            &app,
+            Method::POST,
+            "/procurement/returns",
+            &token,
+            Some("proc-iw-pr-001"),
+            Some(json!({
+                "source_id": receipt_id,
+                "return_number": format!("PR-IW-{tenant}"),
+                "reason": "damaged on arrival",
+                "lines": [{"source_line_id": receipt_line, "quantity": "4"}]
+            })),
+        )
+        .await;
+        assert_eq!(return_status, StatusCode::CREATED);
+        let return_id = created_return["id"]
+            .as_str()
+            .expect("purchase return id")
+            .to_owned();
+
+        // Inbound stock (8) covers the return quantity (4), so the balance-trigger
+        // alone would admit the movement; only the Inventory interface's active
+        // warehouse guard may reject it once the warehouse is deactivated.
+        sqlx::query("UPDATE warehouses SET is_active = false WHERE tenant_id=$1 AND id=$2")
+            .bind(tenant)
+            .bind(warehouse)
+            .execute(&admin)
+            .await
+            .expect("deactivate warehouse");
+
+        let (return_post_status, return_posted) = send_json(
+            &app,
+            Method::POST,
+            &format!("/procurement/returns/{return_id}/post"),
+            &token,
+            Some("proc-iw-pr-post-001"),
+            None,
+        )
+        .await;
+        assert_eq!(return_post_status, StatusCode::CONFLICT);
+        assert_eq!(
+            return_posted["detail"],
+            "return stock movement rejected by stock balance"
+        );
+
+        identity.finish().await;
+        admin.close().await;
+        runtime.close().await;
+    }
 }

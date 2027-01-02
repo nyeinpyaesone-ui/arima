@@ -104,25 +104,6 @@ fn db_error_status(error: &sqlx::Error) -> StatusCode {
     }
 }
 
-async fn enqueue_outbox(
-    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
-    tenant: Uuid,
-    event_type: &str,
-    aggregate_type: &str,
-    aggregate_id: Uuid,
-    payload: Value,
-) -> Result<(), sqlx::Error> {
-    crate::outbox::enqueue(
-        tx,
-        tenant,
-        event_type,
-        aggregate_type,
-        aggregate_id,
-        payload,
-    )
-    .await
-}
-
 fn lead_json(row: &PgRow) -> Value {
     json!({
         "id": row.get::<Uuid, _>("id"),
@@ -487,11 +468,10 @@ async fn create_lead(
     )
     .await
     .is_err()
-        || enqueue_outbox(
+        || crate::outbox::emit(
             &mut tx,
             principal.tenant_id,
-            "crm.lead.created",
-            "crm_lead",
+            crate::domain_events::DomainEvent::CrmLeadCreated,
             id,
             body.clone(),
         )
@@ -684,11 +664,10 @@ async fn create_contact(
     )
     .await
     .is_err()
-        || enqueue_outbox(
+        || crate::outbox::emit(
             &mut tx,
             principal.tenant_id,
-            "crm.contact.created",
-            "crm_contact",
+            crate::domain_events::DomainEvent::CrmContactCreated,
             id,
             body.clone(),
         )
@@ -898,11 +877,10 @@ async fn create_opportunity(
     )
     .await
     .is_err()
-        || enqueue_outbox(
+        || crate::outbox::emit(
             &mut tx,
             principal.tenant_id,
-            "crm.opportunity.created",
-            "crm_opportunity",
+            crate::domain_events::DomainEvent::CrmOpportunityCreated,
             id,
             body.clone(),
         )
@@ -1105,11 +1083,10 @@ async fn create_campaign(
     )
     .await
     .is_err()
-        || enqueue_outbox(
+        || crate::outbox::emit(
             &mut tx,
             principal.tenant_id,
-            "crm.campaign.created",
-            "crm_campaign",
+            crate::domain_events::DomainEvent::CrmCampaignCreated,
             id,
             body.clone(),
         )

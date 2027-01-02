@@ -1,6 +1,6 @@
 //! Manufacturing execution extensions: production runs and machine status.
 //!
-//! BOM and work-order lifecycle routes remain in `erp_extensions`; this module
+//! BOM and work-order lifecycle routes moved to `manufacturing_planning`; this module
 //! records production-run history and append-only machine status events. Each
 //! mutation is tenant-scoped, permission-checked, idempotent, audited and emits
 //! a transactional outbox event in the same transaction.
@@ -63,25 +63,6 @@ fn db_error_status(error: &sqlx::Error) -> StatusCode {
         },
         _ => StatusCode::SERVICE_UNAVAILABLE,
     }
-}
-
-async fn enqueue_outbox(
-    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
-    tenant: Uuid,
-    event_type: &str,
-    aggregate_type: &str,
-    aggregate_id: Uuid,
-    payload: Value,
-) -> Result<(), sqlx::Error> {
-    crate::outbox::enqueue(
-        tx,
-        tenant,
-        event_type,
-        aggregate_type,
-        aggregate_id,
-        payload,
-    )
-    .await
 }
 
 fn production_run_json(row: &PgRow) -> Value {
@@ -400,11 +381,10 @@ async fn create_production_run(
     )
     .await
     .is_err()
-        || enqueue_outbox(
+        || crate::outbox::emit(
             &mut tx,
             principal.tenant_id,
-            "manufacturing.production_run.recorded",
-            "production_run",
+            crate::domain_events::DomainEvent::ManufacturingProductionRunRecorded,
             id,
             body.clone(),
         )
@@ -560,11 +540,10 @@ async fn record_machine_status(
     )
     .await
     .is_err()
-        || enqueue_outbox(
+        || crate::outbox::emit(
             &mut tx,
             principal.tenant_id,
-            "manufacturing.machine_status.recorded",
-            "machine_status_event",
+            crate::domain_events::DomainEvent::ManufacturingMachineStatusRecorded,
             id,
             body.clone(),
         )

@@ -1,6 +1,6 @@
 //! People directory extensions: employee detail and department records.
 //!
-//! Employee list/create and attendance remain in `erp_extensions`; this module
+//! Employee list/create and attendance routes moved to `human_resources`; this module
 //! adds a read-only employee detail route and tenant-scoped department records.
 //! Every mutation is permission-checked, idempotent, audited and emits a
 //! transactional outbox event in the same transaction.
@@ -38,25 +38,6 @@ fn db_error_status(error: &sqlx::Error) -> StatusCode {
         },
         _ => StatusCode::SERVICE_UNAVAILABLE,
     }
-}
-
-async fn enqueue_outbox(
-    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
-    tenant: Uuid,
-    event_type: &str,
-    aggregate_type: &str,
-    aggregate_id: Uuid,
-    payload: Value,
-) -> Result<(), sqlx::Error> {
-    crate::outbox::enqueue(
-        tx,
-        tenant,
-        event_type,
-        aggregate_type,
-        aggregate_id,
-        payload,
-    )
-    .await
 }
 
 pub(crate) fn routes() -> Router<AppState> {
@@ -291,11 +272,10 @@ async fn create_department(
     )
     .await
     .is_err()
-        || enqueue_outbox(
+        || crate::outbox::emit(
             &mut tx,
             principal.tenant_id,
-            "people.department.created",
-            "department",
+            crate::domain_events::DomainEvent::PeopleDepartmentCreated,
             id,
             body.clone(),
         )

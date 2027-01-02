@@ -32,7 +32,10 @@ pub(crate) fn routes() -> Router<AppState> {
 
 /// List outbox entries for the authenticated tenant.
 #[allow(dead_code)]
-async fn list_outbox(State(state): State<AppState>, headers: HeaderMap) -> axum::response::Response {
+async fn list_outbox(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> axum::response::Response {
     let pool = match domain::require_database(&state) {
         Ok(pool) => pool,
         Err(response) => return response,
@@ -49,16 +52,23 @@ async fn list_outbox(State(state): State<AppState>, headers: HeaderMap) -> axum:
     let rows = sqlx::query("SELECT id, event_type, aggregate_type, aggregate_id, payload, occurred_at, attempts, last_error FROM integration_outbox WHERE tenant_id=$1 ORDER BY occurred_at DESC LIMIT 1000")
         .bind(principal.tenant_id).fetch_all(&mut *tx).await;
     match rows {
-        Ok(rows) => Json(Value::Array(rows.iter().map(|r| json!({
-            "id":r.get::<Uuid,_>("id"),
-            "event_type":r.get::<String,_>("event_type"),
-            "aggregate_type":r.get::<String,_>("aggregate_type"),
-            "aggregate_id":r.get::<Uuid,_>("aggregate_id"),
-            "payload":r.get::<Value,_>("payload"),
-            "occurred_at":r.get::<String,_>("occurred_at"),
-            "attempts":r.get::<i32,_>("attempts"),
-            "last_error":r.get::<Option<String>,_>("last_error")
-        })).collect())).into_response(),
+        Ok(rows) => Json(Value::Array(
+            rows.iter()
+                .map(|r| {
+                    json!({
+                        "id":r.get::<Uuid,_>("id"),
+                        "event_type":r.get::<String,_>("event_type"),
+                        "aggregate_type":r.get::<String,_>("aggregate_type"),
+                        "aggregate_id":r.get::<Uuid,_>("aggregate_id"),
+                        "payload":r.get::<Value,_>("payload"),
+                        "occurred_at":r.get::<String,_>("occurred_at"),
+                        "attempts":r.get::<i32,_>("attempts"),
+                        "last_error":r.get::<Option<String>,_>("last_error")
+                    })
+                })
+                .collect(),
+        ))
+        .into_response(),
         Err(_) => domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "outbox query failed"),
     }
 }

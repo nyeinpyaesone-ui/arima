@@ -9,6 +9,8 @@ use serde_json::Value;
 use sqlx::Postgres;
 use uuid::Uuid;
 
+use crate::domain_events::DomainEvent;
+
 /// Insert one outbox row in the caller's transaction.
 ///
 /// The insert is part of the caller's transaction so the domain mutation and
@@ -34,4 +36,28 @@ pub(crate) async fn enqueue(
     .execute(&mut **tx)
     .await?;
     Ok(())
+}
+
+/// Emit a domain event using the typed event registry.
+///
+/// This is the preferred way for domain modules to emit events - it uses
+/// the typed `DomainEvent` enum and resolves to the canonical `.v1` event type.
+pub(crate) async fn emit(
+    tx: &mut sqlx::Transaction<'_, Postgres>,
+    tenant: Uuid,
+    event: DomainEvent,
+    aggregate_id: Uuid,
+    payload: Value,
+) -> Result<(), sqlx::Error> {
+    let event_type = crate::domain_events::canonical_event_type(event);
+    let aggregate_type = crate::domain_events::aggregate_type(event);
+    enqueue(
+        tx,
+        tenant,
+        event_type,
+        aggregate_type,
+        aggregate_id,
+        payload,
+    )
+    .await
 }

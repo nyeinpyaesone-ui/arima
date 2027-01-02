@@ -12,8 +12,8 @@ use serde_json::{Value, json};
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use crate::{AppState, domain};
 use crate::validation::valid_text;
+use crate::{AppState, domain};
 
 // Strict shape checks; PostgreSQL performs authoritative date/time parsing.
 fn chrono_date_invalid(value: &str) -> bool {
@@ -114,18 +114,25 @@ async fn list_employees(State(state): State<AppState>, headers: HeaderMap) -> Re
     let rows = sqlx::query("SELECT id, employee_number, first_name, last_name, email, phone, department, job_title, employment_status, hire_date::text FROM employees WHERE tenant_id=$1 ORDER BY employee_number LIMIT 500")
         .bind(principal.tenant_id).fetch_all(&mut *tx).await;
     match rows {
-        Ok(rows) => Json(Value::Array(rows.iter().map(|r| json!({
-            "id":r.get::<Uuid,_>("id"),
-            "employee_number":r.get::<String,_>("employee_number"),
-            "first_name":r.get::<String,_>("first_name"),
-            "last_name":r.get::<String,_>("last_name"),
-            "email":r.get::<Option<String>,_>("email"),
-            "phone":r.get::<Option<String>,_>("phone"),
-            "department":r.get::<Option<String>,_>("department"),
-            "job_title":r.get::<Option<String>,_>("job_title"),
-            "employment_status":r.get::<String,_>("employment_status"),
-            "hire_date":r.get::<String,_>("hire_date")
-        })).collect())).into_response(),
+        Ok(rows) => Json(Value::Array(
+            rows.iter()
+                .map(|r| {
+                    json!({
+                        "id":r.get::<Uuid,_>("id"),
+                        "employee_number":r.get::<String,_>("employee_number"),
+                        "first_name":r.get::<String,_>("first_name"),
+                        "last_name":r.get::<String,_>("last_name"),
+                        "email":r.get::<Option<String>,_>("email"),
+                        "phone":r.get::<Option<String>,_>("phone"),
+                        "department":r.get::<Option<String>,_>("department"),
+                        "job_title":r.get::<Option<String>,_>("job_title"),
+                        "employment_status":r.get::<String,_>("employment_status"),
+                        "hire_date":r.get::<String,_>("hire_date")
+                    })
+                })
+                .collect(),
+        ))
+        .into_response(),
         Err(_) => domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "employee query failed"),
     }
 }
@@ -172,7 +179,8 @@ async fn create_employee(
         Ok(v) => v,
         Err(e) => e,
     };
-    let idem = match domain::claim_idempotency_or_replay(&mut tx, p.tenant_id, key, &request).await {
+    let idem = match domain::claim_idempotency_or_replay(&mut tx, p.tenant_id, key, &request).await
+    {
         Ok(value) => value,
         Err(response) => return response,
     };
@@ -241,16 +249,25 @@ async fn list_attendance(State(state): State<AppState>, headers: HeaderMap) -> R
     let rows = sqlx::query("SELECT a.id,a.employee_id,e.employee_number,a.work_date::text,a.clock_in_at::text,a.clock_out_at::text,a.note FROM attendance_entries a JOIN employees e ON e.tenant_id=a.tenant_id AND e.id=a.employee_id WHERE a.tenant_id=$1 ORDER BY a.work_date DESC LIMIT 500")
         .bind(principal.tenant_id).fetch_all(&mut *tx).await;
     match rows {
-        Ok(rows) => Json(Value::Array(rows.iter().map(|r| json!({
-            "id":r.get::<Uuid,_>("id"),
-            "employee_id":r.get::<Uuid,_>("employee_id"),
-            "employee_number":r.get::<String,_>("employee_number"),
-            "work_date":r.get::<String,_>("work_date"),
-            "clock_in_at":r.get::<String,_>("clock_in_at"),
-            "clock_out_at":r.get::<Option<String>,_>("clock_out_at"),
-            "note":r.get::<String,_>("note")
-        })).collect())).into_response(),
-        Err(_) => domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "attendance query failed"),
+        Ok(rows) => Json(Value::Array(
+            rows.iter()
+                .map(|r| {
+                    json!({
+                        "id":r.get::<Uuid,_>("id"),
+                        "employee_id":r.get::<Uuid,_>("employee_id"),
+                        "employee_number":r.get::<String,_>("employee_number"),
+                        "work_date":r.get::<String,_>("work_date"),
+                        "clock_in_at":r.get::<String,_>("clock_in_at"),
+                        "clock_out_at":r.get::<Option<String>,_>("clock_out_at"),
+                        "note":r.get::<String,_>("note")
+                    })
+                })
+                .collect(),
+        ))
+        .into_response(),
+        Err(_) => {
+            domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "attendance query failed")
+        }
     }
 }
 
@@ -298,7 +315,8 @@ async fn record_attendance(
         Ok(v) => v,
         Err(e) => e,
     };
-    let idem = match domain::claim_idempotency_or_replay(&mut tx, p.tenant_id, key, &request).await {
+    let idem = match domain::claim_idempotency_or_replay(&mut tx, p.tenant_id, key, &request).await
+    {
         Ok(value) => value,
         Err(response) => return response,
     };
@@ -307,7 +325,10 @@ async fn record_attendance(
         .bind(id).bind(p.tenant_id).bind(&input.employee_id).bind(&input.work_date).bind(&input.clock_in_at)
         .bind(input.clock_out_at.as_deref()).bind(input.note.as_deref().unwrap_or("")).bind(p.user_id).execute(&mut *tx).await;
     if inserted.is_err() || inserted.as_ref().is_ok_and(|r| r.rows_affected() != 1) {
-        return domain::error_response(StatusCode::CONFLICT, "attendance already exists or employee is not active in this tenant");
+        return domain::error_response(
+            StatusCode::CONFLICT,
+            "attendance already exists or employee is not active in this tenant",
+        );
     }
     let body = json!({"id":id,"employee_id":input.employee_id,"work_date":input.work_date});
     if domain::audit(
@@ -333,7 +354,10 @@ async fn record_attendance(
             .await
             .is_err()
     {
-        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "audit/idempotency write failed");
+        return domain::error_response(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "audit/idempotency write failed",
+        );
     }
     if tx.commit().await.is_err() {
         return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");

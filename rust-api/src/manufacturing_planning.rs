@@ -12,8 +12,8 @@ use serde_json::{Value, json};
 use sqlx::{PgPool, Row};
 use uuid::Uuid;
 
-use crate::{AppState, domain};
 use crate::validation::valid_text;
+use crate::{AppState, domain};
 
 async fn begin<'a>(
     pool: &'a PgPool,
@@ -54,8 +54,14 @@ pub(crate) fn routes() -> Router<AppState> {
     Router::new()
         .route("/manufacturing/boms", get(list_boms).post(create_bom))
         .route("/manufacturing/boms/{id}/activate", post(activate_bom))
-        .route("/manufacturing/work-orders", get(list_work_orders).post(create_work_order))
-        .route("/manufacturing/work-orders/{id}/release", post(release_work_order))
+        .route(
+            "/manufacturing/work-orders",
+            get(list_work_orders).post(create_work_order),
+        )
+        .route(
+            "/manufacturing/work-orders/{id}/release",
+            post(release_work_order),
+        )
 }
 
 /// List all BOMs for the authenticated tenant.
@@ -77,13 +83,20 @@ async fn list_boms(State(state): State<AppState>, headers: HeaderMap) -> Respons
     let rows = sqlx::query("SELECT id, item_code, name, description, is_active FROM bills_of_material WHERE tenant_id=$1 ORDER BY item_code LIMIT 500")
         .bind(principal.tenant_id).fetch_all(&mut *tx).await;
     match rows {
-        Ok(rows) => Json(Value::Array(rows.iter().map(|r| json!({
-            "id":r.get::<Uuid,_>("id"),
-            "item_code":r.get::<String,_>("item_code"),
-            "name":r.get::<String,_>("name"),
-            "description":r.get::<Option<String>,_>("description"),
-            "is_active":r.get::<bool,_>("is_active")
-        })).collect())).into_response(),
+        Ok(rows) => Json(Value::Array(
+            rows.iter()
+                .map(|r| {
+                    json!({
+                        "id":r.get::<Uuid,_>("id"),
+                        "item_code":r.get::<String,_>("item_code"),
+                        "name":r.get::<String,_>("name"),
+                        "description":r.get::<Option<String>,_>("description"),
+                        "is_active":r.get::<bool,_>("is_active")
+                    })
+                })
+                .collect(),
+        ))
+        .into_response(),
         Err(_) => domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "BOM query failed"),
     }
 }
@@ -118,7 +131,14 @@ async fn create_bom(
         Ok(v) => v,
         Err(e) => e,
     };
-    let idem = match domain::claim_idempotency_or_replay(&mut tx, p.tenant_id, key, &json!({"item_code":input.item_code})).await {
+    let idem = match domain::claim_idempotency_or_replay(
+        &mut tx,
+        p.tenant_id,
+        key,
+        &json!({"item_code":input.item_code}),
+    )
+    .await
+    {
         Ok(value) => value,
         Err(response) => return response,
     };
@@ -126,7 +146,10 @@ async fn create_bom(
     let inserted = sqlx::query("INSERT INTO bills_of_material(id,tenant_id,item_code,name,description,is_active) VALUES($1,$2,$3,$4,$5,$6)")
         .bind(id).bind(p.tenant_id).bind(&input.item_code).bind(&input.name).bind(&input.description).bind(false).execute(&mut *tx).await;
     if inserted.is_err() || inserted.as_ref().is_ok_and(|r| r.rows_affected() != 1) {
-        return domain::error_response(StatusCode::CONFLICT, "BOM already exists or tenant violation");
+        return domain::error_response(
+            StatusCode::CONFLICT,
+            "BOM already exists or tenant violation",
+        );
     }
     let body = json!({"id":id,"item_code":input.item_code,"name":input.name});
     if domain::audit(
@@ -152,7 +175,10 @@ async fn create_bom(
             .await
             .is_err()
     {
-        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "audit/idempotency write failed");
+        return domain::error_response(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "audit/idempotency write failed",
+        );
     }
     if tx.commit().await.is_err() {
         return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
@@ -188,7 +214,13 @@ async fn activate_bom(
         .bind(bom_id).bind(p.tenant_id)
         .fetch_optional(&mut *tx).await;
     if domain::audit(
-        &mut tx, p.tenant_id, p.user_id, "bom.activated", "bill_of_material", bom_id, body.clone(),
+        &mut tx,
+        p.tenant_id,
+        p.user_id,
+        "bom.activated",
+        "bill_of_material",
+        bom_id,
+        body.clone(),
     )
     .await
         || crate::outbox::emit(
@@ -201,7 +233,10 @@ async fn activate_bom(
         .await
         .is_err()
     {
-        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "audit/idempotency write failed");
+        return domain::error_response(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "audit/idempotency write failed",
+        );
     }
     let _ = tx.commit().await;
     (StatusCode::OK, Json(body)).into_response()

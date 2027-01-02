@@ -1,6 +1,6 @@
 //! Manufacturing execution extensions: production runs and machine status.
 //!
-//! BOM and work-order lifecycle routes remain in `erp_extensions`; this module
+//! BOM and work-order lifecycle routes moved to `manufacturing_planning`; this module
 //! records production-run history and append-only machine status events. Each
 //! mutation is tenant-scoped, permission-checked, idempotent, audited and emits
 //! a transactional outbox event in the same transaction.

@@ -80,18 +80,6 @@ fn valid_note(note: &str) -> bool {
     note.chars().count() <= 1000
 }
 
-fn db_error_status(error: &sqlx::Error) -> StatusCode {
-    match error {
-        sqlx::Error::Database(db) => match db.code().as_deref() {
-            Some(code) if code.starts_with("22") => StatusCode::BAD_REQUEST,
-            Some("23505") => StatusCode::CONFLICT,
-            Some("23502" | "23503" | "23514" | "P0001") => StatusCode::UNPROCESSABLE_ENTITY,
-            _ => StatusCode::SERVICE_UNAVAILABLE,
-        },
-        _ => StatusCode::SERVICE_UNAVAILABLE,
-    }
-}
-
 pub(crate) fn routes() -> Router<AppState> {
     Router::new()
         .route("/finance/collections/worklist", get(worklist))
@@ -254,7 +242,7 @@ async fn worklist(
     .await
     {
         Ok(rows) => rows,
-        Err(err) if db_error_status(&err) == StatusCode::BAD_REQUEST => {
+        Err(err) if crate::domain::db_error_status(&err) == StatusCode::BAD_REQUEST => {
             return domain::error_response(
                 StatusCode::BAD_REQUEST,
                 "as_of must be a valid YYYY-MM-DD date",
@@ -436,7 +424,7 @@ async fn create_dunning_level(
         Ok(row) => row.get::<String, _>("created_at"),
         Err(err) => {
             return domain::error_response(
-                db_error_status(&err),
+                crate::domain::db_error_status(&err),
                 "dunning level could not be created",
             );
         }
@@ -552,7 +540,7 @@ async fn deactivate_dunning_level(
         }
         Err(err) => {
             return domain::error_response(
-                db_error_status(&err),
+                crate::domain::db_error_status(&err),
                 "dunning level could not be deactivated",
             );
         }
@@ -724,7 +712,7 @@ async fn create_dunning_action(
         Ok(None) => {
             return domain::error_response(StatusCode::NOT_FOUND, "sales invoice not found");
         }
-        Err(err) if db_error_status(&err) == StatusCode::BAD_REQUEST => {
+        Err(err) if crate::domain::db_error_status(&err) == StatusCode::BAD_REQUEST => {
             return domain::error_response(
                 StatusCode::BAD_REQUEST,
                 "occurred_on must be a valid YYYY-MM-DD date",
@@ -804,7 +792,7 @@ async fn create_dunning_action(
         Ok(row) => row.get::<String, _>("created_at"),
         Err(err) => {
             return domain::error_response(
-                db_error_status(&err),
+                crate::domain::db_error_status(&err),
                 "dunning action could not be recorded",
             );
         }
@@ -985,7 +973,7 @@ async fn create_customer_promise(
         Ok(None) => {
             return domain::error_response(StatusCode::NOT_FOUND, "sales invoice not found");
         }
-        Err(err) if db_error_status(&err) == StatusCode::BAD_REQUEST => {
+        Err(err) if crate::domain::db_error_status(&err) == StatusCode::BAD_REQUEST => {
             return domain::error_response(
                 StatusCode::BAD_REQUEST,
                 "promised_on must be a valid YYYY-MM-DD date",
@@ -1041,7 +1029,7 @@ async fn create_customer_promise(
         }
         Err(err) => {
             return domain::error_response(
-                db_error_status(&err),
+                crate::domain::db_error_status(&err),
                 "customer promise could not be created",
             );
         }
@@ -1184,7 +1172,7 @@ async fn resolve_customer_promise(
         }
         Err(err) => {
             return domain::error_response(
-                db_error_status(&err),
+                crate::domain::db_error_status(&err),
                 "customer promise could not be resolved",
             );
         }

@@ -53,18 +53,6 @@ fn valid_machine_status(value: &str) -> bool {
     )
 }
 
-fn db_error_status(error: &sqlx::Error) -> StatusCode {
-    match error {
-        sqlx::Error::Database(db) => match db.code().as_deref() {
-            Some(code) if code.starts_with("22") => StatusCode::BAD_REQUEST,
-            Some("23505") => StatusCode::CONFLICT,
-            Some("23502" | "23503" | "23514" | "P0001") => StatusCode::UNPROCESSABLE_ENTITY,
-            _ => StatusCode::SERVICE_UNAVAILABLE,
-        },
-        _ => StatusCode::SERVICE_UNAVAILABLE,
-    }
-}
-
 fn production_run_json(row: &PgRow) -> Value {
     json!({
         "id": row.get::<Uuid, _>("id"),
@@ -364,7 +352,7 @@ async fn create_production_run(
         Ok(row) => row,
         Err(error) => {
             return domain::error_response(
-                db_error_status(&error),
+                crate::domain::db_error_status(&error),
                 "production run could not be recorded",
             );
         }
@@ -523,7 +511,7 @@ async fn record_machine_status(
         Ok(row) => row,
         Err(error) => {
             return domain::error_response(
-                db_error_status(&error),
+                crate::domain::db_error_status(&error),
                 "machine status could not be recorded",
             );
         }

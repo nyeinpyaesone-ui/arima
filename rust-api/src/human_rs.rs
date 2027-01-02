@@ -28,18 +28,6 @@ struct CreateDepartmentInput {
     parent_department_id: Option<Uuid>,
 }
 
-fn db_error_status(error: &sqlx::Error) -> StatusCode {
-    match error {
-        sqlx::Error::Database(db) => match db.code().as_deref() {
-            Some(code) if code.starts_with("22") => StatusCode::BAD_REQUEST,
-            Some("23505") => StatusCode::CONFLICT,
-            Some("23502" | "23503" | "23514" | "P0001") => StatusCode::UNPROCESSABLE_ENTITY,
-            _ => StatusCode::SERVICE_UNAVAILABLE,
-        },
-        _ => StatusCode::SERVICE_UNAVAILABLE,
-    }
-}
-
 pub(crate) fn routes() -> Router<AppState> {
     Router::new()
         .route("/people/employees/{employee_id}", get(get_employee))
@@ -248,7 +236,7 @@ async fn create_department(
         Ok(row) => row.get::<String, _>("created_at"),
         Err(error) => {
             return domain::error_response(
-                db_error_status(&error),
+                crate::domain::db_error_status(&error),
                 "department could not be created",
             );
         }

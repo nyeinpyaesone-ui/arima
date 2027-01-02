@@ -92,18 +92,6 @@ fn valid_opportunity_stage(value: &str) -> bool {
     )
 }
 
-fn db_error_status(error: &sqlx::Error) -> StatusCode {
-    match error {
-        sqlx::Error::Database(db) => match db.code().as_deref() {
-            Some(code) if code.starts_with("22") => StatusCode::BAD_REQUEST,
-            Some("23505") => StatusCode::CONFLICT,
-            Some("23502" | "23503" | "23514" | "P0001") => StatusCode::UNPROCESSABLE_ENTITY,
-            _ => StatusCode::SERVICE_UNAVAILABLE,
-        },
-        _ => StatusCode::SERVICE_UNAVAILABLE,
-    }
-}
-
 fn lead_json(row: &PgRow) -> Value {
     json!({
         "id": row.get::<Uuid, _>("id"),
@@ -453,7 +441,10 @@ async fn create_lead(
     let row = match inserted {
         Ok(row) => row,
         Err(error) => {
-            return domain::error_response(db_error_status(&error), "lead could not be created");
+            return domain::error_response(
+                crate::domain::db_error_status(&error),
+                "lead could not be created",
+            );
         }
     };
     let body = lead_json(&row);
@@ -649,7 +640,10 @@ async fn create_contact(
     let row = match inserted {
         Ok(row) => row,
         Err(error) => {
-            return domain::error_response(db_error_status(&error), "contact could not be created");
+            return domain::error_response(
+                crate::domain::db_error_status(&error),
+                "contact could not be created",
+            );
         }
     };
     let body = contact_json(&row);
@@ -860,7 +854,7 @@ async fn create_opportunity(
         Ok(row) => row,
         Err(error) => {
             return domain::error_response(
-                db_error_status(&error),
+                crate::domain::db_error_status(&error),
                 "opportunity could not be created",
             );
         }
@@ -1066,7 +1060,7 @@ async fn create_campaign(
         Ok(row) => row,
         Err(error) => {
             return domain::error_response(
-                db_error_status(&error),
+                crate::domain::db_error_status(&error),
                 "campaign could not be created",
             );
         }

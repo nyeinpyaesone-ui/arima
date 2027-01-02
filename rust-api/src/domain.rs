@@ -263,8 +263,67 @@ pub async fn complete_idempotency(
     Ok(())
 }
 
+/// Map a PostgreSQL SQLSTATE code to the shared HTTP error status.
+fn db_error_code_status(code: Option<&str>) -> StatusCode {
+    match code {
+        Some(code) if code.starts_with("22") => StatusCode::BAD_REQUEST,
+        Some("23505") => StatusCode::CONFLICT,
+        Some("23502" | "23503" | "23514" | "P0001") => StatusCode::UNPROCESSABLE_ENTITY,
+        _ => StatusCode::SERVICE_UNAVAILABLE,
+    }
+}
+
+/// Map a database error to the shared HTTP error status without leaking SQL text.
+pub(crate) fn db_error_status(error: &sqlx::Error) -> StatusCode {
+    match error {
+        sqlx::Error::Database(db) => db_error_code_status(db.code().as_deref()),
+        _ => StatusCode::SERVICE_UNAVAILABLE,
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn db_error_code_status_maps_sqlstates_to_http_status() {
+        use axum::http::StatusCode;
+        assert_eq!(
+            super::db_error_code_status(Some("22001")),
+            StatusCode::BAD_REQUEST
+        );
+        assert_eq!(
+            super::db_error_code_status(Some("22P02")),
+            StatusCode::BAD_REQUEST
+        );
+        assert_eq!(
+            super::db_error_code_status(Some("23505")),
+            StatusCode::CONFLICT
+        );
+        assert_eq!(
+            super::db_error_code_status(Some("23502")),
+            StatusCode::UNPROCESSABLE_ENTITY
+        );
+        assert_eq!(
+            super::db_error_code_status(Some("23503")),
+            StatusCode::UNPROCESSABLE_ENTITY
+        );
+        assert_eq!(
+            super::db_error_code_status(Some("23514")),
+            StatusCode::UNPROCESSABLE_ENTITY
+        );
+        assert_eq!(
+            super::db_error_code_status(Some("P0001")),
+            StatusCode::UNPROCESSABLE_ENTITY
+        );
+        assert_eq!(
+            super::db_error_code_status(Some("08006")),
+            StatusCode::SERVICE_UNAVAILABLE
+        );
+        assert_eq!(
+            super::db_error_code_status(None),
+            StatusCode::SERVICE_UNAVAILABLE
+        );
+    }
+
     use super::*;
     use sqlx::postgres::PgPoolOptions;
     use std::env;

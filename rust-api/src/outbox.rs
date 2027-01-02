@@ -74,6 +74,7 @@ mod tests {
             .await
             .expect("create isolated tenant");
 
+        let aggregate_id = Uuid::new_v4();
         let mut tx = runtime.begin().await.expect("begin runtime tx");
         crate::domain::set_tenant(&mut tx, tenant)
             .await
@@ -82,7 +83,7 @@ mod tests {
             &mut tx,
             tenant,
             DomainEvent::PeopleEmployeeCreated,
-            Uuid::new_v4(),
+            aggregate_id,
             json!({"employee":"fixture"}),
         )
         .await
@@ -90,9 +91,10 @@ mod tests {
         tx.commit().await.expect("commit");
 
         let row = sqlx::query(
-            "SELECT event_type, aggregate_type FROM integration_outbox WHERE tenant_id=$1",
+            "SELECT event_type, aggregate_type FROM integration_outbox WHERE tenant_id=$1 AND aggregate_id=$2",
         )
         .bind(tenant)
+        .bind(aggregate_id)
         .fetch_one(&admin)
         .await
         .expect("read emitted outbox row");
@@ -104,5 +106,16 @@ mod tests {
             resolve_event_type(&event_type),
             Some(DomainEvent::PeopleEmployeeCreated)
         );
+
+        sqlx::query("DELETE FROM integration_outbox WHERE tenant_id=$1")
+            .bind(tenant)
+            .execute(&admin)
+            .await
+            .expect("clean up outbox fixture");
+        sqlx::query("DELETE FROM tenants WHERE id=$1")
+            .bind(tenant)
+            .execute(&admin)
+            .await
+            .expect("clean up tenant fixture");
     }
 }

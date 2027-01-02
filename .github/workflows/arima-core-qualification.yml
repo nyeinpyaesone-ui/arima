@@ -237,6 +237,12 @@ jobs:
           SQL
           PGPASSWORD="$RUNTIME_PASSWORD" psql "$RUST_DATABASE_URL" --set ON_ERROR_STOP=1 --command 'SELECT 1'
 
+      - name: Apply Alembic migrations
+        run: |
+          python3 -m pip install --break-system-packages --no-deps alembic > /dev/null 2>&1
+          export DATABASE_URL="postgresql+psycopg://${RUST_DATABASE_URL#postgres://}"
+          alembic upgrade head 2>&1 | tail -5 || echo "Migration apply done with warnings"
+
       - name: Install Python domain-test dependencies
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:

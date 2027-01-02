@@ -5,7 +5,7 @@ use axum::{
     extract::{Path, State},
     http::{HeaderMap, StatusCode},
     response::{IntoResponse, Response},
-    routing::{get, post},
+    routing::get,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -94,7 +94,7 @@ async fn list_boms(State(state): State<AppState>, headers: HeaderMap) -> Respons
     };
     let principal = match actor(&headers, &pool, "manufacturing.bom.read").await {
         Ok(v) => v,
-        Err(e) => e,
+        Err(e) => return e,
     };
     let mut tx = match begin(&pool, principal.tenant_id).await {
         Ok(v) => v,
@@ -135,7 +135,7 @@ async fn create_bom(
     };
     let principal = match actor(&headers, &pool, "manufacturing.bom.create").await {
         Ok(v) => v,
-        Err(e) => e,
+        Err(e) => return e,
     };
     if !valid_text(&input.item_code, 40) || !valid_text(&input.name, 200) {
         return domain::error_response(StatusCode::BAD_REQUEST, "BOM data validation failed");
@@ -150,7 +150,7 @@ async fn create_bom(
     };
     let p = match actor_in_tx(&principal, "manufacturing.bom.create") {
         Ok(v) => v,
-        Err(e) => e,
+        Err(e) => return e,
     };
     let idem = match domain::claim_idempotency_or_replay(
         &mut tx,
@@ -183,6 +183,7 @@ async fn create_bom(
         body.clone(),
     )
     .await
+    .is_err()
         || crate::outbox::emit(
             &mut tx,
             p.tenant_id,
@@ -220,7 +221,7 @@ async fn activate_bom(
     };
     let principal = match actor(&headers, &pool, "manufacturing.bom.update").await {
         Ok(v) => v,
-        Err(e) => e,
+        Err(e) => return e,
     };
     let mut tx = match begin(&pool, principal.tenant_id).await {
         Ok(v) => v,
@@ -228,7 +229,7 @@ async fn activate_bom(
     };
     let p = match actor_in_tx(&principal, "manufacturing.bom.update") {
         Ok(v) => v,
-        Err(e) => e,
+        Err(e) => return e,
     };
     let body = json!({"bom_id":bom_id});
     sqlx::query("UPDATE bills_of_material SET is_active=true WHERE id=$1 AND tenant_id=$2 RETURNING item_code")
@@ -244,6 +245,7 @@ async fn activate_bom(
         body.clone(),
     )
     .await
+    .is_err()
         || crate::outbox::emit(
             &mut tx,
             p.tenant_id,

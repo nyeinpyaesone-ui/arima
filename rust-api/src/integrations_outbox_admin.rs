@@ -2,6 +2,7 @@
 //!
 //! ADR-018: Integrations owner; routes under `/api/v1/integrations/outbox`.
 //! Provides outbox listing and dead-letter replay functionality.
+use axum::response::IntoResponse;
 use axum::{
     Json, Router,
     extract::{Path, State},
@@ -10,6 +11,7 @@ use axum::{
 };
 use serde::Serialize;
 use serde_json::{Value, json};
+use sqlx::Row;
 use uuid::Uuid;
 
 use crate::{AppState, domain};
@@ -40,7 +42,7 @@ async fn list_outbox(
         Ok(pool) => pool,
         Err(response) => return response,
     };
-    let principal = match domain::authorize(headers, &pool, "integrations.outbox.read").await {
+    let principal = match domain::authorize(&headers, &pool, "integrations.outbox.read").await {
         Ok(v) => v,
         Err(status) => return domain::error_response(status, "authorization failed"),
     };
@@ -84,7 +86,8 @@ async fn replay_dead_letter(
         Ok(pool) => pool,
         Err(response) => return response,
     };
-    let principal = match domain::authorize(headers, &pool, "integrations.outbox.reconcile").await {
+    let principal = match domain::authorize(&headers, &pool, "integrations.outbox.reconcile").await
+    {
         Ok(v) => v,
         Err(status) => return domain::error_response(status, "authorization failed"),
     };

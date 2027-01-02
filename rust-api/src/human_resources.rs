@@ -5,11 +5,11 @@ use axum::{
     extract::State,
     http::{HeaderMap, StatusCode},
     response::{IntoResponse, Response},
-    routing::{get, post},
+    routing::get,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use sqlx::PgPool;
+use sqlx::{PgPool, Row};
 use uuid::Uuid;
 
 use crate::validation::valid_text;
@@ -104,7 +104,7 @@ async fn list_employees(State(state): State<AppState>, headers: HeaderMap) -> Re
     };
     let principal = match actor(&headers, &pool, "people.employees.read").await {
         Ok(v) => v,
-        Err(e) => e,
+        Err(e) => return e,
     };
     let mut tx = match begin(&pool, principal.tenant_id).await {
         Ok(v) => v,
@@ -150,7 +150,7 @@ async fn create_employee(
     };
     let principal = match actor(&headers, &pool, "people.employees.create").await {
         Ok(v) => v,
-        Err(e) => e,
+        Err(e) => return e,
     };
     if !valid_text(&input.employee_number, 40)
         || !valid_text(&input.first_name, 100)
@@ -177,7 +177,7 @@ async fn create_employee(
     };
     let p = match actor_in_tx(&principal, "people.employees.create") {
         Ok(v) => v,
-        Err(e) => e,
+        Err(e) => return e,
     };
     let idem = match domain::claim_idempotency_or_replay(&mut tx, p.tenant_id, key, &request).await
     {
@@ -206,6 +206,7 @@ async fn create_employee(
         body.clone(),
     )
     .await
+    .is_err()
         || crate::outbox::emit(
             &mut tx,
             p.tenant_id,
@@ -239,11 +240,11 @@ async fn list_attendance(State(state): State<AppState>, headers: HeaderMap) -> R
     };
     let principal = match actor(&headers, &pool, "people.attendance.read").await {
         Ok(v) => v,
-        Err(e) => e,
+        Err(e) => return e,
     };
     let mut tx = match begin(&pool, principal.tenant_id).await {
         Ok(v) => v,
-        Err(e) => e,
+        Err(e) => return e,
     };
     let _ = actor_in_tx(&principal, "people.attendance.read");
     let rows = sqlx::query("SELECT a.id,a.employee_id,e.employee_number,a.work_date::text,a.clock_in_at::text,a.clock_out_at::text,a.note FROM attendance_entries a JOIN employees e ON e.tenant_id=a.tenant_id AND e.id=a.employee_id WHERE a.tenant_id=$1 ORDER BY a.work_date DESC LIMIT 500")
@@ -284,7 +285,7 @@ async fn record_attendance(
     };
     let principal = match actor(&headers, &pool, "people.attendance.create").await {
         Ok(v) => v,
-        Err(e) => e,
+        Err(e) => return e,
     };
     if chrono_date_invalid(&input.work_date)
         || chrono_timestamp_invalid(&input.clock_in_at)
@@ -309,11 +310,11 @@ async fn record_attendance(
     };
     let mut tx = match begin(&pool, principal.tenant_id).await {
         Ok(v) => v,
-        Err(e) => e,
+        Err(e) => return e,
     };
     let p = match actor_in_tx(&principal, "people.attendance.create") {
         Ok(v) => v,
-        Err(e) => e,
+        Err(e) => return e,
     };
     let idem = match domain::claim_idempotency_or_replay(&mut tx, p.tenant_id, key, &request).await
     {
@@ -341,6 +342,7 @@ async fn record_attendance(
         body.clone(),
     )
     .await
+    .is_err()
         || crate::outbox::emit(
             &mut tx,
             p.tenant_id,

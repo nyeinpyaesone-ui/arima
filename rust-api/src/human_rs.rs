@@ -1,6 +1,6 @@
 //! People directory extensions: employee detail and department records.
 //!
-//! Employee list/create and attendance remain in `erp_extensions`; this module
+//! Employee list/create and attendance routes moved to `human_resources`; this module
 //! adds a read-only employee detail route and tenant-scoped department records.
 //! Every mutation is permission-checked, idempotent, audited and emits a
 //! transactional outbox event in the same transaction.

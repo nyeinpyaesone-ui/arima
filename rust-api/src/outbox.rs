@@ -9,6 +9,8 @@ use serde_json::Value;
 use sqlx::Postgres;
 use uuid::Uuid;
 
+use crate::domain_events::DomainEvent;
+
 /// Insert one outbox row in the caller's transaction.
 ///
 /// The insert is part of the caller's transaction so the domain mutation and
@@ -49,6 +51,11 @@ pub(crate) async fn emit(
         tenant,
         crate::domain_events::canonical_event_type(event),
         crate::domain_events::aggregate_type(event),
+        aggregate_id,
+        payload,
+    )
+    .await
+}
         aggregate_id,
         payload,
     )

@@ -93,8 +93,10 @@ module's tables.
 Gap resolved (2027-01-02): All `enqueue_outbox` local wrappers have been removed or migrated to
 `outbox::emit` with `DomainEvent::` canonical `.v1` variants:
 
-- `human_rs.rs`: migrated 3 call sites to `crate::outbox::emit(` `DomainEvent::PeopleDepartmentCreated`
-  / `DomainEvent::PeopleAttendanceRecorded` / `DomainEvent::PeopleDepartmentCreated`) — legacy
+- `human_rs.rs`: migrated the `people.department.created` call site to `crate::outbox::emit` with
+  `DomainEvent::PeopleDepartmentCreated`. The `people.employee.created` and
+  `people.attendance.recorded` call sites live in `human_resources.rs` and use
+  `DomainEvent::PeopleEmployeeCreated` / `DomainEvent::PeopleAttendanceRecorded` — legacy
   string aliases accepted for old rows.
 - `manufacturing.rs`: `enqueue_outbox` function removed; 2 call sites migrated to
   `crate::outbox::emit` with `DomainEvent::ManufacturingProductionRunRecorded` /

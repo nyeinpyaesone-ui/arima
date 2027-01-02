@@ -12,7 +12,7 @@ use serde_json::{Value, json};
 use sqlx::{PgPool, Row};
 use uuid::Uuid;
 
-use crate::validation::valid_text;
+use crate::validation::{positive_decimal, valid_text};
 use crate::{AppState, domain};
 
 async fn begin<'a>(
@@ -42,12 +42,33 @@ fn actor_in_tx(
         .map_err(|status| domain::error_response(status, "authorization failed"))
 }
 
+// Strict shape checks; PostgreSQL performs authoritative date/time parsing.
+fn chrono_date_invalid(value: &str) -> bool {
+    value.len() != 10
+        || value.as_bytes().get(4) != Some(&b'-')
+        || value.as_bytes().get(7) != Some(&b'-')
+        || !value
+            .chars()
+            .enumerate()
+            .all(|(i, c)| i == 4 || i == 7 || c.is_ascii_digit())
+}
+
 #[derive(Debug, Deserialize, Serialize)]
 struct BomInput {
     item_code: String,
     name: String,
     #[serde(default)]
     description: Option<String>,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+struct WorkOrderInput {
+    order_number: String,
+    bom_id: Uuid,
+    output_item_id: Uuid,
+    planned_quantity: String,
+    planned_start: Option<String>,
+    planned_end: Option<String>,
 }
 
 pub(crate) fn routes() -> Router<AppState> {
@@ -239,6 +260,230 @@ async fn activate_bom(
         );
     }
     let _ = tx.commit().await;
+    (StatusCode::OK, Json(body)).into_response()
+}
+
+async fn list_work_orders(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    let pool = match domain::require_database(&state) {
+        Ok(pool) => pool,
+        Err(response) => return response,
+    };
+    let principal = match actor(&headers, &pool, "manufacturing.work_orders.read").await {
+        Ok(v) => v,
+        Err(e) => return e,
+    };
+    let mut tx = match begin(&pool, principal.tenant_id).await {
+        Ok(v) => v,
+        Err(e) => return e,
+    };
+    let p = match actor_in_tx(&principal, "manufacturing.work_orders.read") {
+        Ok(v) => v,
+        Err(e) => return e,
+    };
+    let rows = sqlx::query("SELECT id,order_number,bom_id,output_item_id,planned_quantity::text,completed_quantity::text,status,planned_start::text,planned_end::text FROM work_orders WHERE tenant_id=$1 ORDER BY created_at DESC LIMIT 500")
+        .bind(p.tenant_id).fetch_all(&mut *tx).await;
+    match rows {
+        Ok(rows) => Json(Value::Array(rows.iter().map(|r| json!({"id":r.get::<Uuid,_>("id"),"order_number":r.get::<String,_>("order_number"),"bom_id":r.get::<Uuid,_>("bom_id"),"output_item_id":r.get::<Uuid,_>("output_item_id"),"planned_quantity":r.get::<String,_>("planned_quantity"),"completed_quantity":r.get::<String,_>("completed_quantity"),"status":r.get::<String,_>("status"),"planned_start":r.get::<Option<String>,_>("planned_start"),"planned_end":r.get::<Option<String>,_>("planned_end")})).collect())).into_response(),
+        Err(_) => domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "work order query failed"),
+    }
+}
+
+async fn create_work_order(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(input): Json<WorkOrderInput>,
+) -> Response {
+    let pool = match domain::require_database(&state) {
+        Ok(pool) => pool,
+        Err(response) => return response,
+    };
+    let principal = match actor(&headers, &pool, "manufacturing.work_orders.create").await {
+        Ok(v) => v,
+        Err(e) => return e,
+    };
+    let key = match domain::require_idempotency_key(&headers, "valid Idempotency-Key required") {
+        Ok(value) => value,
+        Err(response) => return response,
+    };
+    if !valid_text(&input.order_number, 48)
+        || !positive_decimal(&input.planned_quantity)
+        || input
+            .planned_start
+            .as_deref()
+            .is_some_and(chrono_date_invalid)
+        || input
+            .planned_end
+            .as_deref()
+            .is_some_and(chrono_date_invalid)
+    {
+        return domain::error_response(StatusCode::BAD_REQUEST, "work order fields are invalid");
+    }
+    let request = match serde_json::to_value(&input) {
+        Ok(v) => v,
+        Err(_) => return domain::error_response(StatusCode::BAD_REQUEST, "invalid request"),
+    };
+    let mut tx = match begin(&pool, principal.tenant_id).await {
+        Ok(v) => v,
+        Err(e) => return e,
+    };
+    let p = match actor_in_tx(&principal, "manufacturing.work_orders.create") {
+        Ok(v) => v,
+        Err(e) => return e,
+    };
+    let idem = match domain::claim_idempotency_or_replay(&mut tx, p.tenant_id, key, &request).await
+    {
+        Ok(value) => value,
+        Err(response) => return response,
+    };
+    let bom = sqlx::query("SELECT output_item_id,status FROM bills_of_material WHERE tenant_id=$1 AND id=$2 FOR UPDATE")
+        .bind(p.tenant_id).bind(input.bom_id).fetch_optional(&mut *tx).await;
+    let Ok(Some(bom)) = bom else {
+        return domain::error_response(StatusCode::CONFLICT, "BOM not found in this tenant");
+    };
+    if bom.get::<Uuid, _>("output_item_id") != input.output_item_id
+        || bom.get::<String, _>("status") != "ACTIVE"
+    {
+        return domain::error_response(
+            StatusCode::CONFLICT,
+            "work order requires an active matching BOM",
+        );
+    }
+    let id = Uuid::new_v4();
+    let inserted = sqlx::query("INSERT INTO work_orders(id,tenant_id,order_number,bom_id,output_item_id,planned_quantity,planned_start,planned_end,created_by) VALUES($1,$2,$3,$4,$5,$6::numeric,$7::date,$8::date,$9)")
+        .bind(id).bind(p.tenant_id).bind(input.order_number.trim()).bind(input.bom_id).bind(input.output_item_id).bind(&input.planned_quantity)
+        .bind(input.planned_start.as_deref()).bind(input.planned_end.as_deref()).bind(p.user_id).execute(&mut *tx).await;
+    if inserted.is_err() {
+        return domain::error_response(
+            StatusCode::CONFLICT,
+            "work order number or dates violate tenant constraints",
+        );
+    }
+    let body = json!({"id":id,"order_number":input.order_number.trim(),"status":"PLANNED"});
+    if domain::audit(
+        &mut tx,
+        p.tenant_id,
+        p.user_id,
+        "manufacturing.work_order.created",
+        "work_order",
+        id,
+        body.clone(),
+    )
+    .await
+    .is_err()
+        || crate::outbox::emit(
+            &mut tx,
+            p.tenant_id,
+            crate::domain_events::DomainEvent::ManufacturingWorkOrderCreated,
+            id,
+            body.clone(),
+        )
+        .await
+        .is_err()
+        || domain::complete_idempotency(&mut tx, idem, 201, body.clone())
+            .await
+            .is_err()
+    {
+        return domain::error_response(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "audit/outbox/idempotency write failed",
+        );
+    }
+    if tx.commit().await.is_err() {
+        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+    }
+    (StatusCode::CREATED, Json(body)).into_response()
+}
+
+async fn release_work_order(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<Uuid>,
+) -> Response {
+    let pool = match domain::require_database(&state) {
+        Ok(pool) => pool,
+        Err(response) => return response,
+    };
+    let principal = match actor(&headers, &pool, "manufacturing.work_orders.release").await {
+        Ok(v) => v,
+        Err(e) => return e,
+    };
+    let key = match domain::require_idempotency_key(&headers, "valid Idempotency-Key required") {
+        Ok(value) => value,
+        Err(response) => return response,
+    };
+    let request = json!({"action":"release_work_order","id":id});
+    let mut tx = match begin(&pool, principal.tenant_id).await {
+        Ok(v) => v,
+        Err(e) => return e,
+    };
+    let p = match actor_in_tx(&principal, "manufacturing.work_orders.release") {
+        Ok(v) => v,
+        Err(e) => return e,
+    };
+    let idem = match domain::claim_idempotency_or_replay(&mut tx, p.tenant_id, key, &request).await
+    {
+        Ok(value) => value,
+        Err(response) => return response,
+    };
+    let row = sqlx::query("SELECT status FROM work_orders WHERE tenant_id=$1 AND id=$2 FOR UPDATE")
+        .bind(p.tenant_id)
+        .bind(id)
+        .fetch_optional(&mut *tx)
+        .await;
+    let Ok(Some(row)) = row else {
+        return domain::error_response(StatusCode::NOT_FOUND, "work order not found");
+    };
+    if row.get::<String, _>("status") != "PLANNED" {
+        return domain::error_response(
+            StatusCode::CONFLICT,
+            "only planned work orders can be released",
+        );
+    }
+    if sqlx::query("UPDATE work_orders SET status='RELEASED' WHERE tenant_id=$1 AND id=$2")
+        .bind(p.tenant_id)
+        .bind(id)
+        .execute(&mut *tx)
+        .await
+        .is_err()
+    {
+        return domain::error_response(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "work order release failed",
+        );
+    }
+    let body = json!({"id":id,"status":"RELEASED"});
+    if domain::audit(
+        &mut tx,
+        p.tenant_id,
+        p.user_id,
+        "manufacturing.work_order.released",
+        "work_order",
+        id,
+        body.clone(),
+    )
+    .await
+    .is_err()
+        || crate::outbox::emit(
+            &mut tx,
+            p.tenant_id,
+            crate::domain_events::DomainEvent::ManufacturingWorkOrderReleased,
+            id,
+            body.clone(),
+        )
+        .await
+        .is_err()
+        || domain::complete_idempotency(&mut tx, idem, 200, body.clone())
+            .await
+            .is_err()
+    {
+        return domain::error_response(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "audit/outbox/idempotency write failed",
+        );
+    }
+    if tx.commit().await.is_err() {
+        return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
+    }
     (StatusCode::OK, Json(body)).into_response()
 }
 

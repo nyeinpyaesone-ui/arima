@@ -90,6 +90,22 @@ legacy unversioned strings, no dual emit, and explicit consumer contracts. Cross
 must move to owner-module application interfaces rather than direct SQL against another
 module's tables.
 
+Gap resolved (2027-01-02): All `enqueue_outbox` local wrappers have been removed or migrated to
+`outbox::emit` with `DomainEvent::` canonical `.v1` variants:
+
+- `human_rs.rs`: migrated 3 call sites to `crate::outbox::emit(` `DomainEvent::PeopleDepartmentCreated`
+  / `DomainEvent::PeopleAttendanceRecorded` / `DomainEvent::PeopleDepartmentCreated`) — legacy
+  string aliases accepted for old rows.
+- `manufacturing.rs`: `enqueue_outbox` function removed; 2 call sites migrated to
+  `crate::outbox::emit` with `DomainEvent::ManufacturingProductionRunRecorded` /
+  `DomainEvent::ManufacturingMachineStatusRecorded`.
+- `sales_crm.rs`: `enqueue_outbox` function removed; 4 call sites migrated to
+  `crate::outbox::emit` with `DomainEvent::CrmLeadCreated` / `DomainEvent::CrmContactCreated` /
+  `DomainEvent::CrmOpportunityCreated` / `DomainEvent::CrmCampaignCreated`.
+
+No remaining `enqueue_outbox` string-typed wrappers in the codebase. Cross-module write
+transition to owner-module application interfaces is the next follow-up item (tracked separately).
+
 ## 5. Verification method for this map
 
 Read-only inspection at baseline `2947f772`:

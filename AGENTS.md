@@ -19,6 +19,7 @@ Compact, high-signal instructions for OpenCode sessions in this repo. `README.md
 - **AI boundary is app-layer only:** allowlisted read-only tool calls (fixed arg schema, permission-checked, tenant-scoped); no MCP endpoint wired. The only allowlisted tool is `procurement.search_suppliers` (`procurement.suppliers.read`); `rust-api/src/ai_tools.rs` MCP scaffolding is not wired. `rust-api/src/db.rs` is unwired (`#[allow(dead_code)] mod db;` in `main.rs`): edits there have no runtime effect; the live pool reads `ARIMA_DB_AI_URL` directly in `main()`.
 - **Handler DB guard nuance:** `main()` resolves the pool from `RUST_DATABASE_URL` with `DATABASE_URL` fallback and fails at startup if missing/empty; integration tests accept the same fallback. Business handlers must use `domain::require_database(&state)` (cloned pool or contract `503 "database unavailable"`). `/api/v1/me` and service readiness/metrics probes match locally by design (optional DB); they do not call `require_database`.
 - **Idempotency claims:** validate the header with `domain::require_idempotency_key(&headers, detail)` (wraps `domain::idempotency_key`; trimmed 8..=200 bytes per `api/openapi.yaml`; keep the route's existing `"Idempotency-Key required"`/`"valid Idempotency-Key required"` detail), then claim with `domain::claim_idempotency_or_replay(&mut tx, tenant_id, key, &request)` — it maps claim failures to `"idempotency conflict"` and returns the new id or the replay `Response`. Never use `let-else` with `unreachable!()` for an idempotency outcome; handlers use explicit `match` branches, `finance_ops.rs` internal helpers use `domain::claim_idempotency`, and `ai_agent.rs` matches `IdempotencyResult::{New, Replay}` directly.
+- **Outbox emit is canonical-only:** producers emit via `outbox::emit(tx, tenant, DomainEvent::…, aggregate_id, payload)` with `.v1` event variants (`domain_events.rs`). No string event literals / local `enqueue_outbox` wrappers remain (gap resolved 2027-01-02). Don't re-add them.
 - **Route registration is once-only per binary:** register each method+path in exactly one module `routes()` merged in `rust-api/src/main.rs` — duplicates across merged routers clash at startup instead of shadowing. `outbox-worker.rs` has its own `/health/live` + `/health/ready` server (`ARIMA_OUTBOX_HEALTH_PORT`, default 10001), included in the coverage script's route scan. `grep -rn '"<path>"' rust-api/src` before adding a route.
 
 ## Local development
@@ -64,9 +65,21 @@ cargo build --manifest-path rust-api/Cargo.toml --locked --release --bin outbox-
 - Grants/roles/SECURITY DEFINER changes: re-run `scripts/db/grant-runtime-privileges.sql` after every schema migration (its header: `-- Run after every schema migration as the database bootstrap administrator.`); CI (`arima-core-qualification.yml` grants step) re-runs it after `alembic upgrade head`, but `scripts/dev-env-setup.sh:281` runs it once at bootstrap only. Keep `scripts/db/verify-runtime-security.sql` green (`tests/test_tenant_rls.py`). Also ensure migrations that add `SECURITY DEFINER` functions explicitly `GRANT EXECUTE` to `runtime_user`/`arima_outbox_worker`; `grant-runtime-privileges.sql:52` revokes `EXECUTE ON ALL FUNCTIONS IN SCHEMA public FROM PUBLIC` and does not auto-re-grant.
 - Version bumps must update `rust-api/Cargo.toml` and `api/openapi.yaml` `info.version` together — `scripts/ci/verify-release-metadata.sh` runs as a pre-commit hook and CI gate.
 
-## Remote-only execution (SSH)
+## Remote-only execution (SSH / Railway sandbox)
 
-When instructed not to run locally, or when local Docker/PostgreSQL is unavailable, run builds, tests, and qualification in a remote checkout over SSH. In this workspace `railway sandbox ssh --id <sandbox-id> -- '<command>'` is available; prefer it over `railway sandbox exec` for long commands because exec streams can drop. Verify the remote checkout's branch and commit (`git log -1`) before trusting results, keep remote credentials in a private remote env file rather than command arguments, and do not set up local PostgreSQL/Docker. Observing a skipped DB test or an unobserved remote output is not a passing result.
+Owner directive (2026-12-29): **never run builds/tests/qualification locally** — run everything remotely. The Railway sandbox recipe below is verified; GitHub-hosted CI (`.github/workflows/arima-core-qualification.yml`) is the compiler of record when a real build signal is required. Do not merge on a superseded head — both required checks must be green on the exact PR head (ruleset GH013 blocks direct pushes to `main`; PRs are mandatory).
+
+Verified sandbox flow (2 cores / ~1 GB RAM — tiny; plan for slow links and 90-min idle destroy):
+
+- Provision with `railway sandbox create --json` (or `--checkpoint`); operate via `railway sandbox ssh --id <id> -- '<command>'` (prefer over `exec` for long commands). Isolated egress-only networking; DNS/TLS drops are transient — retry, don't poll. Name your session with `RAILWAY_CALLER`/`RAILWAY_AGENT_SESSION`.
+- Repo transfer: push to a PR branch, or `git bundle create` on the host + `scp`/`ssh` copy + `git clone /tmp/x.bundle /work/repo` when the branch isn't pushed yet. Verify `git log -1` matches the intended commit before trusting results.
+- PostgreSQL: `apt install postgresql`; `su postgres -c "createuser -s root"` (peer auth — mise Python under `/root` is unreachable by the `postgres` user); `DATABASE_URL=postgresql+psycopg://root@/arima`; export `ARIMA_DB_RUNTIME_USER=arima_runtime`; run `alembic upgrade head` as root. Head = `0038_erp_crm_mfg_ext`.
+- Alembic needs the **full** `requirements.txt` installed into a venv (`env.py` imports `app.models Base`), and the host's umask may be `077` — `chmod -R o+rX /work/venv /work/repo` first or peer users get "bad interpreter: Permission denied".
+- Rust build: `CARGO_PROFILE_DEV_DEBUG=line-tables-only` + `mold` linker keeps links to minutes (~35 min otherwise); `setsid nohup … > /tmp/run.log 2>&1 &` for long builds (SSH streams drop); log file is the evidence. Never parallel cargo builds (target-dir lock).
+- GitHub API TLS from this host breaks intermittently (`dial tcp …:443 timeout`). Workaround: CONNECT proxy inside the sandbox (allowlist: api.github.com, github.com, results-receiver.actions.githubusercontent.com, uploads.github.com, codeload.github.com, raw.githubusercontent.com) + `railway sandbox forward --id <id> --strict 18443:18443` + `HTTPS_PROXY=http://127.0.0.1:18443`. `pkill -f <name>` kills the wrapper (exit 255); verify with curl before trusting `gh`. Watch out: leaving `ssh -L` orphans holds the port.
+- Save a checkpoint (`railway sandbox checkpoint create`) when green; idle destroy wipes the sandbox.
+
+Never set up local PostgreSQL/Docker to bypass this; an observed skipped DB test or unobserved remote output is not a passing result.
 
 ## Data fetching & network boundaries
 
@@ -99,6 +112,8 @@ When instructed not to run locally, or when local Docker/PostgreSQL is unavailab
 - Error envelope `trace_id` is the normalized `x-request-id`; there is no W3C `traceparent` or OpenTelemetry export. Structured JSON logging defaults on (`ARIMA_LOG_FORMAT=text` opts out).
 - `/metrics` excludes outbox metrics (the worker logs them); the API runtime role has no `EXECUTE` on `arima_outbox_metrics()`.
 - Idempotency pruning is operator-only via `public.arima_prune_idempotency_keys` (no scheduler; runtime role has no `DELETE` on `idempotency_keys`). Dead-letter replay is `scripts/operations/requeue-outbox-dead-letter.sh`.
+- Mechanical module splits shipped uncompilable code twice (`18b3d8e` → repair `e4f6fe7..59c83d5`): after any split, `grep -rn '<handler>' rust-api/src/` for orphans; CI qualification is the only compiler.
+- No contract-only OpenAPI operations remain: `/api/v1/accounts` (GET+POST) is implemented in Rust (`finance.rs`, cursor-paginated by `code`; `normal_balance` derived from `account_type`); the fuller chart-of-accounts resource remains `/api/v1/accounting/accounts`. New API work goes in Rust; do not port parity paths by hand.
 
 ## Non-negotiable constraints
 

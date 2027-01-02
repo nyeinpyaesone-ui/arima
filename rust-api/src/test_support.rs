@@ -180,6 +180,38 @@ pub(crate) async fn send_json(
     (status, value)
 }
 
+/// Same request as `send_json`, but returns only the status code. Use this for cases where
+/// the framework produces a non-JSON rejection body (e.g. axum's default `Json` extractor
+/// errors), which must not be parsed as JSON.
+pub(crate) async fn send_status_only(
+    app: &Router,
+    method: Method,
+    uri: &str,
+    token: &str,
+    idempotency_key: Option<&str>,
+    body: Option<serde_json::Value>,
+) -> StatusCode {
+    let mut builder = Request::builder()
+        .method(method)
+        .uri(uri)
+        .header("authorization", format!("Bearer {token}"));
+    if let Some(key) = idempotency_key {
+        builder = builder.header("idempotency-key", key);
+    }
+    let body = match body {
+        Some(value) => {
+            builder = builder.header("content-type", "application/json");
+            Body::from(value.to_string())
+        }
+        None => Body::empty(),
+    };
+    app.clone()
+        .oneshot(builder.body(body).expect("build test request"))
+        .await
+        .expect("dispatch test request")
+        .status()
+}
+
 pub(crate) async fn seed_stock_receipt(
     admin: &PgPool,
     tenant: Uuid,

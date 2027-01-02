@@ -878,7 +878,7 @@ async fn post_journal(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_support::{connect_pools, seed_identity, send_json};
+    use crate::test_support::{connect_pools, seed_identity, send_json, send_status_only};
     use axum::{Router, http::Method};
 
     #[tokio::test]
@@ -1067,8 +1067,9 @@ mod tests {
         .await;
         assert_eq!(bad_type_status, StatusCode::BAD_REQUEST);
 
-        // Unknown fields are loudly rejected, not silently dropped.
-        let (unknown_field_status, _) = send_json(
+        // Unknown fields are loudly rejected, not silently dropped. The 422 body is
+        // axum's default Json rejection (plain text), so assert status only.
+        let unknown_field_status = send_status_only(
             &app,
             Method::POST,
             "/accounts",

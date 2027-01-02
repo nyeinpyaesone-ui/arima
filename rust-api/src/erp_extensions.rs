@@ -41,25 +41,6 @@ fn actor_in_tx(
         .map_err(|status| domain::error_response(status, "authorization failed"))
 }
 
-async fn enqueue_outbox(
-    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
-    tenant: Uuid,
-    event_type: &str,
-    aggregate_type: &str,
-    aggregate_id: Uuid,
-    payload: Value,
-) -> Result<(), sqlx::Error> {
-    crate::outbox::enqueue(
-        tx,
-        tenant,
-        event_type,
-        aggregate_type,
-        aggregate_id,
-        payload,
-    )
-    .await
-}
-
 #[derive(Debug, Deserialize, Serialize)]
 struct EmployeeInput {
     employee_number: String,
@@ -110,33 +91,8 @@ struct WorkOrderInput {
 }
 
 pub(crate) fn routes() -> Router<AppState> {
+    // Routes relocated to human_resources, manufacturing_planning, integrations_outbox_admin
     Router::new()
-        .route(
-            "/people/employees",
-            get(list_employees).post(create_employee),
-        )
-        .route(
-            "/people/attendance",
-            get(list_attendance).post(record_attendance),
-        )
-        .route("/manufacturing/boms", get(list_boms).post(create_bom))
-        .route(
-            "/manufacturing/boms/{id}/activate",
-            axum::routing::post(activate_bom),
-        )
-        .route(
-            "/manufacturing/work-orders",
-            get(list_work_orders).post(create_work_order),
-        )
-        .route(
-            "/manufacturing/work-orders/{id}/release",
-            axum::routing::post(release_work_order),
-        )
-        .route("/integrations/outbox", get(list_outbox))
-        .route(
-            "/integrations/outbox/dead-letters/{event_id}/replay",
-            post(replay_dead_letter),
-        )
 }
 
 async fn list_employees(State(state): State<AppState>, headers: HeaderMap) -> Response {
@@ -238,11 +194,10 @@ async fn create_employee(
     )
     .await
     .is_err()
-        || enqueue_outbox(
+        || crate::outbox::emit(
             &mut tx,
             p.tenant_id,
-            "people.employee.created",
-            "employee",
+            crate::domain_events::DomainEvent::PeopleEmployeeCreated,
             id,
             body.clone(),
         )
@@ -362,11 +317,10 @@ async fn record_attendance(
     )
     .await
     .is_err()
-        || enqueue_outbox(
+        || crate::outbox::emit(
             &mut tx,
             p.tenant_id,
-            "people.attendance.recorded",
-            "attendance_entry",
+            crate::domain_events::DomainEvent::PeopleAttendanceRecorded,
             id,
             body.clone(),
         )
@@ -521,11 +475,10 @@ async fn create_bom(
     )
     .await
     .is_err()
-        || enqueue_outbox(
+        || crate::outbox::emit(
             &mut tx,
             p.tenant_id,
-            "manufacturing.bom.created",
-            "bill_of_material",
+            crate::domain_events::DomainEvent::ManufacturingBomCreated,
             id,
             body.clone(),
         )
@@ -661,11 +614,10 @@ async fn activate_bom(
     )
     .await
     .is_err()
-        || enqueue_outbox(
+        || crate::outbox::emit(
             &mut tx,
             p.tenant_id,
-            "manufacturing.bom.activated",
-            "bill_of_material",
+            crate::domain_events::DomainEvent::ManufacturingBomActivated,
             id,
             body.clone(),
         )
@@ -793,11 +745,10 @@ async fn create_work_order(
     )
     .await
     .is_err()
-        || enqueue_outbox(
+        || crate::outbox::emit(
             &mut tx,
             p.tenant_id,
-            "manufacturing.work_order.created",
-            "work_order",
+            crate::domain_events::DomainEvent::ManufacturingWorkOrderCreated,
             id,
             body.clone(),
         )
@@ -887,11 +838,10 @@ async fn release_work_order(
     )
     .await
     .is_err()
-        || enqueue_outbox(
+        || crate::outbox::emit(
             &mut tx,
             p.tenant_id,
-            "manufacturing.work_order.released",
-            "work_order",
+            crate::domain_events::DomainEvent::ManufacturingWorkOrderReleased,
             id,
             body.clone(),
         )

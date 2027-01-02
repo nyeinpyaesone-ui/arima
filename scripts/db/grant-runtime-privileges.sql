@@ -59,5 +59,10 @@ REVOKE ALL ON ALL TABLES IN SCHEMA public FROM :"ai_user";
 REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM :"ai_user";
 REVOKE ALL ON ALL FUNCTIONS IN SCHEMA public FROM :"ai_user";
 REVOKE EXECUTE ON ALL FUNCTIONS IN SCHEMA public FROM PUBLIC;
+-- The journal-balance constraint trigger (0004_finance_core) PERFORMs this
+-- helper as the posting transaction's runtime role; fire-time trigger EXECUTE
+-- is not privilege-checked, but the inner function call is. Re-grant it to the
+-- runtime role only (never to the AI role or PUBLIC).
+GRANT EXECUTE ON FUNCTION public.arima_validate_posted_journal(uuid, uuid) TO :"runtime_user";
 GRANT USAGE ON SCHEMA public TO :"ai_user";
 GRANT SELECT (id, code, name, is_active) ON TABLE public.suppliers TO :"ai_user";

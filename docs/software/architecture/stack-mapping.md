@@ -56,7 +56,7 @@ Front-end ↔ back-end behavior (`web/app.js`):
 
 | Requested element | arima component | Evidence |
 |---|---|---|
-| REST | `api/openapi.yaml` + Axum routes | 137 path keys, 189 operations; `check-openapi-coverage.sh` matches 187 implemented operations to 188 routes (2 contract-only `/api/v1/accounts` operations excluded) |
+| REST | `api/openapi.yaml` + Axum routes | 137 path keys, 189 operations; `check-openapi-coverage.sh` matches 189 implemented operations to 190 routes (all operations implemented) |
 | JSON | serde/serde_json; OpenAPI `application/json` content | Handlers return `Json(...)`; web front-end sends `Accept: application/json` |
 | GraphQL | none | No `graphql` references in `rust-api/src` |
 | WebSockets | none | No WebSocket wiring in `rust-api/src` or `app/`; Axum serves REST/JSON only |
@@ -90,7 +90,7 @@ Front-end ↔ back-end behavior (`web/app.js`):
 
 - Rust backend: 45 `.rs` files under `rust-api/src/` (including submodules and `bin/outbox-worker.rs`); 27 route modules (`fn routes()`); bin-only crate `arima-api` (`publish = false`).
 - Front-end: `web/index.html`, `web/app.js`, `web/styles.css` (+ `web/README.md`); vanilla HTML/CSS/JS, no framework/build step.
-- API contract: `api/openapi.yaml` — 137 path keys, 189 operations, 2 contract-only.
+- API contract: `api/openapi.yaml` — 137 path keys, 189 operations, all implemented.
 - Database: 39 Alembic revisions, single head `0038_erp_crm_mfg_ext`; 88 application tables mapped to module owners.
 - CI: 15 workflow files; runtime images: 4 Dockerfiles (`Dockerfile`, `rust-api/Dockerfile`, `Dockerfile.outbox-worker`, `web/Dockerfile`, plus `.devcontainer/Dockerfile`); k8s staging manifests: 7.
 - Outbox: 13 unversioned event types from 4 producer modules.

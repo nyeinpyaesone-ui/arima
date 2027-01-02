@@ -196,7 +196,10 @@ async fn post_invoice(
 
     let mut tx = match domain::begin_tenant(&pool, principal.tenant_id).await {
         Ok(tx) => tx,
-        Err(status) => return domain::error_response(status, "database unavailable"),
+        Err(status) => {
+            eprintln!("begin_tenant failed for invoice post");
+            return domain::error_response(status, "database unavailable");
+        }
     };
     let principal = match domain::authorize_principal(&principal, permission) {
         Ok(p) => p,
@@ -524,7 +527,8 @@ async fn post_invoice(
             "audit/idempotency write failed",
         );
     }
-    if tx.commit().await.is_err() {
+    if let Err(commit_err) = tx.commit().await {
+        eprintln!("invoice post commit failed: {commit_err:?}");
         return domain::error_response(StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
     }
     (StatusCode::OK, Json(body)).into_response()

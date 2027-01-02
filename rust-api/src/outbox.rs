@@ -9,8 +9,6 @@ use serde_json::Value;
 use sqlx::Postgres;
 use uuid::Uuid;
 
-use crate::domain_events::DomainEvent;
-
 /// Insert one outbox row in the caller's transaction.
 ///
 /// The insert is part of the caller's transaction so the domain mutation and

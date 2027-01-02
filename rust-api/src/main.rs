@@ -12,6 +12,7 @@ mod credit;
 mod db;
 mod domain;
 mod domain_events;
+mod erp_common;
 mod finance;
 mod finance_integrity;
 mod finance_ops;
